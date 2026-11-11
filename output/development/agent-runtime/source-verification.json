@@ -1,0 +1,22 @@
+{
+  "commit": "7776162947298b73a9390fc2b75fdd24cb9087c4",
+  "verifiedFiles": 96,
+  "unchangedFiles": 94,
+  "adaptations": [
+    "server/config.ts",
+    "package.json"
+  ],
+  "externalImports": [
+    "croner",
+    "yaml",
+    "zod"
+  ],
+  "dependencies": {
+    "croner": "10.0.1",
+    "yaml": "2.9.0",
+    "zod": "4.6.7"
+  },
+  "enterpriseFiles": 0,
+  "originalHashChecks": "Git blob SHA1 + SHA256",
+  "passed": true
+}

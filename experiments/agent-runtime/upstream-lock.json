@@ -1,0 +1,605 @@
+{
+  "repository": "https://github.com/milind-soni/OpenMausBot",
+  "commit": "7776162947298b73a9390fc2b75fdd24cb9087c4",
+  "rootTree": "8bc624f505da9333bb18609bd9a4538ee8764a4e",
+  "files": [
+    {
+      "path": "LICENSE",
+      "blobSha": "d645695673349e3947e8e5ae42332d0ac3164cd7",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "bytes": 11358
+    },
+    {
+      "path": "LICENSING.md",
+      "blobSha": "0c68f59bfb373c64fd4de0634497f33054cfbd83",
+      "sha256": "e2741dbfc0f289c53b7a6bdbbce4ddca82155c5263ebd478ae19156975cc77b2",
+      "bytes": 2592
+    },
+    {
+      "path": "NOTICE",
+      "blobSha": "28bd4af58a06bf5db118159e9a58d1ab86dc6f90",
+      "sha256": "6612aa6f04b56ead22cc248b5d43530540b3542a615ff72a20aee8b262fe731d",
+      "bytes": 6196
+    },
+    {
+      "path": "package.json",
+      "blobSha": "dba5dabd8642396556b3de4d856af8502c7ad9e1",
+      "sha256": "263b41bbef1dd20e18b49d6b5087122cd52a690122276fc2fe5dc5ce86394f22",
+      "bytes": 8323
+    },
+    {
+      "path": "server/atomic.ts",
+      "blobSha": "909b6e3f4f443a2a92b3ca2e85bc5db114267031",
+      "sha256": "79f6054a5f75ed860b50e08907f0bbe04989948c448ddfa3d71eb7b8f568914b",
+      "bytes": 4508
+    },
+    {
+      "path": "server/audience.ts",
+      "blobSha": "460461595fb2611e91ec3922a77dc51e76b6bbea",
+      "sha256": "3ac6418375c7035b2da908718095e4f7c8b0d5536d61a0794b356e180168555b",
+      "bytes": 4231
+    },
+    {
+      "path": "server/bot-visibility.ts",
+      "blobSha": "59303a22335011adf91794a8de346035a722a7ff",
+      "sha256": "042f3b0cb7dc1ab28135ecc4132c8d01bbfa2f9cc36d1dfe0b72bddb66f9706d",
+      "bytes": 34621
+    },
+    {
+      "path": "server/chat-notices.ts",
+      "blobSha": "f22467f8bb8a9590a21b195c571bed62e0b876e1",
+      "sha256": "b60b89af1a5ba460a7f35e2658f439c323cc6ef0219e0f1fb907b284a5e7ddbe",
+      "bytes": 16754
+    },
+    {
+      "path": "server/cjk-search.ts",
+      "blobSha": "c73d0fb423cdd10db06af698d82a92ad9a1a4762",
+      "sha256": "e890782447349c3cbb58d2c7f0f9e0cdbf86557809d29ce841d4e1a78162850e",
+      "bytes": 5340
+    },
+    {
+      "path": "server/config.ts",
+      "blobSha": "39ecc3b994e84716196836e53409fa79f5e057f2",
+      "sha256": "098a82e839c9bae21a120f145ef95021d6472f79dbe296f8c1273f1a0c25f4c6",
+      "bytes": 67208
+    },
+    {
+      "path": "server/contracts.ts",
+      "blobSha": "8d2bd42008abd9f553fe3dbe9818cc67df2fb3f2",
+      "sha256": "03e8eda9fe9f82b89e905d94a2c7f846dacc1526520f08d4c045bbc7a4fe1844",
+      "bytes": 30890
+    },
+    {
+      "path": "server/decision-log.ts",
+      "blobSha": "8cf0887882ff3d0326c7bd1381c5f133fdefa33e",
+      "sha256": "c6a6f773157274207c0e67f8c7cddcd0d907ee6c2613a839b4ac525334ec63fd",
+      "bytes": 10117
+    },
+    {
+      "path": "server/drivers/acp/quiet-status.ts",
+      "blobSha": "2d3488ebae2d79318ab59b721331d63cd38d71ca",
+      "sha256": "9fc9c1bfbb95fcc5fca66e53e9a58fa141ba7d42a4633ea45e43cd70a47495f4",
+      "bytes": 23941
+    },
+    {
+      "path": "server/drivers/chat-tool-approval.ts",
+      "blobSha": "61751c6b298b2be5124eb644ce903155d057c473",
+      "sha256": "edd1fae31da13526c9149a95fef15f572db0a345eea1a69199f146a66be0ab6a",
+      "bytes": 5819
+    },
+    {
+      "path": "server/drivers/driver-notices.ts",
+      "blobSha": "0352d6d79510f6e80702d2f99e9a9acdc1d027a9",
+      "sha256": "1a9a7f06b29eb8f4197367effabb16e728541a98ca099f940bf4a21baa5abaee",
+      "bytes": 3206
+    },
+    {
+      "path": "server/drivers/engine-errors.ts",
+      "blobSha": "30366337cd95201c80bbc7cb5f20b52aeaaf3ac5",
+      "sha256": "99e5dfe2b65c7440d10ccf7eb12b0ffbc499dae8fe1568a0ff2ecd6f2f892010",
+      "bytes": 12481
+    },
+    {
+      "path": "server/drivers/retry.ts",
+      "blobSha": "67a193dec2dc0868995c67fabe53265df7f1d12b",
+      "sha256": "b527ad81fe836196837c0a2f952814aef4bec5cddca7e163130dc47fde365a53",
+      "bytes": 6845
+    },
+    {
+      "path": "server/drivers/runtime-notice-error.ts",
+      "blobSha": "9806dd18388995cf2262048bf795f269145af23f",
+      "sha256": "0936ea2e74a605336cf76555a70340227e080e236fa141732da458008943e133",
+      "bytes": 524
+    },
+    {
+      "path": "server/due-timer.ts",
+      "blobSha": "881b887ac89f6ec9f562b3f2a8b0c911d3834ab2",
+      "sha256": "183eded8fc0daf33cffbcea85fe4706f3f5e49d79e1e57f02816e792d3861cc7",
+      "bytes": 3308
+    },
+    {
+      "path": "server/memory-capture.ts",
+      "blobSha": "21c4fb183b9ec2abfb189c50863dc4909acf44f6",
+      "sha256": "c66721a3587ca756711ac21d4fe5ef80ed9e8fa41d8f78e6c658c92f00e13b14",
+      "bytes": 17910
+    },
+    {
+      "path": "server/memory-dream.ts",
+      "blobSha": "5449c9a5bbef46152680d794947800e696ea4a78",
+      "sha256": "4ca6f7684ce02aeef759341ce1c2dd0accbfa5d651c771ed2e182c00c6ef9aaa",
+      "bytes": 11888
+    },
+    {
+      "path": "server/memory-entries.ts",
+      "blobSha": "63a201837b7d0101ec6e2cd92af776b8c91e6253",
+      "sha256": "b7e4d2333da43c466432639b1dab77012d57759ed35a31f71e5e57e6c45c2489",
+      "bytes": 4902
+    },
+    {
+      "path": "server/memory-fact-checks.ts",
+      "blobSha": "929545396f7619d84820a1b82c73e92bc3a5ee4a",
+      "sha256": "59cc4aa2bef11738d89d1636a46c23c712fb1fdaf088de2851fb88d694e17bae",
+      "bytes": 1294
+    },
+    {
+      "path": "server/memory-forget.ts",
+      "blobSha": "f96a2d45cc503b9fc1622c417acbf334b18c4504",
+      "sha256": "a73cb28f846d7784af335350297bc2b73a44a66f882448b799ea97bfc110b8dd",
+      "bytes": 6267
+    },
+    {
+      "path": "server/memory-journal.ts",
+      "blobSha": "baacee6c118fb5a1103601ba9c88ebed984380e9",
+      "sha256": "dd5dbe7bfd59566f001bef9005bf64181db9d7d9290e33c4ba835f278d1e3990",
+      "bytes": 18433
+    },
+    {
+      "path": "server/memory-organize.ts",
+      "blobSha": "f766a56cbb0d3504f0c571791d5ea005ca85684e",
+      "sha256": "d8dbd1437dd598904ea786b1500b779469b52b5924aa64712d7d975ab79b160d",
+      "bytes": 4769
+    },
+    {
+      "path": "server/memory-store.ts",
+      "blobSha": "3fb35a3d4250ecf6ffdd6de92e0500c524a2c8b9",
+      "sha256": "2a28b0f461150e4fcd4ac7d6a1779309b84f980e08b10cd671ce37d127acf302",
+      "bytes": 11078
+    },
+    {
+      "path": "server/memory-tidy.ts",
+      "blobSha": "6dd87e96877f608334e212f817845e42021e3666",
+      "sha256": "a995a7de9c3d384d9787fb02aa761c7697fda6ae004479fcbdb1de57d0431da1",
+      "bytes": 6167
+    },
+    {
+      "path": "server/memory-topics.ts",
+      "blobSha": "9dc5d64657e5d08cb0f937e5526b5a6fccf07a0c",
+      "sha256": "83cddf3ef1223f012b85afcef0fd3b3ffdb7d72f9d335492ec8b4f7fe1e75257",
+      "bytes": 5987
+    },
+    {
+      "path": "server/memory-upkeep.ts",
+      "blobSha": "11d099f1d205ee64b4a975ffbd90945f61633c0f",
+      "sha256": "4177bc0152484827e5f7b064d99f93dd19acf0bb7ef060b525ac40ed6320aa3a",
+      "bytes": 42828
+    },
+    {
+      "path": "server/message-db-attention.ts",
+      "blobSha": "0a9712ffbc1950fe0fe1b998b989efa5fec58444",
+      "sha256": "105aae696ecb70f2c64c6a1c2c8e1532ec556cbbe8f88005df75b46a8036b9a6",
+      "bytes": 663
+    },
+    {
+      "path": "server/message-db-memory-index.ts",
+      "blobSha": "ca246540d5f5a46a7294f314362a87bae535bfcd",
+      "sha256": "fdb495597414b5b3277eced1113e763e93ce9e47e3500b1ed38fd85f6cc815d5",
+      "bytes": 536
+    },
+    {
+      "path": "server/message-db.ts",
+      "blobSha": "0055fee47fb56719d047e99e4f339f2259975720",
+      "sha256": "fb17f42b7f4cede24113a64fb7e69c220f7d5459ae6cfb39aacc07d6c324eec7",
+      "bytes": 45980
+    },
+    {
+      "path": "server/message-search-query.ts",
+      "blobSha": "2ef713bf66cda0da0c125581872b6ecf6b82b3de",
+      "sha256": "380c9ba65dac24b506751856c5463af75e1e9093d82087eb0fc2ad8e217bd30e",
+      "bytes": 2256
+    },
+    {
+      "path": "server/message-search-worker.ts",
+      "blobSha": "cfb3d3c4b487503dd99e07b575e351988a937231",
+      "sha256": "b40f1e9c819bea2b50ce61a0fc1704233c66a0919ccd75989f84b5a756ff1cee",
+      "bytes": 2845
+    },
+    {
+      "path": "server/package-parts.ts",
+      "blobSha": "98b55d4c138ed7232e284dfcaa37b11b4c83a5ab",
+      "sha256": "882db4dca766a92c49b9d659583d1e68c064de023b3f001d6bacbf8f479f70ff",
+      "bytes": 4940
+    },
+    {
+      "path": "server/peer-provenance.ts",
+      "blobSha": "fb23a086a26b5dd7113483effdc3fce8a91edf90",
+      "sha256": "68df4322948925fce2b8b53178968dce3508202418c096ace8a24e78f6c444ef",
+      "bytes": 11971
+    },
+    {
+      "path": "server/peer-roster.ts",
+      "blobSha": "7f0e6dc14769ca3b1ef2db778bd427a147c8008e",
+      "sha256": "83e9f99e8a20ceed19580c59678cb979fe2d9912a3d5dbaf66e3978c36c22a7b",
+      "bytes": 20274
+    },
+    {
+      "path": "server/prices.ts",
+      "blobSha": "c16285a95733ff4a8eff3031ba1203dfdbfeb669",
+      "sha256": "f295c7ec2d0e62d3a3c02e590b57769518997b7d764f0466a901c4865bf51e52",
+      "bytes": 1513
+    },
+    {
+      "path": "server/profile-learned.ts",
+      "blobSha": "8766804b9a5021c8c784e7787622cdc5ce351494",
+      "sha256": "7662693b384ec2b625867b4c434c42b2f1e17e0cbaee3bd18ea0dd68b0b0948c",
+      "bytes": 7682
+    },
+    {
+      "path": "server/provenance-label.ts",
+      "blobSha": "46bbd455b1f79e966efe623b41d7343977254b6f",
+      "sha256": "f9747e49cd6e145946e8bd1b71e48539e567a10f883b92b0508d9b83a682336a",
+      "bytes": 5772
+    },
+    {
+      "path": "server/redact.ts",
+      "blobSha": "2523c9f96c50283762615a73a52138e7404262ab",
+      "sha256": "ef1dd6689c589cb2a93b59a0671672184f6541357049d8d07e0b0e1195f9bb9e",
+      "bytes": 1969
+    },
+    {
+      "path": "server/reply-habits.ts",
+      "blobSha": "7b0cd5432208d5903bae8a2a92f45694853c8c6f",
+      "sha256": "f2e0cc63c9c4ccac5ba136099bc9a25b5933939b5d12a6179e1526f1752a2187",
+      "bytes": 3279
+    },
+    {
+      "path": "server/routine-attachments.ts",
+      "blobSha": "a308985954c9597f4b7407e6aabda96f4d2a8622",
+      "sha256": "9007fbaa169111ce2c1fbd08a5756d8194bb256dd931d41a8114c71c97998cc1",
+      "bytes": 2883
+    },
+    {
+      "path": "server/routine-check-pacing.ts",
+      "blobSha": "9280361b2c98427e64a149848d3746af404b79be",
+      "sha256": "6b217a1ae5d03aff1bec946321d67021c4f3d7451c743e0f8dc03aa9aa75e898",
+      "bytes": 2671
+    },
+    {
+      "path": "server/routine-due.ts",
+      "blobSha": "4f9d08df1761f08fac71bef23b4a6cfffb9bf382",
+      "sha256": "cba6abbd5d1052d1aa7ca4ee6cfc566c4bf24c413b3b3241a4c433108e5c1851",
+      "bytes": 4444
+    },
+    {
+      "path": "server/routine-event-receipts.ts",
+      "blobSha": "afea240a86f2e7ac406a8d72d633f52ab62cf684",
+      "sha256": "66602573535c2b5f3a7710ae854ebda7b48d7983d2be21794c110782ce6217e0",
+      "bytes": 1548
+    },
+    {
+      "path": "server/routine-execution.ts",
+      "blobSha": "b8c48434d45217ef398ad1eaf24704056d87383d",
+      "sha256": "f78008ba08057b9eabb297d3284c11a1125a818e2bfd7caab3419ed4ff32d56e",
+      "bytes": 8515
+    },
+    {
+      "path": "server/routine-holds.ts",
+      "blobSha": "405c744a410b7cdea40680cd495d0232cc25ceab",
+      "sha256": "f2baf9ab99ec49ed301fcb7e7680661bf38657fb159498948df17a935d785da9",
+      "bytes": 4039
+    },
+    {
+      "path": "server/routine-input.ts",
+      "blobSha": "aaf6392ac64d13b14d0166029136bd2f9d74c1c2",
+      "sha256": "b12b1535a67eefee1e32e4dc92ec66e83af3e60a53bfa6fe6db2a34b1a3102eb",
+      "bytes": 7206
+    },
+    {
+      "path": "server/routine-intervals.ts",
+      "blobSha": "5cb1699633683cf49c6d71094656617e70cb3bb3",
+      "sha256": "8f1df62dc19d69c131e977973b2b78b02f6ebbdec20aaab0856e68d0c87dc101",
+      "bytes": 2930
+    },
+    {
+      "path": "server/routine-lines.ts",
+      "blobSha": "a08e0a3dbe82d9950da98ff2d7fd35936218cb9d",
+      "sha256": "9bfe3d5847dd5ecf3d6b823c0781b427cd70d58537f941d7b7d3ef9c0078dd07",
+      "bytes": 5097
+    },
+    {
+      "path": "server/routine-load.ts",
+      "blobSha": "93fadcb9f396817f6af30e5cfa7eb71378614da9",
+      "sha256": "fa5cd48a9c4dd413dd047568d2ccebec447096601e6973c9fa28964c17556cc4",
+      "bytes": 8462
+    },
+    {
+      "path": "server/routine-outcomes.ts",
+      "blobSha": "1c59dab8e4d1b7d866ed738977d0cc6bf06c3309",
+      "sha256": "c21af555b3fcb9ed7a7fd638de0c84f8c1e5ca127e73790d56ff5c85ebf14f76",
+      "bytes": 898
+    },
+    {
+      "path": "server/routine-progress-save.ts",
+      "blobSha": "d645a14840e30bcb87cb7e06dbc554e92e40a856",
+      "sha256": "3313149070e1ba4b38e2b8ab3f408fdbd8fa53c69edcc01b56f66341aac6b03a",
+      "bytes": 2597
+    },
+    {
+      "path": "server/routine-recovery.ts",
+      "blobSha": "26065cc092a7b7e0f5f06d800c19c764771dd16a",
+      "sha256": "2f4ad86d727660efcc9dd73238834793d54fd1aa8b931be4a5cb5a808d75c72d",
+      "bytes": 15556
+    },
+    {
+      "path": "server/routine-run-definition.ts",
+      "blobSha": "e4b08f83be11292b8c6042856ee3fb9d75974985",
+      "sha256": "7826317ca56d7a0570a0031ed4e6c735daf96076451ca0f39633ae6e97568b51",
+      "bytes": 1658
+    },
+    {
+      "path": "server/routine-schedules.ts",
+      "blobSha": "5951640da1936df3a97e478c303883a3ba5349e9",
+      "sha256": "fab732ddda7020b73494103e276d9a570fc398ca42a19c633983242acfdfee44",
+      "bytes": 9685
+    },
+    {
+      "path": "server/routine-waits.ts",
+      "blobSha": "cc1d51cbf6e0ca1985cefa496a72e689880d117a",
+      "sha256": "e74ce0533de5af2292604b420eaa00e5b44ef4dfab28a794ec54ca49a3b96e4a",
+      "bytes": 3112
+    },
+    {
+      "path": "server/routines.ts",
+      "blobSha": "ec2724927073a0d4da6f3997ec6e24c48b85226e",
+      "sha256": "fe6b7f0033bbc2b8ee9c1558ff8141a4eb1a3e5e63a245b21baff9418b05d31c",
+      "bytes": 76262
+    },
+    {
+      "path": "server/runtime/envelope.ts",
+      "blobSha": "377c51bf4d644435b0cafe77ac7e7c388620d815",
+      "sha256": "8741fd5378570f8f0e746cb547896d586e8747dd92b4e5120980d99c2fd2a2f7",
+      "bytes": 18252
+    },
+    {
+      "path": "server/runtime/level.ts",
+      "blobSha": "eda8a6112cb01f7f4b230dabdb8bcc57787e61c8",
+      "sha256": "dc712bbbb75ba791fb20208b5e2ef6944536432d61e1eb5a694e426f4613c442",
+      "bytes": 1635
+    },
+    {
+      "path": "server/runtime/questions.ts",
+      "blobSha": "463c380fef6ed1befab54143e97c60049b97bdfc",
+      "sha256": "be976fbdb358ef380a4005820260be6141d49acd9232c95525b49ae96edea7db",
+      "bytes": 2405
+    },
+    {
+      "path": "server/runtime/runtime.ts",
+      "blobSha": "dc1db187338475c62b473d4245e9a5dc9aa29629",
+      "sha256": "0e6eab2af0b22f7a97a9e994cb212ce3d9cfac3478d44fbb7be1120f0729d103",
+      "bytes": 42911
+    },
+    {
+      "path": "server/runtime/store.ts",
+      "blobSha": "46cfae0e07d04e974a6bf6859e6e980f7f6d2683",
+      "sha256": "9b342ed45457cd659762361f6eaae7ff1e24e3582ce706c52d54ba060a77ee38",
+      "bytes": 16111
+    },
+    {
+      "path": "server/runtime/tree.ts",
+      "blobSha": "22748c403d9bb5fb0b123d84c30a1c1bfb0a81c1",
+      "sha256": "fe0901106d3b002f5961431acb60444875d7f66a7268c30644f09f214493f298",
+      "bytes": 9305
+    },
+    {
+      "path": "server/runtime/types.ts",
+      "blobSha": "d16088065b3e4b64bedc41589d4bc2d0868c8b7c",
+      "sha256": "bc7f29cf033a5a4a427ba7bc0fc28c051a00b1b664df61240477f2d3027826ff",
+      "bytes": 16402
+    },
+    {
+      "path": "server/safety-floor-gate.ts",
+      "blobSha": "e31a7a7cfa177e47c084abea04825750efb4c668",
+      "sha256": "52b3c8bfaf0f99d114adc6607179a154e26bfae010270ba8bf8d18527bf717a6",
+      "bytes": 8383
+    },
+    {
+      "path": "server/safety-floor.ts",
+      "blobSha": "493fc49692b4e0c6f3c18e1c7c31ae43cfa7fb43",
+      "sha256": "815f770338d7eaab1cae5cb7212661298fc93d8ab6f29091c9de72bc7914da0e",
+      "bytes": 32171
+    },
+    {
+      "path": "server/save-batch.ts",
+      "blobSha": "0cf14cd28a96f510c56b9f7a688640440bd5fbb8",
+      "sha256": "e3fd36939d1ae9c163ac37f50fdde78f4d89af5610bdb426d837e98dcae4fe8f",
+      "bytes": 1195
+    },
+    {
+      "path": "server/send-idempotency.ts",
+      "blobSha": "d52e4f673dfe5c506a421fd3793754dafe4da2a9",
+      "sha256": "e29c51596adf84bb6d22927928010f457b33c561750533492f246199c2c016c3",
+      "bytes": 2240
+    },
+    {
+      "path": "server/tool-count-limit.ts",
+      "blobSha": "c26ff5b532aa9d2756b1dea69e5d746cb976d80e",
+      "sha256": "448e8252530b64b152355d92f40788f5110c18988f52bf592d1fa9ba1988b386",
+      "bytes": 7086
+    },
+    {
+      "path": "server/turn-clock.ts",
+      "blobSha": "7dacf6bd41ded446a5bf4c01f03ca31802db5f75",
+      "sha256": "af097399ebc4ce294b0d0929fa0e6316e6fb8d8493034208b7c0e27bcb6da732",
+      "bytes": 1917
+    },
+    {
+      "path": "server/turn-continuation.ts",
+      "blobSha": "bc4fdfd13d68628599b29af34b6b6c1dfb93306a",
+      "sha256": "648b3007322f8dc090240961e150645119032fb8336b41e095d4a439530527f5",
+      "bytes": 3983
+    },
+    {
+      "path": "server/usage-attribution.ts",
+      "blobSha": "1fb9de25dfb10fae681c0d271eaaa364db8ec926",
+      "sha256": "54127ff1674e016493f62875d5f917472d57b2eec8c4f9efb68b96c7711f099a",
+      "bytes": 2388
+    },
+    {
+      "path": "server/usage-ledger.ts",
+      "blobSha": "897bfb98eda427b9bd41e39d4d6bbd33e327b22e",
+      "sha256": "77da630e69838117df96e29c73ffa62d26a40491840d70248b525e10e640f2c3",
+      "bytes": 13928
+    },
+    {
+      "path": "server/user-errors.ts",
+      "blobSha": "1db6a862fa467b247210bb7b840ac4282a64879d",
+      "sha256": "9593b2fb18d3e47c967a87c231c7ee8657b4db0c9131d1ebcb854d8f72fd4ca1",
+      "bytes": 22570
+    },
+    {
+      "path": "server/workspace.ts",
+      "blobSha": "f2f3609900eb9b23a2be83b65eb96e63d680a8f9",
+      "sha256": "5dc413ec97cceef52fb83a9d601b47c6e355471510adab9eeacdf6f1142fe4b1",
+      "bytes": 31654
+    },
+    {
+      "path": "shared/approval-mode.ts",
+      "blobSha": "029ad4e3c6723c56d3095203f169de3d83334f78",
+      "sha256": "925bf22aa14f7ce234b0ed6fd0e70c4e0242794b950ac217a28262429ee74b33",
+      "bytes": 5477
+    },
+    {
+      "path": "shared/bot-access.ts",
+      "blobSha": "cb90837ab78565c1a75104d808c4c3a83d863ae4",
+      "sha256": "135021e0e324d0a20062945060a6959e4d53640171e9f99eb5250e0fa2711075",
+      "bytes": 4169
+    },
+    {
+      "path": "shared/bot-owner.ts",
+      "blobSha": "c0a4c11f532ca3f2c683ef6006c02b27c6387072",
+      "sha256": "6850f201c9e44ad99e2cf489a3c0f8e598509923ee2727391821b649daac4678",
+      "bytes": 2649
+    },
+    {
+      "path": "shared/bot-profile.ts",
+      "blobSha": "38146b4221806a63cc55005b1c2650cf4fafc368",
+      "sha256": "c90064aca9de89010fe17fe6caefac8073fc1e0eb284a5e8d01d0b6711d5c09d",
+      "bytes": 898
+    },
+    {
+      "path": "shared/default-bot.ts",
+      "blobSha": "52bc8930a40cbfef2ad91743949669dc50245ca2",
+      "sha256": "4adabc48811d6771a6dd75c3ab5da876fb31212b2a32dabf7a48e44467578ab7",
+      "bytes": 2620
+    },
+    {
+      "path": "shared/failed-turn.ts",
+      "blobSha": "b631606df123987fff7ec15c9bc76c77578f64d6",
+      "sha256": "5e0b432a006885a7a2ccc2ec9c75401cc634a19cb8abdf472ef6013c35ee042d",
+      "bytes": 2651
+    },
+    {
+      "path": "shared/limit-reset.ts",
+      "blobSha": "715de71dba6f748d6bb2252734068717aca07226",
+      "sha256": "5a2fa8c1c3e52bf39bf43db6a0adeaf7cadd09a39c128471d075ad4d922ec427",
+      "bytes": 3031
+    },
+    {
+      "path": "shared/package-format.ts",
+      "blobSha": "e20eee266149685e5ccda1efb232b58fe8eb2f7c",
+      "sha256": "98b1041dcbb5e7e034ed81f966b4113053b14dcbf6050f706c7cd9489f6ba648",
+      "bytes": 46868
+    },
+    {
+      "path": "shared/pairing-code.ts",
+      "blobSha": "9b5078061f1ae3c1aa8b7b1f24b75ff31f596147",
+      "sha256": "270f75807254321fa52bb6ba5d5ffb04bb1c14b739c20a2065fd0e755c1e92a9",
+      "bytes": 3730
+    },
+    {
+      "path": "shared/plain-time-zone.ts",
+      "blobSha": "ffabea839fc28b3ad66378a4bd23cc64d446e44d",
+      "sha256": "76e5fe87433d8863a8cfd6c31840e9ddcf5c3e90498647a190b0ec9f92b5ca22",
+      "bytes": 2066
+    },
+    {
+      "path": "shared/provider-safety.ts",
+      "blobSha": "00eeecc5450309e3c5e850a66efd2a9f28ba2dff",
+      "sha256": "ffec66f3cd71353fc1b249192229769e7f14b88525a9c9a1d4cafa94ed4815ef",
+      "bytes": 717
+    },
+    {
+      "path": "shared/redact.ts",
+      "blobSha": "f5c276d43ee86786a3dae3a8e3704a63c699a748",
+      "sha256": "7f1a681c4b560d89118d9eaad7515eb72af1d1131f3dea0cb0beba7ff953729e",
+      "bytes": 6779
+    },
+    {
+      "path": "shared/routine-schedule.ts",
+      "blobSha": "110068c0f4be3e596685a4ce9bdffa9577c5b47e",
+      "sha256": "a60253f7876bbefd62d316c6d26f273a80b757e84a37eb5a84e4da48502937fd",
+      "bytes": 4702
+    },
+    {
+      "path": "shared/routines.ts",
+      "blobSha": "cf01c5cea4a908cdcc5e0b033633a65ecb982d3c",
+      "sha256": "9f12a311119bea9bac2f83be1c9909aa0ccec3bcbbd8e982dbdf769beb7d562e",
+      "bytes": 10174
+    },
+    {
+      "path": "shared/server-text.ts",
+      "blobSha": "ec73f815f3b10d59faac4370ead787b211a747de",
+      "sha256": "56ee7674564899ad33806720c791d7e7cc4c4d2e708563a1967956a4858b3d14",
+      "bytes": 2640
+    },
+    {
+      "path": "shared/skill-md.ts",
+      "blobSha": "5df7cb425c0fc68c71d49a8b13d75c1dd8c10cf1",
+      "sha256": "e4e68258da590fcf56dc6f21053b1b497ae5951baef366bb9cbd7a92206f69bf",
+      "bytes": 5795
+    },
+    {
+      "path": "shared/tool-budget.ts",
+      "blobSha": "33a8db68f07e8c31cc3f415765f9ca8d4b07eece",
+      "sha256": "514b5b2191d759134e9b6e45c69d4b7f27a314b0405fd298f820c7921f3d33bb",
+      "bytes": 1028
+    },
+    {
+      "path": "shared/wire.ts",
+      "blobSha": "f89223c28088474d2b349e4469f46d3de873579e",
+      "sha256": "c2aac1ecd3eee5ec82730c392eee715ab98deb13b2fd51bfa20ddf36dc96a57e",
+      "bytes": 51487
+    }
+  ],
+  "externalImports": [
+    "croner",
+    "yaml",
+    "zod"
+  ],
+  "seeds": [
+    "server/runtime/runtime.ts",
+    "server/runtime/store.ts",
+    "server/memory-upkeep.ts",
+    "server/memory-forget.ts",
+    "server/memory-journal.ts",
+    "server/routine-schedules.ts",
+    "server/routine-due.ts",
+    "server/routine-event-receipts.ts",
+    "server/send-idempotency.ts",
+    "server/drivers/chat-tool-approval.ts",
+    "server/routines.ts",
+    "LICENSE",
+    "NOTICE",
+    "LICENSING.md",
+    "package.json"
+  ]
+}

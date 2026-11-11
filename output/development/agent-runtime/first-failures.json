@@ -1,0 +1,54 @@
+{
+  "date": "2026-11-11",
+  "failures": [
+    {
+      "stage": "dependency-install",
+      "command": "npm install --ignore-scripts --no-audit --no-fund",
+      "exitCode": 0,
+      "warning": "EBADENGINE: current node v22.23.2, npm 10.9.8; required node >=24",
+      "resolution": "Use the installed Node 24.16.0 by explicitly selecting its bin directory for this experiment; do not change global configuration."
+    },
+    {
+      "stage": "first-source-graph",
+      "command": "node experiments/agent-runtime/scripts/prepare-upstream.mjs",
+      "exitCode": 1,
+      "error": "Missing pinned blob server/. Every number, path and URL in the entry must appear in those quotes.",
+      "resolution": "Parse transpiled imports with TypeScript's AST instead of regex matching a quoted prompt. No upstream execution had occurred."
+    },
+    {
+      "stage": "first-runtime-suite",
+      "runId": "2026-11-11T12-25-11-091Z",
+      "exitCode": 1,
+      "passed": 13,
+      "failed": 4,
+      "resolution": "Test fixture incorrectly treated loadMemory's object-or-null result as a string. Read .text for existing notes, assert null for no persisted capture; no upstream behavior changed and no assertion removed."
+    },
+    {
+      "stage": "second-runtime-suite",
+      "runId": "2026-11-11T12-28-58-086Z",
+      "exitCode": 1,
+      "passed": 16,
+      "failed": 1,
+      "resolution": "Fixture wrote a history file under memory/logs, but the actual upstream API uses memory/log. Use upstream writeMemoryLog and assert a searchable memory/log/ receipt."
+    },
+    {
+      "stage": "first-acceptance-script",
+      "exitCode": 1,
+      "log": "acceptance-first-failure.log",
+      "resolution": "Evidence selector used write-naive/write-protected; actual worker scenario IDs are crash-naive/crash-protected. Correct IDs, keep both effect-count assertions."
+    },
+    {
+      "stage": "delivery-whitespace-check",
+      "exitCode": 1,
+      "error": "The validation wrapper incorrectly required git diff --no-index --check to return zero when comparing a new file with /dev/null. Git returned 1 for the difference with empty diagnostics.",
+      "resolution": "Accept Git's documented difference status 1 only with empty diagnostics; still reject whitespace diagnostics and operational errors. No source formatting was changed."
+    },
+    {
+      "stage": "coordinator-staged-whitespace-check",
+      "command": "git diff --cached --check",
+      "exitCode": 2,
+      "error": "Two unified-diff blank context lines in config.ts.patch were reported as trailing whitespace when the patch itself was staged as a new file.",
+      "resolution": "Generate adaptation evidence using diff -U0; preserve upstream and adapted bytes. Re-ran only verify-upstream and staged whitespace validation; did not repeat unchanged runtime tests."
+    }
+  ]
+}

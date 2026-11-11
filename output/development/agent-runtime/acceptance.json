@@ -1,0 +1,32 @@
+{
+  "runId": "2026-11-11T12-39-15-192Z",
+  "descriptiveTests": 29,
+  "descriptiveSuitePassed": true,
+  "upstreamReadyForDirectAdoption": false,
+  "adapterWriteRecoveryPassed": true,
+  "endToEndProductAccepted": false,
+  "gateStatus": "blocked",
+  "gaps": [
+    "correction-leaves-old-memory",
+    "dream-conversation-authority",
+    "optional-mayCapture",
+    "logs-after-forget",
+    "undo-after-forget",
+    "forget-without-profile",
+    "lost-receipt-naive",
+    "routine-once-waiting-restart",
+    "routine-interval-waiting-restart"
+  ],
+  "policyDifferences": [
+    "routine-periodic-wait-superseded"
+  ],
+  "unverified": [
+    "real model and Chinese memory quality",
+    "actual next-day service",
+    "timezone change across hosts",
+    "Android and background service",
+    "full upstream server/driver integration",
+    "permission propagation to every derived-memory read"
+  ],
+  "recommendation": "Keep isolated; implement provenance and revocation across memory consumers, durable receiver receipts, and a single owner for task/wait recovery before real integration."
+}

@@ -37,6 +37,42 @@ MusicScreen(
 
 播放器由进程内唯一会话持有，普通音乐页面卸载与返回不会释放音频；宿主仍应使用 `IndexedStack` 或等效页面保留机制。当前不支持在同一进程把音乐会话重新绑定到另一存储目录／账户。需要账户切换时先协调显式会话关闭契约，禁止直接复用到另一账户。
 
+## 录音时暂停音乐（第二轮，2026-11-11）
+
+共享契约以根 `docs/development.md`「第二轮执行合同」为准。新增公开接口如下，原有入口不变：
+
+```dart
+Future<MusicRecordingPause> pauseMusicForRecording();
+
+abstract interface class MusicRecordingPause {
+  SongReference? get song;
+  Future<void> release({bool resumeIfUnchanged = true});
+}
+```
+
+宿主取得麦克风授权并确认新建／追加目标后，先 `await pauseMusicForRecording()`，成功后才能启动录音。返回对象的 `song` 为调用当时的不可变歌曲快照，可为空；新录音草稿绑定这份快照，追加保留父卡片关联。暂停、焦点释放失败或超时会抛出错误，不能继续启动录音。进程内同一时间只接受一个请求，尚在等待暂停的请求也算占用。
+
+```dart
+final musicPause = await pauseMusicForRecording();
+final capturedSong = musicPause.song;
+try {
+  await recorder.start();
+} catch (_) {
+  await musicPause.release();
+  rethrow;
+}
+```
+
+上例的 `recorder` 由宿主实现，`capturedSong` 交给宿主草稿保存。正常结束先等待录音器真正停止，再 `await musicPause.release()`；开始失败可直接释放。系统打断、离开录音流程或主动取消自动恢复时，结束录音输入后调用 `await musicPause.release(resumeIfUnchanged: false)`。若停止失败、仍可能在采集，宿主必须先处理输入生命周期，不能提前解除音乐抑制。录音暂停／继续阶段始终持有同一个对象；宿主不自行调用音乐播放，也不要把该对象写入草稿或跨进程恢复。
+
+只有开始前确实播放、同一处理器仍存活、歌曲／队列／用户控制版本未变、未受新系统中断且重新获得系统焦点，默认释放才尝试恢复。暂停状态、切歌后切回、seek、队列追加／重载、循环模式变化、停止、耳机拔出以及通知／耳机／页面控制都会取消旧恢复意图。所有播放入口在录音持有期间统一抑制，并通过现有播放器消息与媒体状态显示“录音期间的播放请求已抑制”；这些请求不会延迟到录音结束后执行。释放重复调用共用首次结果，首次参数生效；旧对象不能影响下一次录音或新处理器。对象只在内存中，音乐队列重启仍不自动发声。
+
+播放命令串行执行，但录音占用与控制版本在调用时同步更新；校验文件、请求焦点等异步步骤之后再次核对。`just_audio` 的自动激活与自动中断恢复已关闭，由音乐处理器统一监听 `audio_session` 的中断与耳机拔出事件；普通瞬时中断可在用户没有改动后恢复，永久失焦只允许新的手动播放重新申请焦点。录音获取先确认原生 pause 调用完成，再释放音乐焦点；若上次 pause 结果不确定，下次操作先 stop／释放旧播放器，不能把 Dart 侧的暂停标志当原生成功。暂停与焦点请求各设 5 秒超时并显式报告。录音器停止后恢复前重新配置 music 会话，系统拒绝则保持暂停并显示原因，不反复重试。
+
+Android 焦点放弃后，录音器自身的系统中断应由宿主监听并以 `resumeIfUnchanged: false` 结束本次协调；不能假设音乐焦点回调能覆盖录音器的全部中断。宿主负责录音插件的焦点策略与结束顺序。本包不新增录音 UI、录音原件存储或 Android 权限。
+
+本轮证据单独保存在 `output/development/music/ROUND-02-VALIDATION.md`，首轮 `VALIDATION.md`、日志与截图保留。新增测试运行真实 just_audio Dart 实现和受控 MethodChannel／焦点响应，不代表 Android 原生录音或小米 15 验收。
+
 ## Android 平台配置（工程线程负责）
 
 已核对本机依赖源码与官方 README：
@@ -79,11 +115,13 @@ MusicScreen(
 
 音乐使用系统文件选择器，只复制本人明确选择的文件，不做全盘扫描；本轮无需为了导入增加管理全部文件权限。通知采用插件默认图标，不需要自定义 drawable。`androidStopForegroundOnPause: true` 遵循插件默认行为；Android 12+ 背景恢复前台服务、HyperOS 电池策略需真机验证，尚未承诺后台恢复必定成功。不要为了掩盖系统限制悄悄申请忽略电池优化。媒体通知与 Android 通知策略由宿主在实际 target SDK 下核验。
 
-`audio_session` 配置为 music，由 `just_audio` 默认中断处理承担音频焦点与耳机拔出。录音模块未来接入时应统一协调音频会话，记录开始前的实际播放状态、暂停并在合适条件下恢复；本轮仅提供文字新建入口，不宣称录音协调已完成。iOS/macOS/Web 未配置或验收。
+`audio_session` 的音乐焦点与中断恢复现由处理器统一协调，录音接入顺序见上节。原有 Android service/activity 配置不变。iOS/macOS/Web 未配置或验收。
 
 ## 实际入口与数据
 
-- `lib/tianlai_music.dart`：仅导出 `initializeMusicPlayback`、`SongReference`、`MusicScreen`。
+- `lib/tianlai_music.dart`：导出 `initializeMusicPlayback`、`SongReference`、`MusicScreen`、`pauseMusicForRecording`、`MusicRecordingPause`。
+- `lib/src/recording_pause.dart`：公开录音暂停对象契约。
+- `lib/src/music_audio_focus.dart`：真实 `audio_session` 焦点适配与受控测试边界。
 - `lib/src/music_library.dart`：副本、SHA-256 身份、校验、原子索引与歌词落盘。
 - `lib/src/playback.dart`：真实 `just_audio`／`audio_service` 适配、系统媒体控制与探测解码器。
 - `lib/src/music_session.dart`：会话、批量导入结果、队列恢复与生命周期持久化。

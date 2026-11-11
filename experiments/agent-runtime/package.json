@@ -1,0 +1,20 @@
+{
+  "name": "tianlai-agent-runtime-experiment",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "prepare:upstream": "node scripts/prepare-upstream.mjs",
+    "verify:upstream": "node scripts/verify-upstream.mjs",
+    "test": "node scripts/run.mjs",
+    "acceptance": "node scripts/acceptance.mjs"
+  },
+  "dependencies": {
+    "croner": "10.0.1",
+    "yaml": "2.9.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "typescript": "5.8.3"
+  }
+}

@@ -37,14 +37,17 @@ Android 个人应用：音乐、独立日记、小桐相册、持续了解本人
 
 ## 当前工作区状态
 
-2026-11-11：[Android 工程](apps/tianlai/README.md)与[音乐包](packages/tianlai_music/README.md)已交付首轮技术版本；正式入口 APK 在隔离模拟器完成导入、播放、歌曲记录、补充与进程重启恢复，主控已核对源码与 APK 指纹。小米 15 和实际听音/锁屏后台尚未验证。Personal Agent 通用深研与 OpenMausBot 源码专项均已交接，后者进入隔离验证候选，尚未运行或采用。完整证据边界、下一轮分工与 Agent 接入见 [开发说明](docs/development.md)。
+2026-11-11：[Android 工程](apps/tianlai/README.md)与[音乐包](packages/tianlai_music/README.md)已交付首轮技术版本；正式入口 APK 在隔离模拟器完成导入、播放、歌曲记录、补充与进程重启恢复，主控已核对源码与 APK 指纹。第二轮音乐录音协调已交付 68 项受控测试，底座继续集成长录音、草稿恢复与新版 APK；小米 15 和实际听音/锁屏后台尚未验证。
+
+[OpenMausBot 隔离实验](experiments/agent-runtime/README.md)已运行固定上游核心：29 项描述性测试通过，其中 9 项复现了缺口，真实接入门槛仍未通过。下一步先补资料来源版本与撤回的全链路约束，再处理真实写入收据与统一任务恢复。实验不代表真实模型或手机 Agent 已可用。完整证据边界、下一轮分工与 Agent 接入见 [开发说明](docs/development.md)。
 
 ## 仓库内容与运行
 
 - Android 应用：`apps/tianlai/`；实际环境及构建命令见[工程说明](apps/tianlai/README.md)。
 - 音乐内部包：`packages/tianlai_music/`；接口及验证见[音乐包说明](packages/tianlai_music/README.md)。
+- Agent 隔离实验：`experiments/agent-runtime/`；固定来源、运行命令、首次失败与接入限制见[实验说明](experiments/agent-runtime/README.md)。
 - 产品与研究：`PRD.md`、`docs/`；交互原型和设计素材在 `designs/`。
-- 初版验证摘要、源码指纹与选定截图在 `output/development/`。完整运行日志、研究原始抓取、模拟器、APK 和构建缓存仅保留在开发电脑；研究文档中的对应本地取证链接不随仓库提供。
+- 验证摘要、源码指纹、结构化实验收据与选定截图在 `output/development/`。完整运行日志、实验 SQLite、上游源码缓存、研究原始抓取、模拟器、APK 和构建缓存仅保留在开发电脑；收据中的本机路径及研究取证链接不随仓库提供。Agent 实验可按固定来源与依赖重新生成本地证据。
 
 仓库不包含运行数据库、个人媒体原件、模型密钥或签名密钥。开发安装默认从空资料开始，按系统文件选择器导入。
 
