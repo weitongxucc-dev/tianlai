@@ -1,0 +1,18 @@
+{
+  "type": "design",
+  "designSystems": [],
+  "primaryDesignSystem": null,
+  "assets": {
+    "陪伴旧高保真": {
+      "versions": [
+        {
+          "path": "index.html",
+          "createdAt": "2026-11-11T08:05:04.604Z",
+          "status": "changes-requested"
+        }
+      ]
+    }
+  },
+  "createdAt": "2026-11-11T08:05:04.605Z",
+  "updatedAt": "2026-11-11T08:05:04.605Z"
+}

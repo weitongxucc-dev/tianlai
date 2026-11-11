@@ -1,0 +1,185 @@
+import 'dart:convert';
+
+class SongSnapshot {
+  const SongSnapshot({
+    required this.id,
+    required this.title,
+    required this.artist,
+  });
+
+  final String id;
+  final String title;
+  final String artist;
+
+  Map<String, Object?> toJson() => {'id': id, 'title': title, 'artist': artist};
+
+  factory SongSnapshot.fromJson(Map<String, dynamic> value) => SongSnapshot(
+    id: value['id'] as String,
+    title: value['title'] as String,
+    artist: value['artist'] as String,
+  );
+}
+
+class RecordEntry {
+  const RecordEntry({
+    required this.id,
+    required this.parentId,
+    required this.title,
+    required this.body,
+    required this.createdAt,
+    required this.occurredAt,
+    required this.updatedAt,
+    required this.revision,
+    required this.forXiaotong,
+    required this.allowAi,
+    required this.song,
+    this.additionCount = 0,
+  });
+
+  final String id;
+  final String? parentId;
+  final String title;
+  final String body;
+  final DateTime createdAt;
+  final DateTime occurredAt;
+  final DateTime updatedAt;
+  final int revision;
+  final bool forXiaotong;
+  final bool allowAi;
+  final SongSnapshot? song;
+  final int additionCount;
+
+  String get displayTitle => title.isNotEmpty ? title : body.split('\n').first;
+
+  factory RecordEntry.fromRow(Map<String, Object?> row) => RecordEntry(
+    id: row['id'] as String,
+    parentId: row['parent_id'] as String?,
+    title: row['title'] as String,
+    body: row['body'] as String,
+    createdAt: DateTime.fromMillisecondsSinceEpoch(row['created_at'] as int),
+    occurredAt: DateTime.fromMillisecondsSinceEpoch(row['occurred_at'] as int),
+    updatedAt: DateTime.fromMillisecondsSinceEpoch(row['updated_at'] as int),
+    revision: row['revision'] as int,
+    forXiaotong: row['for_xiaotong'] == 1,
+    allowAi: row['allow_ai'] == 1,
+    song: row['song_json'] == null
+        ? null
+        : SongSnapshot.fromJson(
+            jsonDecode(row['song_json'] as String) as Map<String, dynamic>,
+          ),
+    additionCount: row['addition_count'] as int? ?? 0,
+  );
+}
+
+class RecordRevision {
+  const RecordRevision({
+    required this.number,
+    required this.title,
+    required this.body,
+    required this.savedAt,
+  });
+
+  final int number;
+  final String title;
+  final String body;
+  final DateTime savedAt;
+
+  factory RecordRevision.fromRow(Map<String, Object?> row) => RecordRevision(
+    number: row['number'] as int,
+    title: row['title'] as String,
+    body: row['body'] as String,
+    savedAt: DateTime.fromMillisecondsSinceEpoch(row['saved_at'] as int),
+  );
+}
+
+enum DraftKind { create, append, edit }
+
+class RecordDraft {
+  const RecordDraft({
+    required this.id,
+    required this.scope,
+    required this.kind,
+    required this.entryId,
+    required this.targetId,
+    required this.baseRevision,
+    required this.occurredAt,
+    this.title = '',
+    this.body = '',
+    this.forXiaotong = true,
+    this.allowAi = true,
+    this.song,
+  });
+
+  final String id;
+  final String scope;
+  final DraftKind kind;
+  final String entryId;
+  final String? targetId;
+  final int? baseRevision;
+  final DateTime occurredAt;
+  final String title;
+  final String body;
+  final bool forXiaotong;
+  final bool allowAi;
+  final SongSnapshot? song;
+
+  RecordDraft withContent({
+    required String title,
+    required String body,
+    required bool forXiaotong,
+    required bool allowAi,
+    required DateTime occurredAt,
+  }) => RecordDraft(
+    id: id,
+    scope: scope,
+    kind: kind,
+    entryId: entryId,
+    targetId: targetId,
+    baseRevision: baseRevision,
+    title: title,
+    body: body,
+    forXiaotong: forXiaotong,
+    allowAi: allowAi,
+    occurredAt: occurredAt,
+    song: song,
+  );
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'scope': scope,
+    'kind': kind.name,
+    'entryId': entryId,
+    'targetId': targetId,
+    'baseRevision': baseRevision,
+    'title': title,
+    'body': body,
+    'forXiaotong': forXiaotong,
+    'allowAi': allowAi,
+    'occurredAt': occurredAt.millisecondsSinceEpoch,
+    'song': song?.toJson(),
+  };
+
+  factory RecordDraft.fromJson(Map<String, dynamic> value) => RecordDraft(
+    id: value['id'] as String,
+    scope: value['scope'] as String,
+    kind: DraftKind.values.byName(value['kind'] as String),
+    entryId: value['entryId'] as String,
+    targetId: value['targetId'] as String?,
+    baseRevision: value['baseRevision'] as int?,
+    title: value['title'] as String,
+    body: value['body'] as String,
+    forXiaotong: value['forXiaotong'] as bool,
+    allowAi: value['allowAi'] as bool,
+    occurredAt: DateTime.fromMillisecondsSinceEpoch(value['occurredAt'] as int),
+    song: value['song'] == null
+        ? null
+        : SongSnapshot.fromJson(value['song'] as Map<String, dynamic>),
+  );
+}
+
+class RecordConflict implements Exception {
+  const RecordConflict(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}

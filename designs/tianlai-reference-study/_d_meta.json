@@ -1,0 +1,18 @@
+{
+  "type": "design",
+  "designSystems": [],
+  "primaryDesignSystem": null,
+  "assets": {
+    "视觉参考研究": {
+      "versions": [
+        {
+          "path": "index.html",
+          "createdAt": "2026-11-11T08:05:04.552Z",
+          "status": "needs-review"
+        }
+      ]
+    }
+  },
+  "createdAt": "2026-11-11T08:05:04.558Z",
+  "updatedAt": "2026-11-11T08:06:36.193Z"
+}

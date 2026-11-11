@@ -1,0 +1,409 @@
+import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
+
+import '../ui/app_theme.dart';
+import 'record.dart';
+import 'record_editor.dart';
+import 'record_repository.dart';
+
+class RecordDetail extends StatefulWidget {
+  const RecordDetail({
+    super.key,
+    required this.repository,
+    required this.entryId,
+  });
+  final RecordRepository repository;
+  final String entryId;
+  @override
+  State<RecordDetail> createState() => _RecordDetailState();
+}
+
+class _RecordDetailState extends State<RecordDetail> {
+  late Future<(RecordEntry, List<RecordEntry>)> _content;
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+    widget.repository.addListener(_reload);
+  }
+
+  @override
+  void dispose() {
+    widget.repository.removeListener(_reload);
+    super.dispose();
+  }
+
+  void _reload() {
+    setState(() {
+      _content = _load();
+    });
+  }
+
+  Future<(RecordEntry, List<RecordEntry>)> _load() async => (
+    await widget.repository.get(widget.entryId),
+    await widget.repository.additions(widget.entryId),
+  );
+
+  Future<void> _history(RecordEntry entry) => Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (_) =>
+          RevisionHistory(repository: widget.repository, entry: entry),
+    ),
+  );
+
+  Widget _policies(RecordEntry entry, {RecordEntry? parent}) {
+    final future = entry.forXiaotong && (parent?.forXiaotong ?? true);
+    final ai = entry.allowAi && (parent?.allowAi ?? true);
+    return Wrap(
+      spacing: 12,
+      runSpacing: 6,
+      children: [
+        Text(
+          future ? '留给小桐 · 尚未开放' : '私密 · 仅自己',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        Text(
+          ai ? '允许 AI 参考 · 未启用模型' : '已排除 AI 参考',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('记录')),
+    body: FutureBuilder<(RecordEntry, List<RecordEntry>)>(
+      future: _content,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return LoadFailure(error: snapshot.error!, onRetry: _reload);
+        }
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final (entry, additions) = snapshot.data!;
+        return SafeArea(
+          child: Column(
+            children: [
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            dateLabel(entry.createdAt, time: true),
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: '编辑主记录',
+                          onPressed: () => openRecordEditor(
+                            context,
+                            widget.repository,
+                            entry: entry,
+                          ),
+                          icon: const Icon(Icons.edit_outlined, size: 20),
+                        ),
+                        IconButton(
+                          tooltip: '查看主记录修订',
+                          onPressed: () => _history(entry),
+                          icon: const Icon(Icons.history, size: 22),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    _policies(entry),
+                    const SizedBox(height: 20),
+                    if (entry.title.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 18),
+                        child: SelectableText(
+                          entry.title,
+                          style: Theme.of(context).textTheme.headlineSmall,
+                        ),
+                      ),
+                    SelectableText(
+                      entry.body,
+                      style: Theme.of(context).textTheme.bodyLarge,
+                    ),
+                    if (DateUtils.dateOnly(entry.occurredAt) !=
+                        DateUtils.dateOnly(entry.createdAt))
+                      Padding(
+                        padding: const EdgeInsets.only(top: 18),
+                        child: Text(
+                          '发生于 ${dateLabel(entry.occurredAt)} · 补记于 ${dateLabel(entry.createdAt)}',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                    if (entry.song case final song?)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 20),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.music_note_outlined,
+                              size: 18,
+                              color: blue,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                '${song.title} · ${song.artist}',
+                                style: const TextStyle(color: blue),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (entry.revision > 1)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 16),
+                        child: Text(
+                          '第 ${entry.revision} 版 · 修改于 ${dateLabel(entry.updatedAt, time: true)}',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                    const Divider(height: 48),
+                    Row(
+                      children: [
+                        Text(
+                          '继续记',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        const Spacer(),
+                        Text(
+                          '${additions.length}',
+                          style: const TextStyle(color: muted),
+                        ),
+                      ],
+                    ),
+                    if (additions.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 20),
+                        child: Text(
+                          '后来想到的，也可以留在这条下面。',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                    for (final addition in additions)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.circle_outlined,
+                                  size: 8,
+                                  color: blue,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    dateLabel(addition.createdAt, time: true),
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodySmall,
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: '编辑补充',
+                                  onPressed: () => openRecordEditor(
+                                    context,
+                                    widget.repository,
+                                    entry: addition,
+                                  ),
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 18,
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: '查看补充修订',
+                                  onPressed: () => _history(addition),
+                                  icon: const Icon(Icons.history, size: 20),
+                                ),
+                              ],
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.only(left: 20),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  SelectableText(
+                                    addition.body,
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodyLarge,
+                                  ),
+                                  const SizedBox(height: 10),
+                                  _policies(addition, parent: entry),
+                                ],
+                              ),
+                            ),
+                            const Divider(height: 32),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              Container(
+                decoration: const BoxDecoration(
+                  border: Border(top: BorderSide(color: line)),
+                ),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: TextButton.icon(
+                    key: const Key('append-record'),
+                    onPressed: () => openRecordEditor(
+                      context,
+                      widget.repository,
+                      parent: entry,
+                    ),
+                    icon: const Icon(Icons.add),
+                    label: const Text('继续补充…'),
+                    style: TextButton.styleFrom(
+                      alignment: Alignment.centerLeft,
+                      minimumSize: const Size(48, 52),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
+}
+
+class RevisionHistory extends StatefulWidget {
+  const RevisionHistory({
+    super.key,
+    required this.repository,
+    required this.entry,
+  });
+  final RecordRepository repository;
+  final RecordEntry entry;
+  @override
+  State<RevisionHistory> createState() => _RevisionHistoryState();
+}
+
+class _RevisionHistoryState extends State<RevisionHistory> {
+  late Future<List<RecordRevision>> _history;
+  bool _saving = false;
+  @override
+  void initState() {
+    super.initState();
+    _history = widget.repository.history(widget.entry.id);
+  }
+
+  Future<void> _restore(RecordRevision revision) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('恢复第 ${revision.number} 版正文？'),
+        content: const Text('将保存为新的修订，之后的版本仍保留。私密、AI 选择和歌曲关联保持当前设置。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('恢复为新修订'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _saving = true);
+    try {
+      final current = widget.entry;
+      await widget.repository.save(
+        RecordDraft(
+          id: const Uuid().v4(),
+          scope: 'restore:${current.id}',
+          kind: DraftKind.edit,
+          entryId: current.id,
+          targetId: current.id,
+          baseRevision: current.revision,
+          occurredAt: current.occurredAt,
+          title: revision.title,
+          body: revision.body,
+          forXiaotong: current.forXiaotong,
+          allowAi: current.allowAi,
+          song: current.song,
+        ),
+      );
+      if (mounted) Navigator.pop(context);
+    } catch (error) {
+      if (mounted) showFailure(context, error);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('修订记录')),
+    body: FutureBuilder<List<RecordRevision>>(
+      future: _history,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return LoadFailure(
+            error: snapshot.error!,
+            onRetry: () => setState(() {
+              _history = widget.repository.history(widget.entry.id);
+            }),
+          );
+        }
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        return ListView(
+          padding: const EdgeInsets.all(24),
+          children: [
+            const Text(
+              '原始记录一直保留。恢复旧版，会生成新的修订。',
+              style: TextStyle(color: muted),
+            ),
+            const SizedBox(height: 16),
+            for (final revision in snapshot.data!)
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: Text(
+                  '第 ${revision.number} 版${revision.number == widget.entry.revision ? ' · 当前' : ''}',
+                ),
+                subtitle: Text(dateLabel(revision.savedAt, time: true)),
+                children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: SelectableText(
+                      '${revision.title.isEmpty ? '' : '${revision.title}\n\n'}${revision.body}',
+                      style: Theme.of(context).textTheme.bodyLarge,
+                    ),
+                  ),
+                  if (revision.number != widget.entry.revision)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton(
+                        onPressed: _saving ? null : () => _restore(revision),
+                        child: const Text('恢复此版正文'),
+                      ),
+                    ),
+                  const SizedBox(height: 16),
+                ],
+              ),
+          ],
+        );
+      },
+    ),
+  );
+}

@@ -1,0 +1,278 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:path/path.dart' as paths;
+
+import 'music_library.dart';
+import 'playback.dart';
+import 'song.dart';
+
+MusicSession? _session;
+Future<MusicSession>? _opening;
+
+Future<MusicSession> openMusicSession(Directory storageDirectory) {
+  final existing = _session;
+  if (existing != null &&
+      paths.normalize(existing.library.directory.parent.path) !=
+          paths.normalize(storageDirectory.path)) {
+    throw StateError(
+      'Music playback already belongs to another storage directory',
+    );
+  }
+  return _opening ??= () async {
+    final session = MusicSession(MusicLibrary(storageDirectory), musicPlayback);
+    _session = session;
+    try {
+      await session.open();
+      return session;
+    } catch (_) {
+      _session = null;
+      _opening = null;
+      session.dispose();
+      rethrow;
+    }
+  }();
+}
+
+class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
+  MusicSession(this.library, this.playback, {AudioProbe? probe})
+    : probe = probe ?? probeAudio;
+
+  final MusicLibrary library;
+  final PlaybackPort playback;
+  final AudioProbe probe;
+  List<String> _queue = [];
+  Timer? _checkpoint;
+  Timer? _saveSoon;
+  bool ready = false;
+  bool busy = false;
+  bool importing = false;
+  String? message;
+  String? failure;
+  String? _lastSaved;
+  int _previousIndex = -1;
+  bool _previousPlaying = false;
+  bool _previousRepeat = false;
+  bool _disposed = false;
+  bool _playbackDirty = false;
+
+  List<LocalSong> get songs => library.snapshot.songs;
+  List<LocalSong> get queueSongs => _queue
+      .map((id) => songs.firstWhere((song) => song.reference.id == id))
+      .toList();
+  LocalSong? get current =>
+      playback.index >= 0 && playback.index < _queue.length
+      ? songs.firstWhere((song) => song.reference.id == _queue[playback.index])
+      : null;
+
+  Future<void> open() async {
+    await library.open();
+    final saved = library.snapshot;
+    _queue = saved.queue.toList();
+    await playback.load(
+      queueSongs
+          .map((song) => PlaybackTrack(song, library.fileFor(song)))
+          .toList(),
+      saved.currentIndex,
+      saved.position,
+      saved.repeat,
+      library.verify,
+    );
+    ready = true;
+    _previousIndex = playback.index;
+    _previousPlaying = playback.playing;
+    _previousRepeat = playback.repeat;
+    playback.changes.addListener(_changed);
+    WidgetsBinding.instance.addObserver(this);
+    _checkpoint = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!busy) unawaited(checkpoint());
+    });
+    notifyListeners();
+  }
+
+  void _changed() {
+    if (_disposed) return;
+    if (playback.index != _previousIndex ||
+        playback.playing != _previousPlaying ||
+        playback.repeat != _previousRepeat) {
+      _previousIndex = playback.index;
+      _previousPlaying = playback.playing;
+      _previousRepeat = playback.repeat;
+      _saveSoon?.cancel();
+      _saveSoon = Timer(const Duration(milliseconds: 250), () {
+        if (!busy) unawaited(checkpoint());
+      });
+    }
+    notifyListeners();
+  }
+
+  Future<void> checkpoint() async {
+    if (!ready || _disposed || importing || _playbackDirty) return;
+    final queue = _queue.toList();
+    final index = playback.index;
+    final position = playback.position;
+    final repeat = playback.repeat;
+    final key = '${queue.join(',')}|$index|${position.inMilliseconds}|$repeat';
+    if (key == _lastSaved) return;
+    try {
+      await library.saveTransport(
+        queue: queue,
+        currentIndex: index,
+        position: position,
+        repeat: repeat,
+      );
+      _lastSaved = key;
+    } on FileSystemException catch (error) {
+      failure = '播放进度未保存：${error.message}';
+      if (!_disposed) notifyListeners();
+    } on MusicFailure catch (error) {
+      failure = error.message;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<void> run(
+    Future<void> Function() action, {
+    bool importOperation = false,
+  }) async {
+    if (busy || (importOperation && importing)) return;
+    if (importOperation) {
+      importing = true;
+    } else {
+      busy = true;
+    }
+    failure = null;
+    message = null;
+    notifyListeners();
+    try {
+      await action();
+    } on MusicFailure catch (error) {
+      failure = error.message;
+    } on FileSystemException catch (error) {
+      failure = '无法访问文件，请重新选择或检查存储空间：${error.message}';
+    } on PlatformException catch (error) {
+      failure = '音频服务不可用：${error.message ?? error.code}';
+    } finally {
+      if (importOperation) {
+        importing = false;
+        await checkpoint();
+      } else {
+        busy = false;
+      }
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<void> importFiles(List<File> files) => run(() async {
+    var added = 0;
+    var duplicate = 0;
+    var repaired = 0;
+    final failures = <String>[];
+    for (var index = 0; index < files.length; index++) {
+      message = '正在校验并导入 ${index + 1}/${files.length}';
+      notifyListeners();
+      try {
+        final result = await library.importFile(files[index], probe: probe);
+        switch (result.disposition) {
+          case ImportDisposition.added:
+            added++;
+            _queue = library.snapshot.queue.toList();
+            if (!_playbackDirty) {
+              await playback.append([
+                PlaybackTrack(result.song, library.fileFor(result.song)),
+              ]);
+            }
+          case ImportDisposition.duplicate:
+            duplicate++;
+          case ImportDisposition.repaired:
+            repaired++;
+        }
+      } on MusicFailure catch (error) {
+        failures.add('${paths.basename(files[index].path)}：${error.message}');
+      } on FileSystemException catch (error) {
+        failures.add('${paths.basename(files[index].path)}：${error.message}');
+      } on PlatformException catch (error) {
+        _playbackDirty = true;
+        failures.add(
+          '${paths.basename(files[index].path)} 已保存在本机，播放队列更新失败：${error.message ?? error.code}；点击歌曲可重新加载',
+        );
+      }
+    }
+    message = '已保存在本机 $added 首 · 重复 $duplicate 首 · 修复 $repaired 首';
+    if (failures.isNotEmpty) failure = failures.join('\n');
+  }, importOperation: true);
+
+  Future<void> select(int index, {bool play = false}) => run(() async {
+    if (index < 0 || index >= _queue.length) return;
+    if (_playbackDirty) {
+      final targetQueue = _queue.toList();
+      await playback.load(
+        queueSongs
+            .map((song) => PlaybackTrack(song, library.fileFor(song)))
+            .toList(),
+        index,
+        Duration.zero,
+        library.snapshot.repeat,
+        library.verify,
+      );
+      _playbackDirty = targetQueue.join(',') != _queue.join(',');
+    } else {
+      await playback.select(index);
+    }
+    if (play && playback.error == null) await playback.play();
+    await checkpoint();
+  });
+
+  Future<void> seek(Duration position) => run(() async {
+    await playback.seek(position);
+    await checkpoint();
+  });
+
+  Future<void> toggle() => run(() async {
+    if (playback.playing) {
+      await playback.pause();
+    } else {
+      await playback.play();
+    }
+    await checkpoint();
+  });
+
+  Future<void> setRepeat() => run(() async {
+    await playback.setRepeat(!playback.repeat);
+    await checkpoint();
+  });
+
+  Future<void> addLyrics(String songId, File file) => run(() async {
+    await library.importLyrics(songId, file);
+    message = '歌词已保存在本机';
+  });
+
+  void inform(String text) {
+    message = text;
+    failure = null;
+    notifyListeners();
+  }
+
+  void reportFailure(String text, {bool preserveMessage = false}) {
+    failure = preserveMessage && failure != null ? '$failure\n$text' : text;
+    if (!preserveMessage) message = null;
+    notifyListeners();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) unawaited(checkpoint());
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _checkpoint?.cancel();
+    _saveSoon?.cancel();
+    playback.changes.removeListener(_changed);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+}

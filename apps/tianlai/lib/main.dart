@@ -1,0 +1,222 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:path/path.dart' as path;
+import 'package:path_provider/path_provider.dart';
+import 'package:tianlai_music/tianlai_music.dart';
+
+import 'records/record.dart';
+import 'records/record_detail.dart';
+import 'records/record_editor.dart';
+import 'records/record_repository.dart';
+import 'records/records_screen.dart';
+import 'ui/app_theme.dart';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const TianlaiBootstrap());
+}
+
+class TianlaiBootstrap extends StatefulWidget {
+  const TianlaiBootstrap({super.key});
+  @override
+  State<TianlaiBootstrap> createState() => _TianlaiBootstrapState();
+}
+
+class _TianlaiBootstrapState extends State<TianlaiBootstrap> {
+  late Future<(RecordRepository, Directory)> _startup;
+  @override
+  void initState() {
+    super.initState();
+    _startup = _open();
+  }
+
+  Future<(RecordRepository, Directory)> _open() async {
+    final directory = await getApplicationSupportDirectory();
+    final repository = await RecordRepository.open(
+      path.join(directory.path, 'records.sqlite'),
+    );
+    return (repository, directory);
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: '天籁之声',
+    debugShowCheckedModeBanner: false,
+    theme: buildTheme(),
+    locale: const Locale('zh', 'CN'),
+    supportedLocales: const [Locale('zh', 'CN')],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    home: FutureBuilder<(RecordRepository, Directory)>(
+      future: _startup,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Scaffold(
+            appBar: AppBar(title: const Text('天籁之声')),
+            body: LoadFailure(
+              error: snapshot.error!,
+              onRetry: () => setState(() {
+                _startup = _open();
+              }),
+            ),
+          );
+        }
+        if (!snapshot.hasData) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        final (repository, directory) = snapshot.data!;
+        return TianlaiHome(repository: repository, storageDirectory: directory);
+      },
+    ),
+  );
+}
+
+class TianlaiHome extends StatefulWidget {
+  const TianlaiHome({
+    super.key,
+    required this.repository,
+    required this.storageDirectory,
+  });
+  final RecordRepository repository;
+  final Directory storageDirectory;
+  @override
+  State<TianlaiHome> createState() => _TianlaiHomeState();
+}
+
+class _TianlaiHomeState extends State<TianlaiHome> {
+  int _selected = 0;
+  late Future<void> _musicStartup;
+
+  @override
+  void initState() {
+    super.initState();
+    _musicStartup = initializeMusicPlayback();
+  }
+
+  SongSnapshot _snapshot(SongReference song) =>
+      SongSnapshot(id: song.id, title: song.title, artist: song.artist);
+
+  Future<void> _fromSong(SongReference song) async {
+    final captured = _snapshot(song);
+    final result = await openRecordEditor(
+      context,
+      widget.repository,
+      song: captured,
+    );
+    if (result != null && mounted) {
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) =>
+              RecordDetail(repository: widget.repository, entryId: result.id),
+        ),
+      );
+    }
+  }
+
+  void _showAll() => Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (_) => RecordsScreen(repository: widget.repository),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final pages = [
+      FutureBuilder<void>(
+        future: _musicStartup,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return Scaffold(
+              appBar: AppBar(title: const Text('音乐')),
+              body: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('音乐暂时无法启动，请重新打开应用后重试。记录仍可使用。'),
+                      const SizedBox(height: 16),
+                      FilledButton(
+                        onPressed: () => setState(() => _selected = 1),
+                        child: const Text('打开记录'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          return MusicScreen(
+            storageDirectory: widget.storageDirectory,
+            onCreateRecord: _fromSong,
+            recordsBuilder: (context, song) => Theme(
+              data: buildTheme(),
+              child: RecordsScreen(
+                repository: widget.repository,
+                song: _snapshot(song),
+                onShowAll: _showAll,
+              ),
+            ),
+          );
+        },
+      ),
+      RecordsScreen(repository: widget.repository),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final body = IndexedStack(index: _selected, children: pages);
+        if (constraints.maxWidth >= 700) {
+          return Scaffold(
+            body: Row(
+              children: [
+                NavigationRail(
+                  selectedIndex: _selected,
+                  onDestinationSelected: (value) =>
+                      setState(() => _selected = value),
+                  labelType: NavigationRailLabelType.all,
+                  destinations: const [
+                    NavigationRailDestination(
+                      icon: Icon(Icons.music_note_outlined),
+                      label: Text('音乐'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.notes_outlined),
+                      label: Text('记录'),
+                    ),
+                  ],
+                ),
+                const VerticalDivider(width: 1),
+                Expanded(child: body),
+              ],
+            ),
+          );
+        }
+        return Scaffold(
+          body: body,
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: _selected,
+            onDestinationSelected: (value) => setState(() => _selected = value),
+            destinations: const [
+              NavigationDestination(
+                icon: Icon(Icons.music_note_outlined),
+                selectedIcon: Icon(Icons.music_note),
+                label: '音乐',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.notes_outlined),
+                selectedIcon: Icon(Icons.notes),
+                label: '记录',
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}

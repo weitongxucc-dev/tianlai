@@ -1,0 +1,46 @@
+# Local credentials and signing material
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+key.properties
+local.properties
+
+# Reproducible output and local tooling
+.DS_Store
+.dart_tool/
+.flutter-plugins-dependencies
+.gradle/
+build/
+node_modules/
+.playwright-cli/
+output/*
+# Keep compact, reviewed acceptance evidence; binaries, raw logs and research
+# captures remain local.
+!output/development/
+output/development/*
+!output/development/foundation/
+output/development/foundation/*
+!output/development/foundation/verification.md
+!output/development/foundation/candidate-manifest.json
+!output/development/foundation/screens/
+output/development/foundation/screens/*
+!output/development/foundation/screens/android-record-detail.png
+!output/development/foundation/screens/final-music.png
+!output/development/foundation/screens/final-song-records.png
+!output/development/music/
+output/development/music/*
+!output/development/music/VALIDATION.md
+!output/development/music/source-sha256.txt
+!output/development/music/*-widget.png
+.tools/
+coverage/
+__pycache__/
+*.pyc
+*.apk
+*.aab
+
+# Local runtime / user data; never store personal originals in source control
+.local-data/
+*.log

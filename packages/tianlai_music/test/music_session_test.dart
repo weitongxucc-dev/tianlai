@@ -1,0 +1,126 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tianlai_music/src/music_library.dart';
+import 'package:tianlai_music/src/music_session.dart';
+
+import 'support/fake_playback.dart';
+import 'support/synthetic_audio.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory root;
+  late FakePlayback playback;
+  late MusicSession session;
+  late AudioProbe probe;
+  setUp(() async {
+    root = await Directory.systemTemp.createTemp('tianlai_session_test_');
+    playback = FakePlayback();
+    probe = (_) async => const Duration(seconds: 2);
+    session = MusicSession(
+      MusicLibrary(Directory('${root.path}/persistent')),
+      playback,
+      probe: (file) => probe(file),
+    );
+    await session.open();
+  });
+  tearDown(() async {
+    session.dispose();
+    playback.dispose();
+    await root.delete(recursive: true);
+  });
+
+  test(
+    'restart restores selected queue and seek position but stays silent',
+    () async {
+      await session.importFiles([
+        await writeSyntheticWave(root, '合成一'),
+        await writeSyntheticWave(root, '合成二', frequency: 660),
+      ]);
+      await session.select(1, play: true);
+      await session.seek(const Duration(milliseconds: 1500));
+      await session.setRepeat();
+      expect(playback.playing, isTrue);
+      final nextPlayback = FakePlayback();
+      final restarted = MusicSession(
+        MusicLibrary(Directory('${root.path}/persistent')),
+        nextPlayback,
+      );
+      await restarted.open();
+      expect(nextPlayback.playing, isFalse);
+      expect(nextPlayback.index, 1);
+      expect(nextPlayback.position.inMilliseconds, 1500);
+      expect(nextPlayback.repeat, isTrue);
+      expect(restarted.current!.reference.id, session.current!.reference.id);
+      restarted.dispose();
+      nextPlayback.dispose();
+    },
+  );
+
+  test(
+    'batch import reports individual rejection without stopping current playback',
+    () async {
+      final first = await writeSyntheticWave(root, '原有合成音');
+      await session.importFiles([first]);
+      await session.toggle();
+      await session.seek(const Duration(seconds: 1));
+      final missing = File('${root.path}/不存在.wav');
+      await session.importFiles([
+        missing,
+        first,
+        await writeSyntheticWave(root, '新合成音', frequency: 880),
+      ]);
+      expect(playback.playing, isTrue);
+      expect(playback.position, const Duration(seconds: 1));
+      expect(session.current!.reference.title, '原有合成音');
+      expect(session.message, contains('1 首 · 重复 1 首'));
+      expect(session.failure, contains('不存在.wav'));
+      expect(session.songs.length, 2);
+    },
+  );
+
+  test('pause stays usable while another import is decoding', () async {
+    await session.importFiles([await writeSyntheticWave(root, '正在播放')]);
+    await session.toggle();
+    final gate = Completer<Duration>();
+    probe = (_) => gate.future;
+    final pending = session.importFiles([
+      await writeSyntheticWave(root, '另一次导入', frequency: 880),
+    ]);
+    while (!session.importing) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    await session.toggle();
+    expect(playback.playing, isFalse);
+    gate.complete(const Duration(seconds: 2));
+    await pending;
+  });
+
+  test(
+    'native append failure preserves saved songs and explicit selection reloads queue',
+    () async {
+      playback.rejectAppend = true;
+      await session.importFiles([
+        await writeSyntheticWave(root, '已保存待加载'),
+        await writeSyntheticWave(root, '第二首待加载', frequency: 880),
+      ]);
+      expect(session.songs.length, 2);
+      expect(session.failure, contains('已保存在本机'));
+      expect(session.library.snapshot.queue.length, 2);
+      await session.select(0, play: true);
+      expect(playback.tracks.length, 2);
+      expect(playback.playing, isTrue);
+      expect(session.current!.reference.title, '已保存待加载');
+    },
+  );
+
+  test('missing managed file is surfaced and never reports playing', () async {
+    await session.importFiles([await writeSyntheticWave(root, '随后缺失')]);
+    await session.library.fileFor(session.current!).delete();
+    await session.toggle();
+    expect(playback.playing, isFalse);
+    expect(playback.error, contains('缺失'));
+    expect(session.songs.length, 1);
+  });
+}

@@ -1,0 +1,51 @@
+# 天籁之声
+
+听见心里熟悉的声音，也把自己的生活与声音留下来。
+
+Android 个人应用：音乐、独立日记、小桐相册、持续了解本人的个人 Agent，以及熟悉声音的陪伴。
+
+代码仓库：[weitongxucc-dev/tianlai](https://github.com/weitongxucc-dev/tianlai)（私有）。
+
+## 从哪里开始
+
+1. **[PRD.md](PRD.md)**：完整产品需求、设计默认、关键待定、交付建议与验收场景。当前唯一产品需求依据。
+2. [PRODUCT.md](PRODUCT.md)：简短定位与文档入口。
+3. [AGENTS.md](AGENTS.md)：长期适用的开发工作规则。
+
+## 当前交互设计
+
+[四模块完整交互原型](designs/tianlai-v2/FLOW.md)：沿用已认可的[第二版视觉方向](designs/tianlai-v2/README.md)。音乐、记录、小桐相册基本认可；[AI／陪伴新版](designs/tianlai-v2/AGENT.md)已补齐持续对话、任务与成果、记忆纠正和语音交互演示，待用户评审。原18屏与 OpenPencil 文件中的旧 AI 页面仅作历史对照，当前以新版可交互入口为准。
+
+[页面结构与关键交互流程](docs/design/interaction-flows.md)：四个模块的页面目录、六条关键路径、新建／追加／对话的保存目标，以及返回和中断规则。当前为流程评审稿。
+
+[OpenPencil 低保真原型](designs/tianlai-wireframes/README.md)：16 屏可编辑布局，包含三个页面的导出图片；用于评审入口与核心操作，陪伴模块已另行制作下方的高保真交互稿。
+
+[陪伴模块旧高保真与交互演示](designs/tianlai-companion/README.md)：用户已要求重新设计，不能作为视觉定稿或开发依据；保留用于交互试验与问题对照。
+
+[视觉参考图板与改稿建议](designs/tianlai-reference-study/index.html)：直接对照 Mobbin 可见截图、网易云音乐、Today 与 Mento 官方素材，包含来源、吸收点及取舍。研究建议不等于已确认设计。
+
+## 参考资料
+
+以下文件只维护证据，不定义另一套产品需求：
+
+- [产品参考与技术证据](docs/research/reference-and-technical-evidence.md)
+- [视觉参考研究与证据边界](docs/research/visual-reference-study.md)
+- [开源复用候选与组合建议](docs/research/open-source-reuse.md)
+- [Today 与个人 Agent 参考](docs/research/today-personal-agent.md)
+- [Personal Agent 深度研究与取证](docs/research/personal-agent-deep-research.md)：公开 UI、长期记忆、持续任务、权限、开源候选与成本假设；未完成真实模型或小米 15 验收。
+- [音乐获取核验记录](docs/music-acquisition.md)
+
+## 当前工作区状态
+
+2026-11-11：[Android 工程](apps/tianlai/README.md)与[音乐包](packages/tianlai_music/README.md)已交付首轮技术版本；正式入口 APK 在隔离模拟器完成导入、播放、歌曲记录、补充与进程重启恢复，主控已核对源码与 APK 指纹。小米 15 和实际听音/锁屏后台尚未验证。Personal Agent 通用深研已交接，OpenMausBot 专项源码研究继续。完整证据边界、下一轮分工与 Agent 接入见 [开发说明](docs/development.md)。
+
+## 仓库内容与运行
+
+- Android 应用：`apps/tianlai/`；实际环境及构建命令见[工程说明](apps/tianlai/README.md)。
+- 音乐内部包：`packages/tianlai_music/`；接口及验证见[音乐包说明](packages/tianlai_music/README.md)。
+- 产品与研究：`PRD.md`、`docs/`；交互原型和设计素材在 `designs/`。
+- 初版验证摘要、源码指纹与选定截图在 `output/development/`。完整运行日志、研究原始抓取、模拟器、APK 和构建缓存仅保留在开发电脑；研究文档中的对应本地取证链接不随仓库提供。
+
+仓库不包含运行数据库、个人媒体原件、模型密钥或签名密钥。开发安装默认从空资料开始，按系统文件选择器导入。
+
+原有小桐信箱仓库是候选复用与数据迁移对象，本轮没有修改它。工作区目录保留原路径，产品正式名称统一为“天籁之声”。

@@ -1,0 +1,257 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:sqflite/sqflite.dart';
+
+import 'record.dart';
+
+class RecordRepository extends ChangeNotifier {
+  RecordRepository._(this._database);
+
+  final Database _database;
+
+  static Future<RecordRepository> open(
+    String path, {
+    DatabaseFactory? factory,
+  }) async {
+    final database = await (factory ?? databaseFactory).openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: 1,
+        onConfigure: (database) async {
+          await database.execute('PRAGMA foreign_keys = ON');
+          await database.execute('PRAGMA synchronous = FULL');
+        },
+        onCreate: (database, version) async {
+          await database.execute('''CREATE TABLE entries (
+            id TEXT PRIMARY KEY, parent_id TEXT REFERENCES entries(id),
+            created_at INTEGER NOT NULL, occurred_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL, revision INTEGER NOT NULL,
+            title TEXT NOT NULL, body TEXT NOT NULL,
+            for_xiaotong INTEGER NOT NULL CHECK(for_xiaotong IN (0, 1)),
+            allow_ai INTEGER NOT NULL CHECK(allow_ai IN (0, 1)),
+            song_id TEXT, song_json TEXT
+          )''');
+          await database.execute(
+            'CREATE INDEX entries_parent ON entries(parent_id, created_at)',
+          );
+          await database.execute(
+            'CREATE INDEX entries_song ON entries(song_id)',
+          );
+          await database.execute('''CREATE TABLE revisions (
+            entry_id TEXT NOT NULL REFERENCES entries(id), number INTEGER NOT NULL,
+            title TEXT NOT NULL, body TEXT NOT NULL, saved_at INTEGER NOT NULL,
+            for_xiaotong INTEGER NOT NULL, allow_ai INTEGER NOT NULL,
+            occurred_at INTEGER NOT NULL, PRIMARY KEY(entry_id, number)
+          )''');
+          await database.execute('''CREATE TABLE operations (
+            id TEXT PRIMARY KEY, payload TEXT NOT NULL,
+            entry_id TEXT NOT NULL REFERENCES entries(id), revision INTEGER NOT NULL
+          )''');
+          await database.execute('''CREATE TABLE drafts (
+            id TEXT PRIMARY KEY, scope TEXT UNIQUE NOT NULL, payload TEXT NOT NULL
+          )''');
+        },
+      ),
+    );
+    return RecordRepository._(database);
+  }
+
+  Future<List<RecordEntry>> list({String? songId, String search = ''}) async {
+    final conditions = <String>['entry.parent_id IS NULL'];
+    final arguments = <Object?>[];
+    if (songId != null) {
+      conditions.add('entry.song_id = ?');
+      arguments.add(songId);
+    }
+    if (search.trim().isNotEmpty) {
+      conditions.add(
+        '''(instr(lower(entry.title || char(10) || entry.body), lower(?)) > 0
+        OR EXISTS(SELECT 1 FROM entries child WHERE child.parent_id = entry.id
+          AND instr(lower(child.title || char(10) || child.body), lower(?)) > 0))''',
+      );
+      arguments.addAll([search.trim(), search.trim()]);
+    }
+    final rows = await _database.rawQuery('''SELECT entry.*,
+      (SELECT count(*) FROM entries child WHERE child.parent_id = entry.id) AS addition_count
+      FROM entries entry WHERE ${conditions.join(' AND ')}
+      ORDER BY entry.created_at DESC, entry.id''', arguments);
+    return rows.map(RecordEntry.fromRow).toList();
+  }
+
+  Future<RecordEntry> get(String id) async => _get(_database, id);
+
+  Future<RecordEntry> _get(DatabaseExecutor database, String id) async {
+    final rows = await database.query(
+      'entries',
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    if (rows.isEmpty) throw const RecordConflict('这条记录不存在，请返回列表重新打开。');
+    return RecordEntry.fromRow(rows.single);
+  }
+
+  Future<List<RecordEntry>> additions(String parentId) async {
+    final rows = await _database.query(
+      'entries',
+      where: 'parent_id = ?',
+      whereArgs: [parentId],
+      orderBy: 'created_at, id',
+    );
+    return rows.map(RecordEntry.fromRow).toList();
+  }
+
+  Future<List<RecordRevision>> history(String entryId) async {
+    final rows = await _database.query(
+      'revisions',
+      where: 'entry_id = ?',
+      whereArgs: [entryId],
+      orderBy: 'number DESC',
+    );
+    return rows.map(RecordRevision.fromRow).toList();
+  }
+
+  Future<RecordDraft?> readDraft(String scope) async {
+    final rows = await _database.query(
+      'drafts',
+      where: 'scope = ?',
+      whereArgs: [scope],
+    );
+    return rows.isEmpty
+        ? null
+        : RecordDraft.fromJson(
+            jsonDecode(rows.single['payload'] as String)
+                as Map<String, dynamic>,
+          );
+  }
+
+  Future<List<RecordDraft>> listDrafts() async {
+    final rows = await _database.query('drafts', orderBy: 'rowid DESC');
+    return rows
+        .map(
+          (row) => RecordDraft.fromJson(
+            jsonDecode(row['payload'] as String) as Map<String, dynamic>,
+          ),
+        )
+        .toList();
+  }
+
+  Future<void> saveDraft(RecordDraft draft) async {
+    await _database.transaction((transaction) async {
+      final existing = await transaction.query(
+        'drafts',
+        where: 'scope = ?',
+        whereArgs: [draft.scope],
+      );
+      if (existing.isNotEmpty && existing.single['id'] != draft.id) {
+        throw const RecordConflict('另一份草稿已保存，当前内容仍在编辑页，请先保留。');
+      }
+      await transaction.insert('drafts', {
+        'id': draft.id,
+        'scope': draft.scope,
+        'payload': jsonEncode(draft.toJson()),
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    });
+  }
+
+  Future<void> discardDraft(String id) async {
+    await _database.delete('drafts', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<RecordEntry> save(RecordDraft draft) async {
+    if (draft.body.trim().isEmpty) throw const RecordConflict('先写下一点内容，再保存。');
+    final payload = jsonEncode(draft.toJson());
+    final result = await _database.transaction((transaction) async {
+      final receipts = await transaction.query(
+        'operations',
+        where: 'id = ?',
+        whereArgs: [draft.id],
+      );
+      if (receipts.isNotEmpty) {
+        if (receipts.single['payload'] != payload) {
+          throw const RecordConflict('这次操作已经保存，但重试内容发生变化。请重新打开记录后编辑。');
+        }
+        return _get(transaction, receipts.single['entry_id'] as String);
+      }
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final nextRevision = draft.kind == DraftKind.edit
+          ? draft.baseRevision! + 1
+          : 1;
+      final values = <String, Object?>{
+        'title': draft.title.trim(),
+        'body': draft.body,
+        'occurred_at': draft.occurredAt.millisecondsSinceEpoch,
+        'updated_at': now,
+        'revision': nextRevision,
+        'for_xiaotong': draft.forXiaotong ? 1 : 0,
+        'allow_ai': draft.allowAi ? 1 : 0,
+      };
+      if (draft.kind == DraftKind.edit) {
+        final affected = await transaction.update(
+          'entries',
+          values,
+          where: 'id = ? AND revision = ?',
+          whereArgs: [draft.entryId, draft.baseRevision],
+        );
+        if (affected != 1) {
+          throw const RecordConflict('记录已有新的修订。你的草稿已保留，请返回详情核对后再编辑。');
+        }
+      } else {
+        if (draft.kind == DraftKind.append) {
+          final parent = await _get(transaction, draft.targetId!);
+          if (parent.parentId != null) {
+            throw const RecordConflict('补充必须保存在主卡片下。');
+          }
+        }
+        await transaction.insert('entries', {
+          ...values,
+          'id': draft.entryId,
+          'parent_id': draft.kind == DraftKind.append ? draft.targetId : null,
+          'created_at': now,
+          'song_id': draft.song?.id,
+          'song_json': draft.song == null
+              ? null
+              : jsonEncode(draft.song!.toJson()),
+        });
+      }
+      await transaction.insert('revisions', {
+        'entry_id': draft.entryId,
+        'number': nextRevision,
+        'title': values['title'],
+        'body': values['body'],
+        'saved_at': now,
+        'for_xiaotong': values['for_xiaotong'],
+        'allow_ai': values['allow_ai'],
+        'occurred_at': values['occurred_at'],
+      });
+      await transaction.insert('operations', {
+        'id': draft.id,
+        'payload': payload,
+        'entry_id': draft.entryId,
+        'revision': nextRevision,
+      });
+      await transaction.delete(
+        'drafts',
+        where: 'id = ?',
+        whereArgs: [draft.id],
+      );
+      return _get(transaction, draft.entryId);
+    });
+    notifyListeners();
+    return result;
+  }
+
+  Future<bool> effectiveFutureVisibility(String entryId) async {
+    final entry = await get(entryId);
+    if (!entry.forXiaotong) return false;
+    return entry.parentId == null || (await get(entry.parentId!)).forXiaotong;
+  }
+
+  Future<bool> effectiveAiPermission(String entryId) async {
+    final entry = await get(entryId);
+    if (!entry.allowAi) return false;
+    return entry.parentId == null || (await get(entry.parentId!)).allowAi;
+  }
+
+  Future<void> close() => _database.close();
+}

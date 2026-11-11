@@ -1,0 +1,359 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tianlai_music/src/music_library.dart';
+import 'package:tianlai_music/src/music_screen.dart';
+import 'package:tianlai_music/src/music_session.dart';
+import 'package:tianlai_music/src/player_screen.dart';
+import 'package:tianlai_music/tianlai_music.dart';
+
+import 'support/fake_playback.dart';
+import 'support/synthetic_audio.dart';
+
+void main() {
+  late Directory root;
+  late FakePlayback playback;
+  late MusicSession session;
+  final captured = <SongReference>[];
+  late ControlledPicker picker;
+  const evidenceDirectory = String.fromEnvironment('MUSIC_EVIDENCE_DIR');
+  final boundaryKey = GlobalKey();
+
+  setUp(() async {
+    root = await Directory.systemTemp.createTemp('tianlai_ui_test_');
+    playback = FakePlayback();
+    session = MusicSession(
+      MusicLibrary(Directory('${root.path}/persistent')),
+      playback,
+      probe: (_) async => const Duration(seconds: 2),
+    );
+    await session.open();
+    captured.clear();
+    picker = ControlledPicker();
+    FilePicker.platform = picker;
+  });
+  tearDown(() async {
+    session.dispose();
+    playback.dispose();
+    await root.delete(recursive: true);
+  });
+
+  Widget records(BuildContext context, SongReference song) => Column(
+    children: [
+      Text('歌曲记录：${song.title}'),
+      TextButton(onPressed: () {}, child: const Text('全部记录')),
+    ],
+  );
+  Widget wrap(Widget child) => MaterialApp(
+    theme: ThemeData(fontFamily: 'EvidenceChinese'),
+    home: Scaffold(
+      body: RepaintBoundary(key: boundaryKey, child: child),
+    ),
+  );
+
+  Future<void> size(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    if (evidenceDirectory.isNotEmpty) {
+      await tester.runAsync(() async {
+        await (FontLoader(
+          'MaterialIcons',
+        )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
+        final bytes = await File(
+          '/System/Library/Fonts/STHeiti Light.ttc',
+        ).readAsBytes();
+        for (final family in ['EvidenceChinese', 'Roboto']) {
+          await (FontLoader(
+            family,
+          )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
+        }
+      });
+    }
+  }
+
+  Future<void> capture(WidgetTester tester, String name) async {
+    if (evidenceDirectory.isEmpty) return;
+    await tester.pump();
+    final boundary =
+        boundaryKey.currentContext!.findRenderObject()!
+            as RenderRepaintBoundary;
+    await tester.runAsync(() async {
+      final image = await boundary.toImage(pixelRatio: 2);
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+      await File(
+        '$evidenceDirectory/$name.png',
+      ).writeAsBytes(bytes!.buffer.asUint8List());
+      image.dispose();
+    });
+  }
+
+  Future<void> importSamples(WidgetTester tester) async {
+    await tester.runAsync(
+      () async => session.importFiles([
+        await writeSyntheticWave(root, '合成测试音 · 440Hz'),
+        await writeSyntheticWave(root, '合成测试音 · 880Hz', frequency: 880),
+      ]),
+    );
+  }
+
+  testWidgets(
+    'empty production view exposes local import without pretend songs',
+    (tester) async {
+      await size(tester);
+      await tester.pumpWidget(
+        wrap(
+          MusicLibraryView(
+            session: session,
+            onCreateRecord: captured.add,
+            recordsBuilder: records,
+          ),
+        ),
+      );
+      expect(find.text('还没有本地音乐'), findsOneWidget);
+      expect(find.text('选择本地音乐'), findsOneWidget);
+      expect(find.text('我记得'), findsNothing);
+      await capture(tester, 'library-empty-widget');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'system picker cancellation keeps existing songs and explains cancellation',
+    (tester) async {
+      await size(tester);
+      await importSamples(tester);
+      await tester.pumpWidget(
+        wrap(
+          MusicLibraryView(
+            session: session,
+            onCreateRecord: captured.add,
+            recordsBuilder: records,
+          ),
+        ),
+      );
+      await tester.tap(find.text('选择本地音乐'));
+      await tester.pumpAndSettle();
+      expect(find.text('已取消选择，曲库保持不变'), findsOneWidget);
+      expect(session.songs.length, 2);
+      expect(File('${root.path}/合成测试音 · 440Hz.wav').existsSync(), isTrue);
+    },
+  );
+
+  testWidgets(
+    'system picker permission failure is visible without creating any song',
+    (tester) async {
+      await size(tester);
+      picker.failure = PlatformException(
+        code: 'permission_denied',
+        message: '访问被拒绝',
+      );
+      await tester.pumpWidget(
+        wrap(
+          MusicLibraryView(
+            session: session,
+            onCreateRecord: captured.add,
+            recordsBuilder: records,
+          ),
+        ),
+      );
+      await tester.tap(find.text('选择本地音乐'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('访问被拒绝'), findsOneWidget);
+      expect(session.songs, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'picker files reach persistent import while pathless selections fail individually',
+    (tester) async {
+      await size(tester);
+      late File source;
+      await tester.runAsync(() async {
+        source = await writeSyntheticWave(root, '系统选择的合成音');
+      });
+      picker.result = FilePickerResult([
+        PlatformFile(
+          path: source.path,
+          name: '系统选择的合成音.wav',
+          size: source.lengthSync(),
+        ),
+        PlatformFile(name: '云端尚未下载.mp3', size: 100),
+      ]);
+      await tester.pumpWidget(
+        wrap(
+          MusicLibraryView(
+            session: session,
+            onCreateRecord: captured.add,
+            recordsBuilder: records,
+          ),
+        ),
+      );
+      await tester.runAsync(() async {
+        await tester.tap(find.text('选择本地音乐'));
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        while (session.importing) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+      });
+      await tester.pumpAndSettle();
+      expect(session.songs.single.reference.title, '系统选择的合成音');
+      expect(session.message, contains('1 首'));
+      expect(session.failure, contains('云端尚未下载.mp3'));
+      expect(
+        session.library.fileFor(session.songs.single).readAsBytesSync(),
+        source.readAsBytesSync(),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'disc swipes left to lyrics, right to song records; click tabs work',
+    (tester) async {
+      await size(tester);
+      await importSamples(tester);
+      await tester.pumpWidget(
+        wrap(
+          MusicPlayerScreen(
+            session: session,
+            onCreateRecord: captured.add,
+            recordsBuilder: records,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await capture(tester, 'player-widget');
+      await tester.drag(find.byType(PageView), const Offset(-310, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('选择 LRC 歌词'), findsOneWidget);
+      await tester.tap(find.text('播放').first);
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(PageView), const Offset(310, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('歌曲记录：合成测试音 · 440Hz'), findsOneWidget);
+      expect(find.text('全部记录'), findsOneWidget);
+      await tester.tap(find.text('歌词').first);
+      await tester.pumpAndSettle();
+      expect(find.text('选择 LRC 歌词'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'record callback captures song at click and remains immutable after switching',
+    (tester) async {
+      await size(tester);
+      await importSamples(tester);
+      await tester.pumpWidget(
+        wrap(
+          MusicPlayerScreen(
+            session: session,
+            onCreateRecord: captured.add,
+            recordsBuilder: records,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('为这首歌记一笔'));
+      final firstId = captured.single.id;
+      await tester.runAsync(() => session.select(1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('为这首歌记一笔'));
+      expect(captured.length, 2);
+      expect(captured.first.id, firstId);
+      expect(captured.first.title, '合成测试音 · 440Hz');
+      expect(captured.last.id, session.current!.reference.id);
+      expect(captured.last.id, isNot(firstId));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'disposing and rebuilding music page retains session and current playback',
+    (tester) async {
+      await size(tester);
+      await importSamples(tester);
+      await tester.runAsync(() async {
+        await session.toggle();
+        await session.seek(const Duration(seconds: 1));
+      });
+      Widget music() => MusicLibraryView(
+        session: session,
+        onCreateRecord: captured.add,
+        recordsBuilder: records,
+      );
+      await tester.pumpWidget(wrap(music()));
+      await tester.pump();
+      await capture(tester, 'library-imported-widget');
+      await tester.pumpWidget(wrap(const Center(child: Text('记录页'))));
+      expect(playback.playing, isTrue);
+      expect(playback.position, const Duration(seconds: 1));
+      await tester.pumpWidget(wrap(music()));
+      await tester.pump();
+      expect(playback.playing, isTrue);
+      expect(find.byTooltip('暂停'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'synchronized lyric changes highlight and tapping a line seeks its actual timestamp',
+    (tester) async {
+      await size(tester);
+      Duration? sought;
+      Widget lyrics(Duration position) => wrap(
+        LyricsPane(
+          source: '[00:00.25]第一句\n[00:01.50]第二句\n[00:01.50]第二句译文',
+          position: position,
+          onSeek: (value) => sought = value,
+          onImport: () {},
+        ),
+      );
+      await tester.pumpWidget(lyrics(const Duration(milliseconds: 300)));
+      var first = tester.widget<Text>(find.text('第一句'));
+      expect(first.style!.fontSize, 23);
+      await tester.pumpWidget(lyrics(const Duration(milliseconds: 1600)));
+      await tester.pumpAndSettle();
+      final second = tester.widget<Text>(find.text('第二句\n第二句译文'));
+      expect(second.style!.fontSize, 23);
+      first = tester.widget<Text>(find.text('第一句'));
+      expect(first.style!.fontSize, 19);
+      await tester.tap(find.text('第二句\n第二句译文'));
+      expect(sought, const Duration(milliseconds: 1500));
+      await capture(tester, 'lyrics-widget');
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
+
+class ControlledPicker extends FilePicker {
+  PlatformException? failure;
+  FilePickerResult? result;
+
+  @override
+  Future<FilePickerResult?> pickFiles({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    bool allowCompression = false,
+    int compressionQuality = 0,
+    bool allowMultiple = false,
+    bool withData = false,
+    bool withReadStream = false,
+    bool lockParentWindow = false,
+    bool readSequential = false,
+  }) async {
+    if (failure != null) throw failure!;
+    return result;
+  }
+}

@@ -1,0 +1,372 @@
+import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
+
+import '../ui/app_theme.dart';
+import 'record.dart';
+import 'record_repository.dart';
+
+Future<RecordEntry?> openRecordEditor(
+  BuildContext context,
+  RecordRepository repository, {
+  SongSnapshot? song,
+  RecordEntry? parent,
+  RecordEntry? entry,
+  RecordDraft? recoveredDraft,
+}) async {
+  try {
+    final scope =
+        recoveredDraft?.scope ??
+        (entry != null
+            ? 'edit:${entry.id}'
+            : parent != null
+            ? 'append:${parent.id}'
+            : 'new:${song?.id ?? 'independent'}');
+    final existing = recoveredDraft ?? await repository.readDraft(scope);
+    final draft =
+        existing ??
+        RecordDraft(
+          id: const Uuid().v4(),
+          scope: scope,
+          kind: entry != null
+              ? DraftKind.edit
+              : parent != null
+              ? DraftKind.append
+              : DraftKind.create,
+          entryId: entry?.id ?? const Uuid().v4(),
+          targetId: entry?.id ?? parent?.id,
+          baseRevision: entry?.revision,
+          title: entry?.title ?? '',
+          body: entry?.body ?? '',
+          forXiaotong: entry?.forXiaotong ?? parent?.forXiaotong ?? true,
+          allowAi: entry?.allowAi ?? parent?.allowAi ?? true,
+          occurredAt: entry?.occurredAt ?? DateTime.now(),
+          song: entry?.song ?? song,
+        );
+    if (!context.mounted) return null;
+    ScaffoldMessenger.of(context).removeCurrentSnackBar();
+    return await Navigator.of(context).push<RecordEntry>(
+      MaterialPageRoute(
+        builder: (_) => RecordEditor(
+          repository: repository,
+          initial: draft,
+          recovered: existing != null,
+        ),
+      ),
+    );
+  } catch (error) {
+    if (context.mounted) showFailure(context, error);
+    return null;
+  }
+}
+
+class RecordEditor extends StatefulWidget {
+  const RecordEditor({
+    super.key,
+    required this.repository,
+    required this.initial,
+    required this.recovered,
+  });
+  final RecordRepository repository;
+  final RecordDraft initial;
+  final bool recovered;
+  @override
+  State<RecordEditor> createState() => _RecordEditorState();
+}
+
+class _RecordEditorState extends State<RecordEditor> {
+  late final TextEditingController _title;
+  late final TextEditingController _body;
+  late RecordDraft _draft;
+  Future<void> _draftWrites = Future.value();
+  Object? _draftError;
+  int _pendingWrites = 0;
+  bool _saving = false;
+  bool _discarding = false;
+  bool _draftPersisted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _draft = widget.initial;
+    _title = TextEditingController(text: _draft.title)..addListener(_changed);
+    _body = TextEditingController(text: _draft.body)..addListener(_changed);
+    _draftPersisted = widget.recovered;
+  }
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _body.dispose();
+    super.dispose();
+  }
+
+  void _changed() {
+    _draft = _draft.withContent(
+      title: _title.text,
+      body: _body.text,
+      forXiaotong: _draft.forXiaotong,
+      allowAi: _draft.allowAi,
+      occurredAt: _draft.occurredAt,
+    );
+    _persistDraft();
+  }
+
+  void _persistDraft() {
+    final snapshot = _draft;
+    setState(() => _pendingWrites++);
+    _draftWrites = _draftWrites.then((_) async {
+      try {
+        await widget.repository.saveDraft(snapshot);
+        _draftError = null;
+        _draftPersisted = true;
+      } catch (error) {
+        _draftError = error;
+      } finally {
+        _pendingWrites--;
+        if (mounted) setState(() {});
+      }
+    });
+  }
+
+  Future<void> _save() async {
+    if (_saving || _body.text.trim().isEmpty) return;
+    FocusScope.of(context).unfocus();
+    setState(() => _saving = true);
+    try {
+      await _draftWrites;
+      final result = await widget.repository.save(_draft);
+      if (!mounted) return;
+      Navigator.of(context).pop(result);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('已保存在本机'),
+          behavior: SnackBarBehavior.floating,
+          margin: EdgeInsets.fromLTRB(16, 0, 16, 96),
+        ),
+      );
+    } catch (error) {
+      if (mounted) showFailure(context, error);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _back() async {
+    await _draftWrites;
+    if (!mounted) return;
+    if (_draftError != null) {
+      showFailure(context, '草稿未写入，请重试保存后再离开。$_draftError');
+      return;
+    }
+    Navigator.of(context).pop();
+  }
+
+  Future<void> _discard() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('丢弃这份草稿？'),
+        content: const Text('只移除未保存的草稿，已经保存的记录与修订会保留。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('继续写'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('丢弃草稿'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _discarding = true);
+    try {
+      await _draftWrites;
+      await widget.repository.discardDraft(_draft.id);
+      if (mounted) Navigator.pop(context);
+    } catch (error) {
+      if (mounted) showFailure(context, error);
+    } finally {
+      if (mounted) setState(() => _discarding = false);
+    }
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _draft.occurredAt,
+      firstDate: DateTime(1900),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+    if (picked == null || !mounted) return;
+    _draft = _draft.withContent(
+      title: _title.text,
+      body: _body.text,
+      forXiaotong: _draft.forXiaotong,
+      allowAi: _draft.allowAi,
+      occurredAt: picked,
+    );
+    _persistDraft();
+  }
+
+  void _policy({bool? forXiaotong, bool? allowAi}) {
+    _draft = _draft.withContent(
+      title: _title.text,
+      body: _body.text,
+      forXiaotong: forXiaotong ?? _draft.forXiaotong,
+      allowAi: allowAi ?? _draft.allowAi,
+      occurredAt: _draft.occurredAt,
+    );
+    _persistDraft();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final busy = _saving || _discarding;
+    return PopScope(
+      canPop: !busy && _draftError == null && _pendingWrites == 0,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop && !busy) _back();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          leading: IconButton(
+            onPressed: busy ? null : _back,
+            tooltip: '返回并保留草稿',
+            icon: const Icon(Icons.arrow_back),
+          ),
+          title: Text(switch (_draft.kind) {
+            DraftKind.create => '新建记录',
+            DraftKind.append => '继续补充',
+            DraftKind.edit => '编辑记录',
+          }),
+          actions: [
+            IconButton(
+              onPressed: busy || _body.text.trim().isEmpty ? null : _save,
+              tooltip: '保存记录',
+              icon: _saving
+                  ? const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.check, color: blue),
+            ),
+          ],
+        ),
+        body: SafeArea(
+          child: AbsorbPointer(
+            absorbing: busy,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
+              children: [
+                Text(
+                  _draftError != null
+                      ? '草稿保存失败：$_draftError'
+                      : _pendingWrites > 0
+                      ? '正在保存草稿…'
+                      : _draftPersisted
+                      ? '${widget.recovered ? '已恢复草稿 · ' : ''}草稿已保存在本机'
+                      : '从此刻想到的开始',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 20),
+                if (_draft.kind != DraftKind.append)
+                  TextField(
+                    key: const Key('record-title'),
+                    controller: _title,
+                    style: Theme.of(context).textTheme.headlineSmall,
+                    maxLines: null,
+                    decoration: const InputDecoration(
+                      hintText: '标题，可以晚点再写',
+                      filled: false,
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('record-body'),
+                  controller: _body,
+                  minLines: 9,
+                  maxLines: null,
+                  style: Theme.of(context).textTheme.bodyLarge,
+                  keyboardType: TextInputType.multiline,
+                  decoration: InputDecoration(
+                    hintText: _draft.kind == DraftKind.append
+                        ? '继续写下后来想到的…'
+                        : '今天，有什么想留下来？',
+                    filled: false,
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+                const SizedBox(height: 24),
+                if (_draft.song case final song?)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.music_note_outlined,
+                          size: 18,
+                          color: blue,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '${song.title} · ${song.artist}',
+                            style: const TextStyle(color: blue),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (_draft.kind != DraftKind.append)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('发生日期'),
+                    subtitle: Text(dateLabel(_draft.occurredAt)),
+                    trailing: const Icon(
+                      Icons.calendar_today_outlined,
+                      size: 20,
+                    ),
+                    onTap: _pickDate,
+                  ),
+                const Divider(height: 28),
+                SwitchListTile.adaptive(
+                  key: const Key('future-policy'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('留给小桐'),
+                  subtitle: const Text('未来交付意向；当前只有自己可见'),
+                  value: _draft.forXiaotong,
+                  onChanged: (value) => _policy(forXiaotong: value),
+                ),
+                SwitchListTile.adaptive(
+                  key: const Key('ai-policy'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('供 AI 参考'),
+                  subtitle: const Text('记录资料使用选择；本版未接入模型'),
+                  value: _draft.allowAi,
+                  onChanged: (value) => _policy(allowAi: value),
+                ),
+                if (_draft.kind == DraftKind.append)
+                  Text(
+                    '补充仍受所属卡片的私密与 AI 排除限制。',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                const SizedBox(height: 16),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: busy ? null : _discard,
+                    child: const Text('丢弃这份草稿', style: TextStyle(color: muted)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

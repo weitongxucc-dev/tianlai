@@ -1,0 +1,45 @@
+{
+  "type": "design",
+  "designSystems": [],
+  "primaryDesignSystem": null,
+  "assets": {
+    "天籁之声第二版": {
+      "versions": [
+        {
+          "path": "index.html",
+          "createdAt": "2026-11-11T08:45:57.671Z",
+          "status": "approved"
+        }
+      ]
+    },
+    "天籁之声完整交互原型": {
+      "versions": [
+        {
+          "path": "app.html",
+          "createdAt": "2026-11-11T09:24:17.073Z",
+          "status": "needs-review"
+        }
+      ]
+    },
+    "天籁之声18屏总览": {
+      "versions": [
+        {
+          "path": "screens.html",
+          "createdAt": "2026-11-11T09:24:17.111Z",
+          "status": "needs-review"
+        }
+      ]
+    },
+    "天籁之声AI陪伴重设计": {
+      "versions": [
+        {
+          "path": "agent-preview.html",
+          "createdAt": "2026-11-11T10:11:15.025883+00:00",
+          "status": "needs-review"
+        }
+      ]
+    }
+  },
+  "createdAt": "2026-11-11T08:45:57.672Z",
+  "updatedAt": "2026-11-11T10:11:15.025883+00:00"
+}
