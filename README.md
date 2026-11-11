@@ -37,7 +37,7 @@ Android 个人应用：音乐、独立日记、小桐相册、持续了解本人
 
 ## 当前工作区状态
 
-2026-11-11：[Android 工程](apps/tianlai/README.md)与[音乐包](packages/tianlai_music/README.md)已交付首轮技术版本；正式入口 APK 在隔离模拟器完成导入、播放、歌曲记录、补充与进程重启恢复，主控已核对源码与 APK 指纹。小米 15 和实际听音/锁屏后台尚未验证。Personal Agent 通用深研已交接，OpenMausBot 专项源码研究继续。完整证据边界、下一轮分工与 Agent 接入见 [开发说明](docs/development.md)。
+2026-11-11：[Android 工程](apps/tianlai/README.md)与[音乐包](packages/tianlai_music/README.md)已交付首轮技术版本；正式入口 APK 在隔离模拟器完成导入、播放、歌曲记录、补充与进程重启恢复，主控已核对源码与 APK 指纹。小米 15 和实际听音/锁屏后台尚未验证。Personal Agent 通用深研与 OpenMausBot 源码专项均已交接，后者进入隔离验证候选，尚未运行或采用。完整证据边界、下一轮分工与 Agent 接入见 [开发说明](docs/development.md)。
 
 ## 仓库内容与运行
 

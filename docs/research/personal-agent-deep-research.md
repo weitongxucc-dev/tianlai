@@ -24,7 +24,7 @@
 | 源仓库核对 | 开源候选 README／许可证与 GitHub API 的提交、发布快照 | 已安装、适配成功、开源组件达到本产品验收标准 |
 | 尚无结果 | 小米 15、真实 API、真实音色、跨天后台、端云恢复与长期备份 | 本文没有这些能力的完成声明 |
 
-本轮仅写本报告及 [取证目录](../../output/research-agent-deep/2026-11-11/EVIDENCE.md)，未修改应用、原型、PRD、工程规则，也未开通服务、部署或代用户发送消息。
+本研究仅写本报告及 [取证目录](../../output/research-agent-deep/2026-11-11/EVIDENCE.md)，未修改应用、原型、PRD、工程规则，也未开通服务、部署或向第三方发送消息。OpenMausBot 补充研究已获用户授权向本项目主控交接；项目其他线程的开发与仓库操作不属于本研究的完成声明。
 
 ## 2. 四个参考产品：借鉴持续做事的结构
 
@@ -380,19 +380,185 @@ Letta 原仓库当前 README 指向 `letta-code` 为活动源码，并把旧 V1 
 
 ## 15. OpenMausBot 源码与复用专项
 
-补充日期：2026-11-11。用户已确认目标为 **milind-soni/OpenMausBot**，官网为 https://mausbot.com/。原拼写 `openmosebot` 与下述近名搜索保留为身份取证历史；身份不再是阻塞。本专项仅研究，不改变 Flutter 工程、现有开发分工或产品权威。
+补充日期：2026-11-11。用户已确认目标为 [milind-soni/OpenMausBot](https://github.com/milind-soni/OpenMausBot)，官网为 [MausBot](https://mausbot.com/)。原拼写 `openmosebot` 与近名项目仅保留在 [身份历史](../../output/research-agent-deep/2026-11-11/openmosebot/IDENTITY.md)，身份不再阻塞。本专项仅研究，不改变 Flutter 工程、现有开发分工或产品权威。
 
-本轮先搜索原拼写及 GitHub，再检查近似项目的官方仓库与官网。公开网页精确检索命中一条社区提及，但该提及没有给出可确认项目身份的仓库链接，不能作为技术能力依据。GitHub 公开仓库搜索 `q=openmosebot` 此次返回 0 项；这只说明本次搜索没有定位到同名仓库，不证明项目不存在。
+### 15.1 结论、版本与证据等级
 
-确认前曾区分以下不同项目；它们不是可互相混用的同一实现：
+**值得作为记忆、主动任务、批准及恢复的源码参照，并建议做一个隔离小样；目前不建议整套接入天籁，也没有完成采用决定。** 它有实际实现，不能只归为宣传页面；但资料撤权、跨重试动作收据和手机运行角色仍与本产品存在重要差距。整个 Node 常驻服务也不是可直接嵌入 Flutter 的组件。
 
-| 候选及官方入口 | 可确认的身份线索 | 尚不能推导 |
+本次固定提交为 `7776162947298b73a9390fc2b75fdd24cb9087c4`，提交时间为 **2026-11-11 11:27:48 UTC**。保存的发布查询首项为 `v0.1.152`（2026-11-10 19:57:50 UTC），该提交的 `package.json` 为 `0.1.153`；源码版本不等于已发布版本。仓库快照显示 2026-08-11 创建、非 fork、未归档；短期提交活跃不证明长期维护或稳定性。
+
+| 证据层次 | 已完成 | 边界 |
 | --- | --- | --- |
-| [OpenMausBot：milind-soni/OpenMausBot](https://github.com/milind-soni/OpenMausBot)；[MausBot 官网](https://mausbot.com/) | 仓库 owner 为 `milind-soni`，仓库与官网相互对应；官网自述为开源 Grok Bot 替代品，先启动电脑端，手机 App 为 companion；API 根许可证元数据为 Apache-2.0 | 拼写接近不能证明它就是 openmosebot；官网的后台、记忆及隔离自述未做源码或运行验收 |
-| [OpenMousse：openmousse/openmousse](https://github.com/openmousse/openmousse)；[官网](https://openmousse.ai/) | 不同组织、不同仓库与官网；公开说明强调自托管、带出处的记忆树和手机连接，API 根许可证元数据为 AGPL-3.0 | 不能混用前者的维护者、许可证、Android 形态或运行实现 |
-| [jerelvelarde/openmuse](https://github.com/jerelvelarde/openmuse) | 另一个 OpenMuse 项目，README 定位为带持久浏览器与 React Native 客户端的个人 Agent | 同名或发音接近不等于与前两者同一项目 |
-| [OpenMuseAgent/OpenMuse](https://github.com/OpenMuseAgent/OpenMuse) | 仓库现明确指向 `nano-muse/nanoMuse`，旧仓库为历史版本归档入口 | 不能把旧项目、迁移后项目与其他 OpenMuse 仓库混为一个实现 |
+| 固定版本源码 | 52 份完整文件；重算 Git blob SHA-1 与 SHA-256；递归重建 353 个 tree（含根），与 commit 根树 `8bc624f505da9333bb18609bd9a4538ee8764a4e` 一致 | 证明所读文件绑定该提交，不证明全仓审计或行为正确 |
+| 定向补读 | GitHub 连接器按同一 ref 补读 memory-upkeep、MiniMax、DeepSeek、消息入口、外部写入与 outward 分类等；记录 blob SHA 和读取范围 | 分段读取与搜索定位单列，不计入 52 份完整本地校验 |
+| 测试源码 | 已读 send-idempotency 与 memory-capture-restart 的测试源码 | 未运行；memory-forget、runtime、host-revocation 三份测试下载被匿名 API 403 限流，保留失败 |
+| 运行与设备 | 无 | 未安装依赖、启动服务、调用模型、配对手机、部署或做真实收据验收 |
 
-仓库、HEAD、发布和文件树的公开 API 快照已保存到 [专项身份取证](../../output/research-agent-deep/2026-11-11/openmosebot/IDENTITY.md)，未安装依赖、运行服务、调用模型、部署或上传私人资料。许可证这一栏只是身份元数据，尚不能作为复制具体代码的许可评审。
+复核入口：[抓取索引](../../output/research-agent-deep/2026-11-11/openmosebot/source-index.json)、[完整性结果](../../output/research-agent-deep/2026-11-11/openmosebot/source-verification.json)、[补读说明](../../output/research-agent-deep/2026-11-11/openmosebot/CONNECTOR-NOTES.md)。`server/index.ts` 约 978 KiB，本轮未完整读取，因此下文对可选端口的生产绑定保留缺口，不把模块单测或局部代码当全入口保证。
 
-**当前状态：目标已确认，源码专项核查中。** 研究固定提交为 `7776162947298b73a9390fc2b75fdd24cb9087c4`；源码、blob 校验及抓取记录见专项取证目录。后续在本节补充许可边界、记忆撤回链、工具防重与运行角色的证据及复用判断；不得把静态源码观察写成真实模型、部署或设备验收。
+### 15.2 许可、功能归属与候选复用路径
+
+本节是对固定版本许可文件的逐项记录，不能用 GitHub 的根许可证标签覆盖目录例外。复制候选前还需对实际文件集及其依赖保留许可和 NOTICE。[OM01][OM02]
+
+| 范围 | 文件明示的边界 | 本产品处理建议 |
+| --- | --- | --- |
+| 核心代码 | 根 `LICENSE` 为 Apache-2.0；`LICENSING.md` 明确 enterprise 例外 | 核心模块可以进入复用评估；保留原许可、归属和修改说明，按真实依赖集检查 NOTICE |
+| `enterprise/` 全目录 | 单独 Enterprise License；允许免费开发、测试、评估和为评估修改；生产启用须组织有效许可证；第三方托管、转售及白标须书面 partner agreement，不得绕过许可检查 | 不混入 Apache 核心候选，不把企业能力作为可自由复制的开源功能 |
+| 企业功能清单 | `whitelabel`、`admin`、`budgets`、`billing` 标为 shipped；`sso` 标为 **planned** | 预算、售价与安装管理属于企业层；不能宣称 OIDC SSO 已实现或其权限模型能直接满足天籁 |
+| 可选加载 | `server/enterprise.ts::loadEnterpriseLayer` 动态导入；没有目录或有效注册时返回 OSS；已配置 hosted sign-in 的权威不能因移除适配器而绕过 | 项目声明删目录可构建 OSS，本轮未实际构建；不把删目录当生产安全验收 |
+| 第三方与品牌 | `NOTICE`、`third_party/` 另有组件许可；名称和吉祥物有商标边界 | 使用天籁自己的品牌；本轮没有完成全依赖许可证审计 |
+
+以下均是**核心源码候选**，不是已抽取、可直接安装的独立 SDK。最小复用单位须连同其状态归属和调用者一起评估：
+
+| 候选文件／职责 | 实际耦合与适配成本 | 建议 |
+| --- | --- | --- |
+| `memory-capture.ts`、`memory-forget.ts`、`profile-learned.ts` | 依赖 Candidate、AboutMe、memory-entries、workspace 和文件存储；偏好、本人事实、房间事实规则不同 | 借鉴证据核验和忘记标记；落入天籁单一资料／记忆权威，不能直接建第二套 Markdown 权威 |
+| `runtime/{runtime,store,types}.ts` | `node:sqlite`、运行事件、runner 端口及内部 shared 类型；与 Flutter Repository 不是同一进程 | 可作为服务端恢复小样候选；需明确运行环境、迁移和业务八状态映射 |
+| `routines.ts`、`routine-event-receipts.ts`、`routine-recovery.ts` | routine/run 持久化、调度时间、事件来源与具体 dispatch 集成 | 借鉴持久触发与有限恢复；不能只复制 retryNote 作为幂等实现 |
+| `send-idempotency.ts` | sendId、消息结构、查既有消息的存储接口及进程内 sequencer | 参考同 key 内容冲突和原请求查询，迁移到具体业务动作账本 |
+| `permission-proxy.ts`、`bot-box/broker.ts`、`vault-store.ts` | 桌面连接、bot/thread grant、凭据注入及本机密钥文件 | 借鉴默认拒绝及窄授权；本产品仍负责逐资料阅读权与端云凭据生命周期 |
+| `phones/{jobs,access}.ts`、companion | capability、设备连接与 lease；companion 是 Node sidecar | 后续设备服务参考，不能作为现成 Flutter 手机端或普通 Android 权限库 |
+
+定位见 [OM03]–[OM13]。当前只是识别边界和候选，没有复制这些实现到应用或修改其许可。
+
+### 15.3 记忆捕获、忘记与资料撤回链
+
+已有实现比“向提示词加一句请忘记”更具体：偏好／事实可核验原话，当前笔记能移除匹配内容，忘记标记参与后续提取过滤，提取前后也有会话资格复核。**这仍不等于按天籁原资料对象撤回全部派生使用。** 文件删除、停止 AI 使用、审计留存和本人 undo 具有不同含义。
+
+| 链路与源码定位 | 本轮静态观察 | 对天籁的缺口／验收点 |
+| --- | --- | --- |
+| 捕获：`memory-capture.ts::statedInConversation`，L225 起 [OM04] | preference/fact 需 evidence 且能匹配会话陈述；About me 只接受本人的话，普通房间记忆可接受其他人的话；排除疑问与假设采用启发式 | decision/outcome 在该函数直接通过，不能说所有类型都有相同代码级原话核验；中文与转述准确率未测 |
+| 排队与正在提取：`memory-upkeep.ts::captureCall`，L414–480 [OM05] | 模型调用前筛会话，返回后再取 allowed；写笔记／AboutMe 前同时检查 isForgotten 与原话；fileCandidates 写前再检查忘记标记 | `mayCapture` 为可选端口，缺省允许；尚未证明每个生产入口都绑定当前资料权限，不能替代 sourceRecordId／permissionVersion |
+| 笔记忘记：`memory-forget.ts::forgetInNotes`，L48 起 [OM06] | 修改 `MEMORY.md` 及 memory 目录根层 topic，包含 `archive.md`；botMemoryUpdate 再处理获准的 AboutMe 并记忘记标记 | 不递归扫描 `memory/logs/`，也不直接删除会话／原资料；文字匹配不能保证涵盖所有语义改写 |
+| 防重新学习：`profile-learned.ts::isForgotten/rememberForgotten/clearForgotten`，L100–129 [OM07] | removed／forgotten 参与自动学习过滤；显式 append/prefer 可重新记住 | 标记有上限（removed 500、forgotten 200），不能承诺无限永久；天籁应以资料身份与授权版本管理撤回 |
+| 当前上下文与检索：`workspace.ts::loadMemory/writeMemoryFile/searchMemoryFiles`，L161、199、260 [OM08] | 当前 MEMORY 去过期并限容量；写文件原子化、脱敏并同步搜索索引；检索会按磁盘校对索引 | `searchableMemoryText` 对 archive/logs 保留可搜索原文；topic 忘记覆盖 archive，但 logs 不在上述遍历内。已加载的模型上下文不因此自动作废 |
+| 审计与撤销：`memory-journal.ts::recordMemoryChange/revertMemoryChange`，L278、356；`routes/bot-memory.ts` L153–176 [OM09] | workspace 外 NDJSON 保存受大小限制的 before／diff；revert 可写回 before；外层有 ownersWrite 授权 | 本层 revert 未检查 isForgotten 或原对象权限；本人 undo 和审计保留是产品能力，不能武断称漏洞，但“忘记”不能描述为已彻底删除历史 |
+| Dream 与重启：`memory-upkeep.ts::runDream/start/stop`，L737–775、840–末尾 [OM05] | Dream 返回后核验 generation、启用状态及 isForgotten；stop 使旧 generation 失效并保存待处理引用，start 用 restoreTurn 恢复 | 已读 Dream 段未见 captureCall 同类逐会话 allowed 复核；dropBot/forgetBot 是 bot 级队列操作，单条原资料撤回仍需验证 |
+
+因此不能直接承诺：排除一条日记后，旧摘要、记忆、日志检索、已排队任务、正在执行的模型、journal undo 和工具写入都自动服从排除。建议由天籁资料权威维护来源依赖及权限版本，检索前、恢复后和动作提交前复核；撤权后废弃旧任务上下文并阻止后续使用。已发给模型的请求不能承诺瞬时收回；审计如何保留、本人如何重新授权，须符合 PRD 的使用／保管边界。
+
+### 15.4 恢复、防重与实际动作收据
+
+必须区分“消息已接受”“触发已入队”“外部动作已完成”三层。上游前两层有明确实现，第三层已做保守恢复判断，但没有取得覆盖天籁全部写动作的稳定业务收据证据。
+
+| 层次 | 实现证据 | 能保证到哪一步 |
+| --- | --- | --- |
+| 输入消息防重 | `send-idempotency.ts::acceptedSendMatch/SendSequencer`；`routes/bot-messages.ts` L190–290 [OM10] | goal 路径按 sendId 查原消息，匹配返回202和原 message，内容／模式冲突409；sequencer 合并同进程在途请求，结束清除。sendId 可选，不自动给全部请求一个跨重试业务身份 |
+| 事件与入队防重 | `routine-event-receipts.ts`；`routines.ts::webhookRunReceipt/commitEvent` L743–808 [OM11] | webhookId＋deliveryId 对应 runId；7天、最多20,000条；先保存 run 与 receipt 再 emit/tick，失败回滚内存、容量满429。窗口外重复或实际工具写入不由它保证 |
+| 持久运行恢复 | `runtime/store.ts::openRuntimeStore` L197 起；`runtime.ts::open` L79–120 [OM12] | SQLite WAL 和事务保存任务／事件；等待输入继续park、已派子任务回waiting；已知 outward 的中断任务失败且不自动重跑，无已知副作用者允许一次恢复 |
+| 副作用识别 | `turn-outcome.ts::outwardActions` L103 起；`shared/outbound.ts` [OM13] | 检查活动中的成功工具行，按工具名和 shell 文本识别外发／git／金钱动作；不是只靠模型提示。端口缺失或读取异常时 runtime 可得到空集合；工具名分类不是接收方事务账本 |
+| routine 失败重试 | `routine-recovery.ts::requeueOnce/retryNote` L145、160；`routines.ts` L345–377 [OM11] | 一次有限恢复、区分本人鉴权／余额等失败；retryNote 要求模型先核查既有工作，但这条提示本身不提供防重 |
+| 真实工具调用 | `drivers/openai-chat.ts` L828–850 [OM14] | 顺序为重复抑制→参数校验→批准→`tools.execute(name,args,signal)`→活动结果。此调用层未显式传入跨重试业务 operationId；具体工具可能另有机制，不能据此说全仓工具都无幂等 |
+| 手机投递与未知 | `phones/jobs.ts::request/send/lease/result` L55–150 [OM15] | 每手机串行，后台拒绝写工具；超时区分未取走与可能已执行；未 lease 的投递会换 jobId 再排队，sent/leased 后超时提示核查。队列为内存 Map、jobId 为随机 UUID，客户端实际行为未验证 |
+
+两套 runtime／routine 的恢复规则不能混写成一个“保证一次执行”。尤其“外部已落库但回执丢失、活动尚未记录时进程退出”仍是必须测的窗口。
+
+天籁 G11 的接收方应在既有 Repository／动作权威按稳定 `operationId` 保存 payload 指纹和结果；相同请求返回原结果、同 key 异内容拒绝，未知结果先查原请求，再决定是否执行。此为适配建议，未修改共享接口，也不表示现有应用已实现。模型切换不能更换该业务动作身份。
+
+### 15.5 批准、凭据和权限断连
+
+`permission-proxy.ts` 将 pending 请求绑定原连接；broker 不可用时拒绝，新连接不能串答旧请求。`chat-tool-approval.ts` 有超时／abort 的拒绝路径，结束后移除 pending，重复回答无效；这是**批准卡终结一次**，不等于动作只执行一次。[OM16]
+
+`bot-box/broker.ts` 对 token 摘要、期限、grant allowlist、bot/thread 关联做检查，失效401、未授权403，再注入上游凭据。`host/outside-writes.ts` 对来自外部资料的长期记忆写入要求本人确认卡，不能把网页内容直接升级为授权。[OM17] 这些值得参考，但 bot/thread 的范围不等于“这条私密日记现在可被这个任务读取”。
+
+`vault-store.ts` 将登录／密钥加密保存在独立文件，并用 bot 和 host 限制可用凭据；文件权限0600和同机加密不能隔离同 UID 或管理员。browser-state 的 aes-256-gcm 仅取得函数搜索片段，没有做全密钥生命周期审计。手机 `access.ts` 另查 capability 与 bot 读写 grant。[OM15][OM18]
+
+本轮没有完成权限断连渗透、全部 host 路由绑定或执行中 token 撤销测试。断连后拒绝新读取、停止新写入、清理旧 pending 和如实呈现未知结果，应作为实际验收，不以文件存在代替通过。
+
+### 15.6 MiniMax、DeepSeek 与语音
+
+**存在显式 MiniMax driver。** `server/drivers/minimax.ts` 默认 `MiniMax-M3`，另列 M2.7／highspeed，支持 `MINIMAX_API_KEY`、base URL、实例配置和本机 mmx 配置；默认国际 `api.minimax.io/v1`、国内 `api.minimaxi.com/v1`，复用 createOpenAIChatRuntime，请求带 reasoning_split 和流式用量，billing 标为 metered。[OM19] 这是源码已接入方向，不是只写一句“可以填兼容地址”。
+
+DeepSeek 有 `drivers/acp/deepseek.ts` 的 dsh ACP 适配，转换 provider/model 并检查本地凭据；官方 provider 文档另有 OpenAI-compatible 自定义地址路径。[OM20] ACP、Chat Completions 和 Responses 是不同协议，不能因为换域名就宣称全部 driver 兼容。
+
+本轮没有使用本人账号测工具调用、中文连续记忆、流式恢复、主备切换、M Plan 权益或 ASR/TTS。源码的模型 ID、维护者测试注释与 metered 标签不能替代账户核验。价格与预算沿用 §9 的复算方法；后台 dream、摘要、工具上下文和重试都应计量，不推算一个未经负载验证的总月费。
+
+### 15.7 手机 companion、ADB 与部署代价
+
+| 角色 | 官方资料与源码证据 | 天籁不能据此省略的工作 |
+| --- | --- | --- |
+| 主执行环境 | Node ≥24、pnpm 10.33、React／Electron 与 TypeScript server；运行和 SQLite 主要在电脑／服务器 | Flutter 继续负责本产品 UI 和本机动作；整体接入意味着增加常驻服务、升级和备份职责 |
+| iOS companion | 文档说明薄客户端，电脑保存运行状态／凭据，电脑需保持醒着；companion 目录实际是 Node sidecar | 所取证树未定位可编译原生 Android／iOS 客户端工程；不能宣称手机端源码已完整核验或能原样编译到小米 |
+| 连接 | loopback harness 8799 → sidecar 8810；配对摘要、撤销、路径 allowlist；可用 LAN、Tailscale 或 hosted relay | LAN 直连 HTTP 的 token 与普通流量在本地网明文；tailnet／HTTPS 是不同边界，不能笼统宣称默认端到端加密 |
+| 手机工具 | 服务端 phones capability、grant、排队和 lease 路径存在 | 手机执行、重连、通知唤醒、lease 客户端防重仍需真机与客户端证据 |
+| USB Phone Harness | 官方 Android 控制文档要求 ADB、USB 调试及电脑信任；本人先解锁，不能绕过 PIN | ADB 不是 Flutter 普通运行权限，不能推导已有短信历史接口或本机后台合规能力 |
+| 自托管 | compose 配置含 server＋Caddy、`/data` 持久卷、`restart: unless-stopped`、Chromium 512m shm 和默认 loopback bind | 本轮未实际 build/boot；还需维护主机、网络、浏览器资源、数据恢复和安全更新 |
+
+证据：[OM21][OM22]。部署预算应拆成常开电脑／VPS、模型、搜索／浏览器、存储流量及备份更新；开源许可证不等于这些免费。Supabase 状态／队列能力沿用 §10，它的托管 Edge 不能直接承载此整套常驻 Node／浏览器运行环境。没有实测就不报最低总价。
+
+### 15.8 G01–G15 的可复用／需改造／未验证矩阵
+
+以下 ID 沿用 §4 与 PRD 的原义。“可复用”指已定位核心实现可供评估，“需改造”指本产品契约仍由项目负责，“未验证”指本轮没有运行结果；三者可同时成立。
+
+| ID／目标 | 可复用的已读证据 | 必须改造或补齐 | 未验证 |
+| --- | --- | --- | --- |
+| G01 持续了解与记忆管理 | 候选提取、AboutMe、当前笔记、journal | 天籁来源对象、版本、关系及 UI 的单一归属 | 中文事实质量、跨天正确性 |
+| G02 不确定、冲突与纠错 | evidence、until、替代／过期过滤 | 不同事实类型的核验、本人确认与冲突解释 | decision/outcome 保真、真实冲突纠正 |
+| G03 会话／对象话题连续 | turn context、topic index、记忆检索与待处理引用恢复 | 原音／日记／对象位置、已问已答与暂缓状态 | 长对话、跨设备压缩与重连 |
+| G04 排除、忘记与撤回 | notes 忘记、tombstone、capture 前后筛选 | 单资料派生依赖、logs／undo／运行任务的撤权传播 | 全入口 mayCapture 绑定和撤权竞态 |
+| G05 有依据主动跟进 | routines、事件触发与 memory upkeep | 跟进理由、抑制记录、无依据时不发问 | 真实资料触发、通知送达与噪声 |
+| G06 暂缓、约时与停止 | schedule／pause 等实现及设计文档 | 话题状态与任务状态分开，停止／手动恢复语义 | 时区、安静时段与停止后不再追问 |
+| G07 权限内搜索 | 笔记搜索索引与磁盘同步 | 原始媒体片段定位、端云同权、离线关键词 | 排除后所有检索入口与模型不可用情况 |
+| G08 整理、预览与保存 | 候选提取中的原话限制、workspace 写入 | 原文／原音关系、草稿编辑确认、保存到天籁对象 | 不编经历、编辑版本与媒体完整性 |
+| G09 有来源研究 | 工具审批、外部写记忆确认边界 | 来源读取记录、摘录、访问时间及可打开成果 | 真实联网正文与提示注入对抗 |
+| G10 持久任务与周期 | runtime SQLite、routine 到期／恢复／事件收据 | 映射 PRD 八状态、迟到、暂停取消与费用 | App／worker关闭、跨天真实调度 |
+| G11 真实应用动作／收据 | 消息防重、触发收据、outward 恢复分类 | 具体对象 CAS／版本、operationId 与动作接收方事务 | 已写丢回执、模型切换和重启防重 |
+| G12 外部授权、断开与读写 | broker、vault、phone grant、批准 abort | 来源逐项范围、同步游标、运行中撤权 | 真实服务、断连后停止新访问 |
+| G13 文件任务与成果恢复 | 持久 runtime、task workspace 与事件 | 文件校验、产物权威、下载／导出关系 | 杀 worker、断网后文件恢复可打开 |
+| G14 受控执行环境 | broker 范围和手机工具服务端；ADB 官方方案 | 选定隔离环境、终止、目标端绑定 | 浏览器／设备执行、环境隔离有效性 |
+| G15 技能、渠道与动作范围 | 官方运行契约与已有权限边界 | 技能版本、来源、资料范围与渠道发送独立授权 | 新技能越权、真实渠道收据与撤权 |
+
+### 15.9 与其他候选如何取舍
+
+下表沿用 §11 和 [开源复用研究 §4.2](open-source-reuse.md) 的定位；除 OpenMausBot 专项外，本节没有重新运行候选。
+
+| 候选 | 优先解决什么 | 本产品仍承担什么 |
+| --- | --- | --- |
+| LangGraph JS | 工作流 checkpoint、interrupt／resume 的基础能力 | 业务状态、调度、权限、动作账本及产品交互 |
+| Letta 当前运行栈 | 更完整 Agent 运行与会话／记忆体系 | 验证当前模型、权限和任务恢复，避免另建第二套资料权威 |
+| nanobot | 较小 Agent／provider／记忆与计划任务起点 | session key 不等于资料隔离；后台仍需 gateway 和持久化集成 |
+| OpenClaw | Gateway、节点、渠道与设备协作 | Android 依赖 Gateway；本产品权限、资料关系与收据仍需接入 |
+| OpenMausBot | 接近产品的记忆、主动任务、批准、恢复与 companion 实现 | 核心／企业许可隔离、原对象撤权、动作幂等及常驻环境；整体耦合较重 |
+
+建议保留一个运行主线，用同一组场景比较 LangGraph 基础方案与 OpenMausBot 核心的接入成本；不要把五套框架叠加为默认架构。OpenMausBot 最有价值的是具体失败路径与状态处理，不是用完整桌面产品替换已确定的 Flutter 开发。
+
+### 15.10 隔离小样建议与通过标准
+
+**建议值得做；本轮只提出，不执行。** 最小样本是一套虚构资料（A 可供 AI 使用、B 已排除、A 的一条本人纠正），一个只读资料工具，一个有持久 operationId／查询收据的模拟写接收方，以及一条一次性和一条周期跟进。不用生产凭据、私人日记、真实收件人或付费模型。若之后要检验真实模型，另按实际账号、用量与授权进行，不能把模拟通过当模型验收。
+
+| 场景 | 注入条件 | 可观察通过标准 |
+| --- | --- | --- |
+| 原资料与派生撤回 | A 形成记忆后纠正／撤权；分别在排队、模型返回前、重启后进行；覆盖检索、dream、journal undo | 后续新模型输入和工具不再使用被排除内容；原日记保留，历史审计按明确策略展示；重新允许必须有可追溯操作 |
+| 动作已写但丢回执 | 接收方落库后断线；同 key 重复、同 key 异 payload、worker 重启、换模型重试 | 落库一次；同内容回原结果、冲突拒绝；未知先查原请求，工具活动文字和 retryNote 不作为通过证据 |
+| 周期与等待本人 | 到期时主机断线、恢复时区、等待本人后取消、批准 broker 断开 | 迟到／失败如实显示；不静默成功、不重复通知；取消后不再提交后续动作；状态可映射 PRD 八状态 |
+| 开源边界与最小部署 | 隔离核心候选文件及其依赖、去除 enterprise，检查许可和启动路径 | 能说明每个必要依赖、数据位置、备份／恢复和授权边界；不能启动的部分记录失败，不用文档声称代替运行 |
+
+小样记录应包含固定 commit、环境、输入、步骤、日志、接收方持久收据、结果与局限。静态完整性校验只在本轮完成；上述运行、模型与手机验收均未执行。通过后再判断是否采用核心模块或整体运行栈；失败则根据实际缺口评估改造代价，不以“已经有忘记／重试函数”跳过验收。
+
+### 15.11 固定版本源码索引
+
+下列链接均固定于本轮提交。完整本地文件在 [source 目录](../../output/research-agent-deep/2026-11-11/openmosebot/source/)；连接器读取的精确 blob 与范围见补读说明。行号用于定位已读代码，不代表对整文件或所有调用方的行为背书。
+
+- [OM01] [LICENSE](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/LICENSE)、[LICENSING.md](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/LICENSING.md)、[NOTICE](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/NOTICE)。
+- [OM02] [enterprise/LICENSE](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/enterprise/LICENSE)、[enterprise/FEATURES](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/enterprise/FEATURES)。
+- [OM03] [server/enterprise.ts：L119](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/server/enterprise.ts#L119)。
+- [OM04] [server/memory-capture.ts：L225](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/server/memory-capture.ts#L225)。
+- [OM05] [server/memory-upkeep.ts：L414](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/server/memory-upkeep.ts#L414)。
+- [OM06] [server/memory-forget.ts：L48](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/server/memory-forget.ts#L48)。
+- [OM07] [server/profile-learned.ts：L100](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/server/profile-learned.ts#L100)。
+- [OM08] [server/workspace.ts：L161](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/server/workspace.ts#L161)。
+- [OM09] [server/memory-journal.ts：L356](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/server/memory-journal.ts#L356)、[server/routes/bot-memory.ts：L153](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/server/routes/bot-memory.ts#L153)。
+- [OM10] [server/send-idempotency.ts](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/server/send-idempotency.ts)、[server/routes/bot-messages.ts：L190](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/server/routes/bot-messages.ts#L190)。
+- [OM11] [server/routine-event-receipts.ts](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/server/routine-event-receipts.ts)、[server/routines.ts：L743](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/server/routines.ts#L743)、[server/routine-recovery.ts：L145](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/server/routine-recovery.ts#L145)。
+- [OM12] [server/runtime/store.ts：L197](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/server/runtime/store.ts#L197)、[server/runtime/runtime.ts：L79](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/server/runtime/runtime.ts#L79)。
+- [OM13] [server/turn-outcome.ts：L103](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/server/turn-outcome.ts#L103)、[shared/outbound.ts](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/shared/outbound.ts)。
+- [OM14] [server/drivers/openai-chat.ts：L828](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/server/drivers/openai-chat.ts#L828)。
+- [OM15] [server/phones/jobs.ts：L55](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/server/phones/jobs.ts#L55)、[server/phones/access.ts](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/server/phones/access.ts)。
+- [OM16] [server/permission-proxy.ts：L39](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/server/permission-proxy.ts#L39)、[server/drivers/chat-tool-approval.ts](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/server/drivers/chat-tool-approval.ts)。
+- [OM17] [server/bot-box/broker.ts：L95](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/server/bot-box/broker.ts#L95)、[server/host/outside-writes.ts](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/server/host/outside-writes.ts)。
+- [OM18] [server/vault-store.ts](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/server/vault-store.ts)。
+- [OM19] [server/drivers/minimax.ts](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/server/drivers/minimax.ts)。
+- [OM20] [server/drivers/acp/deepseek.ts](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/server/drivers/acp/deepseek.ts)、[providers/model-providers.mdx](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/apps/docs/content/docs/providers/model-providers.mdx)。
+- [OM21] [mobile/ios-companion.mdx](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/apps/docs/content/docs/mobile/ios-companion.mdx)、[mobile/android-control.mdx](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/apps/docs/content/docs/mobile/android-control.mdx)、[companion/README.md](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/companion/README.md)。
+- [OM22] [package.json](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/package.json)、[compose.yaml](https://github.com/milind-soni/OpenMausBot/blob/7776162947298b73a9390fc2b75fdd24cb9087c4/compose.yaml)。
