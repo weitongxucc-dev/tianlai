@@ -1,0 +1,96 @@
+--- a/server/atomic.ts
++++ b/server/atomic.ts
+@@ -4,0 +5 @@
++import { guardedWrite } from "../../../src/source-authority.mjs";
+@@ -51,0 +53,4 @@
++  return guardedWrite(path, data, () => writeFileAtomicUnchecked(path, data, options));
++}
++
++function writeFileAtomicUnchecked(path: string, data: string | Uint8Array, options: AtomicWriteOptions = {}): void {
+--- a/server/workspace.ts
++++ b/server/workspace.ts
+@@ -11,0 +12 @@
++import { guardedRead } from "../../../src/source-authority.mjs";
+@@ -109 +110 @@
+-  if (!regularMemoryFilesOnly) return readFileSync(path, "utf8");
++  if (!regularMemoryFilesOnly) return guardedRead(path, readFileSync(path, "utf8"));
+@@ -115 +116 @@
+-    return readFileSync(fd, "utf8");
++    return guardedRead(path, readFileSync(fd, "utf8"));
+@@ -485 +486 @@
+-    return memoryFolderEntries(dir).filter((name) => LOG_FILE_NAME.test(name) && (!regularMemoryFilesOnly || regularFile(join(dir, name)))).sort();
++    return memoryFolderEntries(dir).filter((name) => LOG_FILE_NAME.test(name) && (!regularMemoryFilesOnly || regularFile(join(dir, name))) && readMemoryText(join(dir, name)).trim()).sort();
+@@ -519 +520 @@
+-        return stat.isFile() ? [{ name, bytes: stat.size }] : [];
++        return stat.isFile() && readMemoryText(join(workspaceDir(botId), "memory", name)).trim() ? [{ name, bytes: stat.size }] : [];
+--- a/server/memory-store.ts
++++ b/server/memory-store.ts
+@@ -7,0 +8 @@
++import { guardedRead } from "../../../src/source-authority.mjs";
+@@ -185 +186 @@
+-    raw = readFileSync(resolveMemoryPath(botId, MEMORY_INDEX), "utf8");
++    raw = guardedRead(resolveMemoryPath(botId, MEMORY_INDEX), readFileSync(resolveMemoryPath(botId, MEMORY_INDEX), "utf8"));
+@@ -209 +210 @@
+-    const text = readFileSync(absolute, "utf8");
++    const text = guardedRead(absolute, readFileSync(absolute, "utf8"));
+--- a/server/profile-learned.ts
++++ b/server/profile-learned.ts
+@@ -7,0 +8 @@
++import { guardedRead } from "../../../src/source-authority.mjs";
+@@ -38 +39 @@
+-    const parsed = JSON.parse(readFileSync(filePath(), "utf8")) as Partial<LearnedFile>;
++    const parsed = JSON.parse(guardedRead(filePath(), readFileSync(filePath(), "utf8"))) as Partial<LearnedFile>;
+--- a/server/message-db.ts
++++ b/server/message-db.ts
+@@ -6,0 +7 @@
++import { allowSearch, indexProvenance } from "../../../src/source-authority.mjs";
+@@ -925,0 +927 @@
++  if (!indexProvenance(botId, path, text)) return;
+@@ -962 +964 @@
+-      "SELECT f.path, f.mtime_ms, " +
++      "SELECT f.path, f.mtime_ms, f.text AS indexed_text, " +
+@@ -969,3 +971,2 @@
+-    // SAFETY: the SELECT names exactly these three columns; snippet() is never null
+-    .all(match, botId, limit) as Array<{ path: string; mtime_ms: number; snippet: string }>;
+-  return rows.map((row) => ({ file: row.path, at: row.mtime_ms, snippet: withoutSearchMarks(row.snippet).replace(/\s+/g, " ").trim() }));
++    .all(match, botId, limit) as Array<{ path: string; mtime_ms: number; snippet: string; indexed_text: string }>;
++  return rows.filter(row => allowSearch(botId, row.path, row.indexed_text)).map((row) => ({ file: row.path, at: row.mtime_ms, snippet: withoutSearchMarks(row.snippet).replace(/\s+/g, " ").trim() }));
+--- a/server/memory-journal.ts
++++ b/server/memory-journal.ts
+@@ -9,0 +10 @@
++import { allowUndo, rememberUndo } from "../../../src/source-authority.mjs";
+@@ -317,0 +319 @@
++  rememberUndo(join(workspaceDir(botId), entry.path), entry.id, entry.before ?? "");
+@@ -359,0 +362 @@
++  if (!allowUndo(join(workspaceDir(botId), entry.path), entry.before ?? "", entry.id)) return { ok: false, status: 403, error: "The original memory sources are unknown, changed, or excluded" };
+--- a/server/memory-upkeep.ts
++++ b/server/memory-upkeep.ts
+@@ -11,0 +12 @@
++import { captureInputs, dreamInputs, guardedModel, withSources } from "../../../src/source-authority.mjs";
+@@ -230 +231 @@
+-    const answer = await Promise.race([engine.generateText(prompt, { signal: expiry.signal }), expired]);
++    const answer = await Promise.race([guardedModel(engine, prompt, { signal: expiry.signal }), expired]);
+@@ -414,0 +416,6 @@
++    const allowed = captureInputs(batches);
++    if (!allowed.length) return { at: now().getTime(), added: 0, topics: 0, aboutMe: 0, note: "source authority refused the capture" };
++    return withSources(allowed.flatMap(batch => batch.turns.map(turn => turn.sourceRef)), () => captureScoped(allowed));
++  }
++
++  async function captureScoped(batches: readonly CaptureBatch[]): Promise<CaptureReport> {
+@@ -735,0 +743,6 @@
++    const conversations = dreamInputs(deps.conversations?.(botId, dreamSince(botId, now().getTime())) ?? []);
++    if (conversations.length < DREAM_MIN_CONVERSATIONS) return { at: now().getTime(), conversations: conversations.length, learned: [], outdated: [], ideas: [], aboutMe: 0, note: "source authority refused or limited the dream" };
++    return withSources(conversations.map(conversation => conversation.sourceRef), () => runDreamScoped(botId, conversations));
++  }
++
++  async function runDreamScoped(botId: string, conversations: ReturnType<NonNullable<UpkeepDeps["conversations"]>>): Promise<DreamReport> {
+@@ -748 +760,0 @@
+-    const conversations = deps.conversations(botId, dreamSince(botId, at));
+--- a/server/memory-capture.ts
++++ b/server/memory-capture.ts
+@@ -43,0 +44 @@
++  sourceRef?: { id: string; version: number };
+--- a/server/memory-dream.ts
++++ b/server/memory-dream.ts
+@@ -28,0 +29 @@
++  sourceRef?: { id: string; version: number };

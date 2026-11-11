@@ -1,0 +1,31 @@
+{
+  "checkedAt": "2026-11-11T13:11:01.345Z",
+  "runId": "2026-11-11T13-08-15-355Z",
+  "adapterTests": 14,
+  "baselineRegressionTests": 29,
+  "adapterGateStatus": "passed-for-covered-isolated-paths",
+  "originalGateStatus": "blocked",
+  "endToEndProductAccepted": false,
+  "originalReceiptsPreserved": true,
+  "upstreamCommit": "7776162947298b73a9390fc2b75fdd24cb9087c4",
+  "artifacts": {
+    "test-output.tap": "7378200f56a058ed39bea66fccd142c91a2c8ff5cfb771f3d68dc82dd5a81b2a",
+    "revocation-observations.ndjson": "6d35f2c2f84a18861c7e656103e5a7abc605fc9e803187834c665dcb81deb4c8",
+    "authority-events.json": "797c6566a04946a794793d0d83810b0a5ade424b7e268f93db9b79dff0acd2af",
+    "run.json": "38034395e4ec6a935bb0676a0ab078c36a836b56690d9ddc4de985f8bad7db73"
+  },
+  "remainingBlocked": [
+    "production record receiver transaction and receipt query",
+    "single recovery owner and persisted questions/answers",
+    "full server/model-driver assembly",
+    "real model and Chinese quality",
+    "multi-turn Dream mapping",
+    "cross-day hosting and Android background behavior"
+  ],
+  "limitations": [
+    "conservative file-level provenance",
+    "dispatch port admission is the send boundary",
+    "file/provenance crash can withhold content; not a cross-media atomic transaction",
+    "isolated tidy without source scope is blocked"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "firstCommand": "npm run test:revocation",
+  "node": "v24.16.0",
+  "initialRun": "2026-11-11T12-57-47-280Z",
+  "initialResult": "9/9 passed, no initial runtime failure",
+  "firstFailedRun": "2026-11-11T13-02-11-878Z",
+  "firstFailedResult": "12/14 passed; two test assumptions were wrong",
+  "failures": [
+    { "test": "inherited dependency", "observed": "loadMemory returns null after exclusion; assertion accessed .text", "fix": "assert the actual denied API result equals null" },
+    { "test": "file/provenance SIGKILL recovery", "observed": "shared profile held an unrelated still-permitted source containing the same generic query words", "fix": "assert the exact crashed-source marker is absent; retain valid unrelated profile" },
+    { "tool": "apply_patch", "observed": "test hunk lacked its exact leading statement; prior source and journal edits had applied", "fix": "target the exact current test line, then regenerate patch and rerun all 14 assertions" },
+    { "tool": "delivery whitespace checker", "observed": "git diff --no-index --check returned 1 with no diagnostics for new files; checker treated every difference as a whitespace error", "fix": "accept normal difference status only when diagnostics are empty; still fail on whitespace diagnostics or execution errors" }
+  ],
+  "failedLog": "../revocation-second-command.log",
+  "failedTap": "runs/2026-11-11T13-02-11-878Z/test-output.tap",
+  "productFailuresHiddenOrSkipped": false
+}

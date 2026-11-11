@@ -39,7 +39,7 @@ Android 个人应用：音乐、独立日记、小桐相册、持续了解本人
 
 2026-11-11：[Android 工程](apps/tianlai/README.md)与[音乐包](packages/tianlai_music/README.md)已交付首轮技术版本；正式入口 APK 在隔离模拟器完成导入、播放、歌曲记录、补充与进程重启恢复，主控已核对源码与 APK 指纹。第二轮音乐录音协调已交付 68 项受控测试；底座长录音 `0.2.0+2` 候选也已交接，但主控复核发现停止失败时可能提前解除音乐占用，正在定向修复，尚未集成为可试用交付。小米 15 和真实听音、厂商锁屏后台表现尚未验证。
 
-[OpenMausBot 隔离实验](experiments/agent-runtime/README.md)已运行固定上游核心：29 项描述性测试通过，其中 9 项复现了缺口，真实接入门槛仍未通过。下一步先补资料来源版本与撤回的全链路约束，再处理真实写入收据与统一任务恢复。实验不代表真实模型或手机 Agent 已可用。完整证据边界、下一轮分工与 Agent 接入见 [开发说明](docs/development.md)。
+[OpenMausBot 隔离实验](experiments/agent-runtime/README.md)已运行固定上游核心：29 项描述性测试中有 9 项复现缺口，原始接入门槛仍未通过。后续[来源撤回适配](experiments/agent-runtime/REVOCATION.md)的 14 项隔离测试及原 29 项基线回归通过，已覆盖消费者会核对来源版本与当前许可；混合记忆文件可能整体隐藏，多轮 Dream、正式记录接收方与统一任务恢复仍待接入。实验不代表真实模型或手机 Agent 已可用。完整证据边界、下一轮分工见 [开发说明](docs/development.md)。
 
 ## 仓库内容与运行
 

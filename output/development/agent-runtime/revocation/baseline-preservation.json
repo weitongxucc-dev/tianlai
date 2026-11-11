@@ -1,0 +1,10 @@
+{
+  "sourceCommit": "fdbe379",
+  "hashes": {
+    "acceptance.json": "1c3b640c0603f319096c3546c44be7b350e58138b1e90753cf3f987d7deeb6f4",
+    "delivery-verification.json": "63fdf40668ef3ca1b5be27afc0f1e660ade520890bea99ac104b96e79b76adae",
+    "first-failures.json": "48047859775cb6d129a0198372016d1c0b86ffc34cd0880e593527b03209acb7",
+    "latest-run.json": "87817800e373cfc41d9711f7ba647abba63b9b906a3f7def914c1a6f49212173",
+    "source-verification.json": "9da0bc262a4c026e56c10119382b04d687fcebe45e9559985669a8c5bac650db"
+  }
+}

@@ -1,0 +1,96 @@
+TAP version 13
+# (node:9254) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: real capture, profile, topic, log, search and prompt withdraw together while raw/audit survive
+ok 1 - real capture, profile, topic, log, search and prompt withdraw together while raw/audit survive
+  ---
+  duration_ms: 285.3125
+  type: 'test'
+  ...
+# Subtest: source correction invalidates old capture; only corrected words enter the next real capture
+ok 2 - source correction invalidates old capture; only corrected words enter the next real capture
+  ---
+  duration_ms: 53.622792
+  type: 'test'
+  ...
+# Subtest: queued capture and unknown or spoofed source references never reach the upstream model port
+ok 3 - queued capture and unknown or spoofed source references never reach the upstream model port
+  ---
+  duration_ms: 3.697417
+  type: 'test'
+  ...
+# Subtest: revocation while the real capture awaits the model rejects its result and blocks a later send
+ok 4 - revocation while the real capture awaits the model rejects its result and blocks a later send
+  ---
+  duration_ms: 225.733667
+  type: 'test'
+  ...
+# Subtest: persisted upstream pending queue rejects old source after a fresh process restore-revoked
+ok 5 - persisted upstream pending queue rejects old source after a fresh process restore-revoked
+  ---
+  duration_ms: 453.244709
+  type: 'test'
+  ...
+# Subtest: persisted upstream pending queue rejects old source after a fresh process restore-corrected
+ok 6 - persisted upstream pending queue rejects old source after a fresh process restore-corrected
+  ---
+  duration_ms: 847.424042
+  type: 'test'
+  ...
+# Subtest: real Dream filters excluded B and rejects an in-flight result if either allowed source changes
+ok 7 - real Dream filters excluded B and rejects an in-flight result if either allowed source changes
+  ---
+  duration_ms: 17.658875
+  type: 'test'
+  ...
+# Subtest: journal undo cannot launder a revoked historical version under a new allowed scope
+ok 8 - journal undo cannot launder a revoked historical version under a new allowed scope
+  ---
+  duration_ms: 79.443334
+  type: 'test'
+  ...
+# Subtest: a source revoked by another process after prompt assembly is blocked before send
+ok 9 - a source revoked by another process after prompt assembly is blocked before send
+  ---
+  duration_ms: 290.1825
+  type: 'test'
+  ...
+# Subtest: capture inherits existing memory sources and rejects a result when one dependency is revoked
+ok 10 - capture inherits existing memory sources and rejects a result when one dependency is revoked
+  ---
+  duration_ms: 268.263375
+  type: 'test'
+  ...
+# Subtest: allowing a source again does not revive its old turn or derivatives
+ok 11 - allowing a source again does not revive its old turn or derivatives
+  ---
+  duration_ms: 29.750667
+  type: 'test'
+  ...
+# Subtest: unknown historical journal content cannot be restored under an unrelated valid source
+ok 12 - unknown historical journal content cannot be restored under an unrelated valid source
+  ---
+  duration_ms: 4.13725
+  type: 'test'
+  ...
+# Subtest: a process killed between file write and provenance commit leaves unreadable unproven content
+ok 13 - a process killed between file write and provenance commit leaves unreadable unproven content
+  ---
+  duration_ms: 574.689375
+  type: 'test'
+  ...
+# Subtest: unproven legacy memory, profile and an external file edit are denied at actual read and prompt APIs
+ok 14 - unproven legacy memory, profile and an external file edit are denied at actual read and prompt APIs
+  ---
+  duration_ms: 2.700792
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3426.197125

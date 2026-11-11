@@ -1,0 +1,12 @@
+{
+  "repository": "milind-soni/OpenMausBot",
+  "commit": "7776162947298b73a9390fc2b75fdd24cb9087c4",
+  "files": [
+    {
+      "path": "server/about-me.ts",
+      "blobSha": "a4adfb2229cf424ab48ff5f025d5a01ab28fde02",
+      "sha256": "3af0fb8503fe5e86184a5e499f1bb828d36cc6fef2431fecbf2d59c394589659",
+      "bytes": 2929
+    }
+  ]
+}

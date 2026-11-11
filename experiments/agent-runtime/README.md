@@ -4,6 +4,8 @@
 
 **结论：核心可以在小范围内真实运行，但当前不能直接作为天籁完整 Agent 接入。** 29 个描述性测试通过，包含对 9 个缺口的成功复现；这不等于 29 项产品验收通过。`npm run acceptance` 对这些事实给出 `gateStatus: blocked` 并返回 **2**。真实模型、真实跨天服务和手机验收均未完成。
 
+第三轮来源撤回适配及独立验收见 [REVOCATION.md](REVOCATION.md)。它保留原始基线与 `blocked` 收据；下面“只有两个运行副本文件不同”等描述继续指原始 `.cache/runnable/` 基线，第三轮使用单独的 `.cache/guarded/`。
+
 ## 固定版本和边界
 
 - 上游：`milind-soni/OpenMausBot`，commit `7776162947298b73a9390fc2b75fdd24cb9087c4`。

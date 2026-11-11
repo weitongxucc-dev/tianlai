@@ -1,0 +1,186 @@
+TAP version 13
+# (node:7989) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: source tool excludes B and correction invalidates the original A snapshot [application adapter]
+ok 1 - source tool excludes B and correction invalidates the original A snapshot [application adapter]
+  ---
+  duration_ms: 10.7975
+  type: 'test'
+  ...
+# Subtest: actual memory capture accepts a quoted fictional preference, never sees B [upstream + mayCapture]
+ok 2 - actual memory capture accepts a quoted fictional preference, never sees B [upstream + mayCapture]
+  ---
+  duration_ms: 68.771375
+  type: 'test'
+  ...
+# Subtest: queued capture rechecks a source revoked before dispatch [upstream]
+ok 3 - queued capture rechecks a source revoked before dispatch [upstream]
+  ---
+  duration_ms: 9.420584
+  type: 'test'
+  ...
+# Subtest: source correction captures the new words but does not retire the old memory automatically [upstream gap]
+ok 4 - source correction captures the new words but does not retire the old memory automatically [upstream gap]
+  ---
+  duration_ms: 49.774541
+  type: 'test'
+  ...
+# Subtest: dream needs its own conversation filter; mayCapture does not filter its input [host-port gap]
+ok 5 - dream needs its own conversation filter; mayCapture does not filter its input [host-port gap]
+  ---
+  duration_ms: 15.08025
+  type: 'test'
+  ...
+# Subtest: capture checks permission after the mock model returns [upstream]
+ok 6 - capture checks permission after the mock model returns [upstream]
+  ---
+  duration_ms: 10.621958
+  type: 'test'
+  ...
+# Subtest: missing mayCapture accepts an excluded source [upstream gap reproduced]
+ok 7 - missing mayCapture accepts an excluded source [upstream gap reproduced]
+  ---
+  duration_ms: 24.599459
+  type: 'test'
+  ...
+# Subtest: upstream pending capture survives a real process restart, then honors revocation
+ok 8 - upstream pending capture survives a real process restart, then honors revocation
+  ---
+  duration_ms: 1014.362542
+  type: 'test'
+  ...
+# Subtest: notes forgetting removes MEMORY/topic/archive but leaves logs searchable [upstream gap reproduced]
+ok 9 - notes forgetting removes MEMORY/topic/archive but leaves logs searchable [upstream gap reproduced]
+  ---
+  duration_ms: 46.682625
+  type: 'test'
+  ...
+# Subtest: journal undo can restore forgotten content; source authority must guard future reads [upstream gap + adapter]
+ok 10 - journal undo can restore forgotten content; source authority must guard future reads [upstream gap + adapter]
+  ---
+  duration_ms: 36.839167
+  type: 'test'
+  ...
+# Subtest: forget without AboutMe removes notes but leaves no forgotten marker [upstream branch]
+ok 11 - forget without AboutMe removes notes but leaves no forgotten marker [upstream branch]
+  ---
+  duration_ms: 17.2155
+  type: 'test'
+  ...
+# Subtest: same request/payload returns one receipt; different payload conflicts [application receiver]
+ok 12 - same request/payload returns one receipt; different payload conflicts [application receiver]
+  ---
+  duration_ms: 10.989083
+  type: 'test'
+  ...
+# Subtest: write committed then SIGKILL before runtime receipt; restart with stub-beta [naive]
+ok 13 - write committed then SIGKILL before runtime receipt; restart with stub-beta [naive]
+  ---
+  duration_ms: 961.497209
+  type: 'test'
+  ...
+# Subtest: write committed then SIGKILL before runtime receipt; restart with stub-beta [protected]
+ok 14 - write committed then SIGKILL before runtime receipt; restart with stub-beta [protected]
+  ---
+  duration_ms: 1098.712167
+  type: 'test'
+  ...
+# Subtest: input SendSequencer coalesces in-flight work and checks accepted payload conflicts [upstream]
+ok 15 - input SendSequencer coalesces in-flight work and checks accepted payload conflicts [upstream]
+  ---
+  duration_ms: 1.095333
+  type: 'test'
+  ...
+# Subtest: runtime parks for a person, restores that wait, then answers without duplicate dispatch [upstream]
+ok 16 - runtime parks for a person, restores that wait, then answers without duplicate dispatch [upstream]
+  ---
+  duration_ms: 24.49425
+  type: 'test'
+  ...
+# Subtest: cancelled queued task never starts; disconnect refuses new dispatch [upstream + host validation]
+ok 17 - cancelled queued task never starts; disconnect refuses new dispatch [upstream + host validation]
+  ---
+  duration_ms: 9.052708
+  type: 'test'
+  ...
+# Subtest: running cancellation aborts and ignores a late model result [upstream]
+ok 18 - running cancellation aborts and ignores a late model result [upstream]
+  ---
+  duration_ms: 9.01425
+  type: 'test'
+  ...
+# Subtest: approval gate denies on disconnect and timeout, cannot resolve twice [upstream]
+ok 19 - approval gate denies on disconnect and timeout, cannot resolve twice [upstream]
+  ---
+  duration_ms: 7.269417
+  type: 'test'
+  ...
+# Subtest: once/periodic due calculation exposes stored overdue time; waiting/cancel lifecycle uses real runtime
+ok 20 - once/periodic due calculation exposes stored overdue time; waiting/cancel lifecycle uses real runtime
+  ---
+  duration_ms: 0.626916
+  type: 'test'
+  ...
+# Subtest: RoutineManager once: fresh process retries a waiting run rather than restoring its question [observed gap]
+ok 21 - RoutineManager once: fresh process retries a waiting run rather than restoring its question [observed gap]
+  ---
+  duration_ms: 1122.145208
+  type: 'test'
+  ...
+# Subtest: RoutineManager once: wait, cancel, reject late completion [upstream]
+ok 22 - RoutineManager once: wait, cancel, reject late completion [upstream]
+  ---
+  duration_ms: 21.679459
+  type: 'test'
+  ...
+# Subtest: RoutineManager once: disconnect leaves a durable queue, then dispatches once [host availability]
+ok 23 - RoutineManager once: disconnect leaves a durable queue, then dispatches once [host availability]
+  ---
+  duration_ms: 19.698792
+  type: 'test'
+  ...
+# Subtest: RoutineManager once: over 12h late produces a missed receipt [injected clock]
+ok 24 - RoutineManager once: over 12h late produces a missed receipt [injected clock]
+  ---
+  duration_ms: 14.768959
+  type: 'test'
+  ...
+# Subtest: RoutineManager interval: fresh process retries a waiting run rather than restoring its question [observed gap]
+ok 25 - RoutineManager interval: fresh process retries a waiting run rather than restoring its question [observed gap]
+  ---
+  duration_ms: 1071.827458
+  type: 'test'
+  ...
+# Subtest: RoutineManager interval: wait, cancel, reject late completion [upstream]
+ok 26 - RoutineManager interval: wait, cancel, reject late completion [upstream]
+  ---
+  duration_ms: 12.765417
+  type: 'test'
+  ...
+# Subtest: RoutineManager interval: disconnect leaves a durable queue, then dispatches once [host availability]
+ok 27 - RoutineManager interval: disconnect leaves a durable queue, then dispatches once [host availability]
+  ---
+  duration_ms: 19.518208
+  type: 'test'
+  ...
+# Subtest: RoutineManager interval: over 12h late produces a missed receipt [injected clock]
+ok 28 - RoutineManager interval: over 12h late produces a missed receipt [injected clock]
+  ---
+  duration_ms: 6.64025
+  type: 'test'
+  ...
+# Subtest: recurring RoutineManager supersedes an old unanswered wait on the next occurrence [policy difference]
+ok 29 - recurring RoutineManager supersedes an old unanswered wait on the next occurrence [policy difference]
+  ---
+  duration_ms: 24.186917
+  type: 'test'
+  ...
+1..29
+# tests 29
+# suites 0
+# pass 29
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 6408.334709

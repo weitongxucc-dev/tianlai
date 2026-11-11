@@ -1,0 +1,33 @@
+{
+  "runId": "2026-11-11T13-08-15-355Z",
+  "node": "v24.16.0",
+  "execPath": "/Users/Zhuanz/.nvm/versions/node/v24.16.0/bin/node",
+  "command": [
+    "/Users/Zhuanz/.nvm/versions/node/v24.16.0/bin/node",
+    "--experimental-transform-types",
+    "--test",
+    "--test-concurrency=1",
+    "--test-reporter=tap",
+    "test/revocation.test.mjs"
+  ],
+  "exitCode": 0,
+  "signal": null,
+  "runDir": "/Volumes/Dujiangyan-VM/雁阵音乐播放器/output/development/agent-runtime/revocation/runs/2026-11-11T13-08-15-355Z",
+  "inputHashes": {
+    "src/source-authority.mjs": "5060c4988770a0bc72ff937b730d47940eae7c59852e7191c5493344db89b0b3",
+    "src/fixture-store.mjs": "e93c7a96447dc666c3218574b5d3c53bdc0c6940490332887a01c1b13a38481e",
+    "test/revocation.test.mjs": "bf4e09e7a8ce53ad98ca8866b822a7f11874b0d707f017bfec9be3e19692573e",
+    "test/revocation-support.mjs": "6c6c35c2979d71e0ff71610dfe3f2f6852cf3020f37cb1c34c44c60452db5db7",
+    "test/revocation-worker.mjs": "5a5828a736e3dc1a7e9962f6efa38bdab3d2ba7e8a46abb6936885014c27e97c",
+    "adapters/revocation/source-authority.patch": "3a9c15b58919bfe560a757c00596561023e7e417fb9e95570768709940b6c7e5",
+    "upstream-lock.json": "cbb3590e7d6bde7cc171e91859e04cc86eac0c49d8ca41d49c3a0c866aa3cca2",
+    "revocation-upstream-lock.json": "f3c3356ee552588c7fe269b98d520dd603aa543ede2667b3eef523a7a798b8ef",
+    "package-lock.json": "023b1b0c5dfbb7ab1bf5f29fee6ca87455273b9ba2003cf45b4057a70f21fb5e",
+    "scripts/run.mjs": "c2f64a31cb2adf6ce8410efe4df3cc53e747ee1b8d6149a48cf662f30f165c86",
+    "scripts/prepare-revocation.mjs": "fc332b6016641963c364262012839316473b3e566cb4398980ff13865493615a"
+  },
+  "upstreamCommit": "7776162947298b73a9390fc2b75fdd24cb9087c4",
+  "model": "deterministic stub only",
+  "clock": "injected fixed clock",
+  "targetDevice": false
+}

@@ -1,0 +1,37 @@
+{
+  "checkedAt": "2026-11-11T13:10:59.788Z",
+  "changed": [
+    "experiments/agent-runtime/README.md",
+    "experiments/agent-runtime/package.json",
+    "experiments/agent-runtime/scripts/run.mjs"
+  ],
+  "added": [
+    "experiments/agent-runtime/REVOCATION.md",
+    "experiments/agent-runtime/adapters/revocation/source-authority.patch",
+    "experiments/agent-runtime/revocation-upstream-lock.json",
+    "experiments/agent-runtime/scripts/acceptance-revocation.mjs",
+    "experiments/agent-runtime/scripts/prepare-revocation.mjs",
+    "experiments/agent-runtime/src/source-authority.mjs",
+    "experiments/agent-runtime/test/revocation-support.mjs",
+    "experiments/agent-runtime/test/revocation-worker.mjs",
+    "experiments/agent-runtime/test/revocation.test.mjs"
+  ],
+  "syntaxChecked": 7,
+  "localLinksChecked": 26,
+  "errors": [],
+  "passed": true,
+  "fileHashes": {
+    "experiments/agent-runtime/README.md": "febec208528b3ba706ab801424d05c9928d297d0360a37f26ecc90a1af302025",
+    "experiments/agent-runtime/package.json": "eaa13e780ab31586c4897322bbc6533018605c2508832827710af2aecd7e4757",
+    "experiments/agent-runtime/scripts/run.mjs": "c2f64a31cb2adf6ce8410efe4df3cc53e747ee1b8d6149a48cf662f30f165c86",
+    "experiments/agent-runtime/REVOCATION.md": "66ae9d976e2e9c54f3b9c9aeeac4e603668dc108ab1b700dc241e1e00fecb6da",
+    "experiments/agent-runtime/adapters/revocation/source-authority.patch": "3a9c15b58919bfe560a757c00596561023e7e417fb9e95570768709940b6c7e5",
+    "experiments/agent-runtime/revocation-upstream-lock.json": "f3c3356ee552588c7fe269b98d520dd603aa543ede2667b3eef523a7a798b8ef",
+    "experiments/agent-runtime/scripts/acceptance-revocation.mjs": "ef3d16aff1c7a5866a0c019304abe73744cf44fff01db626b68a31af36c9cad5",
+    "experiments/agent-runtime/scripts/prepare-revocation.mjs": "fc332b6016641963c364262012839316473b3e566cb4398980ff13865493615a",
+    "experiments/agent-runtime/src/source-authority.mjs": "5060c4988770a0bc72ff937b730d47940eae7c59852e7191c5493344db89b0b3",
+    "experiments/agent-runtime/test/revocation-support.mjs": "6c6c35c2979d71e0ff71610dfe3f2f6852cf3020f37cb1c34c44c60452db5db7",
+    "experiments/agent-runtime/test/revocation-worker.mjs": "5a5828a736e3dc1a7e9962f6efa38bdab3d2ba7e8a46abb6936885014c27e97c",
+    "experiments/agent-runtime/test/revocation.test.mjs": "bf4e09e7a8ce53ad98ca8866b822a7f11874b0d707f017bfec9be3e19692573e"
+  }
+}

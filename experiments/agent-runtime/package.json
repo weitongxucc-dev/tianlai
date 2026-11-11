@@ -6,7 +6,12 @@
   "scripts": {
     "prepare:upstream": "node scripts/prepare-upstream.mjs",
     "verify:upstream": "node scripts/verify-upstream.mjs",
+    "prepare:revocation": "node scripts/prepare-revocation.mjs",
+    "verify:revocation": "node scripts/prepare-revocation.mjs --verify",
     "test": "node scripts/run.mjs",
+    "test:revocation": "node scripts/run.mjs --revocation",
+    "test:baseline-regression": "node scripts/run.mjs --baseline-regression",
+    "acceptance:revocation": "node scripts/acceptance-revocation.mjs",
     "acceptance": "node scripts/acceptance.mjs"
   },
   "dependencies": {

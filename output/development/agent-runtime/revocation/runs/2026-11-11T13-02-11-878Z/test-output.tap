@@ -1,0 +1,152 @@
+TAP version 13
+# (node:6896) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: real capture, profile, topic, log, search and prompt withdraw together while raw/audit survive
+ok 1 - real capture, profile, topic, log, search and prompt withdraw together while raw/audit survive
+  ---
+  duration_ms: 293.218167
+  type: 'test'
+  ...
+# Subtest: source correction invalidates old capture; only corrected words enter the next real capture
+ok 2 - source correction invalidates old capture; only corrected words enter the next real capture
+  ---
+  duration_ms: 49.050917
+  type: 'test'
+  ...
+# Subtest: queued capture and unknown or spoofed source references never reach the upstream model port
+ok 3 - queued capture and unknown or spoofed source references never reach the upstream model port
+  ---
+  duration_ms: 2.391709
+  type: 'test'
+  ...
+# Subtest: revocation while the real capture awaits the model rejects its result and blocks a later send
+ok 4 - revocation while the real capture awaits the model rejects its result and blocks a later send
+  ---
+  duration_ms: 236.101375
+  type: 'test'
+  ...
+# Subtest: persisted upstream pending queue rejects old source after a fresh process restore-revoked
+ok 5 - persisted upstream pending queue rejects old source after a fresh process restore-revoked
+  ---
+  duration_ms: 433.108875
+  type: 'test'
+  ...
+# Subtest: persisted upstream pending queue rejects old source after a fresh process restore-corrected
+ok 6 - persisted upstream pending queue rejects old source after a fresh process restore-corrected
+  ---
+  duration_ms: 432.348917
+  type: 'test'
+  ...
+# Subtest: real Dream filters excluded B and rejects an in-flight result if either allowed source changes
+ok 7 - real Dream filters excluded B and rejects an in-flight result if either allowed source changes
+  ---
+  duration_ms: 17.689625
+  type: 'test'
+  ...
+# Subtest: journal undo cannot launder a revoked historical version under a new allowed scope
+ok 8 - journal undo cannot launder a revoked historical version under a new allowed scope
+  ---
+  duration_ms: 38.468291
+  type: 'test'
+  ...
+# Subtest: a source revoked by another process after prompt assembly is blocked before send
+ok 9 - a source revoked by another process after prompt assembly is blocked before send
+  ---
+  duration_ms: 223.737375
+  type: 'test'
+  ...
+# Subtest: capture inherits existing memory sources and rejects a result when one dependency is revoked
+not ok 10 - capture inherits existing memory sources and rejects a result when one dependency is revoked
+  ---
+  duration_ms: 241.54225
+  type: 'test'
+  location: '/Volumes/Dujiangyan-VM/雁阵音乐播放器/experiments/agent-runtime/test/revocation.test.mjs:152:1'
+  failureType: 'testCodeFailure'
+  error: "Cannot read properties of null (reading 'text')"
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    TestContext.<anonymous> (file:///Volumes/Dujiangyan-VM/%E9%9B%81%E9%98%B5%E9%9F%B3%E4%B9%90%E6%92%AD%E6%94%BE%E5%99%A8/experiments/agent-runtime/test/revocation.test.mjs:162:31)
+    async Test.run (node:internal/test_runner/test:1313:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:897:7)
+  ...
+# Subtest: allowing a source again does not revive its old turn or derivatives
+ok 11 - allowing a source again does not revive its old turn or derivatives
+  ---
+  duration_ms: 37.636666
+  type: 'test'
+  ...
+# Subtest: unknown historical journal content cannot be restored under an unrelated valid source
+ok 12 - unknown historical journal content cannot be restored under an unrelated valid source
+  ---
+  duration_ms: 3.795292
+  type: 'test'
+  ...
+# Subtest: a process killed between file write and provenance commit leaves unreadable unproven content
+not ok 13 - a process killed between file write and provenance commit leaves unreadable unproven content
+  ---
+  duration_ms: 429.779209
+  type: 'test'
+  location: '/Volumes/Dujiangyan-VM/雁阵音乐播放器/experiments/agent-runtime/test/revocation.test.mjs:191:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    (node:6921) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+    (Use `node --trace-warnings ...` to show where the warning was created)
+    node:internal/modules/run_main:107
+        triggerUncaughtException(
+        ^
+    
+    AssertionError [ERR_ASSERTION]: false == true
+        at file:///Volumes/Dujiangyan-VM/%E9%9B%81%E9%98%B5%E9%9F%B3%E4%B9%90%E6%92%AD%E6%94%BE%E5%99%A8/experiments/agent-runtime/test/revocation-worker.mjs:33:10
+        at ModuleJob.run (node:internal/modules/esm/module_job:439:25)
+        at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+        at async node:internal/modules/esm/loader:633:26
+        at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {
+      generatedMessage: true,
+      code: 'ERR_ASSERTION',
+      actual: false,
+      expected: true,
+      operator: '==',
+      diff: 'simple'
+    }
+    
+    Node.js v24.16.0
+    
+    
+    1 !== 0
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1
+  operator: 'strictEqual'
+  stack: |-
+    file:///Volumes/Dujiangyan-VM/%E9%9B%81%E9%98%B5%E9%9F%B3%E4%B9%90%E6%92%AD%E6%94%BE%E5%99%A8/experiments/agent-runtime/test/revocation-worker.mjs:33:10
+    ModuleJob.run (node:internal/modules/esm/module_job:439:25)
+    process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    async node:internal/modules/esm/loader:633:26
+    async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {
+    worker (file:///Volumes/Dujiangyan-VM/%E9%9B%81%E9%98%B5%E9%9F%B3%E4%B9%90%E6%92%AD%E6%94%BE%E5%99%A8/experiments/agent-runtime/test/revocation.test.mjs:19:10)
+    TestContext.<anonymous> (file:///Volumes/Dujiangyan-VM/%E9%9B%81%E9%98%B5%E9%9F%B3%E4%B9%90%E6%92%AD%E6%94%BE%E5%99%A8/experiments/agent-runtime/test/revocation.test.mjs:196:60)
+    Test.runInAsyncScope (node:async_hooks:227:14)
+    Test.run (node:internal/test_runner/test:1306:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:897:18)
+    Test.postRun (node:internal/test_runner/test:1447:19)
+    Test.run (node:internal/test_runner/test:1372:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:897:7)
+  ...
+# Subtest: unproven legacy memory, profile and an external file edit are denied at actual read and prompt APIs
+ok 14 - unproven legacy memory, profile and an external file edit are denied at actual read and prompt APIs
+  ---
+  duration_ms: 2.838375
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 12
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2765.580042

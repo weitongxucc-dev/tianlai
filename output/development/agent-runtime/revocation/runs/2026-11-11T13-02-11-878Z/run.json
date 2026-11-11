@@ -1,0 +1,20 @@
+{
+  "runId": "2026-11-11T13-02-11-878Z",
+  "node": "v24.16.0",
+  "execPath": "/Users/Zhuanz/.nvm/versions/node/v24.16.0/bin/node",
+  "command": [
+    "/Users/Zhuanz/.nvm/versions/node/v24.16.0/bin/node",
+    "--experimental-transform-types",
+    "--test",
+    "--test-concurrency=1",
+    "--test-reporter=tap",
+    "test/revocation.test.mjs"
+  ],
+  "exitCode": 1,
+  "signal": null,
+  "runDir": "/Volumes/Dujiangyan-VM/雁阵音乐播放器/output/development/agent-runtime/revocation/runs/2026-11-11T13-02-11-878Z",
+  "upstreamCommit": "7776162947298b73a9390fc2b75fdd24cb9087c4",
+  "model": "deterministic stub only",
+  "clock": "injected fixed clock",
+  "targetDevice": false
+}

@@ -43,6 +43,14 @@ output/development/agent-runtime/*
 !output/development/agent-runtime/first-failures.json
 !output/development/agent-runtime/latest-run.json
 !output/development/agent-runtime/delivery-verification.json
+!output/development/agent-runtime/revocation/
+output/development/agent-runtime/revocation/*
+!output/development/agent-runtime/revocation/acceptance.json
+!output/development/agent-runtime/revocation/source-verification.json
+!output/development/agent-runtime/revocation/baseline-preservation.json
+!output/development/agent-runtime/revocation/first-failures.json
+!output/development/agent-runtime/revocation/latest-run.json
+!output/development/agent-runtime/revocation/delivery-verification.json
 .tools/
 coverage/
 __pycache__/

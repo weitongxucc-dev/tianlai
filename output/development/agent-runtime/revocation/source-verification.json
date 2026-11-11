@@ -1,0 +1,606 @@
+{
+  "passed": true,
+  "commit": "7776162947298b73a9390fc2b75fdd24cb9087c4",
+  "originalFiles": 97,
+  "originalHashChecks": "Git blob SHA1 + SHA256",
+  "enterpriseFiles": 0,
+  "additionalDependencies": [],
+  "adaptedFiles": [
+    "package.json",
+    "server/atomic.ts",
+    "server/config.ts",
+    "server/memory-capture.ts",
+    "server/memory-dream.ts",
+    "server/memory-journal.ts",
+    "server/memory-store.ts",
+    "server/memory-upkeep.ts",
+    "server/message-db.ts",
+    "server/profile-learned.ts",
+    "server/workspace.ts"
+  ],
+  "patchSha256": "3a9c15b58919bfe560a757c00596561023e7e417fb9e95570768709940b6c7e5",
+  "files": [
+    {
+      "path": "LICENSE",
+      "originalSha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "guardedSha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "changed": false
+    },
+    {
+      "path": "LICENSING.md",
+      "originalSha256": "e2741dbfc0f289c53b7a6bdbbce4ddca82155c5263ebd478ae19156975cc77b2",
+      "guardedSha256": "e2741dbfc0f289c53b7a6bdbbce4ddca82155c5263ebd478ae19156975cc77b2",
+      "changed": false
+    },
+    {
+      "path": "NOTICE",
+      "originalSha256": "6612aa6f04b56ead22cc248b5d43530540b3542a615ff72a20aee8b262fe731d",
+      "guardedSha256": "6612aa6f04b56ead22cc248b5d43530540b3542a615ff72a20aee8b262fe731d",
+      "changed": false
+    },
+    {
+      "path": "package.json",
+      "originalSha256": "263b41bbef1dd20e18b49d6b5087122cd52a690122276fc2fe5dc5ce86394f22",
+      "guardedSha256": "1239d4d885dcad42201a27ed9324f8f0f760b78700d8db9ced39a511cffe7eae",
+      "changed": true
+    },
+    {
+      "path": "server/atomic.ts",
+      "originalSha256": "79f6054a5f75ed860b50e08907f0bbe04989948c448ddfa3d71eb7b8f568914b",
+      "guardedSha256": "b32cddd941e2c34fd244908467b584db5869bb00805e383ebdd4c0a4d0206646",
+      "changed": true
+    },
+    {
+      "path": "server/audience.ts",
+      "originalSha256": "3ac6418375c7035b2da908718095e4f7c8b0d5536d61a0794b356e180168555b",
+      "guardedSha256": "3ac6418375c7035b2da908718095e4f7c8b0d5536d61a0794b356e180168555b",
+      "changed": false
+    },
+    {
+      "path": "server/bot-visibility.ts",
+      "originalSha256": "042f3b0cb7dc1ab28135ecc4132c8d01bbfa2f9cc36d1dfe0b72bddb66f9706d",
+      "guardedSha256": "042f3b0cb7dc1ab28135ecc4132c8d01bbfa2f9cc36d1dfe0b72bddb66f9706d",
+      "changed": false
+    },
+    {
+      "path": "server/chat-notices.ts",
+      "originalSha256": "b60b89af1a5ba460a7f35e2658f439c323cc6ef0219e0f1fb907b284a5e7ddbe",
+      "guardedSha256": "b60b89af1a5ba460a7f35e2658f439c323cc6ef0219e0f1fb907b284a5e7ddbe",
+      "changed": false
+    },
+    {
+      "path": "server/cjk-search.ts",
+      "originalSha256": "e890782447349c3cbb58d2c7f0f9e0cdbf86557809d29ce841d4e1a78162850e",
+      "guardedSha256": "e890782447349c3cbb58d2c7f0f9e0cdbf86557809d29ce841d4e1a78162850e",
+      "changed": false
+    },
+    {
+      "path": "server/config.ts",
+      "originalSha256": "098a82e839c9bae21a120f145ef95021d6472f79dbe296f8c1273f1a0c25f4c6",
+      "guardedSha256": "cdf4f420ba31499065610f109201fcc33a0985020698271aad7378c974951fb8",
+      "changed": true
+    },
+    {
+      "path": "server/contracts.ts",
+      "originalSha256": "03e8eda9fe9f82b89e905d94a2c7f846dacc1526520f08d4c045bbc7a4fe1844",
+      "guardedSha256": "03e8eda9fe9f82b89e905d94a2c7f846dacc1526520f08d4c045bbc7a4fe1844",
+      "changed": false
+    },
+    {
+      "path": "server/decision-log.ts",
+      "originalSha256": "c6a6f773157274207c0e67f8c7cddcd0d907ee6c2613a839b4ac525334ec63fd",
+      "guardedSha256": "c6a6f773157274207c0e67f8c7cddcd0d907ee6c2613a839b4ac525334ec63fd",
+      "changed": false
+    },
+    {
+      "path": "server/drivers/acp/quiet-status.ts",
+      "originalSha256": "9fc9c1bfbb95fcc5fca66e53e9a58fa141ba7d42a4633ea45e43cd70a47495f4",
+      "guardedSha256": "9fc9c1bfbb95fcc5fca66e53e9a58fa141ba7d42a4633ea45e43cd70a47495f4",
+      "changed": false
+    },
+    {
+      "path": "server/drivers/chat-tool-approval.ts",
+      "originalSha256": "edd1fae31da13526c9149a95fef15f572db0a345eea1a69199f146a66be0ab6a",
+      "guardedSha256": "edd1fae31da13526c9149a95fef15f572db0a345eea1a69199f146a66be0ab6a",
+      "changed": false
+    },
+    {
+      "path": "server/drivers/driver-notices.ts",
+      "originalSha256": "1a9a7f06b29eb8f4197367effabb16e728541a98ca099f940bf4a21baa5abaee",
+      "guardedSha256": "1a9a7f06b29eb8f4197367effabb16e728541a98ca099f940bf4a21baa5abaee",
+      "changed": false
+    },
+    {
+      "path": "server/drivers/engine-errors.ts",
+      "originalSha256": "99e5dfe2b65c7440d10ccf7eb12b0ffbc499dae8fe1568a0ff2ecd6f2f892010",
+      "guardedSha256": "99e5dfe2b65c7440d10ccf7eb12b0ffbc499dae8fe1568a0ff2ecd6f2f892010",
+      "changed": false
+    },
+    {
+      "path": "server/drivers/retry.ts",
+      "originalSha256": "b527ad81fe836196837c0a2f952814aef4bec5cddca7e163130dc47fde365a53",
+      "guardedSha256": "b527ad81fe836196837c0a2f952814aef4bec5cddca7e163130dc47fde365a53",
+      "changed": false
+    },
+    {
+      "path": "server/drivers/runtime-notice-error.ts",
+      "originalSha256": "0936ea2e74a605336cf76555a70340227e080e236fa141732da458008943e133",
+      "guardedSha256": "0936ea2e74a605336cf76555a70340227e080e236fa141732da458008943e133",
+      "changed": false
+    },
+    {
+      "path": "server/due-timer.ts",
+      "originalSha256": "183eded8fc0daf33cffbcea85fe4706f3f5e49d79e1e57f02816e792d3861cc7",
+      "guardedSha256": "183eded8fc0daf33cffbcea85fe4706f3f5e49d79e1e57f02816e792d3861cc7",
+      "changed": false
+    },
+    {
+      "path": "server/memory-capture.ts",
+      "originalSha256": "c66721a3587ca756711ac21d4fe5ef80ed9e8fa41d8f78e6c658c92f00e13b14",
+      "guardedSha256": "06b06bc8f084fa9cd853bd85646b904555c81b84cfee5ae0f7f1c59ed46aa80b",
+      "changed": true
+    },
+    {
+      "path": "server/memory-dream.ts",
+      "originalSha256": "4ca6f7684ce02aeef759341ce1c2dd0accbfa5d651c771ed2e182c00c6ef9aaa",
+      "guardedSha256": "8ae276e6b8708005388ccae47e2a68ac246b743da4b996952aaab277fc12e295",
+      "changed": true
+    },
+    {
+      "path": "server/memory-entries.ts",
+      "originalSha256": "b7e4d2333da43c466432639b1dab77012d57759ed35a31f71e5e57e6c45c2489",
+      "guardedSha256": "b7e4d2333da43c466432639b1dab77012d57759ed35a31f71e5e57e6c45c2489",
+      "changed": false
+    },
+    {
+      "path": "server/memory-fact-checks.ts",
+      "originalSha256": "59cc4aa2bef11738d89d1636a46c23c712fb1fdaf088de2851fb88d694e17bae",
+      "guardedSha256": "59cc4aa2bef11738d89d1636a46c23c712fb1fdaf088de2851fb88d694e17bae",
+      "changed": false
+    },
+    {
+      "path": "server/memory-forget.ts",
+      "originalSha256": "a73cb28f846d7784af335350297bc2b73a44a66f882448b799ea97bfc110b8dd",
+      "guardedSha256": "a73cb28f846d7784af335350297bc2b73a44a66f882448b799ea97bfc110b8dd",
+      "changed": false
+    },
+    {
+      "path": "server/memory-journal.ts",
+      "originalSha256": "dd5dbe7bfd59566f001bef9005bf64181db9d7d9290e33c4ba835f278d1e3990",
+      "guardedSha256": "9bd79224fbbd36d34cc955496bcbd545354872766307d6aa69f8f94dcd0531c9",
+      "changed": true
+    },
+    {
+      "path": "server/memory-organize.ts",
+      "originalSha256": "d8dbd1437dd598904ea786b1500b779469b52b5924aa64712d7d975ab79b160d",
+      "guardedSha256": "d8dbd1437dd598904ea786b1500b779469b52b5924aa64712d7d975ab79b160d",
+      "changed": false
+    },
+    {
+      "path": "server/memory-store.ts",
+      "originalSha256": "2a28b0f461150e4fcd4ac7d6a1779309b84f980e08b10cd671ce37d127acf302",
+      "guardedSha256": "b85b61a6bc37584dcb6424f5d5e5b9787b400ac1aa1bafa24b6779f81df7c271",
+      "changed": true
+    },
+    {
+      "path": "server/memory-tidy.ts",
+      "originalSha256": "a995a7de9c3d384d9787fb02aa761c7697fda6ae004479fcbdb1de57d0431da1",
+      "guardedSha256": "a995a7de9c3d384d9787fb02aa761c7697fda6ae004479fcbdb1de57d0431da1",
+      "changed": false
+    },
+    {
+      "path": "server/memory-topics.ts",
+      "originalSha256": "83cddf3ef1223f012b85afcef0fd3b3ffdb7d72f9d335492ec8b4f7fe1e75257",
+      "guardedSha256": "83cddf3ef1223f012b85afcef0fd3b3ffdb7d72f9d335492ec8b4f7fe1e75257",
+      "changed": false
+    },
+    {
+      "path": "server/memory-upkeep.ts",
+      "originalSha256": "4177bc0152484827e5f7b064d99f93dd19acf0bb7ef060b525ac40ed6320aa3a",
+      "guardedSha256": "fdd8b80dc7157efb9f38cefacef3e869ea57408b321ba72f1f1754a10f06b37e",
+      "changed": true
+    },
+    {
+      "path": "server/message-db-attention.ts",
+      "originalSha256": "105aae696ecb70f2c64c6a1c2c8e1532ec556cbbe8f88005df75b46a8036b9a6",
+      "guardedSha256": "105aae696ecb70f2c64c6a1c2c8e1532ec556cbbe8f88005df75b46a8036b9a6",
+      "changed": false
+    },
+    {
+      "path": "server/message-db-memory-index.ts",
+      "originalSha256": "fdb495597414b5b3277eced1113e763e93ce9e47e3500b1ed38fd85f6cc815d5",
+      "guardedSha256": "fdb495597414b5b3277eced1113e763e93ce9e47e3500b1ed38fd85f6cc815d5",
+      "changed": false
+    },
+    {
+      "path": "server/message-db.ts",
+      "originalSha256": "fb17f42b7f4cede24113a64fb7e69c220f7d5459ae6cfb39aacc07d6c324eec7",
+      "guardedSha256": "8f4dbaf0dd83d4fdcb0d251a63e206708ea0b819fb9b2a3a62f71ba8c8519917",
+      "changed": true
+    },
+    {
+      "path": "server/message-search-query.ts",
+      "originalSha256": "380c9ba65dac24b506751856c5463af75e1e9093d82087eb0fc2ad8e217bd30e",
+      "guardedSha256": "380c9ba65dac24b506751856c5463af75e1e9093d82087eb0fc2ad8e217bd30e",
+      "changed": false
+    },
+    {
+      "path": "server/message-search-worker.ts",
+      "originalSha256": "b40f1e9c819bea2b50ce61a0fc1704233c66a0919ccd75989f84b5a756ff1cee",
+      "guardedSha256": "b40f1e9c819bea2b50ce61a0fc1704233c66a0919ccd75989f84b5a756ff1cee",
+      "changed": false
+    },
+    {
+      "path": "server/package-parts.ts",
+      "originalSha256": "882db4dca766a92c49b9d659583d1e68c064de023b3f001d6bacbf8f479f70ff",
+      "guardedSha256": "882db4dca766a92c49b9d659583d1e68c064de023b3f001d6bacbf8f479f70ff",
+      "changed": false
+    },
+    {
+      "path": "server/peer-provenance.ts",
+      "originalSha256": "68df4322948925fce2b8b53178968dce3508202418c096ace8a24e78f6c444ef",
+      "guardedSha256": "68df4322948925fce2b8b53178968dce3508202418c096ace8a24e78f6c444ef",
+      "changed": false
+    },
+    {
+      "path": "server/peer-roster.ts",
+      "originalSha256": "83e9f99e8a20ceed19580c59678cb979fe2d9912a3d5dbaf66e3978c36c22a7b",
+      "guardedSha256": "83e9f99e8a20ceed19580c59678cb979fe2d9912a3d5dbaf66e3978c36c22a7b",
+      "changed": false
+    },
+    {
+      "path": "server/prices.ts",
+      "originalSha256": "f295c7ec2d0e62d3a3c02e590b57769518997b7d764f0466a901c4865bf51e52",
+      "guardedSha256": "f295c7ec2d0e62d3a3c02e590b57769518997b7d764f0466a901c4865bf51e52",
+      "changed": false
+    },
+    {
+      "path": "server/profile-learned.ts",
+      "originalSha256": "7662693b384ec2b625867b4c434c42b2f1e17e0cbaee3bd18ea0dd68b0b0948c",
+      "guardedSha256": "071bacd26d5637bfd7847c5a94342afeeb92393f204df38c82a51a9cc0eb2cde",
+      "changed": true
+    },
+    {
+      "path": "server/provenance-label.ts",
+      "originalSha256": "f9747e49cd6e145946e8bd1b71e48539e567a10f883b92b0508d9b83a682336a",
+      "guardedSha256": "f9747e49cd6e145946e8bd1b71e48539e567a10f883b92b0508d9b83a682336a",
+      "changed": false
+    },
+    {
+      "path": "server/redact.ts",
+      "originalSha256": "ef1dd6689c589cb2a93b59a0671672184f6541357049d8d07e0b0e1195f9bb9e",
+      "guardedSha256": "ef1dd6689c589cb2a93b59a0671672184f6541357049d8d07e0b0e1195f9bb9e",
+      "changed": false
+    },
+    {
+      "path": "server/reply-habits.ts",
+      "originalSha256": "f2e0cc63c9c4ccac5ba136099bc9a25b5933939b5d12a6179e1526f1752a2187",
+      "guardedSha256": "f2e0cc63c9c4ccac5ba136099bc9a25b5933939b5d12a6179e1526f1752a2187",
+      "changed": false
+    },
+    {
+      "path": "server/routine-attachments.ts",
+      "originalSha256": "9007fbaa169111ce2c1fbd08a5756d8194bb256dd931d41a8114c71c97998cc1",
+      "guardedSha256": "9007fbaa169111ce2c1fbd08a5756d8194bb256dd931d41a8114c71c97998cc1",
+      "changed": false
+    },
+    {
+      "path": "server/routine-check-pacing.ts",
+      "originalSha256": "6b217a1ae5d03aff1bec946321d67021c4f3d7451c743e0f8dc03aa9aa75e898",
+      "guardedSha256": "6b217a1ae5d03aff1bec946321d67021c4f3d7451c743e0f8dc03aa9aa75e898",
+      "changed": false
+    },
+    {
+      "path": "server/routine-due.ts",
+      "originalSha256": "cba6abbd5d1052d1aa7ca4ee6cfc566c4bf24c413b3b3241a4c433108e5c1851",
+      "guardedSha256": "cba6abbd5d1052d1aa7ca4ee6cfc566c4bf24c413b3b3241a4c433108e5c1851",
+      "changed": false
+    },
+    {
+      "path": "server/routine-event-receipts.ts",
+      "originalSha256": "66602573535c2b5f3a7710ae854ebda7b48d7983d2be21794c110782ce6217e0",
+      "guardedSha256": "66602573535c2b5f3a7710ae854ebda7b48d7983d2be21794c110782ce6217e0",
+      "changed": false
+    },
+    {
+      "path": "server/routine-execution.ts",
+      "originalSha256": "f78008ba08057b9eabb297d3284c11a1125a818e2bfd7caab3419ed4ff32d56e",
+      "guardedSha256": "f78008ba08057b9eabb297d3284c11a1125a818e2bfd7caab3419ed4ff32d56e",
+      "changed": false
+    },
+    {
+      "path": "server/routine-holds.ts",
+      "originalSha256": "f2baf9ab99ec49ed301fcb7e7680661bf38657fb159498948df17a935d785da9",
+      "guardedSha256": "f2baf9ab99ec49ed301fcb7e7680661bf38657fb159498948df17a935d785da9",
+      "changed": false
+    },
+    {
+      "path": "server/routine-input.ts",
+      "originalSha256": "b12b1535a67eefee1e32e4dc92ec66e83af3e60a53bfa6fe6db2a34b1a3102eb",
+      "guardedSha256": "b12b1535a67eefee1e32e4dc92ec66e83af3e60a53bfa6fe6db2a34b1a3102eb",
+      "changed": false
+    },
+    {
+      "path": "server/routine-intervals.ts",
+      "originalSha256": "8f1df62dc19d69c131e977973b2b78b02f6ebbdec20aaab0856e68d0c87dc101",
+      "guardedSha256": "8f1df62dc19d69c131e977973b2b78b02f6ebbdec20aaab0856e68d0c87dc101",
+      "changed": false
+    },
+    {
+      "path": "server/routine-lines.ts",
+      "originalSha256": "9bfe3d5847dd5ecf3d6b823c0781b427cd70d58537f941d7b7d3ef9c0078dd07",
+      "guardedSha256": "9bfe3d5847dd5ecf3d6b823c0781b427cd70d58537f941d7b7d3ef9c0078dd07",
+      "changed": false
+    },
+    {
+      "path": "server/routine-load.ts",
+      "originalSha256": "fa5cd48a9c4dd413dd047568d2ccebec447096601e6973c9fa28964c17556cc4",
+      "guardedSha256": "fa5cd48a9c4dd413dd047568d2ccebec447096601e6973c9fa28964c17556cc4",
+      "changed": false
+    },
+    {
+      "path": "server/routine-outcomes.ts",
+      "originalSha256": "c21af555b3fcb9ed7a7fd638de0c84f8c1e5ca127e73790d56ff5c85ebf14f76",
+      "guardedSha256": "c21af555b3fcb9ed7a7fd638de0c84f8c1e5ca127e73790d56ff5c85ebf14f76",
+      "changed": false
+    },
+    {
+      "path": "server/routine-progress-save.ts",
+      "originalSha256": "3313149070e1ba4b38e2b8ab3f408fdbd8fa53c69edcc01b56f66341aac6b03a",
+      "guardedSha256": "3313149070e1ba4b38e2b8ab3f408fdbd8fa53c69edcc01b56f66341aac6b03a",
+      "changed": false
+    },
+    {
+      "path": "server/routine-recovery.ts",
+      "originalSha256": "2f4ad86d727660efcc9dd73238834793d54fd1aa8b931be4a5cb5a808d75c72d",
+      "guardedSha256": "2f4ad86d727660efcc9dd73238834793d54fd1aa8b931be4a5cb5a808d75c72d",
+      "changed": false
+    },
+    {
+      "path": "server/routine-run-definition.ts",
+      "originalSha256": "7826317ca56d7a0570a0031ed4e6c735daf96076451ca0f39633ae6e97568b51",
+      "guardedSha256": "7826317ca56d7a0570a0031ed4e6c735daf96076451ca0f39633ae6e97568b51",
+      "changed": false
+    },
+    {
+      "path": "server/routine-schedules.ts",
+      "originalSha256": "fab732ddda7020b73494103e276d9a570fc398ca42a19c633983242acfdfee44",
+      "guardedSha256": "fab732ddda7020b73494103e276d9a570fc398ca42a19c633983242acfdfee44",
+      "changed": false
+    },
+    {
+      "path": "server/routine-waits.ts",
+      "originalSha256": "e74ce0533de5af2292604b420eaa00e5b44ef4dfab28a794ec54ca49a3b96e4a",
+      "guardedSha256": "e74ce0533de5af2292604b420eaa00e5b44ef4dfab28a794ec54ca49a3b96e4a",
+      "changed": false
+    },
+    {
+      "path": "server/routines.ts",
+      "originalSha256": "fe6b7f0033bbc2b8ee9c1558ff8141a4eb1a3e5e63a245b21baff9418b05d31c",
+      "guardedSha256": "fe6b7f0033bbc2b8ee9c1558ff8141a4eb1a3e5e63a245b21baff9418b05d31c",
+      "changed": false
+    },
+    {
+      "path": "server/runtime/envelope.ts",
+      "originalSha256": "8741fd5378570f8f0e746cb547896d586e8747dd92b4e5120980d99c2fd2a2f7",
+      "guardedSha256": "8741fd5378570f8f0e746cb547896d586e8747dd92b4e5120980d99c2fd2a2f7",
+      "changed": false
+    },
+    {
+      "path": "server/runtime/level.ts",
+      "originalSha256": "dc712bbbb75ba791fb20208b5e2ef6944536432d61e1eb5a694e426f4613c442",
+      "guardedSha256": "dc712bbbb75ba791fb20208b5e2ef6944536432d61e1eb5a694e426f4613c442",
+      "changed": false
+    },
+    {
+      "path": "server/runtime/questions.ts",
+      "originalSha256": "be976fbdb358ef380a4005820260be6141d49acd9232c95525b49ae96edea7db",
+      "guardedSha256": "be976fbdb358ef380a4005820260be6141d49acd9232c95525b49ae96edea7db",
+      "changed": false
+    },
+    {
+      "path": "server/runtime/runtime.ts",
+      "originalSha256": "0e6eab2af0b22f7a97a9e994cb212ce3d9cfac3478d44fbb7be1120f0729d103",
+      "guardedSha256": "0e6eab2af0b22f7a97a9e994cb212ce3d9cfac3478d44fbb7be1120f0729d103",
+      "changed": false
+    },
+    {
+      "path": "server/runtime/store.ts",
+      "originalSha256": "9b342ed45457cd659762361f6eaae7ff1e24e3582ce706c52d54ba060a77ee38",
+      "guardedSha256": "9b342ed45457cd659762361f6eaae7ff1e24e3582ce706c52d54ba060a77ee38",
+      "changed": false
+    },
+    {
+      "path": "server/runtime/tree.ts",
+      "originalSha256": "fe0901106d3b002f5961431acb60444875d7f66a7268c30644f09f214493f298",
+      "guardedSha256": "fe0901106d3b002f5961431acb60444875d7f66a7268c30644f09f214493f298",
+      "changed": false
+    },
+    {
+      "path": "server/runtime/types.ts",
+      "originalSha256": "bc7f29cf033a5a4a427ba7bc0fc28c051a00b1b664df61240477f2d3027826ff",
+      "guardedSha256": "bc7f29cf033a5a4a427ba7bc0fc28c051a00b1b664df61240477f2d3027826ff",
+      "changed": false
+    },
+    {
+      "path": "server/safety-floor-gate.ts",
+      "originalSha256": "52b3c8bfaf0f99d114adc6607179a154e26bfae010270ba8bf8d18527bf717a6",
+      "guardedSha256": "52b3c8bfaf0f99d114adc6607179a154e26bfae010270ba8bf8d18527bf717a6",
+      "changed": false
+    },
+    {
+      "path": "server/safety-floor.ts",
+      "originalSha256": "815f770338d7eaab1cae5cb7212661298fc93d8ab6f29091c9de72bc7914da0e",
+      "guardedSha256": "815f770338d7eaab1cae5cb7212661298fc93d8ab6f29091c9de72bc7914da0e",
+      "changed": false
+    },
+    {
+      "path": "server/save-batch.ts",
+      "originalSha256": "e3fd36939d1ae9c163ac37f50fdde78f4d89af5610bdb426d837e98dcae4fe8f",
+      "guardedSha256": "e3fd36939d1ae9c163ac37f50fdde78f4d89af5610bdb426d837e98dcae4fe8f",
+      "changed": false
+    },
+    {
+      "path": "server/send-idempotency.ts",
+      "originalSha256": "e29c51596adf84bb6d22927928010f457b33c561750533492f246199c2c016c3",
+      "guardedSha256": "e29c51596adf84bb6d22927928010f457b33c561750533492f246199c2c016c3",
+      "changed": false
+    },
+    {
+      "path": "server/tool-count-limit.ts",
+      "originalSha256": "448e8252530b64b152355d92f40788f5110c18988f52bf592d1fa9ba1988b386",
+      "guardedSha256": "448e8252530b64b152355d92f40788f5110c18988f52bf592d1fa9ba1988b386",
+      "changed": false
+    },
+    {
+      "path": "server/turn-clock.ts",
+      "originalSha256": "af097399ebc4ce294b0d0929fa0e6316e6fb8d8493034208b7c0e27bcb6da732",
+      "guardedSha256": "af097399ebc4ce294b0d0929fa0e6316e6fb8d8493034208b7c0e27bcb6da732",
+      "changed": false
+    },
+    {
+      "path": "server/turn-continuation.ts",
+      "originalSha256": "648b3007322f8dc090240961e150645119032fb8336b41e095d4a439530527f5",
+      "guardedSha256": "648b3007322f8dc090240961e150645119032fb8336b41e095d4a439530527f5",
+      "changed": false
+    },
+    {
+      "path": "server/usage-attribution.ts",
+      "originalSha256": "54127ff1674e016493f62875d5f917472d57b2eec8c4f9efb68b96c7711f099a",
+      "guardedSha256": "54127ff1674e016493f62875d5f917472d57b2eec8c4f9efb68b96c7711f099a",
+      "changed": false
+    },
+    {
+      "path": "server/usage-ledger.ts",
+      "originalSha256": "77da630e69838117df96e29c73ffa62d26a40491840d70248b525e10e640f2c3",
+      "guardedSha256": "77da630e69838117df96e29c73ffa62d26a40491840d70248b525e10e640f2c3",
+      "changed": false
+    },
+    {
+      "path": "server/user-errors.ts",
+      "originalSha256": "9593b2fb18d3e47c967a87c231c7ee8657b4db0c9131d1ebcb854d8f72fd4ca1",
+      "guardedSha256": "9593b2fb18d3e47c967a87c231c7ee8657b4db0c9131d1ebcb854d8f72fd4ca1",
+      "changed": false
+    },
+    {
+      "path": "server/workspace.ts",
+      "originalSha256": "5dc413ec97cceef52fb83a9d601b47c6e355471510adab9eeacdf6f1142fe4b1",
+      "guardedSha256": "f54ced79db034e1304aac5bd7084c1b989febd2fbdf5356cd3235575bdc8b76c",
+      "changed": true
+    },
+    {
+      "path": "shared/approval-mode.ts",
+      "originalSha256": "925bf22aa14f7ce234b0ed6fd0e70c4e0242794b950ac217a28262429ee74b33",
+      "guardedSha256": "925bf22aa14f7ce234b0ed6fd0e70c4e0242794b950ac217a28262429ee74b33",
+      "changed": false
+    },
+    {
+      "path": "shared/bot-access.ts",
+      "originalSha256": "135021e0e324d0a20062945060a6959e4d53640171e9f99eb5250e0fa2711075",
+      "guardedSha256": "135021e0e324d0a20062945060a6959e4d53640171e9f99eb5250e0fa2711075",
+      "changed": false
+    },
+    {
+      "path": "shared/bot-owner.ts",
+      "originalSha256": "6850f201c9e44ad99e2cf489a3c0f8e598509923ee2727391821b649daac4678",
+      "guardedSha256": "6850f201c9e44ad99e2cf489a3c0f8e598509923ee2727391821b649daac4678",
+      "changed": false
+    },
+    {
+      "path": "shared/bot-profile.ts",
+      "originalSha256": "c90064aca9de89010fe17fe6caefac8073fc1e0eb284a5e8d01d0b6711d5c09d",
+      "guardedSha256": "c90064aca9de89010fe17fe6caefac8073fc1e0eb284a5e8d01d0b6711d5c09d",
+      "changed": false
+    },
+    {
+      "path": "shared/default-bot.ts",
+      "originalSha256": "4adabc48811d6771a6dd75c3ab5da876fb31212b2a32dabf7a48e44467578ab7",
+      "guardedSha256": "4adabc48811d6771a6dd75c3ab5da876fb31212b2a32dabf7a48e44467578ab7",
+      "changed": false
+    },
+    {
+      "path": "shared/failed-turn.ts",
+      "originalSha256": "5e0b432a006885a7a2ccc2ec9c75401cc634a19cb8abdf472ef6013c35ee042d",
+      "guardedSha256": "5e0b432a006885a7a2ccc2ec9c75401cc634a19cb8abdf472ef6013c35ee042d",
+      "changed": false
+    },
+    {
+      "path": "shared/limit-reset.ts",
+      "originalSha256": "5a2fa8c1c3e52bf39bf43db6a0adeaf7cadd09a39c128471d075ad4d922ec427",
+      "guardedSha256": "5a2fa8c1c3e52bf39bf43db6a0adeaf7cadd09a39c128471d075ad4d922ec427",
+      "changed": false
+    },
+    {
+      "path": "shared/package-format.ts",
+      "originalSha256": "98b1041dcbb5e7e034ed81f966b4113053b14dcbf6050f706c7cd9489f6ba648",
+      "guardedSha256": "98b1041dcbb5e7e034ed81f966b4113053b14dcbf6050f706c7cd9489f6ba648",
+      "changed": false
+    },
+    {
+      "path": "shared/pairing-code.ts",
+      "originalSha256": "270f75807254321fa52bb6ba5d5ffb04bb1c14b739c20a2065fd0e755c1e92a9",
+      "guardedSha256": "270f75807254321fa52bb6ba5d5ffb04bb1c14b739c20a2065fd0e755c1e92a9",
+      "changed": false
+    },
+    {
+      "path": "shared/plain-time-zone.ts",
+      "originalSha256": "76e5fe87433d8863a8cfd6c31840e9ddcf5c3e90498647a190b0ec9f92b5ca22",
+      "guardedSha256": "76e5fe87433d8863a8cfd6c31840e9ddcf5c3e90498647a190b0ec9f92b5ca22",
+      "changed": false
+    },
+    {
+      "path": "shared/provider-safety.ts",
+      "originalSha256": "ffec66f3cd71353fc1b249192229769e7f14b88525a9c9a1d4cafa94ed4815ef",
+      "guardedSha256": "ffec66f3cd71353fc1b249192229769e7f14b88525a9c9a1d4cafa94ed4815ef",
+      "changed": false
+    },
+    {
+      "path": "shared/redact.ts",
+      "originalSha256": "7f1a681c4b560d89118d9eaad7515eb72af1d1131f3dea0cb0beba7ff953729e",
+      "guardedSha256": "7f1a681c4b560d89118d9eaad7515eb72af1d1131f3dea0cb0beba7ff953729e",
+      "changed": false
+    },
+    {
+      "path": "shared/routine-schedule.ts",
+      "originalSha256": "a60253f7876bbefd62d316c6d26f273a80b757e84a37eb5a84e4da48502937fd",
+      "guardedSha256": "a60253f7876bbefd62d316c6d26f273a80b757e84a37eb5a84e4da48502937fd",
+      "changed": false
+    },
+    {
+      "path": "shared/routines.ts",
+      "originalSha256": "9f12a311119bea9bac2f83be1c9909aa0ccec3bcbbd8e982dbdf769beb7d562e",
+      "guardedSha256": "9f12a311119bea9bac2f83be1c9909aa0ccec3bcbbd8e982dbdf769beb7d562e",
+      "changed": false
+    },
+    {
+      "path": "shared/server-text.ts",
+      "originalSha256": "56ee7674564899ad33806720c791d7e7cc4c4d2e708563a1967956a4858b3d14",
+      "guardedSha256": "56ee7674564899ad33806720c791d7e7cc4c4d2e708563a1967956a4858b3d14",
+      "changed": false
+    },
+    {
+      "path": "shared/skill-md.ts",
+      "originalSha256": "e4e68258da590fcf56dc6f21053b1b497ae5951baef366bb9cbd7a92206f69bf",
+      "guardedSha256": "e4e68258da590fcf56dc6f21053b1b497ae5951baef366bb9cbd7a92206f69bf",
+      "changed": false
+    },
+    {
+      "path": "shared/tool-budget.ts",
+      "originalSha256": "514b5b2191d759134e9b6e45c69d4b7f27a314b0405fd298f820c7921f3d33bb",
+      "guardedSha256": "514b5b2191d759134e9b6e45c69d4b7f27a314b0405fd298f820c7921f3d33bb",
+      "changed": false
+    },
+    {
+      "path": "shared/wire.ts",
+      "originalSha256": "c2aac1ecd3eee5ec82730c392eee715ab98deb13b2fd51bfa20ddf36dc96a57e",
+      "guardedSha256": "c2aac1ecd3eee5ec82730c392eee715ab98deb13b2fd51bfa20ddf36dc96a57e",
+      "changed": false
+    },
+    {
+      "path": "server/about-me.ts",
+      "originalSha256": "3af0fb8503fe5e86184a5e499f1bb828d36cc6fef2431fecbf2d59c394589659",
+      "guardedSha256": "3af0fb8503fe5e86184a5e499f1bb828d36cc6fef2431fecbf2d59c394589659",
+      "changed": false
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+# Preserve verbatim node:test diagnostics, including indented blank lines.
+output/development/agent-runtime/revocation/runs/*/test-output.tap whitespace=-blank-at-eol
