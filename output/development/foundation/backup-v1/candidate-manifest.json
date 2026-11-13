@@ -15,13 +15,13 @@
     "installedApkSha256Matches": true
   },
   "source": {
-    "gitHead": "32e032a5ae13a797d80b0d26b0bae6ae22a6a583",
+    "gitHead": "f3bc5b7c425194f3b2b55a0326ba4e93ff54c948",
     "scope": [
       "apps/tianlai",
       "output/development/foundation"
     ],
     "fingerprintAlgorithm": "SHA256 of sorted path<TAB>file_sha256<LF>",
-    "fingerprint": "43054ae60af7a58074ef2a6770878fdbed8ea102c286e70d6959c5a89b524169",
+    "fingerprint": "d00e08c37651ee4aada0e3cc8e4ff92ab2965b9b12fcce78bbed32e543925d8e",
     "fileCount": 75,
     "changedFiles": [
       "apps/tianlai/README.md",
