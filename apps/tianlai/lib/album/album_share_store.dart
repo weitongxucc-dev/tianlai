@@ -9,6 +9,15 @@ import '../records/record_repository.dart';
 
 enum AlbumShareTemplate { clear, dark, filmPaper }
 
+enum AlbumShareRatio {
+  square('1:1'),
+  portrait('3:4'),
+  story('9:16');
+
+  const AlbumShareRatio(this.label);
+  final String label;
+}
+
 abstract interface class AlbumShareRenderer {
   Future<void> render({
     required String sourcePath,
@@ -17,6 +26,7 @@ abstract interface class AlbumShareRenderer {
     required String? signature,
     required String? date,
     required AlbumShareTemplate template,
+    required AlbumShareRatio ratio,
   });
 }
 
@@ -32,6 +42,7 @@ class AndroidAlbumShareRenderer implements AlbumShareRenderer {
     required String? signature,
     required String? date,
     required AlbumShareTemplate template,
+    required AlbumShareRatio ratio,
   }) async {
     await _channel.invokeMethod<void>('render', {
       'sourcePath': sourcePath,
@@ -40,14 +51,20 @@ class AndroidAlbumShareRenderer implements AlbumShareRenderer {
       'signature': signature,
       'date': date,
       'template': template.name,
+      'ratio': ratio.name,
     });
   }
 }
 
 class AlbumShareResult {
-  const AlbumShareResult({required this.file, required this.template});
+  const AlbumShareResult({
+    required this.file,
+    required this.template,
+    required this.ratio,
+  });
   final File file;
   final AlbumShareTemplate template;
+  final AlbumShareRatio ratio;
 }
 
 class AlbumShareStore {
@@ -63,6 +80,7 @@ class AlbumShareStore {
     required String? signature,
     required String? date,
     required AlbumShareTemplate template,
+    required AlbumShareRatio ratio,
   }) async {
     final cleanedQuote = quote.trim();
     if (cleanedQuote.isEmpty) throw const RecordConflict('金句不能为空。');
@@ -75,7 +93,7 @@ class AlbumShareStore {
       paths.join(
         repository.supportDirectory.path,
         'album-shares',
-        '$id-${template.name}.png',
+        '$id-${template.name}-${ratio.name}.png',
       ),
     );
     await output.parent.create(recursive: true);
@@ -86,6 +104,7 @@ class AlbumShareStore {
       signature: signature?.trim().isEmpty ?? true ? null : signature!.trim(),
       date: date?.trim().isEmpty ?? true ? null : date!.trim(),
       template: template,
+      ratio: ratio,
     );
     if (!await output.exists() || await output.length() == 0) {
       throw const RecordConflict('分享图生成失败，未得到有效 PNG。');
@@ -103,6 +122,6 @@ class AlbumShareStore {
     }
     final after = (await sha256.bind(source.openRead()).first).toString();
     if (before != after) throw const RecordConflict('原照片在生成过程中发生变化，已拒绝分享图。');
-    return AlbumShareResult(file: output, template: template);
+    return AlbumShareResult(file: output, template: template, ratio: ratio);
   }
 }

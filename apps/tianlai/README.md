@@ -32,6 +32,12 @@ flutter run -d <实际设备ID> --no-pub
 - 原音先落为本机草稿，再由用户确认用于新记录或追加，最后在编辑页保存正式记录。可只存原音，或补写文字；准备、原音落盘与正式保存分别显示。草稿菜单的“本机原音草稿”可找回中断片段，回听支持按序播放，取消只隐藏本次草稿，不删除已落盘原音。
 - 新建卡片和卡片补充可从 Android 系统文件选择器添加照片或视频，也可添加 http/https 链接。所选媒体先复制到应用 support 目录并登记 MIME、字节数、SHA256、尺寸及视频时长；详情页显示照片并可打开视频或链接。复制失败、类型不支持、空间不足和原件校验失败会保留草稿，不提示保存成功。
 
+## 金句卡与 AI
+
+- 相册照片详情支持清透、深墨和胶片纸感三种金句卡模板，比例可选 1:1、3:4、9:16；长边至少 2048 像素。Android Canvas 会在绘制前检查金句可用高度，过长会拒绝生成，原照片只读并以 SHA256 前后校验保护。
+- 记录页草稿菜单提供“AI 配置”。MiniMax 用于原音转写和文本润色，DeepSeek 只作为文本润色备用；API key 通过 Android Keystore 加密后放入普通偏好存储，未写入 SQLite、导出包或日志。配置入口只显示是否已配置，输入框使用密码样式。
+- AI 保留初始转写原文、用户修正、待确认润色和已确认润色。没有 key 时记录 `not_configured`，不发起模型请求；关闭记录的 AI 权限时不创建 AI 请求。
+
 ## 原音录制与恢复
 
 原生 Android `AudioRecord` 前台服务写入 PCM16、单声道、16 kHz WAV，每 60 秒切片，每秒更新文件头并同步写入检查点。暂停结束当前片段并释放麦克风，继续创建下一片。后台和锁屏录音使用 microphone 前台服务及录音期间的 partial WakeLock；通知可结束并保留原音。需麦克风及前台录音服务权限，只有应用可见时可启动；没有预设讲述时长，但受本机空间、电量和系统策略限制。
@@ -50,7 +56,7 @@ schema 3 在 schema 2 的 `media_originals` 和 `entry_media` 上扩展附件元
 
 音乐包使用同一 support 目录中的自有子目录。应用不读取旧 App 数据，不自动导入个人资料，不预填原型示例或测试歌曲。Android 自动备份关闭，避免把本地私密内容交给未经选择的系统云备份。卸载会删除应用本地数据；本地导出包由用户明确选择位置，恢复前需要确认整体替换。
 
-没有修改、连接或部署 Supabase；本版没有云端、账户、同步、模型、ASR 转写或 Agent 功能。原音不会生成模拟转写。未完成模块仍在既有原型评审，本 APK 提供本地音乐、文字记录、原音录制和附件入口。
+没有修改、连接或部署 Supabase；本版没有云端账户或同步。AI 只在用户明确配置凭据并允许记录参考时发起请求，未配置时原音不会生成模拟转写。真实模型质量、网络失败恢复、真实私人照片和小米 15 实机仍需单独验收。
 
 ## 验证
 
@@ -62,6 +68,12 @@ flutter drive --driver=test_driver/integration_test.dart \
 flutter drive --keep-app-running --driver=test_driver/integration_test.dart \
   --target=integration_test/attachments_android_test.dart \
   --device-id=<实际Android设备ID> --no-pub
+flutter drive --keep-app-running --driver=test_driver/integration_test.dart \
+  --target=integration_test/album_android_test.dart \
+  --device-id=<实际Android设备ID> --no-pub
+flutter drive --keep-app-running --driver=test_driver/integration_test.dart \
+  --target=integration_test/ai_config_android_test.dart \
+  --device-id=<实际Android设备ID> --no-pub
 ```
 
 宿主测试在临时目录使用 SQLite FFI，覆盖落盘重开、补充关系、重复请求、载荷冲突、修订/CAS、歌曲快照、独立权限、附件原件 hash、附件草稿恢复和缺失失败；界面测试验证实际输入与开关。Android 集成测试使用 sqflite 原生插件和隔离的 `foundation-acceptance-*.sqlite`，不写正式记录库；截图由 driver 保存至 `output/development/foundation/screens/`。
@@ -72,7 +84,7 @@ flutter drive --keep-app-running --driver=test_driver/integration_test.dart \
 
 2026-11-13：`0.2.4+6` 加入小桐相册核心。照片复用 `AttachmentStore` 原件，年龄分组只使用用户明确配置的出生日期；未配置时不显示猜测年龄。照片详情支持文字补充、语音补充、照片关联记录和既有权限语义。schema 5 及 Android 15/API 35 隔离验证通过；模板、云同步、AI、跨设备相册和真实照片仍未验。
 
-2026-11-13：`0.2.5+7` 加入相册金句 PNG 三模板和 AI 转写／润色状态模型。PNG 使用照片原件和 Android Canvas 生成，原图不变；MiniMax 主用、DeepSeek 备用 HTTP adapter 无凭据时明确显示未配置。AI 保留初始原文、用户修正、待确认润色和已确认润色，权限关闭不请求模型。真实模型调用、真实照片和凭据配置仍未验。
+2026-11-13：`0.2.5+7` 加入相册金句 PNG 三模板和 AI 转写／润色状态模型；本轮补齐 1:1、3:4、9:16 比例、超长金句拒绝、MiniMax/DeepSeek 模型字段、Android Keystore 配置入口和配置清除。Android 15/API 35 隔离集成验证了三种 PNG 尺寸、超长拒绝及配置桥保存/读取/清除；真实模型调用、真实照片、真实 API key 和小米 15 仍未验。
 
 2026-11-11：静态分析无问题，11 项宿主测试与 Android 原生记录集成测试通过；正式 `lib/main.dart` debug APK 已在隔离 Android 15 模拟器安装。通过系统文件选择器导入合成 WAV 并核对应用副本 SHA256，完成播放→歌曲记录→追加→编辑→强制结束进程→重启恢复歌曲、记录与关联；切换记录页后 MediaSession 仍为 PLAYING。播放器内歌曲记录复用本应用主题。
 

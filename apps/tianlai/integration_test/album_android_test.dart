@@ -1,12 +1,15 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:tianlai/album/album_screen.dart';
+import 'package:tianlai/album/album_share_store.dart';
 import 'package:tianlai/media/attachment_store.dart';
 import 'package:tianlai/records/record.dart';
 import 'package:tianlai/records/record_repository.dart';
@@ -19,9 +22,14 @@ void main() {
   ) async {
     final support = await getApplicationSupportDirectory();
     final suffix = DateTime.now().microsecondsSinceEpoch;
-    final databasePath = path.join(support.path, 'album-android-$suffix.sqlite');
+    final databasePath = path.join(
+      support.path,
+      'album-android-$suffix.sqlite',
+    );
     var repository = await RecordRepository.open(databasePath);
-    final originals = await repository.attachments.originalsDirectory.create(recursive: true);
+    final originals = await repository.attachments.originalsDirectory.create(
+      recursive: true,
+    );
     final file = File(path.join(originals.path, 'album-$suffix.png'))
       ..writeAsBytesSync(
         base64Decode(
@@ -73,6 +81,43 @@ void main() {
     expect(find.text('Android 相册文字补充'), findsOneWidget);
     expect(find.byKey(const Key('album-text-note')), findsOneWidget);
     expect(find.byKey(const Key('album-voice-note')), findsOneWidget);
+
+    final shares = AlbumShareStore(repository);
+    for (final ratio in AlbumShareRatio.values) {
+      final result = await shares.create(
+        photoId: photo.id,
+        quote: '今天也要好好长大',
+        signature: null,
+        date: null,
+        template: AlbumShareTemplate.clear,
+        ratio: ratio,
+      );
+      final codec = await ui.instantiateImageCodec(
+        await result.file.readAsBytes(),
+      );
+      final frame = await codec.getNextFrame();
+      expect(
+        (frame.image.width, frame.image.height),
+        switch (ratio) {
+          AlbumShareRatio.square => (2048, 2048),
+          AlbumShareRatio.portrait => (1536, 2048),
+          AlbumShareRatio.story => (1152, 2048),
+        },
+      );
+      frame.image.dispose();
+      codec.dispose();
+    }
+    expect(
+      () => shares.create(
+        photoId: photo.id,
+        quote: List<String>.filled(200, '很').join(),
+        signature: null,
+        date: null,
+        template: AlbumShareTemplate.clear,
+        ratio: AlbumShareRatio.square,
+      ),
+      throwsA(isA<PlatformException>()),
+    );
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();

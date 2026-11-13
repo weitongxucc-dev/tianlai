@@ -39,7 +39,7 @@ Android 个人应用：音乐、独立日记、小桐相册、持续了解本人
 
 ## 当前工作区状态
 
-2026-11-13：[Android 工程](apps/tianlai/README.md)已推进到 `0.2.5+7`。在附件闭环、ZIP 导出恢复、相册核心和音乐元数据基础上，加入三种照片金句 PNG 模板，以及保留原文／修正／待确认润色／已确认润色的 AI 状态链路。46 项 App 测试、静态分析、原生编译和 Android 15/API 35 隔离验证通过。真实照片、真实模型 HTTP、跨设备恢复、加密、小米 15、云同步和 Agent 仍未完成，证据见 `output/development/foundation/quote-ai-v1/verification.md`。
+2026-11-14：[Android 工程](apps/tianlai/README.md)已推进到 `0.2.5+7`。在附件闭环、ZIP 导出恢复、相册核心和音乐元数据基础上，加入三种照片金句 PNG 模板、1:1/3:4/9:16 比例、超长金句拒绝，以及 Android Keystore AI 配置入口。AI 保留原文／修正／待确认润色／已确认润色。48 项 App 测试、静态分析、原生编译和 Android 15/API 35 隔离验证通过。真实照片、真实模型 HTTP、跨设备恢复、小米 15、云同步和 Agent 仍未完成，证据见 `output/development/foundation/quote-ai-v2/verification.md`。
 
 [OpenMausBot 隔离实验](experiments/agent-runtime/README.md)已运行固定上游核心：29 项描述性测试中有 9 项复现缺口，原始接入门槛仍未通过。后续[来源撤回适配](experiments/agent-runtime/REVOCATION.md)的 14 项隔离测试及原 29 项基线回归通过，已覆盖消费者会核对来源版本与当前许可；混合记忆文件可能整体隐藏，多轮 Dream、正式记录接收方与统一任务恢复仍待接入。实验不代表真实模型或手机 Agent 已可用。完整证据边界、下一轮分工见 [开发说明](docs/development.md)。
 

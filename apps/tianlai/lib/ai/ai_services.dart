@@ -19,13 +19,25 @@ class AiProviderConfig {
     this.minimaxApiKey,
     this.deepseekApiKey,
     this.minimaxEndpoint = 'https://api.minimax.io/v1/audio/transcriptions',
+    this.minimaxPolishEndpoint =
+        'https://api.minimax.io/v1/text/chatcompletion_v2',
     this.deepseekEndpoint = 'https://api.deepseek.com/chat/completions',
+    this.minimaxTranscriptionModel = 'speech-2.6-turbo',
+    this.minimaxPolishModel = 'MiniMax-M3',
+    this.deepseekPolishModel = 'deepseek-chat',
   });
 
   final String? minimaxApiKey;
   final String? deepseekApiKey;
   final String minimaxEndpoint;
+  final String minimaxPolishEndpoint;
   final String deepseekEndpoint;
+  final String minimaxTranscriptionModel;
+  final String minimaxPolishModel;
+  final String deepseekPolishModel;
+
+  bool get minimaxConfigured => minimaxApiKey?.trim().isNotEmpty ?? false;
+  bool get deepseekConfigured => deepseekApiKey?.trim().isNotEmpty ?? false;
 }
 
 abstract interface class AiTranscriptionService {
@@ -84,6 +96,7 @@ class AiServices {
       primary: MiniMaxTranscriptionService(
         apiKey: config.minimaxApiKey,
         endpoint: config.minimaxEndpoint,
+        modelName: config.minimaxTranscriptionModel,
       ),
       fallback: DeepSeekTranscriptionService(
         apiKey: config.deepseekApiKey,
@@ -93,11 +106,13 @@ class AiServices {
     polish: _PolishChain(
       primary: MiniMaxPolishService(
         apiKey: config.minimaxApiKey,
-        endpoint: config.minimaxEndpoint,
+        endpoint: config.minimaxPolishEndpoint,
+        modelName: config.minimaxPolishModel,
       ),
       fallback: DeepSeekPolishService(
         apiKey: config.deepseekApiKey,
         endpoint: config.deepseekEndpoint,
+        modelName: config.deepseekPolishModel,
       ),
     ),
   );
@@ -480,17 +495,25 @@ class _PolishChain implements AiPolishService {
 }
 
 class MiniMaxTranscriptionService extends _HttpTranscriptionService {
-  MiniMaxTranscriptionService({super.apiKey, String? endpoint})
-    : super(
-        providerName: 'MiniMax',
-        endpoint:
-            endpoint ?? 'https://api.minimax.chat/v1/audio/transcriptions',
-      );
+  MiniMaxTranscriptionService({
+    super.apiKey,
+    String? endpoint,
+    String? modelName,
+  }) : super(
+         providerName: 'MiniMax',
+         endpoint:
+             endpoint ?? 'https://api.minimax.chat/v1/audio/transcriptions',
+         modelName: modelName ?? 'speech-2.6-turbo',
+       );
 }
 
 class DeepSeekTranscriptionService extends _HttpTranscriptionService {
   DeepSeekTranscriptionService({super.apiKey, String? endpoint})
-    : super(providerName: 'DeepSeek', endpoint: endpoint ?? '');
+    : super(
+        providerName: 'DeepSeek',
+        endpoint: endpoint ?? '',
+        modelName: 'deepseek-chat',
+      );
 
   @override
   bool get configured => false;
@@ -503,21 +526,21 @@ class DeepSeekTranscriptionService extends _HttpTranscriptionService {
 }
 
 class MiniMaxPolishService extends _HttpPolishService {
-  MiniMaxPolishService({super.apiKey, String? endpoint})
+  MiniMaxPolishService({super.apiKey, String? endpoint, String? modelName})
     : super(
         providerName: 'MiniMax',
         endpoint:
             endpoint ?? 'https://api.minimax.io/v1/text/chatcompletion_v2',
-        modelName: 'MiniMax-M3',
+        modelName: modelName ?? 'MiniMax-M3',
       );
 }
 
 class DeepSeekPolishService extends _HttpPolishService {
-  DeepSeekPolishService({super.apiKey, String? endpoint})
+  DeepSeekPolishService({super.apiKey, String? endpoint, String? modelName})
     : super(
         providerName: 'DeepSeek',
         endpoint: endpoint ?? 'https://api.deepseek.com/chat/completions',
-        modelName: 'deepseek-chat',
+        modelName: modelName ?? 'deepseek-chat',
       );
 }
 
@@ -526,10 +549,12 @@ abstract class _HttpTranscriptionService implements AiTranscriptionService {
     required this.providerName,
     this.apiKey,
     required this.endpoint,
+    required this.modelName,
   });
   final String providerName;
   final String? apiKey;
   final String endpoint;
+  final String modelName;
   @override
   String get provider => providerName;
   @override
@@ -549,6 +574,11 @@ abstract class _HttpTranscriptionService implements AiTranscriptionService {
         'multipart',
         'form-data',
         parameters: {'boundary': boundary},
+      );
+      request.add(
+        utf8.encode(
+          '--$boundary\r\nContent-Disposition: form-data; name="model"\r\n\r\n$modelName\r\n',
+        ),
       );
       for (final audioPath in audioPaths) {
         final file = File(audioPath);

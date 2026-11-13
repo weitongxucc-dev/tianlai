@@ -7,6 +7,7 @@ import '../ui/app_theme.dart';
 import '../media/attachment_device.dart';
 import '../media/attachment_store.dart';
 import '../ai/ai_services.dart';
+import '../ai/ai_config_device.dart';
 import '../media/original_audio_player.dart';
 import '../recording/recording_screen.dart';
 import 'record.dart';
@@ -355,6 +356,7 @@ class EntryAiPanel extends StatefulWidget {
 
 class _EntryAiPanelState extends State<EntryAiPanel> {
   late Future<AiTextState?> _state;
+  late Future<AiProviderConfig> _config;
   late final TextEditingController _corrected;
   bool _busy = false;
 
@@ -363,6 +365,7 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
     super.initState();
     _corrected = TextEditingController();
     _state = widget.repository.ai.get(widget.entryId);
+    _config = AiConfigDevice.read();
     widget.repository.addListener(_reload);
   }
 
@@ -376,6 +379,7 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
   void _reload() {
     if (mounted) {
       setState(() => _state = widget.repository.ai.get(widget.entryId));
+      _config = AiConfigDevice.read();
     }
   }
 
@@ -392,6 +396,11 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
     }
   }
 
+  Future<AiCoordinator> _coordinator() async => AiCoordinator(
+    widget.repository,
+    services: AiServices.fromConfig(await AiConfigDevice.read()),
+  );
+
   String _jobLabel(AiJob job) => switch (job.status) {
     'not_configured' => '尚未配置',
     'running' => '处理中',
@@ -401,113 +410,121 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
   };
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<AiTextState?>(
-    future: _state,
-    builder: (context, snapshot) {
-      final state = snapshot.data;
-      final latestTranscription = state?.jobs
-          .where((job) => job.kind == 'transcription')
-          .firstOrNull;
-      final latestPolish = state?.jobs
-          .where((job) => job.kind == 'polish')
-          .firstOrNull;
-      if (state?.correctedText != null && _corrected.text.isEmpty) {
-        _corrected.text = state!.correctedText!;
-      }
-      return Card(
-        margin: const EdgeInsets.only(top: 18),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Icon(Icons.auto_awesome_outlined, size: 18),
-                  const SizedBox(width: 8),
-                  Text(
-                    'AI 转写与润色',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const Spacer(),
-                  if (_busy)
-                    const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+  Widget build(BuildContext context) => FutureBuilder<AiProviderConfig>(
+    future: _config,
+    builder: (context, configSnapshot) => FutureBuilder<AiTextState?>(
+      future: _state,
+      builder: (context, snapshot) {
+        final config = configSnapshot.data ?? const AiProviderConfig();
+        final state = snapshot.data;
+        final latestTranscription = state?.jobs
+            .where((job) => job.kind == 'transcription')
+            .firstOrNull;
+        final latestPolish = state?.jobs
+            .where((job) => job.kind == 'polish')
+            .firstOrNull;
+        if (state?.correctedText != null && _corrected.text.isEmpty) {
+          _corrected.text = state!.correctedText!;
+        }
+        return Card(
+          margin: const EdgeInsets.only(top: 18),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.auto_awesome_outlined, size: 18),
+                    const SizedBox(width: 8),
+                    Text(
+                      'AI 转写与润色',
+                      style: Theme.of(context).textTheme.titleMedium,
                     ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              if (state?.originalText == null)
-                TextButton(
-                  onPressed: _busy
-                      ? null
-                      : () => _run(() async {
-                          await AiCoordinator(
-                            widget.repository,
-                          ).requestTranscription(widget.entryId);
-                        }),
-                  child: const Text('转写原音'),
-                )
-              else ...[
-                const Text('初始转写原文'),
-                SelectableText(state!.originalText!),
+                    const Spacer(),
+                    if (_busy)
+                      const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                  ],
+                ),
                 const SizedBox(height: 8),
-                TextField(
-                  controller: _corrected,
-                  minLines: 2,
-                  maxLines: 5,
-                  decoration: const InputDecoration(labelText: '用户修正原文'),
-                ),
-                TextButton(
-                  onPressed: _busy
-                      ? null
-                      : () => _run(() async {
-                          await AiCoordinator(
-                            widget.repository,
-                          ).saveCorrection(widget.entryId, _corrected.text);
-                        }),
-                  child: const Text('保存修正'),
-                ),
-                TextButton(
-                  onPressed: _busy
-                      ? null
-                      : () => _run(() async {
-                          await AiCoordinator(
-                            widget.repository,
-                          ).requestPolish(widget.entryId);
-                        }),
-                  child: const Text('请求润色'),
-                ),
-                if (state.pendingPolish case final pending?) ...[
-                  const Text('待确认润色版'),
-                  SelectableText(pending),
-                  FilledButton(
+                if (state?.originalText == null)
+                  TextButton(
+                    onPressed: _busy
+                        ? null
+                        : () => _run(() async {
+                            await (await _coordinator()).requestTranscription(
+                              widget.entryId,
+                            );
+                          }),
+                    child: const Text('转写原音'),
+                  )
+                else ...[
+                  const Text('初始转写原文'),
+                  SelectableText(state!.originalText!),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _corrected,
+                    minLines: 2,
+                    maxLines: 5,
+                    decoration: const InputDecoration(labelText: '用户修正原文'),
+                  ),
+                  TextButton(
                     onPressed: _busy
                         ? null
                         : () => _run(() async {
                             await AiCoordinator(
                               widget.repository,
-                            ).confirmPolish(widget.entryId);
+                            ).saveCorrection(widget.entryId, _corrected.text);
                           }),
-                    child: const Text('确认写入润色版'),
+                    child: const Text('保存修正'),
                   ),
+                  TextButton(
+                    onPressed: _busy
+                        ? null
+                        : () => _run(() async {
+                            await (await _coordinator()).requestPolish(
+                              widget.entryId,
+                            );
+                          }),
+                    child: const Text('请求润色'),
+                  ),
+                  if (state.pendingPolish case final pending?) ...[
+                    const Text('待确认润色版'),
+                    SelectableText(pending),
+                    FilledButton(
+                      onPressed: _busy
+                          ? null
+                          : () => _run(() async {
+                              await (await _coordinator()).confirmPolish(
+                                widget.entryId,
+                              );
+                            }),
+                      child: const Text('确认写入润色版'),
+                    ),
+                  ],
+                  if (state.confirmedPolish case final confirmed?) ...[
+                    const Text('已确认润色版'),
+                    SelectableText(confirmed),
+                  ],
                 ],
-                if (state.confirmedPolish case final confirmed?) ...[
-                  const Text('已确认润色版'),
-                  SelectableText(confirmed),
-                ],
+                if (latestTranscription != null)
+                  Text('转写：${_jobLabel(latestTranscription)}'),
+                if (latestPolish != null) Text('润色：${_jobLabel(latestPolish)}'),
+                Text(
+                  '配置：MiniMax ${config.minimaxConfigured ? '已配置' : '未配置'} · '
+                  'DeepSeek 文本备用 ${config.deepseekConfigured ? '已配置' : '未配置'}',
+                ),
+                const Text('没有凭据时不会请求模型；原音和原文始终保留。'),
               ],
-              if (latestTranscription != null)
-                Text('转写：${_jobLabel(latestTranscription)}'),
-              if (latestPolish != null) Text('润色：${_jobLabel(latestPolish)}'),
-              const Text('没有凭据时不会请求模型；原音和原文始终保留。'),
-            ],
+            ),
           ),
-        ),
-      );
-    },
+        );
+      },
+    ),
   );
 }
 

@@ -6,9 +6,12 @@ import 'package:path/path.dart' as path;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tianlai/album/album_share_store.dart';
 import 'package:tianlai/media/attachment_store.dart';
+import 'package:tianlai/records/record.dart';
 import 'package:tianlai/records/record_repository.dart';
 
 class FakeShareRenderer implements AlbumShareRenderer {
+  final calls = <({AlbumShareTemplate template, AlbumShareRatio ratio})>[];
+
   @override
   Future<void> render({
     required String sourcePath,
@@ -17,7 +20,9 @@ class FakeShareRenderer implements AlbumShareRenderer {
     required String? signature,
     required String? date,
     required AlbumShareTemplate template,
+    required AlbumShareRatio ratio,
   }) async {
+    calls.add((template: template, ratio: ratio));
     await File(
       outputPath,
     ).writeAsBytes(const [137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4]);
@@ -41,7 +46,7 @@ void main() {
   });
 
   test(
-    'three templates produce non-empty PNG and never change original',
+    'templates and ratios produce non-empty PNG and never change original',
     () async {
       final originals = await repository.attachments.originalsDirectory.create(
         recursive: true,
@@ -63,29 +68,56 @@ void main() {
         capturedAt: DateTime(2024, 1, 1),
       );
       final before = sha256.convert(await original.readAsBytes()).toString();
-      final store = AlbumShareStore(repository, renderer: FakeShareRenderer());
+      final renderer = FakeShareRenderer();
+      final store = AlbumShareStore(repository, renderer: renderer);
       for (final template in AlbumShareTemplate.values) {
-        final result = await store.create(
-          photoId: photo.id,
-          quote: '今天也要好好长大',
-          signature: '爸爸',
-          date: '2024年1月1日',
-          template: template,
-        );
-        expect(await result.file.length(), greaterThan(8));
-        expect((await result.file.readAsBytes()).take(8).toList(), [
-          137,
-          80,
-          78,
-          71,
-          13,
-          10,
-          26,
-          10,
-        ]);
+        for (final ratio in AlbumShareRatio.values) {
+          final result = await store.create(
+            photoId: photo.id,
+            quote: '今天也要好好长大',
+            signature: '爸爸',
+            date: '2024年1月1日',
+            template: template,
+            ratio: ratio,
+          );
+          expect(await result.file.length(), greaterThan(8));
+          expect((await result.file.readAsBytes()).take(8).toList(), [
+            137,
+            80,
+            78,
+            71,
+            13,
+            10,
+            26,
+            10,
+          ]);
+          expect(result.ratio, ratio);
+        }
       }
+      expect(renderer.calls.length, 9);
+      expect(
+        renderer.calls.map((call) => call.ratio).toSet(),
+        AlbumShareRatio.values.toSet(),
+      );
       final after = sha256.convert(await original.readAsBytes()).toString();
       expect(after, before);
     },
   );
+
+  test('empty quote is rejected before rendering', () async {
+    final renderer = FakeShareRenderer();
+    final store = AlbumShareStore(repository, renderer: renderer);
+    expect(
+      () => store.create(
+        photoId: 'missing',
+        quote: '  ',
+        signature: null,
+        date: null,
+        template: AlbumShareTemplate.clear,
+        ratio: AlbumShareRatio.square,
+      ),
+      throwsA(isA<RecordConflict>()),
+    );
+    expect(renderer.calls, isEmpty);
+  });
 }

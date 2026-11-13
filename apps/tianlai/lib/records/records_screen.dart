@@ -5,6 +5,7 @@ import 'package:path/path.dart' as path;
 
 import '../export/backup_device.dart';
 import '../export/local_backup.dart';
+import '../ai/ai_config_screen.dart';
 import '../ui/app_theme.dart';
 import '../recording/recording_screen.dart';
 import 'record.dart';
@@ -255,6 +256,11 @@ class _RecordsScreenState extends State<RecordsScreen> {
             'audio' => openRecordingDrafts(context, widget.repository),
             'export' => _exportBackup(),
             'import' => _importBackup(),
+            'ai-config' => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) => AiConfigScreen(repository: widget.repository),
+              ),
+            ),
             _ => _drafts(),
           },
           tooltip: '查看草稿',
@@ -265,6 +271,8 @@ class _RecordsScreenState extends State<RecordsScreen> {
             PopupMenuDivider(),
             PopupMenuItem(value: 'export', child: Text('导出本机资料')),
             PopupMenuItem(value: 'import', child: Text('恢复本机资料')),
+            PopupMenuDivider(),
+            PopupMenuItem(value: 'ai-config', child: Text('AI 配置')),
           ],
         ),
         IconButton(

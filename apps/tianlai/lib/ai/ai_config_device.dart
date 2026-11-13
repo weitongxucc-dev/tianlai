@@ -1,0 +1,48 @@
+import 'package:flutter/services.dart';
+
+import 'ai_services.dart';
+
+/// Reads and writes provider credentials through the Android Keystore bridge.
+/// The Dart side only holds the values in memory while a request is running.
+class AiConfigDevice {
+  static const _channel = MethodChannel('app.yanzhen.tianlai/ai_config');
+
+  static Future<AiProviderConfig> read() async {
+    Map<Object?, Object?>? value;
+    try {
+      value = await _channel.invokeMethod<Map<Object?, Object?>>('read');
+    } on MissingPluginException {
+      // Host-side tests and non-Android previews have no secure store.
+      value = null;
+    }
+    final map = value ?? const <Object?, Object?>{};
+    String? key(String name) {
+      final raw = map[name];
+      if (raw is! String || raw.trim().isEmpty) return null;
+      return raw;
+    }
+
+    return AiProviderConfig(
+      minimaxApiKey: key('minimaxApiKey'),
+      deepseekApiKey: key('deepseekApiKey'),
+    );
+  }
+
+  /// Null leaves an existing credential unchanged. Use [clear] to remove all.
+  static Future<void> save({
+    String? minimaxApiKey,
+    String? deepseekApiKey,
+  }) async {
+    final arguments = <String, String>{};
+    if (minimaxApiKey != null && minimaxApiKey.trim().isNotEmpty) {
+      arguments['minimaxApiKey'] = minimaxApiKey.trim();
+    }
+    if (deepseekApiKey != null && deepseekApiKey.trim().isNotEmpty) {
+      arguments['deepseekApiKey'] = deepseekApiKey.trim();
+    }
+    if (arguments.isEmpty) return;
+    await _channel.invokeMethod<void>('save', arguments);
+  }
+
+  static Future<void> clear() => _channel.invokeMethod<void>('clear');
+}

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -160,4 +161,39 @@ void main() {
       expect(state.originalText, isNull);
     },
   );
+
+  test('HTTP adapters send their configured model names', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final requests = <String>[];
+    server.listen((request) async {
+      final bytes = await request.fold<List<int>>(
+        <int>[],
+        (all, chunk) => all..addAll(chunk),
+      );
+      requests.add(String.fromCharCodes(bytes));
+      request.response
+        ..headers.contentType = ContentType.json
+        ..write(jsonEncode({'text': '收到'}));
+      await request.response.close();
+    });
+    try {
+      final audio = File(path.join(temporary.path, 'model.wav'));
+      await writeWav(audio);
+      final transcribe = MiniMaxTranscriptionService(
+        apiKey: 'test-key',
+        endpoint: 'http://${server.address.host}:${server.port}/transcribe',
+        modelName: 'custom-transcription',
+      );
+      expect(
+        await transcribe.transcribe(
+          entryId: 'model-entry',
+          audioPaths: [audio.path],
+        ),
+        '收到',
+      );
+      expect(requests.single, contains('custom-transcription'));
+    } finally {
+      await server.close(force: true);
+    }
+  });
 }

@@ -264,10 +264,11 @@ class _PhotoCard extends StatelessWidget {
 }
 
 class _ShareRequest {
-  const _ShareRequest(this.quote, this.signature, this.template);
+  const _ShareRequest(this.quote, this.signature, this.template, this.ratio);
   final String quote;
   final String signature;
   final AlbumShareTemplate template;
+  final AlbumShareRatio ratio;
 }
 
 class AlbumPhotoDetail extends StatefulWidget {
@@ -338,6 +339,7 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
     final quoteController = TextEditingController();
     final signatureController = TextEditingController();
     var template = AlbumShareTemplate.clear;
+    var ratio = AlbumShareRatio.portrait;
     final request = await showDialog<_ShareRequest>(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -379,6 +381,16 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
                   onChanged: (value) =>
                       setDialogState(() => template = value ?? template),
                 ),
+                DropdownButtonFormField<AlbumShareRatio>(
+                  initialValue: ratio,
+                  decoration: const InputDecoration(labelText: '比例'),
+                  items: [
+                    for (final value in AlbumShareRatio.values)
+                      DropdownMenuItem(value: value, child: Text(value.label)),
+                  ],
+                  onChanged: (value) =>
+                      setDialogState(() => ratio = value ?? ratio),
+                ),
               ],
             ),
           ),
@@ -394,6 +406,7 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
                   quoteController.text,
                   signatureController.text,
                   template,
+                  ratio,
                 ),
               ),
               child: const Text('生成 PNG'),
@@ -416,6 +429,7 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
         signature: request.signature,
         date: null,
         template: request.template,
+        ratio: request.ratio,
       );
       final saved = await BackupDevice.saveFile(
         result.file.path,
