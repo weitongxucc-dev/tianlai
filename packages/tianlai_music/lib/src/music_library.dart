@@ -1,12 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as paths;
 
 import 'lyrics.dart';
+import 'audio_metadata.dart';
+import 'audio_format.dart';
 import 'song.dart';
 
 typedef AudioProbe = Future<Duration> Function(File file);
@@ -26,6 +27,40 @@ class ImportResult {
   final ImportDisposition disposition;
 }
 
+class MusicPlaylist {
+  MusicPlaylist({
+    required this.id,
+    required this.name,
+    required Iterable<String> songIds,
+  }) : songIds = List.unmodifiable(songIds);
+
+  final String id;
+  final String name;
+  final List<String> songIds;
+
+  MusicPlaylist copyWith({String? name, Iterable<String>? songIds}) =>
+      MusicPlaylist(
+        id: id,
+        name: name ?? this.name,
+        songIds: songIds ?? this.songIds,
+      );
+
+  Map<String, Object?> toJson() => {'id': id, 'name': name, 'songIds': songIds};
+
+  factory MusicPlaylist.fromJson(Map<String, dynamic> json) {
+    final id = json['id'] as String;
+    final name = json['name'] as String;
+    final songIds = (json['songIds'] as List).cast<String>();
+    if (!RegExp(r'^[a-z0-9-]{1,64}$').hasMatch(id) ||
+        name.trim().isEmpty ||
+        name.length > 80 ||
+        songIds.toSet().length != songIds.length) {
+      throw const FormatException('歌单信息无效');
+    }
+    return MusicPlaylist(id: id, name: name, songIds: songIds);
+  }
+}
+
 class LibrarySnapshot {
   LibrarySnapshot({
     required Iterable<LocalSong> songs,
@@ -33,26 +68,36 @@ class LibrarySnapshot {
     this.currentIndex = -1,
     this.position = Duration.zero,
     this.repeat = false,
+    Iterable<MusicPlaylist>? playlists,
+    this.activePlaylistId = 'all',
   }) : songs = List.unmodifiable(songs),
-       queue = List.unmodifiable(queue);
+       queue = List.unmodifiable(queue),
+       playlists = List.unmodifiable(
+         playlists ?? [MusicPlaylist(id: 'all', name: '全部歌曲', songIds: queue)],
+       );
 
   final List<LocalSong> songs;
   final List<String> queue;
   final int currentIndex;
   final Duration position;
   final bool repeat;
+  final List<MusicPlaylist> playlists;
+  final String activePlaylistId;
 
   Map<String, Object?> toJson() => {
-    'version': 1,
+    'version': 2,
     'songs': songs.map((song) => song.toJson()).toList(),
     'queue': queue,
     'currentIndex': currentIndex,
     'positionMs': position.inMilliseconds,
     'repeat': repeat,
+    'playlists': playlists.map((playlist) => playlist.toJson()).toList(),
+    'activePlaylistId': activePlaylistId,
   };
 
   factory LibrarySnapshot.fromJson(Map<String, dynamic> json) {
-    if (json['version'] != 1) {
+    final version = json['version'] as int?;
+    if (version != 1 && version != 2) {
       throw const FormatException('音乐索引版本不受支持');
     }
     final songs = (json['songs'] as List)
@@ -68,12 +113,33 @@ class LibrarySnapshot {
         position < 0) {
       throw const FormatException('音乐曲库或队列数据无效');
     }
+    final parsedPlaylists = version == 2
+        ? (json['playlists'] as List)
+              .map(
+                (value) =>
+                    MusicPlaylist.fromJson(value as Map<String, dynamic>),
+              )
+              .toList()
+        : [MusicPlaylist(id: 'all', name: '全部歌曲', songIds: queue)];
+    final activePlaylistId = version == 2
+        ? json['activePlaylistId'] as String
+        : 'all';
+    final playlistIds = parsedPlaylists.map((playlist) => playlist.id).toSet();
+    if (playlistIds.length != parsedPlaylists.length ||
+        !playlistIds.contains(activePlaylistId) ||
+        parsedPlaylists.any(
+          (playlist) => playlist.songIds.any((id) => !ids.contains(id)),
+        )) {
+      throw const FormatException('歌单或播放队列数据无效');
+    }
     return LibrarySnapshot(
       songs: songs,
       queue: queue,
       currentIndex: index,
       position: Duration(milliseconds: position),
       repeat: json['repeat'] as bool,
+      playlists: parsedPlaylists,
+      activePlaylistId: activePlaylistId,
     );
   }
 }
@@ -83,13 +149,20 @@ class MusicLibrary {
     : directory = Directory(paths.join(storageDirectory.path, 'tianlai_music'));
 
   final Directory directory;
-  LibrarySnapshot snapshot = LibrarySnapshot(songs: [], queue: []);
+  LibrarySnapshot snapshot = LibrarySnapshot(
+    songs: [],
+    queue: [],
+    playlists: [MusicPlaylist(id: 'all', name: '全部歌曲', songIds: [])],
+  );
   Future<void> _pending = Future.value();
   bool _opened = false;
 
   File get _index => File(paths.join(directory.path, 'library.json'));
+  Directory get _covers => Directory(paths.join(directory.path, 'covers'));
   File fileFor(LocalSong song) =>
       File(paths.join(directory.path, 'audio', song.fileName));
+  File coverFileFor(LocalSong song) =>
+      File(paths.join(directory.path, 'covers', song.coverFileName!));
 
   Future<T> _exclusive<T>(Future<T> Function() work) {
     final result = _pending.then((_) => work());
@@ -105,6 +178,7 @@ class MusicLibrary {
     await Directory(
       paths.join(directory.path, 'audio'),
     ).create(recursive: true);
+    await _covers.create(recursive: true);
     if (await _index.exists()) {
       try {
         if (await _index.length() > 16 * 1024 * 1024) {
@@ -192,32 +266,53 @@ class MusicLibrary {
       if (!await _matches(temporary, digest, bytes)) {
         throw const MusicFailure('复制校验失败，原文件可能已变化，请重新导入');
       }
-      if (extension == '.wav') await _validateWave(temporary);
+      await validateAudioFile(temporary, extension);
       final duration = await probe(temporary);
       if (duration <= Duration.zero) {
         throw const MusicFailure('无法读取有效时长，文件损坏或编码不受支持');
       }
+      final metadata = await readAudioMetadata(temporary, extension);
+      String? coverFileName;
+      if (metadata.cover != null) {
+        final cover = metadata.cover!;
+        coverFileName = '$digest.${cover.extension}';
+        final coverTarget = File(paths.join(_covers.path, coverFileName));
+        await coverTarget.writeAsBytes(cover.bytes, flush: true);
+      }
       await temporary.rename(target.path);
+      final title = metadata.title?.trim().isNotEmpty == true
+          ? metadata.title!.trim()
+          : paths.basenameWithoutExtension(source.path);
+      final artist = metadata.artist?.trim().isNotEmpty == true
+          ? metadata.artist!.trim()
+          : '未知艺人';
       final song =
           existing ??
           LocalSong(
-            reference: SongReference(
-              id: digest,
-              title: paths.basenameWithoutExtension(source.path),
-              artist: '未知艺人',
-            ),
+            reference: SongReference(id: digest, title: title, artist: artist),
             fileName: fileName,
             bytes: bytes,
             duration: duration,
+            album: metadata.album,
+            trackNumber: metadata.trackNumber,
+            discNumber: metadata.discNumber,
+            coverFileName: coverFileName,
           );
       if (existing == null) {
         await _commit(
           LibrarySnapshot(
             songs: [...snapshot.songs, song],
-            queue: [...snapshot.queue, digest],
-            currentIndex: snapshot.queue.isEmpty ? 0 : snapshot.currentIndex,
+            queue: snapshot.activePlaylistId == 'all'
+                ? [...snapshot.queue, digest]
+                : snapshot.queue,
+            currentIndex:
+                snapshot.queue.isEmpty && snapshot.activePlaylistId == 'all'
+                ? 0
+                : snapshot.currentIndex,
             position: snapshot.position,
             repeat: snapshot.repeat,
+            playlists: _addToAll(snapshot.playlists, digest),
+            activePlaylistId: snapshot.activePlaylistId,
           ),
         );
       }
@@ -269,6 +364,76 @@ class MusicLibrary {
         currentIndex: currentIndex,
         position: position,
         repeat: repeat,
+        playlists: snapshot.playlists,
+        activePlaylistId: snapshot.activePlaylistId,
+      ),
+    );
+  });
+
+  List<MusicPlaylist> _addToAll(List<MusicPlaylist> playlists, String id) {
+    final all = playlists.firstWhere(
+      (playlist) => playlist.id == 'all',
+      orElse: () => MusicPlaylist(id: 'all', name: '全部歌曲', songIds: []),
+    );
+    final updated = all.songIds.contains(id)
+        ? all
+        : all.copyWith(songIds: [...all.songIds, id]);
+    return [updated, ...playlists.where((playlist) => playlist.id != 'all')];
+  }
+
+  List<MusicPlaylist> get playlists => snapshot.playlists;
+
+  Future<void> savePlaylist(MusicPlaylist playlist) => _exclusive(() async {
+    _requireOpen();
+    final ids = snapshot.songs.map((song) => song.reference.id).toSet();
+    if (playlist.id == 'all' ||
+        playlist.songIds.any((id) => !ids.contains(id))) {
+      throw const MusicFailure('歌单包含不存在的歌曲');
+    }
+    if (snapshot.playlists.any((value) => value.id == playlist.id)) {
+      await _commit(
+        LibrarySnapshot(
+          songs: snapshot.songs,
+          queue: snapshot.queue,
+          currentIndex: snapshot.currentIndex,
+          position: snapshot.position,
+          repeat: snapshot.repeat,
+          playlists: snapshot.playlists.map(
+            (value) => value.id == playlist.id ? playlist : value,
+          ),
+          activePlaylistId: snapshot.activePlaylistId,
+        ),
+      );
+      return;
+    }
+    await _commit(
+      LibrarySnapshot(
+        songs: snapshot.songs,
+        queue: snapshot.queue,
+        currentIndex: snapshot.currentIndex,
+        position: snapshot.position,
+        repeat: snapshot.repeat,
+        playlists: [...snapshot.playlists, playlist],
+        activePlaylistId: snapshot.activePlaylistId,
+      ),
+    );
+  });
+
+  Future<void> activatePlaylist(String id) => _exclusive(() async {
+    _requireOpen();
+    final playlist = snapshot.playlists.firstWhere(
+      (value) => value.id == id,
+      orElse: () => throw const MusicFailure('歌单不存在'),
+    );
+    await _commit(
+      LibrarySnapshot(
+        songs: snapshot.songs,
+        queue: playlist.songIds,
+        currentIndex: playlist.songIds.isEmpty ? -1 : 0,
+        position: Duration.zero,
+        repeat: snapshot.repeat,
+        playlists: snapshot.playlists,
+        activePlaylistId: id,
       ),
     );
   });
@@ -301,42 +466,4 @@ class MusicLibrary {
       ),
     );
   });
-
-  Future<void> _validateWave(File file) async {
-    final handle = await file.open();
-    try {
-      final length = await handle.length();
-      final header = await handle.read(12);
-      if (header.length != 12 ||
-          ascii.decode(header.sublist(0, 4), allowInvalid: true) != 'RIFF' ||
-          ascii.decode(header.sublist(8, 12), allowInvalid: true) != 'WAVE') {
-        throw const MusicFailure('WAV 文件头损坏');
-      }
-      final declared =
-          ByteData.sublistView(header).getUint32(4, Endian.little) + 8;
-      if (declared > length || declared < 44) {
-        throw const MusicFailure('WAV 文件不完整');
-      }
-      var offset = 12;
-      var hasFormat = false;
-      var hasAudio = false;
-      while (offset + 8 <= declared) {
-        await handle.setPosition(offset);
-        final chunk = await handle.read(8);
-        final size = ByteData.sublistView(chunk).getUint32(4, Endian.little);
-        final type = ascii.decode(chunk.sublist(0, 4), allowInvalid: true);
-        if (offset + 8 + size > declared) {
-          throw const MusicFailure('WAV 音频块不完整');
-        }
-        if (type == 'fmt ' && size >= 16) hasFormat = true;
-        if (type == 'data' && size > 0) hasAudio = true;
-        offset += 8 + size + size % 2;
-      }
-      if (!hasFormat || !hasAudio) {
-        throw const MusicFailure('WAV 缺少有效的格式或音频数据');
-      }
-    } finally {
-      await handle.close();
-    }
-  }
 }

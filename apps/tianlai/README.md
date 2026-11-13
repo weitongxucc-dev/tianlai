@@ -1,6 +1,6 @@
 # 天籁之声 Android
 
-本工程是 Flutter Android 本地应用，当前版本 `0.2.3+5`。产品依据为根目录 [PRD](../../PRD.md)，执行归属及音乐公开接口见 [开发入口](../../docs/development.md)。独立应用 ID 为 `app.yanzhen.tianlai`，不会覆盖旧小桐信箱 App。
+本工程是 Flutter Android 本地应用，当前版本 `0.2.5+7`。产品依据为根目录 [PRD](../../PRD.md)，执行归属及音乐公开接口见 [开发入口](../../docs/development.md)。独立应用 ID 为 `app.yanzhen.tianlai`，不会覆盖旧小桐信箱 App。
 
 ## 运行与构建
 
@@ -69,6 +69,8 @@ flutter drive --keep-app-running --driver=test_driver/integration_test.dart \
 2026-11-13：`0.2.2+4` 附件闭环候选完成。39 项 App 宿主测试、静态分析、Android 附件集成及既有记录集成通过；Android 15/API 35、`-no-audio` 模拟器验证合成图片和链接的复制、SQLite 事务、详情展示及重启回读。最终 APK、迁移字段、截图和边界见 `output/development/foundation/attachment-v1/verification.md`。系统选择器的人工点击、真实私人照片／视频、外部播放器可用性、小米 15 实机和导出恢复仍未验。
 
 2026-11-13：`0.2.3+5` 加入 ZIP 本地导出与隔离恢复。导出包包含 manifest、SQLite 表快照、照片／视频／链接原件、WAV 和歌曲／权限关系；导入逐项校验并在 schema 4 事务中替换本地数据，相同导出包重复恢复不会重复建卡。Android 15/API 35 隔离集成已通过；真实文件选择器点击、跨设备恢复、加密、云同步和导出包外发仍未验。
+
+2026-11-13：`0.2.4+6` 加入小桐相册核心。照片复用 `AttachmentStore` 原件，年龄分组只使用用户明确配置的出生日期；未配置时不显示猜测年龄。照片详情支持文字补充、语音补充、照片关联记录和既有权限语义。schema 5 及 Android 15/API 35 隔离验证通过；模板、云同步、AI、跨设备相册和真实照片仍未验。
 
 2026-11-11：静态分析无问题，11 项宿主测试与 Android 原生记录集成测试通过；正式 `lib/main.dart` debug APK 已在隔离 Android 15 模拟器安装。通过系统文件选择器导入合成 WAV 并核对应用副本 SHA256，完成播放→歌曲记录→追加→编辑→强制结束进程→重启恢复歌曲、记录与关联；切换记录页后 MediaSession 仍为 PLAYING。播放器内歌曲记录复用本应用主题。
 

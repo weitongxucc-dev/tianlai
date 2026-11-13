@@ -1,0 +1,479 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+
+import '../media/attachment_device.dart';
+import '../media/attachment_store.dart';
+import '../media/original_audio_player.dart';
+import '../records/record_detail.dart';
+import '../records/record_editor.dart';
+import '../records/record.dart';
+import '../records/record_repository.dart';
+import '../recording/recording_screen.dart';
+import '../ui/app_theme.dart';
+import 'album_store.dart';
+
+class AlbumScreen extends StatefulWidget {
+  const AlbumScreen({super.key, required this.repository});
+
+  final RecordRepository repository;
+
+  @override
+  State<AlbumScreen> createState() => _AlbumScreenState();
+}
+
+class _AlbumScreenState extends State<AlbumScreen> {
+  late Future<({AlbumAgeConfig? config, List<AlbumPhoto> photos})> _content;
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  void _reload() {
+    _content = () async {
+      final config = await widget.repository.album.ageConfig();
+      final photos = await widget.repository.album.list();
+      return (config: config, photos: photos);
+    }();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _configureAge() async {
+    final current = await widget.repository.album.ageConfig();
+    if (!mounted) return;
+    final selected = await showDatePicker(
+      context: context,
+      initialDate: current?.birthDate ?? DateTime.now(),
+      firstDate: DateTime(1900),
+      lastDate: DateTime.now(),
+      helpText: '配置年龄来源',
+    );
+    if (selected == null || !mounted) return;
+    try {
+      await widget.repository.album.configureBirthDate(selected);
+      _reload();
+    } catch (error) {
+      if (mounted) showFailure(context, error);
+    }
+  }
+
+  Future<void> _addPhoto() async {
+    final capturedAt = await showDatePicker(
+      context: context,
+      initialDate: DateTime.now(),
+      firstDate: DateTime(1900),
+      lastDate: DateTime.now(),
+      helpText: '照片拍摄日期',
+    );
+    if (capturedAt == null || !mounted) return;
+    try {
+      final picked = await AttachmentDevice.pick(AttachmentKind.image);
+      if (picked == null || !mounted) return;
+      final media = await widget.repository.attachments.registerCopied(
+        id: picked.id,
+        filePath: picked.path,
+        kind: picked.kind,
+        mime: picked.mime,
+        displayName: picked.displayName,
+        width: picked.width,
+        height: picked.height,
+        durationMs: picked.durationMs,
+      );
+      final photo = await widget.repository.album.addPhoto(
+        mediaId: media.id,
+        capturedAt: capturedAt,
+      );
+      if (!mounted) return;
+      _reload();
+      await _openPhoto(photo);
+    } catch (error) {
+      if (mounted) showFailure(context, error);
+    }
+  }
+
+  Future<void> _openPhoto(AlbumPhoto photo) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) =>
+            AlbumPhotoDetail(repository: widget.repository, photoId: photo.id),
+      ),
+    );
+    if (mounted) _reload();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('小桐相册'),
+      actions: [
+        IconButton(
+          tooltip: '配置年龄来源',
+          onPressed: _configureAge,
+          icon: const Icon(Icons.cake_outlined),
+        ),
+      ],
+    ),
+    body: FutureBuilder<({AlbumAgeConfig? config, List<AlbumPhoto> photos})>(
+      future: _content,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return LoadFailure(error: snapshot.error!, onRetry: _reload);
+        }
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final content = snapshot.data!;
+        if (content.config == null) return _unconfigured();
+        if (content.photos.isEmpty) {
+          return _empty(content.config!);
+        }
+        final groups = <String, List<AlbumPhoto>>{};
+        for (final photo in content.photos) {
+          groups
+              .putIfAbsent(
+                widget.repository.album.groupLabel(photo, content.config),
+                () => [],
+              )
+              .add(photo);
+        }
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 100),
+          children: [
+            _sourceBanner(content.config!),
+            for (final group in groups.entries) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 20, 4, 10),
+                child: Text(
+                  group.key,
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: group.value.length,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                  childAspectRatio: .82,
+                ),
+                itemBuilder: (context, index) => _PhotoCard(
+                  photo: group.value[index],
+                  onTap: () => _openPhoto(group.value[index]),
+                ),
+              ),
+            ],
+          ],
+        );
+      },
+    ),
+    floatingActionButton: FloatingActionButton.extended(
+      key: const Key('album-add-photo'),
+      onPressed: _addPhoto,
+      icon: const Icon(Icons.add_photo_alternate_outlined),
+      label: const Text('添加照片'),
+    ),
+  );
+
+  Widget _unconfigured() => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(20),
+      child: TianlaiSurface(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(Icons.photo_library_outlined, color: blue, size: 40),
+            const SizedBox(height: 20),
+            Text('先配置年龄来源', style: Theme.of(context).textTheme.headlineSmall),
+            const SizedBox(height: 12),
+            const Text('相册不会根据照片、文件名或设备资料猜年龄。配置出生日期后，照片才会按拍摄时年龄分组。'),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: _configureAge,
+              icon: const Icon(Icons.cake_outlined),
+              label: const Text('配置出生日期'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _empty(AlbumAgeConfig config) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(20),
+      child: TianlaiSurface(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _sourceBanner(config),
+            const SizedBox(height: 24),
+            const Text('还没有相片。选择一张照片并明确拍摄日期后，它会留在这里。'),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _sourceBanner(AlbumAgeConfig config) => Text(
+    '年龄来源：用户配置的出生日期 ${dateLabel(config.birthDate)}',
+    style: Theme.of(context).textTheme.bodySmall,
+  );
+}
+
+class _PhotoCard extends StatelessWidget {
+  const _PhotoCard({required this.photo, required this.onTap});
+
+  final AlbumPhoto photo;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Image.file(
+              File(photo.media.path),
+              width: double.infinity,
+              fit: BoxFit.cover,
+              errorBuilder: (_, error, _) =>
+                  Center(child: Text('照片读取失败：$error')),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 9, 12, 11),
+            child: Text(
+              dateLabel(photo.capturedAt),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class AlbumPhotoDetail extends StatefulWidget {
+  const AlbumPhotoDetail({
+    super.key,
+    required this.repository,
+    required this.photoId,
+  });
+
+  final RecordRepository repository;
+  final String photoId;
+
+  @override
+  State<AlbumPhotoDetail> createState() => _AlbumPhotoDetailState();
+}
+
+class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
+  late Future<
+    ({
+      AlbumPhoto photo,
+      AlbumAgeConfig? config,
+      List<RecordEntry> notes,
+      List<RecordEntry> links,
+    })
+  >
+  _content;
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  void _reload() {
+    _content = () async {
+      final photo = await widget.repository.album.get(widget.photoId);
+      return (
+        photo: photo,
+        config: await widget.repository.album.ageConfig(),
+        notes: await widget.repository.albumNotes(widget.photoId),
+        links: await widget.repository.album.linkedEntries(widget.photoId),
+      );
+    }();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _textNote() async {
+    final result = await openRecordEditor(
+      context,
+      widget.repository,
+      albumPhotoId: widget.photoId,
+    );
+    if (result != null && mounted) _reload();
+  }
+
+  Future<void> _voiceNote() async {
+    final result = await openRecording(
+      context,
+      widget.repository,
+      albumPhotoId: widget.photoId,
+    );
+    if (result != null && mounted) _reload();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('相片')),
+    body:
+        FutureBuilder<
+          ({
+            AlbumPhoto photo,
+            AlbumAgeConfig? config,
+            List<RecordEntry> notes,
+            List<RecordEntry> links,
+          })
+        >(
+          future: _content,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return LoadFailure(error: snapshot.error!, onRetry: _reload);
+            }
+            if (!snapshot.hasData) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            final content = snapshot.data!;
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 100),
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: Image.file(
+                    File(content.photo.media.path),
+                    fit: BoxFit.contain,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  widget.repository.album.groupLabel(
+                    content.photo,
+                    content.config,
+                  ),
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                Text(
+                  '拍摄于 ${dateLabel(content.photo.capturedAt)}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                if (content.config == null)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Text('未配置年龄来源，不显示推测年龄。'),
+                  ),
+                if (content.links.isNotEmpty) ...[
+                  const SizedBox(height: 20),
+                  const Text('关联记录'),
+                  for (final entry in content.links)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(entry.displayTitle),
+                      subtitle: Text(entry.forXiaotong ? '留给小桐' : '私密 · 仅自己'),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => RecordDetail(
+                            repository: widget.repository,
+                            entryId: entry.id,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+                const Divider(height: 32),
+                Row(
+                  children: [
+                    Text(
+                      '照片下的补充',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const Spacer(),
+                    Text(
+                      '${content.notes.length}',
+                      style: const TextStyle(color: muted),
+                    ),
+                  ],
+                ),
+                if (content.notes.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 20),
+                    child: Text('可以写下一段文字，也可以直接留下语音。'),
+                  ),
+                for (final note in content.notes)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 14),
+                    child: InkWell(
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => RecordDetail(
+                            repository: widget.repository,
+                            entryId: note.id,
+                          ),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            dateLabel(note.createdAt, time: true),
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          if (note.body.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text(note.body),
+                            ),
+                          EntryOriginalAudio(
+                            store: widget.repository.recordings,
+                            entryId: note.id,
+                          ),
+                          Text(
+                            note.forXiaotong ? '留给小桐' : '私密 · 仅自己',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          const Divider(height: 24),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+    bottomNavigationBar: SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                key: const Key('album-text-note'),
+                onPressed: _textNote,
+                icon: const Icon(Icons.edit_outlined),
+                label: const Text('文字补充'),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: FilledButton.icon(
+                key: const Key('album-voice-note'),
+                onPressed: _voiceNote,
+                icon: const Icon(Icons.mic_none),
+                label: const Text('语音补充'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}

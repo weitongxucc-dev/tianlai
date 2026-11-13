@@ -35,7 +35,7 @@ class LocalBackupStore {
   LocalBackupStore(this.repository);
 
   static const _formatVersion = 1;
-  static const _schemaVersion = 4;
+  static const _schemaVersion = 5;
   static const _tables = [
     'entries',
     'revisions',
@@ -45,6 +45,8 @@ class LocalBackupStore {
     'recording_drafts',
     'recording_segments',
     'entry_media',
+    'album_age_config',
+    'album_photos',
   ];
 
   final RecordRepository repository;
@@ -323,10 +325,13 @@ class LocalBackupStore {
     Map<String, dynamic> manifest,
     Map<String, dynamic> data,
   ) {
+    final manifestSchema = manifest['schemaVersion'];
+    final dataSchema = data['schemaVersion'];
     if (manifest['formatVersion'] != _formatVersion ||
-        manifest['schemaVersion'] != _schemaVersion ||
         data['formatVersion'] != _formatVersion ||
-        data['schemaVersion'] != _schemaVersion) {
+        ![4, 5].contains(manifestSchema) ||
+        ![4, 5].contains(dataSchema) ||
+        manifestSchema != dataSchema) {
       throw const RecordConflict('导出包版本与当前应用不兼容。');
     }
     if (manifest['dataSha256'] is! String || manifest['files'] is! List) {
@@ -336,7 +341,7 @@ class LocalBackupStore {
       throw const RecordConflict('导出包缺少数据库快照。');
     }
     final tables = data['tables'] as Map;
-    for (final table in _tables) {
+    for (final table in _tables.take(8)) {
       if (tables[table] is! List) {
         throw const RecordConflict('导出包缺少数据库表。');
       }
@@ -381,9 +386,9 @@ class LocalBackupStore {
     final source = data['tables'] as Map;
     final result = <String, List<Map<String, Object?>>>{};
     for (final table in _tables) {
+      final rows = source[table] is List ? source[table] as List : const [];
       result[table] = [
-        for (final row in source[table] as List)
-          Map<String, Object?>.from(row as Map),
+        for (final row in rows) Map<String, Object?>.from(row as Map),
       ];
     }
     return result;
@@ -438,6 +443,8 @@ class LocalBackupStore {
   Future<void> _clearData(DatabaseExecutor transaction) async {
     for (final table in [
       'entry_media',
+      'album_photos',
+      'album_age_config',
       'recording_segments',
       'recording_drafts',
       'media_originals',
@@ -454,6 +461,15 @@ class LocalBackupStore {
     DatabaseExecutor transaction,
     Map<String, List<Map<String, Object?>>> tables,
   ) async {
+    for (final row in tables['media_originals']!) {
+      await transaction.insert('media_originals', row);
+    }
+    for (final row in tables['album_age_config']!) {
+      await transaction.insert('album_age_config', row);
+    }
+    for (final row in tables['album_photos']!) {
+      await transaction.insert('album_photos', row);
+    }
     final entries = [...tables['entries']!];
     final inserted = <String>{};
     while (entries.isNotEmpty) {
@@ -476,9 +492,6 @@ class LocalBackupStore {
     }
     for (final row in tables['drafts']!) {
       await transaction.insert('drafts', row);
-    }
-    for (final row in tables['media_originals']!) {
-      await transaction.insert('media_originals', row);
     }
     for (final row in tables['recording_drafts']!) {
       await transaction.insert('recording_drafts', row);

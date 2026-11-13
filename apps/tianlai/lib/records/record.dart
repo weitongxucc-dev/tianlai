@@ -33,6 +33,7 @@ class RecordEntry {
     required this.forXiaotong,
     required this.allowAi,
     required this.song,
+    this.albumPhotoId,
     this.additionCount = 0,
   });
 
@@ -47,6 +48,7 @@ class RecordEntry {
   final bool forXiaotong;
   final bool allowAi;
   final SongSnapshot? song;
+  final String? albumPhotoId;
   final int additionCount;
 
   String get displayTitle => title.isNotEmpty
@@ -71,6 +73,7 @@ class RecordEntry {
         : SongSnapshot.fromJson(
             jsonDecode(row['song_json'] as String) as Map<String, dynamic>,
           ),
+    albumPhotoId: row['album_photo_id'] as String?,
     additionCount: row['addition_count'] as int? ?? 0,
   );
 }
@@ -114,6 +117,7 @@ class RecordDraft {
     this.song,
     this.recordingIds = const [],
     this.attachmentIds = const [],
+    this.albumPhotoId,
   });
 
   final String id;
@@ -130,6 +134,7 @@ class RecordDraft {
   final SongSnapshot? song;
   final List<String> recordingIds;
   final List<String> attachmentIds;
+  final String? albumPhotoId;
 
   RecordDraft withContent({
     required String title,
@@ -152,6 +157,7 @@ class RecordDraft {
     song: song,
     recordingIds: recordingIds,
     attachmentIds: attachmentIds,
+    albumPhotoId: albumPhotoId,
   );
 
   RecordDraft withAttachments(List<String> value) => RecordDraft(
@@ -169,6 +175,7 @@ class RecordDraft {
     song: song,
     recordingIds: recordingIds,
     attachmentIds: List.unmodifiable(value),
+    albumPhotoId: albumPhotoId,
   );
 
   Map<String, Object?> toJson() => {
@@ -186,6 +193,7 @@ class RecordDraft {
     'song': song?.toJson(),
     if (recordingIds.isNotEmpty) 'recordingIds': recordingIds,
     if (attachmentIds.isNotEmpty) 'attachmentIds': attachmentIds,
+    if (albumPhotoId != null) 'albumPhotoId': albumPhotoId,
   };
 
   factory RecordDraft.fromJson(Map<String, dynamic> value) => RecordDraft(
@@ -207,6 +215,7 @@ class RecordDraft {
         .cast<String>(),
     attachmentIds: (value['attachmentIds'] as List<dynamic>? ?? [])
         .cast<String>(),
+    albumPhotoId: value['albumPhotoId'] as String?,
   );
 }
 

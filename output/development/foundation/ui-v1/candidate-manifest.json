@@ -1,0 +1,558 @@
+{
+  "schemaVersion": 1,
+  "createdAt": "2026-11-13T15:03:44.317913+00:00",
+  "application": {
+    "id": "app.yanzhen.tianlai",
+    "versionName": "0.2.5",
+    "versionCode": 7,
+    "entrypoint": "apps/tianlai/lib/main.dart",
+    "buildMode": "debug"
+  },
+  "artifact": {
+    "path": "output/development/foundation/ui-v1/tianlai-0.2.5+7-debug.apk",
+    "bytes": 159424209,
+    "sha256": "963de31cd08b5c35092d8124c334855624d31cca8f4e79c2dafe5b75cd8049e2"
+  },
+  "source": {
+    "fingerprintAlgorithm": "SHA256 of sorted path<TAB>file_sha256<LF>",
+    "fingerprint": "0744189d4ab39c0c43872eb95f0fff564189b88916e86c3938faafb68c57203f",
+    "fileCount": 107,
+    "files": [
+      {
+        "path": ".gitignore",
+        "bytes": 3143,
+        "sha256": "651d0c22f61d4219c1f63538d870496f35fcc13e68174fc6ca9fab2cd97f7139"
+      },
+      {
+        "path": "AGENTS.md",
+        "bytes": 9370,
+        "sha256": "b8f68991e0dbdfc497d369260bac7ad9a8001856f6d4f0af79f012dcfba303f4"
+      },
+      {
+        "path": "DESIGN.md",
+        "bytes": 4437,
+        "sha256": "4ccbb336bea08a6a0310aaed06b74a80f5bc9d349ea154f766e25b64b01b6826"
+      },
+      {
+        "path": "README.md",
+        "bytes": 5074,
+        "sha256": "4b5babe03cfeae0abc5e3d324d0947d678c0c630ec4a84581f1dcc241b608311"
+      },
+      {
+        "path": "apps/tianlai/.flutter-plugins-dependencies",
+        "bytes": 6839,
+        "sha256": "1dcbdb8e7a2c3b75c6d505297c8b9fec8d06775d2d65e01074af90b29c6d2e18"
+      },
+      {
+        "path": "apps/tianlai/.gitignore",
+        "bytes": 703,
+        "sha256": "4a8d984279954e0461e0ffef9b9e7455340a0a762f227c01065a53482a83a4f1"
+      },
+      {
+        "path": "apps/tianlai/.metadata",
+        "bytes": 968,
+        "sha256": "07ba951beacf64b79a3c365cc4a0a0db0b23a12a14e2431ea688d453ae7ea0ab"
+      },
+      {
+        "path": "apps/tianlai/README.md",
+        "bytes": 11801,
+        "sha256": "7bf0631383005d5edb0c0d9c8b0b9754c7821c49ba5d57a5bd8e2c07616407d2"
+      },
+      {
+        "path": "apps/tianlai/analysis_options.yaml",
+        "bytes": 1420,
+        "sha256": "e0ea485cfdbc3e12b93efb8679a5ea73ebfe20ea4ca0c473dc594fc2fb274ed5"
+      },
+      {
+        "path": "apps/tianlai/android/.gitignore",
+        "bytes": 253,
+        "sha256": "b027c9de1011765c015e5819bf857c0d75bfcd0886fb01721c091159012e50f1"
+      },
+      {
+        "path": "apps/tianlai/android/app/build.gradle.kts",
+        "bytes": 1386,
+        "sha256": "8c402bf0cc5405f9871442e7494dd9697882e3cfa30a530cc7e052bb9ce3a449"
+      },
+      {
+        "path": "apps/tianlai/android/app/src/debug/AndroidManifest.xml",
+        "bytes": 378,
+        "sha256": "30b0832ed8b92dfbd6ae2abfa939ccf26333d37600056b1572bd4a397a18a74b"
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/AndroidManifest.xml",
+        "bytes": 3806,
+        "sha256": "315ea62bf1d10c387db315b4e79e4e1df2117ba6f5e8f493186ff482d697fe7c"
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java",
+        "bytes": 2790,
+        "sha256": "0b1824c8d95c49b98f7a6869c5908d31fa55ca7a9a4c4b5f0e5b9933ab12d9ef"
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/kotlin/app/yanzhen/tianlai/AttachmentBridge.kt",
+        "bytes": 9597,
+        "sha256": "26fb24319781356e1f4681f5e2152239863c3f6e89ff9dfaceaf48b4739a261e"
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/kotlin/app/yanzhen/tianlai/BackupBridge.kt",
+        "bytes": 5837,
+        "sha256": "c811b0910e4480dc63e172cfd1505e11de8485de1e5a3224d8457d9c72270cb5"
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/kotlin/app/yanzhen/tianlai/MainActivity.kt",
+        "bytes": 6792,
+        "sha256": "7aea15838f5614d4f2d923887bd8a3a1f1c04acde86e6d49eda2c10a1125f344"
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/kotlin/app/yanzhen/tianlai/OriginalAudioPlayback.kt",
+        "bytes": 8332,
+        "sha256": "0bf48ca72e99363984ba1450935fd50d459074c26bac27104e54815e959bed0d"
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/kotlin/app/yanzhen/tianlai/RecordingService.kt",
+        "bytes": 17032,
+        "sha256": "e10517508143385c4e98768a0b0792a0ad3d9598c16f62dbbdf23262aa7216b8"
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/kotlin/app/yanzhen/tianlai/WavSegment.kt",
+        "bytes": 1226,
+        "sha256": "4793e6d741fd9c1ea72d436f252cae52de9853a2b3f1d0247904ecc2ed844a58"
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/res/drawable-v21/launch_background.xml",
+        "bytes": 438,
+        "sha256": "7ca6d5cec2169c5a98661a119db23a6f3399c8fef2256ff04f3a642831282478"
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/res/drawable/launch_background.xml",
+        "bytes": 434,
+        "sha256": "94433756fe10005ddd6fc55cc5c0b1e9f3c10b66a08ceac795ece6713d34e28a"
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/res/mipmap-hdpi/ic_launcher.png",
+        "bytes": 544,
+        "sha256": "6a7c8f0d703e3682108f9662f813302236240d3f8f638bb391e32bfb96055fef"
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/res/mipmap-mdpi/ic_launcher.png",
+        "bytes": 442,
+        "sha256": "c7c0c0189145e4e32a401c61c9bdc615754b0264e7afae24e834bb81049eaf81"
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/res/mipmap-xhdpi/ic_launcher.png",
+        "bytes": 721,
+        "sha256": "e14aa40904929bf313fded22cf7e7ffcbf1d1aac4263b5ef1be8bfce650397aa"
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png",
+        "bytes": 1031,
+        "sha256": "4d470bf22d5c17d84edc5f82516d1ba8a1c09559cd761cefb792f86d9f52b540"
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png",
+        "bytes": 1443,
+        "sha256": "3c34e1f298d0c9ea3455d46db6b7759c8211a49e9ec6e44b635fc5c87dfb4180"
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/res/values-night/styles.xml",
+        "bytes": 995,
+        "sha256": "8c5bad5152f217e837519f9c15211d19f39bd45f5f67faf6dd81cb4b299e518f"
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/res/values/styles.xml",
+        "bytes": 996,
+        "sha256": "937d7c82f539c72eb94fd3a3773f29b3d3fef1997213c92cb632298cedf4bda9"
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/res/xml/file_paths.xml",
+        "bytes": 181,
+        "sha256": "de87855f75036e59a04233928ffa36b44f829a697f81dd94e4e278074388bb9d"
+      },
+      {
+        "path": "apps/tianlai/android/app/src/profile/AndroidManifest.xml",
+        "bytes": 378,
+        "sha256": "30b0832ed8b92dfbd6ae2abfa939ccf26333d37600056b1572bd4a397a18a74b"
+      },
+      {
+        "path": "apps/tianlai/android/build.gradle.kts",
+        "bytes": 537,
+        "sha256": "6a26dba2cb8dfba1e74f540b0d17a89d96c1301d3c3bfda14348bed257fddcba"
+      },
+      {
+        "path": "apps/tianlai/android/gradle.properties",
+        "bytes": 138,
+        "sha256": "5539cf5f17c53900a72cf0065e450f0a8ba5b929dd2b364724c1296d0285d9dc"
+      },
+      {
+        "path": "apps/tianlai/android/gradle/wrapper/gradle-wrapper.jar",
+        "bytes": 53636,
+        "sha256": "16caeaf66d57a0d1d2087fef6a97efa62de8da69afa5b908f40db35afc4342da"
+      },
+      {
+        "path": "apps/tianlai/android/gradle/wrapper/gradle-wrapper.properties",
+        "bytes": 201,
+        "sha256": "297c9e63b6fa6e7e8b221900fa1787c1a0e38869d8957da66389fd0f6b00f78e"
+      },
+      {
+        "path": "apps/tianlai/android/gradlew",
+        "bytes": 4971,
+        "sha256": "ec56c02543666d92d9ac5ae7fcc48f88ce4de0deb8b7f9b39928ca46f68c1b2b"
+      },
+      {
+        "path": "apps/tianlai/android/gradlew.bat",
+        "bytes": 2404,
+        "sha256": "c13c6e91b9a517783976de213d46398c661ea9e17651376d7301e839eaedcc62"
+      },
+      {
+        "path": "apps/tianlai/android/local.properties",
+        "bytes": 189,
+        "sha256": "c3ec13ed4f185d11c147dc03d71ca5e3bd04d2d2082be9dac063f61238f1f73a"
+      },
+      {
+        "path": "apps/tianlai/android/settings.gradle.kts",
+        "bytes": 772,
+        "sha256": "a9b5756048f668d4ebf355116678fd334cd5f2169b7d4518ad19b8df14d3af36"
+      },
+      {
+        "path": "apps/tianlai/android/tianlai_android.iml",
+        "bytes": 1601,
+        "sha256": "90d961bc4ccb4b0ae3f75ce495c273f08745a55c50bd213e259723fc341d0193"
+      },
+      {
+        "path": "apps/tianlai/integration_test/album_android_test.dart",
+        "bytes": 3081,
+        "sha256": "2206f536a6f890fbef8e86402f88e5365de33c63cad5435392d8a45a8fee0233"
+      },
+      {
+        "path": "apps/tianlai/integration_test/attachments_android_test.dart",
+        "bytes": 3266,
+        "sha256": "febcf6963656c05b26ed6a00ef1504b5ab2c14665e9fa80c40504942785b0012"
+      },
+      {
+        "path": "apps/tianlai/integration_test/audio_confirmation_android_test.dart",
+        "bytes": 4600,
+        "sha256": "5bf7f4f009d713807642bd7fb46045c6efd2b33604795853190f81dc7e0ad90a"
+      },
+      {
+        "path": "apps/tianlai/integration_test/backup_android_test.dart",
+        "bytes": 4952,
+        "sha256": "6cd3b321392ee1a62629664fec25c3c59a9afaa606c970b9ea6f7f2d0620419f"
+      },
+      {
+        "path": "apps/tianlai/integration_test/records_android_test.dart",
+        "bytes": 6540,
+        "sha256": "ca8fbed27c5b4bce0f2af8d932d9ea1ae2b92c3e31bbb151772284aa4ce6e9c7"
+      },
+      {
+        "path": "apps/tianlai/lib/album/album_screen.dart",
+        "bytes": 15475,
+        "sha256": "7a5df3242d6ce21c7350c4ef4740accf31156c802e9c961b9bddcb6a9c682df9"
+      },
+      {
+        "path": "apps/tianlai/lib/album/album_store.dart",
+        "bytes": 4503,
+        "sha256": "9683f8f2b2c691bc366de6ab66a3a0427ffc60c1b758025862b117dbd99f9fb4"
+      },
+      {
+        "path": "apps/tianlai/lib/export/backup_device.dart",
+        "bytes": 449,
+        "sha256": "73b78b0ce49c2d5168f8d4e628ad9236ebeb0f12fa48636490253dfd7933b4d8"
+      },
+      {
+        "path": "apps/tianlai/lib/export/local_backup.dart",
+        "bytes": 19655,
+        "sha256": "5b0be665ef99b30c4cd5f3c81a0786d90ed8a8e514345527ef14b8fe0d9193fe"
+      },
+      {
+        "path": "apps/tianlai/lib/main.dart",
+        "bytes": 8416,
+        "sha256": "2fa66c73425cfd555cb257db26cc2fcd7054f1d390df53490969722771a100e1"
+      },
+      {
+        "path": "apps/tianlai/lib/media/attachment_device.dart",
+        "bytes": 1216,
+        "sha256": "6ed9a0dafdd290316658581131d105b682dfceb7d2cf104e91fbd586b08a68cb"
+      },
+      {
+        "path": "apps/tianlai/lib/media/attachment_store.dart",
+        "bytes": 6364,
+        "sha256": "4d179ba368dba495fcf5c6229eee5e443cd200e7ee348467fcbed57c71a8a81c"
+      },
+      {
+        "path": "apps/tianlai/lib/media/audio_stop_recovery.dart",
+        "bytes": 2303,
+        "sha256": "ffc6193c626069239821960f6ebefbdf7df5eb7ddf6556cb63db4166b576c570"
+      },
+      {
+        "path": "apps/tianlai/lib/media/original_audio_device.dart",
+        "bytes": 3199,
+        "sha256": "867372ce8f15bf8e42e6be2eb672a6fd283cc29a037123116502b1a896909baa"
+      },
+      {
+        "path": "apps/tianlai/lib/media/original_audio_player.dart",
+        "bytes": 8606,
+        "sha256": "3e8d35bade104a728e0f84a28fe00bc919a6c01939f61331d9521dc146b9295d"
+      },
+      {
+        "path": "apps/tianlai/lib/media/recording_store.dart",
+        "bytes": 12855,
+        "sha256": "ae5259e005cea08ccff5464c6e1bae3bf736fac58aaab8ab3568f3dd5d349e5a"
+      },
+      {
+        "path": "apps/tianlai/lib/recording/recording_controller.dart",
+        "bytes": 11429,
+        "sha256": "c5f1168a305ed5aa62380b6c451117f792c5774b00c999e68509c1b06d9e1094"
+      },
+      {
+        "path": "apps/tianlai/lib/recording/recording_screen.dart",
+        "bytes": 19014,
+        "sha256": "f12cad4e5d6fe11821bab758197fff5381997f937dbfa5038f98a040af7da9dd"
+      },
+      {
+        "path": "apps/tianlai/lib/records/record.dart",
+        "bytes": 6218,
+        "sha256": "0d04616998fd4cf7f0a5bf4b398c9207161ac48deba9b95fe6878f43c3f2b334"
+      },
+      {
+        "path": "apps/tianlai/lib/records/record_detail.dart",
+        "bytes": 20827,
+        "sha256": "ebb6baa887d9d30da8e74c933b6bb4f6cde7eaa9998df8a92a5f879a1c8659f3"
+      },
+      {
+        "path": "apps/tianlai/lib/records/record_editor.dart",
+        "bytes": 20630,
+        "sha256": "b575827deb91de17c34e40091a398f52f45ca09e68f6c8747e38bcc936bb9078"
+      },
+      {
+        "path": "apps/tianlai/lib/records/record_repository.dart",
+        "bytes": 14370,
+        "sha256": "0538612965c327a12f3361a878a2b1e0ccd8fab1c3e92bf8c62368a8bf4cf6ae"
+      },
+      {
+        "path": "apps/tianlai/lib/records/records_screen.dart",
+        "bytes": 18604,
+        "sha256": "9e109c0d85a9de3c9a12b69dc9339a69e02321fd25d5ac4963cece763dd16d16"
+      },
+      {
+        "path": "apps/tianlai/lib/ui/app_theme.dart",
+        "bytes": 11552,
+        "sha256": "4da5e8fc371024d2d465c4f0597e93501beeca5f3b90856a178033eec3178a98"
+      },
+      {
+        "path": "apps/tianlai/pubspec.lock",
+        "bytes": 20867,
+        "sha256": "fa15b27503ee69c1f907579df70f264855f5a73cef3d937b9aaafd2d5d73f5a0"
+      },
+      {
+        "path": "apps/tianlai/pubspec.yaml",
+        "bytes": 576,
+        "sha256": "778b754bb71438579d92019d1bcf2d81dc961909be74bdb3d384ac0788e0726e"
+      },
+      {
+        "path": "apps/tianlai/test/album_store_test.dart",
+        "bytes": 5677,
+        "sha256": "dd92fb311ec056965b53071dda4328ea498e6e100c225e5249baba38a0ee6559"
+      },
+      {
+        "path": "apps/tianlai/test/attachment_store_test.dart",
+        "bytes": 6022,
+        "sha256": "465a80ba869ce3097a0aa3d76b08483782c3e687157a8747adeb7dab1498c5fe"
+      },
+      {
+        "path": "apps/tianlai/test/audio_stop_recovery_test.dart",
+        "bytes": 973,
+        "sha256": "76cc345f1cd4be3f51478beb858d5631cff07ebc4b6b9d04dc44d81f4fce8395"
+      },
+      {
+        "path": "apps/tianlai/test/local_backup_test.dart",
+        "bytes": 7161,
+        "sha256": "bdeff917a2b7ec1e227e424ff7e7a1405a531f40e9383cf9a5cb4668c6412246"
+      },
+      {
+        "path": "apps/tianlai/test/original_audio_device_test.dart",
+        "bytes": 1958,
+        "sha256": "669604d0ef8fd5fe4240b84964648120569975a0e624d6be61427b9ed9c14633"
+      },
+      {
+        "path": "apps/tianlai/test/original_audio_player_test.dart",
+        "bytes": 6027,
+        "sha256": "4d7f14ba3adb42fc3b1f91c1b14aa7241d25ebae25ee45ba025b1dbbf7f1f0c9"
+      },
+      {
+        "path": "apps/tianlai/test/record_editor_test.dart",
+        "bytes": 6297,
+        "sha256": "4a3d3884b56fae81fccb96c828387539d4cc241ebb6dc4456367c36fd8c85d80"
+      },
+      {
+        "path": "apps/tianlai/test/record_repository_test.dart",
+        "bytes": 8548,
+        "sha256": "f176ee5a2da8c5a60002ea98e53384d462a1b513766463572d36925dad35fe6a"
+      },
+      {
+        "path": "apps/tianlai/test/recording_controller_test.dart",
+        "bytes": 10682,
+        "sha256": "39cc3879890f1c7466a36c2b4f112bbe31d2cc8a77564723e629851f4d3e67c8"
+      },
+      {
+        "path": "apps/tianlai/test/recording_store_test.dart",
+        "bytes": 9423,
+        "sha256": "1dd329020a78807473b1071e7a8a8230818cd59bb6fd3d5935d36d91be456d4d"
+      },
+      {
+        "path": "apps/tianlai/test_driver/integration_test.dart",
+        "bytes": 604,
+        "sha256": "056b5c90ea25fad283a2efe9f2b5ed10d01b3261b72099e4b5e889a7931b52bd"
+      },
+      {
+        "path": "apps/tianlai/tianlai.iml",
+        "bytes": 842,
+        "sha256": "078556ebd66f23eeb43b60557b1ed3d3e0b1a2a6297ccb71ad3b779316c7880d"
+      },
+      {
+        "path": "docs/development.md",
+        "bytes": 24171,
+        "sha256": "b2baef3ede37c9d111410cdbe6f39872e06e1240ddee414985bbf3b450c884f0"
+      },
+      {
+        "path": "packages/tianlai_music/.flutter-plugins-dependencies",
+        "bytes": 6477,
+        "sha256": "6893e8201b872fa0f690be76f578645047e156e7749524295bce6149619fd25a"
+      },
+      {
+        "path": "packages/tianlai_music/README.md",
+        "bytes": 15189,
+        "sha256": "e11262ab145bbb904007f84a58cf98dffcb296814790d2f6b6c2e509359abdf7"
+      },
+      {
+        "path": "packages/tianlai_music/analysis_options.yaml",
+        "bytes": 44,
+        "sha256": "c1e9534c05acb3643e72a82ad3d92d56d2ba9b0df2add014c18f7e1d462f24e4"
+      },
+      {
+        "path": "packages/tianlai_music/lib/src/audio_format.dart",
+        "bytes": 6248,
+        "sha256": "39c847ca7ec9c4c9c8d581eb54ac5731ed23c7912d2d2586c831b37e6217e318"
+      },
+      {
+        "path": "packages/tianlai_music/lib/src/audio_metadata.dart",
+        "bytes": 11469,
+        "sha256": "41f976f259c4652b0183b15e62dd348015687ba40dbb6c0264ceb1dc8d571a68"
+      },
+      {
+        "path": "packages/tianlai_music/lib/src/lyrics.dart",
+        "bytes": 1764,
+        "sha256": "91523b668f0fe27cec6bb3a78d26720c30f229ded7aab36e35a85c4497589740"
+      },
+      {
+        "path": "packages/tianlai_music/lib/src/music_audio_focus.dart",
+        "bytes": 1005,
+        "sha256": "c41732d0306c3a7bb3a752506155e499d04ee699df5ceb137b4b4031949793bd"
+      },
+      {
+        "path": "packages/tianlai_music/lib/src/music_library.dart",
+        "bytes": 15995,
+        "sha256": "6293a1b9c20cc4773f28f9b92720749a0f5abe8254201b1db1a402ac1b86170e"
+      },
+      {
+        "path": "packages/tianlai_music/lib/src/music_screen.dart",
+        "bytes": 17462,
+        "sha256": "9d70825b410499e5a7a8da68395a35ae0646cf81e18a8e68ca968b6ae2e8eb70"
+      },
+      {
+        "path": "packages/tianlai_music/lib/src/music_session.dart",
+        "bytes": 9665,
+        "sha256": "77ccbb5ea8860649a348e0478c89a4cec174a6e55c1e879acc72295af73e15bd"
+      },
+      {
+        "path": "packages/tianlai_music/lib/src/music_widgets.dart",
+        "bytes": 2915,
+        "sha256": "e87b9adf9bb6b6aecc7db246eac556ce2930148d03bdba3bdfde333d86e96da4"
+      },
+      {
+        "path": "packages/tianlai_music/lib/src/playback.dart",
+        "bytes": 18403,
+        "sha256": "e00599c007a7579acea0a7a4fe4866c58a6da1b3cc7307b1ce254501c22a2796"
+      },
+      {
+        "path": "packages/tianlai_music/lib/src/player_screen.dart",
+        "bytes": 22711,
+        "sha256": "ff8ebb81512616475341a9b9455c0c44d4faa96d97a0e967eac18a6082f56ea9"
+      },
+      {
+        "path": "packages/tianlai_music/lib/src/recording_pause.dart",
+        "bytes": 154,
+        "sha256": "9352f292b7ba980fabd3981b2a57840b86fca1ed7abf3800ad76cddaf572707a"
+      },
+      {
+        "path": "packages/tianlai_music/lib/src/song.dart",
+        "bytes": 3382,
+        "sha256": "3b13ff71ea699fea099b72d5b4bd6c461f8196e0665c455089421e44bcc767e4"
+      },
+      {
+        "path": "packages/tianlai_music/lib/tianlai_music.dart",
+        "bytes": 243,
+        "sha256": "494a3cd889963311fedf8aaac3be9b0e7a99950bfc8e28b7e69eba09925bd0bf"
+      },
+      {
+        "path": "packages/tianlai_music/pubspec.lock",
+        "bytes": 18419,
+        "sha256": "fd04e43611254164c612358211faf877da759d395ab6e8334d08fa69416d213b"
+      },
+      {
+        "path": "packages/tianlai_music/pubspec.yaml",
+        "bytes": 471,
+        "sha256": "294304375adffa5de1f6c6032f2e68140925ce128aa3d3ab77c1c9c398953b43"
+      },
+      {
+        "path": "packages/tianlai_music/test/audio_metadata_test.dart",
+        "bytes": 8330,
+        "sha256": "4edfd58ac6603448cbbf7f81b460fc2ad440641f1cf16faa2dbebbd4ff75e9b2"
+      },
+      {
+        "path": "packages/tianlai_music/test/lyrics_test.dart",
+        "bytes": 1490,
+        "sha256": "01eed445356d32eb8565882721cccef1bd0f6d90dcd5833aeb518816d85bc740"
+      },
+      {
+        "path": "packages/tianlai_music/test/music_library_test.dart",
+        "bytes": 9196,
+        "sha256": "ac8a9237f42cb9343a47174f65b62b600105b1db0d717ba8abfc385a94e92eef"
+      },
+      {
+        "path": "packages/tianlai_music/test/music_screen_test.dart",
+        "bytes": 12035,
+        "sha256": "86756099562d29634ef0c749996ace44edaf821ecfd53eb0e19faf94991340a0"
+      },
+      {
+        "path": "packages/tianlai_music/test/music_session_test.dart",
+        "bytes": 4429,
+        "sha256": "595228402a6a1a0f33a42b51b8882cd985956ac3a1b4803c17d7fa3bf16496e0"
+      },
+      {
+        "path": "packages/tianlai_music/test/playback_adapter_test.dart",
+        "bytes": 2732,
+        "sha256": "605240f5d0a2c70335a6fe52d1c46c8049badd297ac17ce64f7ed1c9cbe7c168"
+      },
+      {
+        "path": "packages/tianlai_music/test/recording_pause_test.dart",
+        "bytes": 15865,
+        "sha256": "fe41c6a6d7193acf01241a939c7c23681b154d533ef3a04b1806e1b6e334b9ca"
+      },
+      {
+        "path": "packages/tianlai_music/test/support/controlled_audio.dart",
+        "bytes": 4082,
+        "sha256": "4664f8abef988fd4267d755eeb5ebb83da98907a2a8774dfedb6c599080ef6a9"
+      },
+      {
+        "path": "packages/tianlai_music/test/support/fake_playback.dart",
+        "bytes": 2138,
+        "sha256": "d1cfbfaa3bb46718ed78d1aa2202798f55413417ec446b4600cbad453c32f6a2"
+      },
+      {
+        "path": "packages/tianlai_music/test/support/synthetic_audio.dart",
+        "bytes": 1307,
+        "sha256": "6e7be5972a5f58c68b89e1e887fb3eb4bc325929507bd32732d7d893bfe4173d"
+      }
+    ]
+  }
+}

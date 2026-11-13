@@ -41,6 +41,14 @@ output/development/foundation/attachment-v1/*
 output/development/foundation/backup-v1/*
 !output/development/foundation/backup-v1/verification.md
 !output/development/foundation/backup-v1/candidate-manifest.json
+!output/development/foundation/album-v1/
+output/development/foundation/album-v1/*
+!output/development/foundation/album-v1/verification.md
+!output/development/foundation/album-v1/candidate-manifest.json
+!output/development/foundation/ui-v1/
+output/development/foundation/ui-v1/*
+!output/development/foundation/ui-v1/verification.md
+!output/development/foundation/ui-v1/candidate-manifest.json
 !output/development/music/
 output/development/music/*
 !output/development/music/VALIDATION.md

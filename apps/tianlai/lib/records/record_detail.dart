@@ -61,16 +61,26 @@ class _RecordDetailState extends State<RecordDetail> {
     final future = entry.forXiaotong && (parent?.forXiaotong ?? true);
     final ai = entry.allowAi && (parent?.allowAi ?? true);
     return Wrap(
-      spacing: 12,
-      runSpacing: 6,
+      spacing: 8,
+      runSpacing: 4,
       children: [
-        Text(
-          future ? '留给小桐 · 尚未开放' : '私密 · 仅自己',
-          style: Theme.of(context).textTheme.bodySmall,
+        Chip(
+          avatar: Icon(
+            future
+                ? Icons.bookmark_outline_rounded
+                : Icons.lock_outline_rounded,
+            size: 15,
+            color: future ? blue : muted,
+          ),
+          label: Text(future ? '留给小桐 · 尚未开放' : '私密 · 仅自己'),
         ),
-        Text(
-          ai ? '允许 AI 参考 · 未启用模型' : '已排除 AI 参考',
-          style: Theme.of(context).textTheme.bodySmall,
+        Chip(
+          avatar: Icon(
+            ai ? Icons.auto_awesome_outlined : Icons.visibility_off_outlined,
+            size: 15,
+            color: ai ? blue : muted,
+          ),
+          label: Text(ai ? '允许 AI 参考 · 未启用模型' : '已排除 AI 参考'),
         ),
       ],
     );
@@ -275,35 +285,34 @@ class _RecordDetailState extends State<RecordDetail> {
                 ),
               ),
               Container(
-                decoration: const BoxDecoration(
-                  border: Border(top: BorderSide(color: line)),
+                decoration: BoxDecoration(
+                  color: raisedSurface,
+                  border: const Border(top: BorderSide(color: line)),
                 ),
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                 child: Row(
                   children: [
                     Expanded(
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: TextButton.icon(
-                          key: const Key('append-record'),
-                          onPressed: () => openRecordEditor(
-                            context,
-                            widget.repository,
-                            parent: entry,
-                          ),
-                          icon: const Icon(Icons.add),
-                          label: const Text('继续补充…'),
-                          style: TextButton.styleFrom(
-                            alignment: Alignment.centerLeft,
-                            minimumSize: const Size(48, 52),
-                          ),
+                      child: FilledButton.tonalIcon(
+                        key: const Key('append-record'),
+                        onPressed: () => openRecordEditor(
+                          context,
+                          widget.repository,
+                          parent: entry,
+                        ),
+                        icon: const Icon(Icons.add),
+                        label: const Text('继续补充'),
+                        style: FilledButton.styleFrom(
+                          alignment: Alignment.centerLeft,
+                          minimumSize: const Size(48, 52),
                         ),
                       ),
                     ),
-                    IconButton(
+                    const SizedBox(width: 8),
+                    IconButton.filled(
                       key: const Key('append-recording'),
                       tooltip: '语音补充',
-                      icon: const Icon(Icons.mic_none, color: blue),
+                      icon: const Icon(Icons.mic_none_rounded),
                       onPressed: () => openRecording(
                         context,
                         widget.repository,

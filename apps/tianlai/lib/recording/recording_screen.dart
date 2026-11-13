@@ -13,6 +13,7 @@ Future<RecordEntry?> openRecording(
   RecordRepository repository, {
   SongSnapshot? song,
   RecordEntry? parent,
+  String? albumPhotoId,
   RecordingDraft? recovered,
 }) async {
   ScaffoldMessenger.of(context).removeCurrentSnackBar();
@@ -22,6 +23,7 @@ Future<RecordEntry?> openRecording(
         repository: repository,
         parent: parent,
         song: song,
+        albumPhotoId: albumPhotoId ?? parent?.albumPhotoId,
         recovered: recovered,
       ),
     ),
@@ -34,12 +36,14 @@ class RecordingScreen extends StatefulWidget {
     required this.repository,
     this.parent,
     this.song,
+    this.albumPhotoId,
     this.recovered,
     this.controller,
   });
   final RecordRepository repository;
   final RecordEntry? parent;
   final SongSnapshot? song;
+  final String? albumPhotoId;
   final RecordingDraft? recovered;
   final RecordingController? controller;
   @override
@@ -53,6 +57,7 @@ class _RecordingScreenState extends State<RecordingScreen> {
         store: widget.repository.recordings,
         parent: widget.parent,
         song: widget.song,
+        albumPhotoId: widget.albumPhotoId,
       );
   bool _initialized = false;
   bool _locked = false;

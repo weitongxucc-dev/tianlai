@@ -7,6 +7,7 @@ import 'package:path/path.dart' as paths;
 
 import '../media/attachment_store.dart';
 import '../media/recording_store.dart';
+import '../album/album_store.dart';
 import 'record.dart';
 
 class RecordRepository extends ChangeNotifier {
@@ -14,11 +15,14 @@ class RecordRepository extends ChangeNotifier {
     : attachments = AttachmentStore(
         _database,
         Directory(paths.dirname(_database.path)),
-      );
+      ) {
+    album = AlbumStore(_database, attachments);
+  }
 
   final Database _database;
   final RecordingStore recordings;
   final AttachmentStore attachments;
+  late final AlbumStore album;
 
   Database get database => _database;
 
@@ -31,7 +35,7 @@ class RecordRepository extends ChangeNotifier {
     final database = await (factory ?? databaseFactory).openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 4,
+        version: 5,
         onConfigure: (database) async {
           await database.execute('PRAGMA foreign_keys = ON');
           await database.execute('PRAGMA synchronous = FULL');
@@ -44,7 +48,8 @@ class RecordRepository extends ChangeNotifier {
             title TEXT NOT NULL, body TEXT NOT NULL,
             for_xiaotong INTEGER NOT NULL CHECK(for_xiaotong IN (0, 1)),
             allow_ai INTEGER NOT NULL CHECK(allow_ai IN (0, 1)),
-            song_id TEXT, song_json TEXT
+            song_id TEXT, song_json TEXT,
+            album_photo_id TEXT REFERENCES album_photos(id)
           )''');
           await database.execute(
             'CREATE INDEX entries_parent ON entries(parent_id, created_at)',
@@ -70,14 +75,19 @@ class RecordRepository extends ChangeNotifier {
             imported_at INTEGER NOT NULL
           )''');
           await RecordingStore.createSchema(database);
+          await _createAlbumSchema(database);
         },
         onUpgrade: (database, oldVersion, newVersion) async {
           if (oldVersion < 2) {
             await RecordingStore.createSchema(database);
+            await database.execute(
+              'ALTER TABLE entries ADD COLUMN album_photo_id TEXT REFERENCES album_photos(id)',
+            );
             await database.execute('''CREATE TABLE backup_imports (
               backup_id TEXT PRIMARY KEY, manifest_sha256 TEXT NOT NULL,
               imported_at INTEGER NOT NULL
             )''');
+            await _createAlbumSchema(database);
             return;
           }
           if (oldVersion < 3) {
@@ -112,6 +122,12 @@ class RecordRepository extends ChangeNotifier {
               imported_at INTEGER NOT NULL
             )''');
           }
+          if (oldVersion < 5) {
+            await database.execute(
+              'ALTER TABLE entries ADD COLUMN album_photo_id TEXT REFERENCES album_photos(id)',
+            );
+            await _createAlbumSchema(database);
+          }
         },
       ),
     );
@@ -125,7 +141,10 @@ class RecordRepository extends ChangeNotifier {
   }
 
   Future<List<RecordEntry>> list({String? songId, String search = ''}) async {
-    final conditions = <String>['entry.parent_id IS NULL'];
+    final conditions = <String>[
+      'entry.parent_id IS NULL',
+      'entry.album_photo_id IS NULL',
+    ];
     final arguments = <Object?>[];
     if (songId != null) {
       conditions.add('entry.song_id = ?');
@@ -163,6 +182,16 @@ class RecordRepository extends ChangeNotifier {
       'entries',
       where: 'parent_id = ?',
       whereArgs: [parentId],
+      orderBy: 'created_at, id',
+    );
+    return rows.map(RecordEntry.fromRow).toList();
+  }
+
+  Future<List<RecordEntry>> albumNotes(String photoId) async {
+    final rows = await _database.query(
+      'entries',
+      where: 'album_photo_id = ?',
+      whereArgs: [photoId],
       orderBy: 'created_at, id',
     );
     return rows.map(RecordEntry.fromRow).toList();
@@ -287,6 +316,7 @@ class RecordRepository extends ChangeNotifier {
           'song_json': draft.song == null
               ? null
               : jsonEncode(draft.song!.toJson()),
+          'album_photo_id': draft.albumPhotoId,
         });
       }
       await transaction.insert('revisions', {
@@ -331,6 +361,22 @@ class RecordRepository extends ChangeNotifier {
   }
 
   void notifyChanged() => notifyListeners();
+
+  static Future<void> _createAlbumSchema(DatabaseExecutor database) async {
+    await database.execute('''CREATE TABLE IF NOT EXISTS album_age_config (
+      id TEXT PRIMARY KEY CHECK(id = 'default'), birth_date INTEGER NOT NULL,
+      source TEXT NOT NULL CHECK(source = 'user_birth_date'),
+      updated_at INTEGER NOT NULL)''');
+    await database.execute('''CREATE TABLE IF NOT EXISTS album_photos (
+      id TEXT PRIMARY KEY, media_id TEXT NOT NULL UNIQUE REFERENCES media_originals(id),
+      captured_at INTEGER NOT NULL, created_at INTEGER NOT NULL)''');
+    await database.execute(
+      'CREATE INDEX IF NOT EXISTS album_photos_captured ON album_photos(captured_at, id)',
+    );
+    await database.execute(
+      'CREATE INDEX IF NOT EXISTS entries_album_photo ON entries(album_photo_id, created_at)',
+    );
+  }
 
   Future<void> close() => _database.close();
 }

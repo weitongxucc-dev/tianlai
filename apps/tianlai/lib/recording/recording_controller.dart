@@ -50,6 +50,7 @@ class RecordingController extends ChangeNotifier {
     required this.store,
     this.parent,
     this.song,
+    this.albumPhotoId,
     RecordingDevice? device,
     Future<MusicRecordingPause> Function()? pauseMusic,
   }) : device = device ?? AndroidRecordingDevice(),
@@ -58,6 +59,7 @@ class RecordingController extends ChangeNotifier {
   final RecordingStore store;
   final RecordEntry? parent;
   final SongSnapshot? song;
+  final String? albumPhotoId;
   final RecordingDevice device;
   final Future<MusicRecordingPause> Function() pauseMusic;
   MusicRecordingPause? _music;
@@ -159,6 +161,7 @@ class RecordingController extends ChangeNotifier {
         forXiaotong: parent?.forXiaotong ?? true,
         allowAi: parent?.allowAi ?? true,
         recordingIds: [id],
+        albumPhotoId: albumPhotoId ?? parent?.albumPhotoId,
       );
       await store.create(id, record);
       draft = await store.get(id);

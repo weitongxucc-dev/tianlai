@@ -59,6 +59,8 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
   bool _playbackDirty = false;
 
   List<LocalSong> get songs => library.snapshot.songs;
+  List<MusicPlaylist> get playlists => library.playlists;
+  String get activePlaylistId => library.snapshot.activePlaylistId;
   List<LocalSong> get queueSongs => _queue
       .map((id) => songs.firstWhere((song) => song.reference.id == id))
       .toList();
@@ -247,6 +249,40 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> addLyrics(String songId, File file) => run(() async {
     await library.importLyrics(songId, file);
     message = '歌词已保存在本机';
+  });
+
+  Future<void> createPlaylist(String name) => run(() async {
+    final normalized = name.trim();
+    if (normalized.isEmpty || normalized.length > 80) {
+      throw const MusicFailure('歌单名称不能为空且不能超过 80 个字符');
+    }
+    final id = 'playlist-${DateTime.now().microsecondsSinceEpoch}';
+    await library.savePlaylist(
+      MusicPlaylist(id: id, name: normalized, songIds: const []),
+    );
+    message = '歌单已保存';
+  });
+
+  Future<void> updatePlaylist(MusicPlaylist playlist) => run(() async {
+    await library.savePlaylist(playlist);
+    message = '歌单已保存';
+  });
+
+  Future<void> selectPlaylist(String id, {bool play = false}) => run(() async {
+    await library.activatePlaylist(id);
+    final playlist = library.playlists.firstWhere((value) => value.id == id);
+    _queue = playlist.songIds.toList();
+    await playback.load(
+      queueSongs
+          .map((song) => PlaybackTrack(song, library.fileFor(song)))
+          .toList(),
+      _queue.isEmpty ? -1 : 0,
+      Duration.zero,
+      library.snapshot.repeat,
+      library.verify,
+    );
+    if (play && _queue.isNotEmpty) await playback.play();
+    await checkpoint();
   });
 
   void inform(String text) {

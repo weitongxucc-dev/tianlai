@@ -15,6 +15,7 @@ Future<RecordEntry?> openRecordEditor(
   SongSnapshot? song,
   RecordEntry? parent,
   RecordEntry? entry,
+  String? albumPhotoId,
   RecordDraft? recoveredDraft,
 }) async {
   try {
@@ -45,6 +46,8 @@ Future<RecordEntry?> openRecordEditor(
           allowAi: entry?.allowAi ?? parent?.allowAi ?? true,
           occurredAt: entry?.occurredAt ?? DateTime.now(),
           song: entry?.song ?? song,
+          albumPhotoId:
+              entry?.albumPhotoId ?? parent?.albumPhotoId ?? albumPhotoId,
         );
     if (!context.mounted) return null;
     ScaffoldMessenger.of(context).removeCurrentSnackBar();

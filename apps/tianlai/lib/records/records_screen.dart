@@ -232,15 +232,24 @@ class _RecordsScreenState extends State<RecordsScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: Text(
-        widget.song == null ? '记录' : '歌曲记录',
-        style: widget.song == null
-            ? Theme.of(context).textTheme.headlineLarge
-            : null,
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(widget.song == null ? '记录' : '歌曲记录'),
+          if (widget.song == null)
+            Text(
+              '把今天留下来，之后再回来继续写。',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+        ],
       ),
       actions: [
         if (widget.onShowAll != null)
-          TextButton(onPressed: widget.onShowAll, child: const Text('全部记录')),
+          IconButton(
+            onPressed: widget.onShowAll,
+            tooltip: '查看全部记录',
+            icon: const Icon(Icons.unfold_more_rounded),
+          ),
         PopupMenuButton<String>(
           onSelected: (value) => switch (value) {
             'audio' => openRecordingDrafts(context, widget.repository),
@@ -262,12 +271,12 @@ class _RecordsScreenState extends State<RecordsScreen> {
           key: const Key('new-recording'),
           onPressed: _record,
           tooltip: '语音记录',
-          icon: const Icon(Icons.mic_none, color: blue),
+          icon: const Icon(Icons.mic_none_rounded),
         ),
         IconButton(
           onPressed: _create,
           tooltip: '新建记录',
-          icon: const Icon(Icons.add, color: blue),
+          icon: const Icon(Icons.add_rounded),
         ),
       ],
     ),
@@ -275,16 +284,16 @@ class _RecordsScreenState extends State<RecordsScreen> {
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (widget.song case final song?)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 14),
+                    padding: const EdgeInsets.only(bottom: 12),
                     child: Text(
                       '${song.title} · ${song.artist}',
-                      style: const TextStyle(color: muted),
+                      style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ),
                 TextField(
@@ -314,140 +323,152 @@ class _RecordsScreenState extends State<RecordsScreen> {
                 if (snapshot.data!.isEmpty) {
                   return Center(
                     child: Padding(
-                      padding: const EdgeInsets.all(32),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(
-                            _search.isEmpty
-                                ? Icons.notes_outlined
-                                : Icons.search_off_outlined,
-                            color: blue,
-                            size: 34,
-                          ),
-                          const SizedBox(height: 24),
-                          Text(
-                            _search.isEmpty ? '把今天，\n留在这里。' : '没有找到这段文字',
-                            style: Theme.of(context).textTheme.headlineLarge,
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            _search.isEmpty
-                                ? '短短一句也好。以后想到什么，\n再回到这条下面继续写。'
-                                : '试试另一组关键词，也会搜索卡片下的补充。',
-                            style: const TextStyle(color: muted, height: 1.9),
-                          ),
-                          const SizedBox(height: 24),
-                          if (_search.isEmpty)
-                            FilledButton.icon(
-                              key: const Key('first-record'),
-                              onPressed: _create,
-                              icon: const Icon(Icons.edit_outlined, size: 18),
-                              label: const Text('写下第一条'),
+                      padding: const EdgeInsets.all(20),
+                      child: TianlaiSurface(
+                        padding: const EdgeInsets.all(22),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              _search.isEmpty
+                                  ? Icons.notes_outlined
+                                  : Icons.search_off_outlined,
+                              color: Theme.of(context).colorScheme.primary,
+                              size: 34,
                             ),
-                        ],
+                            const SizedBox(height: 24),
+                            Text(
+                              _search.isEmpty ? '把今天，\n留在这里。' : '没有找到这段文字',
+                              style: Theme.of(context).textTheme.headlineLarge,
+                            ),
+                            const SizedBox(height: 16),
+                            Text(
+                              _search.isEmpty
+                                  ? '短短一句也好。以后想到什么，\n再回到这条下面继续写。'
+                                  : '试试另一组关键词，也会搜索卡片下的补充。',
+                              style: Theme.of(context).textTheme.bodyMedium
+                                  ?.copyWith(height: 1.7, color: muted),
+                            ),
+                            const SizedBox(height: 24),
+                            if (_search.isEmpty)
+                              FilledButton.icon(
+                                key: const Key('first-record'),
+                                onPressed: _create,
+                                icon: const Icon(Icons.edit_outlined, size: 18),
+                                label: const Text('写下第一条'),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   );
                 }
                 return ListView.separated(
                   key: PageStorageKey('records:${widget.song?.id ?? 'all'}'),
-                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 28),
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
                   itemCount: snapshot.data!.length,
                   separatorBuilder: (_, index) => const Divider(height: 32),
                   itemBuilder: (context, index) {
                     final entry = snapshot.data![index];
-                    return InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: () => _open(entry),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Text(
-                                  dateLabel(entry.createdAt),
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                                const Spacer(),
-                                Icon(
-                                  entry.forXiaotong
-                                      ? Icons.bookmark_border
-                                      : Icons.lock_outline,
-                                  size: 14,
-                                  color: muted,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  entry.forXiaotong ? '留给小桐' : '私密',
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 14),
-                            Text(
-                              entry.displayTitle,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.titleLarge,
-                            ),
-                            if (entry.title.isNotEmpty ||
-                                entry.body.contains('\n'))
-                              Padding(
-                                padding: const EdgeInsets.only(top: 10),
-                                child: Text(
-                                  entry.body,
-                                  maxLines: 3,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: muted,
-                                    height: 1.8,
-                                  ),
-                                ),
-                              ),
-                            const SizedBox(height: 16),
-                            Wrap(
-                              spacing: 14,
-                              runSpacing: 6,
-                              children: [
-                                if (entry.song case final song?)
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Icon(
-                                        Icons.music_note_outlined,
-                                        color: blue,
-                                        size: 16,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Flexible(
-                                        child: Text(
-                                          '${song.title} · ${song.artist}',
-                                          style: const TextStyle(
-                                            color: blue,
-                                            fontSize: 12,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                Text(
-                                  '${entry.additionCount} 条补充',
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                                if (!entry.allowAi)
+                    return Card(
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () => _open(entry),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 16, 14, 16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
                                   Text(
-                                    '已排除 AI',
+                                    dateLabel(entry.createdAt),
                                     style: Theme.of(
                                       context,
                                     ).textTheme.bodySmall,
                                   ),
-                              ],
-                            ),
-                          ],
+                                  const Spacer(),
+                                  Icon(
+                                    entry.forXiaotong
+                                        ? Icons.bookmark_border
+                                        : Icons.lock_outline,
+                                    size: 14,
+                                    color: muted,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    entry.forXiaotong ? '留给小桐' : '私密',
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodySmall,
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                entry.displayTitle,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.titleLarge,
+                              ),
+                              if (entry.title.isNotEmpty ||
+                                  entry.body.contains('\n'))
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 10),
+                                  child: Text(
+                                    entry.body,
+                                    maxLines: 3,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: muted,
+                                      height: 1.8,
+                                    ),
+                                  ),
+                                ),
+                              const SizedBox(height: 16),
+                              Wrap(
+                                spacing: 14,
+                                runSpacing: 6,
+                                children: [
+                                  if (entry.song case final song?)
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(
+                                          Icons.music_note_outlined,
+                                          color: blue,
+                                          size: 16,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Flexible(
+                                          child: Text(
+                                            '${song.title} · ${song.artist}',
+                                            style: const TextStyle(
+                                              color: blue,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  Text(
+                                    '${entry.additionCount} 条补充',
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodySmall,
+                                  ),
+                                  if (!entry.allowAi)
+                                    Text(
+                                      '已排除 AI',
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.bodySmall,
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     );
@@ -459,11 +480,12 @@ class _RecordsScreenState extends State<RecordsScreen> {
         ],
       ),
     ),
-    floatingActionButton: FloatingActionButton(
+    floatingActionButton: FloatingActionButton.extended(
       key: const Key('new-record'),
       onPressed: _create,
       tooltip: '新建记录',
-      child: const Icon(Icons.edit_outlined),
+      icon: const Icon(Icons.edit_outlined),
+      label: const Text('新记录'),
     ),
   );
 }

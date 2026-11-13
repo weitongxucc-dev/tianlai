@@ -101,11 +101,8 @@ void main() {
     });
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('record-body')), '真实落盘的测试文字');
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('future-policy')),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await tester.drag(find.byType(ListView).first, const Offset(0, -260));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('future-policy')));
     await tester.runAsync(() async {
       await repository.readDraft('new:independent');

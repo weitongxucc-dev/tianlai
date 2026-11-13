@@ -17,6 +17,10 @@ class LocalSong {
     required this.bytes,
     required this.duration,
     this.lyrics,
+    this.album,
+    this.trackNumber,
+    this.discNumber,
+    this.coverFileName,
   });
 
   final SongReference reference;
@@ -24,6 +28,10 @@ class LocalSong {
   final int bytes;
   final Duration duration;
   final String? lyrics;
+  final String? album;
+  final int? trackNumber;
+  final int? discNumber;
+  final String? coverFileName;
 
   LocalSong withLyrics(String value) => LocalSong(
     reference: reference,
@@ -31,6 +39,29 @@ class LocalSong {
     bytes: bytes,
     duration: duration,
     lyrics: value,
+    album: album,
+    trackNumber: trackNumber,
+    discNumber: discNumber,
+    coverFileName: coverFileName,
+  );
+
+  LocalSong withMetadata({
+    required String title,
+    required String artist,
+    String? album,
+    int? trackNumber,
+    int? discNumber,
+    String? coverFileName,
+  }) => LocalSong(
+    reference: SongReference(id: reference.id, title: title, artist: artist),
+    fileName: fileName,
+    bytes: bytes,
+    duration: duration,
+    lyrics: lyrics,
+    album: album,
+    trackNumber: trackNumber,
+    discNumber: discNumber,
+    coverFileName: coverFileName,
   );
 
   Map<String, Object?> toJson() => {
@@ -41,6 +72,10 @@ class LocalSong {
     'bytes': bytes,
     'durationMs': duration.inMilliseconds,
     'lyrics': lyrics,
+    'album': album,
+    'trackNumber': trackNumber,
+    'discNumber': discNumber,
+    'coverFileName': coverFileName,
   };
 
   factory LocalSong.fromJson(Map<String, dynamic> json) {
@@ -58,6 +93,17 @@ class LocalSong {
     if (bytes <= 0 || durationMs <= 0) {
       throw const FormatException('音乐索引中的文件信息无效');
     }
+    final trackNumber = json['trackNumber'] as int?;
+    final discNumber = json['discNumber'] as int?;
+    final coverFileName = json['coverFileName'] as String?;
+    if ((trackNumber != null && trackNumber <= 0) ||
+        (discNumber != null && discNumber <= 0) ||
+        (coverFileName != null &&
+            !RegExp(
+              r'^[a-f0-9]{64}\.(jpg|jpeg|png|webp)$',
+            ).hasMatch(coverFileName))) {
+      throw const FormatException('音乐索引中的标签信息无效');
+    }
     return LocalSong(
       reference: SongReference(
         id: id,
@@ -68,6 +114,10 @@ class LocalSong {
       bytes: bytes,
       duration: Duration(milliseconds: durationMs),
       lyrics: json['lyrics'] as String?,
+      album: json['album'] as String?,
+      trackNumber: trackNumber,
+      discNumber: discNumber,
+      coverFileName: coverFileName,
     );
   }
 }

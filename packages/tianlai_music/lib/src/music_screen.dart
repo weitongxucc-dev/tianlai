@@ -169,25 +169,32 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                 .contains(query),
           )
           .toList();
+      final scheme = Theme.of(context).colorScheme;
+      final text = Theme.of(context).textTheme;
       return ColoredBox(
-        color: Colors.white,
+        color: scheme.surface,
         child: SafeArea(
           child: Column(
             children: [
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
                   children: [
                     Row(
                       children: [
-                        const Expanded(
-                          child: Text(
-                            '音乐',
-                            style: TextStyle(
-                              fontSize: 28,
-                              color: Color(0xff182b41),
-                              fontWeight: FontWeight.w600,
-                            ),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('音乐', style: text.headlineLarge),
+                              const SizedBox(height: 4),
+                              Text(
+                                current == null
+                                    ? '从一首歌开始，留下今天。'
+                                    : '正在听 · ${current.reference.artist}',
+                                style: text.bodySmall,
+                              ),
+                            ],
                           ),
                         ),
                         IconButton(
@@ -199,50 +206,41 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 20),
                     TextField(
                       controller: _search,
                       onChanged: (value) => setState(() => _query = value),
                       decoration: InputDecoration(
                         hintText: '搜索本地歌曲、艺人',
                         prefixIcon: const Icon(Icons.search, size: 21),
-                        filled: true,
-                        fillColor: const Color(0xffeff3f8),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(30),
-                          borderSide: BorderSide.none,
-                        ),
                       ),
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 18),
                     Container(
-                      padding: const EdgeInsets.all(24),
+                      padding: const EdgeInsets.fromLTRB(22, 22, 18, 18),
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(20),
-                        gradient: const LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [Color(0xff142f4b), Color(0xff205c66)],
-                        ),
+                        color: const Color(0xff111823),
+                        borderRadius: BorderRadius.circular(24),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x24111823),
+                            blurRadius: 24,
+                            offset: Offset(0, 12),
+                          ),
+                        ],
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            '天籁之声 · 本地音乐',
-                            style: TextStyle(color: Color(0xffbfd6e7)),
-                          ),
-                          const SizedBox(height: 18),
-                          const Text(
+                          Text(
                             '给路上的时间，\n留一首歌。',
-                            style: TextStyle(
-                              fontSize: 25,
-                              height: 1.5,
+                            style: text.headlineSmall?.copyWith(
                               color: Colors.white,
+                              height: 1.32,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
-                          const SizedBox(height: 20),
+                          const SizedBox(height: 22),
                           Row(
                             children: [
                               Expanded(
@@ -250,24 +248,28 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                                   current?.reference.title ?? '从自己的第一首音乐开始',
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Color(0xffd3e7ed),
+                                  style: text.bodyMedium?.copyWith(
+                                    color: const Color(0xffd8e0f0),
                                   ),
                                 ),
                               ),
                               if (current != null)
-                                IconButton.filledTonal(
+                                IconButton.filled(
                                   tooltip: '打开播放器',
                                   onPressed: _openPlayer,
-                                  icon: const Icon(Icons.play_arrow),
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: const Color(0xffeaf0ff),
+                                    foregroundColor: const Color(0xff263b9b),
+                                  ),
+                                  icon: const Icon(Icons.play_arrow_rounded),
                                 ),
                             ],
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 18),
-                    OutlinedButton.icon(
+                    const SizedBox(height: 16),
+                    FilledButton.tonalIcon(
                       onPressed: session.busy || session.importing
                           ? null
                           : _import,
@@ -279,81 +281,63 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                       const LinearProgressIndicator(),
                     ],
                     MusicStatus(session: session),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 26),
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        const Expanded(
-                          child: Text(
-                            '全部歌曲',
-                            style: TextStyle(
-                              fontSize: 19,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xff182b41),
-                            ),
-                          ),
-                        ),
+                        Expanded(child: Text('全部歌曲', style: text.titleLarge)),
                         Text(
                           '${session.songs.length} 首',
-                          style: const TextStyle(color: Colors.blueGrey),
+                          style: text.bodySmall,
                         ),
                       ],
                     ),
-                    const SizedBox(height: 10),
-                    if (songs.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 32),
-                        child: Column(
-                          children: [
-                            const Icon(
-                              Icons.library_music_outlined,
-                              size: 48,
-                              color: Color(0xff7890aa),
-                            ),
-                            const SizedBox(height: 16),
-                            Text(query.isEmpty ? '还没有本地音乐' : '没有匹配的歌曲'),
-                            const SizedBox(height: 8),
-                            Text(
-                              query.isEmpty
-                                  ? '选择手机上的普通音乐文件，校验后保存在本机。'
-                                  : '试试其他关键词。',
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(color: Colors.blueGrey),
-                            ),
-                          ],
-                        ),
-                      ),
+                    const SizedBox(height: 12),
+                    if (songs.isEmpty) TianlaiEmptyMusicState(query: query),
                     ...songs.map(
-                      (song) => ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: CircleAvatar(
-                          backgroundColor: const Color(0xffedf3f8),
-                          child: Icon(
-                            song.reference.id == current?.reference.id
-                                ? Icons.graphic_eq
-                                : Icons.music_note,
-                            color: const Color(0xff365a78),
+                      (song) => Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Card(
+                          child: ListTile(
+                            contentPadding: const EdgeInsets.fromLTRB(
+                              10,
+                              6,
+                              8,
+                              6,
+                            ),
+                            leading: _SongCover(
+                              file: song.coverFileName == null
+                                  ? null
+                                  : widget.session.library.coverFileFor(song),
+                              active:
+                                  song.reference.id == current?.reference.id,
+                            ),
+                            title: Text(
+                              song.reference.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Text(
+                              '${song.reference.artist} · ${formatTime(song.duration)} · 本地副本',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            trailing: const Icon(Icons.chevron_right_rounded),
+                            selected:
+                                song.reference.id == current?.reference.id,
+                            onTap: session.busy
+                                ? null
+                                : () async {
+                                    final index = session.queueSongs.indexWhere(
+                                      (queued) =>
+                                          queued.reference.id ==
+                                          song.reference.id,
+                                    );
+                                    await session.select(index, play: true);
+                                    if (mounted) _openPlayer();
+                                  },
                           ),
                         ),
-                        title: Text(
-                          song.reference.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(
-                          '${song.reference.artist} · ${formatTime(song.duration)} · 本地副本',
-                        ),
-                        trailing: const Icon(Icons.chevron_right),
-                        selected: song.reference.id == current?.reference.id,
-                        onTap: session.busy
-                            ? null
-                            : () async {
-                                final index = session.queueSongs.indexWhere(
-                                  (queued) =>
-                                      queued.reference.id == song.reference.id,
-                                );
-                                await session.select(index, play: true);
-                                if (mounted) _openPlayer();
-                              },
                       ),
                     ),
                   ],
@@ -361,16 +345,19 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
               ),
               if (current != null)
                 Material(
-                  color: const Color(0xfff5f8fc),
+                  color: scheme.surfaceContainerHighest,
                   child: InkWell(
                     onTap: _openPlayer,
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(20, 6, 12, 6),
                       child: Row(
                         children: [
-                          const Icon(
-                            Icons.album_outlined,
-                            color: Color(0xff31516d),
+                          _SongCover(
+                            file: current.coverFileName == null
+                                ? null
+                                : widget.session.library.coverFileFor(current),
+                            active: session.playback.playing,
+                            size: 42,
                           ),
                           const SizedBox(width: 12),
                           Expanded(
@@ -415,4 +402,74 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
       );
     },
   );
+}
+
+class TianlaiEmptyMusicState extends StatelessWidget {
+  const TianlaiEmptyMusicState({super.key, required this.query});
+  final String query;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 12),
+      child: Column(
+        children: [
+          Icon(
+            query.isEmpty
+                ? Icons.library_music_outlined
+                : Icons.search_off_rounded,
+            size: 38,
+            color: Theme.of(context).colorScheme.primary,
+          ),
+          const SizedBox(height: 16),
+          Text(query.isEmpty ? '还没有本地音乐' : '没有匹配的歌曲', style: text.titleMedium),
+          const SizedBox(height: 8),
+          Text(
+            query.isEmpty ? '选择普通音乐文件，校验后保存在本机。' : '试试其他关键词。',
+            textAlign: TextAlign.center,
+            style: text.bodySmall,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SongCover extends StatelessWidget {
+  const _SongCover({this.file, required this.active, this.size = 50});
+  final File? file;
+  final bool active;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: active
+            ? Theme.of(context).colorScheme.primary
+            : Theme.of(context).colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(13),
+      ),
+      child: Icon(
+        active ? Icons.graphic_eq_rounded : Icons.music_note_rounded,
+        color: active
+            ? Colors.white
+            : Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+    );
+    if (file == null) return fallback;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(13),
+      child: Image.file(
+        file!,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => fallback,
+      ),
+    );
+  }
 }

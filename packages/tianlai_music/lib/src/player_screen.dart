@@ -66,15 +66,26 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
         seedColor: const Color(0xffbde0ec),
         brightness: Brightness.dark,
       ),
+      textTheme: Theme.of(context).textTheme.apply(
+        bodyColor: const Color(0xfff5f7fc),
+        displayColor: const Color(0xfff5f7fc),
+      ),
+      sliderTheme: const SliderThemeData(
+        activeTrackColor: Color(0xffb6caff),
+        inactiveTrackColor: Color(0x4db6caff),
+        thumbColor: Color(0xfff5f7fc),
+        overlayColor: Color(0x1fb6caff),
+      ),
     ),
     child: Scaffold(
-      backgroundColor: const Color(0xff112e48),
+      backgroundColor: const Color(0xff111823),
       body: DecoratedBox(
         decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xff102a46), Color(0xff205364), Color(0xff102733)],
+          gradient: RadialGradient(
+            center: Alignment(-.7, -.9),
+            radius: 1.35,
+            colors: [Color(0xff243b61), Color(0xff151f30), Color(0xff0e131b)],
+            stops: [0, .45, 1],
           ),
         ),
         child: SafeArea(
@@ -170,11 +181,11 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                           padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
                           child: ClipRRect(
                             key: ValueKey(current.reference.id),
-                            borderRadius: BorderRadius.circular(18),
+                            borderRadius: BorderRadius.circular(24),
                             child: Theme(
                               data: ThemeData.light(useMaterial3: true),
                               child: ColoredBox(
-                                color: const Color(0xfff5f8fb),
+                                color: const Color(0xfff6f7fa),
                                 child: Builder(
                                   builder: (context) => widget.recordsBuilder(
                                     context,
@@ -190,7 +201,12 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                             padding: const EdgeInsets.all(28),
                             child: AspectRatio(
                               aspectRatio: 1,
-                              child: VinylDisc(playing: playback.playing),
+                              child: VinylDisc(
+                                playing: playback.playing,
+                                cover: current.coverFileName == null
+                                    ? null
+                                    : session.library.coverFileFor(current),
+                              ),
                             ),
                           ),
                         ),
@@ -222,7 +238,14 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          '${current.reference.artist} · 本地文件',
+                          [
+                            current.reference.artist,
+                            if (current.album?.isNotEmpty == true)
+                              current.album!,
+                            if (current.trackNumber != null)
+                              '第 ${current.trackNumber} 首',
+                            '本地文件',
+                          ].join(' · '),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(color: Color(0xffb9d6e3)),
@@ -359,8 +382,9 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
 }
 
 class VinylDisc extends StatefulWidget {
-  const VinylDisc({super.key, required this.playing});
+  const VinylDisc({super.key, required this.playing, this.cover});
   final bool playing;
+  final File? cover;
   @override
   State<VinylDisc> createState() => _VinylDiscState();
 }
@@ -400,10 +424,26 @@ class _VinylDiscState extends State<VinylDisc>
 
   @override
   Widget build(BuildContext context) => Semantics(
-    label: '无专辑封面的本地唱片',
+    label: widget.cover == null ? '无专辑封面的本地唱片' : '本地音乐专辑封面唱片',
     child: RotationTransition(
       turns: _rotation,
-      child: CustomPaint(painter: _VinylPainter()),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          CustomPaint(painter: _VinylPainter()),
+          if (widget.cover != null)
+            Padding(
+              padding: const EdgeInsets.all(72),
+              child: ClipOval(
+                child: Image.file(
+                  widget.cover!,
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stack) => const SizedBox(),
+                ),
+              ),
+            ),
+        ],
+      ),
     ),
   );
 }

@@ -6,6 +6,7 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:tianlai_music/tianlai_music.dart';
 
+import 'album/album_screen.dart';
 import 'records/record.dart';
 import 'records/record_detail.dart';
 import 'records/record_editor.dart';
@@ -73,8 +74,26 @@ class _TianlaiBootstrapState extends State<TianlaiBootstrap> {
           );
         }
         if (!snapshot.hasData) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
+          return Scaffold(
+            body: Center(
+              child: TianlaiSurface(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      '正在打开你的声音空间',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ],
+                ),
+              ),
+            ),
           );
         }
         final (repository, directory) = snapshot.data!;
@@ -177,6 +196,7 @@ class _TianlaiHomeState extends State<TianlaiHome> {
         },
       ),
       RecordsScreen(repository: widget.repository),
+      AlbumScreen(repository: widget.repository),
     ];
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -198,6 +218,10 @@ class _TianlaiHomeState extends State<TianlaiHome> {
                     NavigationRailDestination(
                       icon: Icon(Icons.notes_outlined),
                       label: Text('记录'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.photo_library_outlined),
+                      label: Text('小桐相册'),
                     ),
                   ],
                 ),
@@ -222,6 +246,11 @@ class _TianlaiHomeState extends State<TianlaiHome> {
                 icon: Icon(Icons.notes_outlined),
                 selectedIcon: Icon(Icons.notes),
                 label: '记录',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.photo_library_outlined),
+                selectedIcon: Icon(Icons.photo_library),
+                label: '小桐相册',
               ),
             ],
           ),
