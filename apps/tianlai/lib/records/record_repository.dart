@@ -20,6 +20,10 @@ class RecordRepository extends ChangeNotifier {
   final RecordingStore recordings;
   final AttachmentStore attachments;
 
+  Database get database => _database;
+
+  Directory get supportDirectory => Directory(paths.dirname(_database.path));
+
   static Future<RecordRepository> open(
     String path, {
     DatabaseFactory? factory,
@@ -27,7 +31,7 @@ class RecordRepository extends ChangeNotifier {
     final database = await (factory ?? databaseFactory).openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 3,
+        version: 4,
         onConfigure: (database) async {
           await database.execute('PRAGMA foreign_keys = ON');
           await database.execute('PRAGMA synchronous = FULL');
@@ -61,11 +65,19 @@ class RecordRepository extends ChangeNotifier {
           await database.execute('''CREATE TABLE drafts (
             id TEXT PRIMARY KEY, scope TEXT UNIQUE NOT NULL, payload TEXT NOT NULL
           )''');
+          await database.execute('''CREATE TABLE backup_imports (
+            backup_id TEXT PRIMARY KEY, manifest_sha256 TEXT NOT NULL,
+            imported_at INTEGER NOT NULL
+          )''');
           await RecordingStore.createSchema(database);
         },
         onUpgrade: (database, oldVersion, newVersion) async {
           if (oldVersion < 2) {
             await RecordingStore.createSchema(database);
+            await database.execute('''CREATE TABLE backup_imports (
+              backup_id TEXT PRIMARY KEY, manifest_sha256 TEXT NOT NULL,
+              imported_at INTEGER NOT NULL
+            )''');
             return;
           }
           if (oldVersion < 3) {
@@ -93,6 +105,12 @@ class RecordRepository extends ChangeNotifier {
             await database.execute(
               'ALTER TABLE entry_media_v3 RENAME TO entry_media',
             );
+          }
+          if (oldVersion < 4) {
+            await database.execute('''CREATE TABLE backup_imports (
+              backup_id TEXT PRIMARY KEY, manifest_sha256 TEXT NOT NULL,
+              imported_at INTEGER NOT NULL
+            )''');
           }
         },
       ),
@@ -311,6 +329,8 @@ class RecordRepository extends ChangeNotifier {
     if (!entry.allowAi) return false;
     return entry.parentId == null || (await get(entry.parentId!)).allowAi;
   }
+
+  void notifyChanged() => notifyListeners();
 
   Future<void> close() => _database.close();
 }

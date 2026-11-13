@@ -14,6 +14,7 @@ import java.io.File
 class MainActivity : AudioServiceActivity() {
     private val originalAudio by lazy { OriginalAudioPlayback.get(applicationContext) }
     private val attachmentBridge by lazy { AttachmentBridge(this) }
+    private val backupBridge by lazy { BackupBridge(this) }
     private var permissionResult: MethodChannel.Result? = null
     private val handler = Handler(Looper.getMainLooper())
 
@@ -27,6 +28,8 @@ class MainActivity : AudioServiceActivity() {
             }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/attachments")
             .setMethodCallHandler { call, result -> attachmentBridge.handle(call, result) }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/backup")
+            .setMethodCallHandler { call, result -> backupBridge.handle(call, result) }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/recording")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -91,6 +94,7 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         attachmentBridge.onActivityResult(requestCode, resultCode, data)
+        backupBridge.onActivityResult(requestCode, resultCode, data)
         super.onActivityResult(requestCode, resultCode, data)
     }
 

@@ -1,5 +1,10 @@
-import 'package:flutter/material.dart';
+import 'dart:io';
 
+import 'package:flutter/material.dart';
+import 'package:path/path.dart' as path;
+
+import '../export/backup_device.dart';
+import '../export/local_backup.dart';
 import '../ui/app_theme.dart';
 import '../recording/recording_screen.dart';
 import 'record.dart';
@@ -151,6 +156,79 @@ class _RecordsScreenState extends State<RecordsScreen> {
     }
   }
 
+  Future<void> _exportBackup() async {
+    try {
+      final stamp = DateTime.now().toUtc().toIso8601String().replaceAll(
+        ':',
+        '-',
+      );
+      final target = File(
+        path.join(
+          widget.repository.supportDirectory.path,
+          'exports',
+          'tianlai-$stamp.zip',
+        ),
+      );
+      final result = await LocalBackupStore(widget.repository).exportTo(target);
+      final saved = await BackupDevice.saveExport(
+        result.file.path,
+        path.basename(result.file.path),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            saved
+                ? '已导出本机资料（${result.bytes} 字节）'
+                : '已生成本机导出包：${result.file.path}',
+          ),
+          duration: const Duration(seconds: 8),
+        ),
+      );
+    } catch (error) {
+      if (mounted) showFailure(context, error);
+    }
+  }
+
+  Future<void> _importBackup() async {
+    try {
+      final selected = await BackupDevice.pickImport();
+      if (selected == null || !mounted) return;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('恢复本机资料？'),
+          content: const Text(
+            '这会替换当前记录、补充、修订、附件、原音和歌曲关联。导出包会先完整校验；相同导出包重复恢复不会重复建卡。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('确认恢复'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      final result = await LocalBackupStore(
+        widget.repository,
+      ).importFrom(File(selected));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(result.skipped ? '这份导出包已经恢复过，未重复建卡。' : '本机资料已恢复。'),
+          duration: const Duration(seconds: 6),
+        ),
+      );
+    } catch (error) {
+      if (mounted) showFailure(context, error);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -164,14 +242,20 @@ class _RecordsScreenState extends State<RecordsScreen> {
         if (widget.onShowAll != null)
           TextButton(onPressed: widget.onShowAll, child: const Text('全部记录')),
         PopupMenuButton<String>(
-          onSelected: (value) => value == 'audio'
-              ? openRecordingDrafts(context, widget.repository)
-              : _drafts(),
+          onSelected: (value) => switch (value) {
+            'audio' => openRecordingDrafts(context, widget.repository),
+            'export' => _exportBackup(),
+            'import' => _importBackup(),
+            _ => _drafts(),
+          },
           tooltip: '查看草稿',
           icon: const Icon(Icons.drafts_outlined),
           itemBuilder: (_) => const [
             PopupMenuItem(value: 'text', child: Text('文字与确认草稿')),
             PopupMenuItem(value: 'audio', child: Text('本机原音草稿')),
+            PopupMenuDivider(),
+            PopupMenuItem(value: 'export', child: Text('导出本机资料')),
+            PopupMenuItem(value: 'import', child: Text('恢复本机资料')),
           ],
         ),
         IconButton(

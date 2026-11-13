@@ -1,0 +1,155 @@
+package app.yanzhen.tianlai
+
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.os.StatFs
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.util.UUID
+import java.util.concurrent.Executors
+
+class BackupBridge(private val activity: Activity) {
+    private val executor = Executors.newSingleThreadExecutor()
+    private var pending: MethodChannel.Result? = null
+    private var pendingOperation: String? = null
+    private var pendingSource: String? = null
+
+    fun handle(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "pickImport" -> pickImport(result)
+            "saveExport" -> saveExport(call.argument<String>("path"), call.argument<String>("name"), result)
+            else -> result.notImplemented()
+        }
+    }
+
+    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        val operation = when (requestCode) {
+            IMPORT_REQUEST -> "import"
+            EXPORT_REQUEST -> "export"
+            else -> return
+        }
+        val callback = pending ?: return
+        pending = null
+        pendingOperation = null
+        val source = pendingSource
+        pendingSource = null
+        val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
+        if (uri == null) {
+            callback.success(if (operation == "import") null else false)
+            return
+        }
+        executor.execute {
+            try {
+                if (operation == "import") {
+                    callbackOnMain(callback, copyImport(uri))
+                } else {
+                    if (source == null) throw BackupFailure("缺少导出文件")
+                    copyExport(File(source), uri)
+                    callbackOnMain(callback, true)
+                }
+            } catch (failure: BackupFailure) {
+                errorOnMain(callback, "backup", failure.message)
+            } catch (failure: Exception) {
+                errorOnMain(callback, "backup", failure.message ?: "导出或导入失败")
+            }
+        }
+    }
+
+    private fun pickImport(result: MethodChannel.Result) {
+        if (pending != null) {
+            result.error("busy", "文件选择尚未结束", null)
+            return
+        }
+        pending = result
+        pendingOperation = "import"
+        activity.startActivityForResult(
+            Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/zip"),
+            IMPORT_REQUEST,
+        )
+    }
+
+    private fun saveExport(path: String?, name: String?, result: MethodChannel.Result) {
+        if (path == null || !File(path).exists()) {
+            result.error("backup", "导出文件不存在", null)
+            return
+        }
+        if (pending != null) {
+            result.error("busy", "文件选择尚未结束", null)
+            return
+        }
+        pending = result
+        pendingOperation = "export"
+        pendingSource = path
+        activity.startActivityForResult(
+            Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/zip")
+                .putExtra(Intent.EXTRA_TITLE, name ?: "tianlai-backup.zip"),
+            EXPORT_REQUEST,
+        )
+    }
+
+    private fun copyImport(uri: Uri): String {
+        val directory = File(activity.filesDir, "backup-imports")
+        if (!directory.mkdirs() && !directory.isDirectory) {
+            throw BackupFailure("无法创建导入目录")
+        }
+        val target = File(directory, "${UUID.randomUUID()}.zip")
+        val available = StatFs(activity.filesDir.path).availableBytes
+        try {
+            activity.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(target).use { output ->
+                    var total = 0L
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > MAX_BYTES || total > available) {
+                            throw BackupFailure("导入包超出存储空间或大小限制")
+                        }
+                        output.write(buffer, 0, count)
+                    }
+                    output.fd.sync()
+                }
+            } ?: throw BackupFailure("无法读取导入包")
+            return target.absolutePath
+        } catch (failure: Exception) {
+            target.delete()
+            if (failure is BackupFailure) throw failure
+            throw BackupFailure(failure.message ?: "导入包复制失败")
+        }
+    }
+
+    private fun copyExport(source: File, uri: Uri) {
+        if (!source.exists()) throw BackupFailure("导出文件不存在")
+        activity.contentResolver.openOutputStream(uri)?.use { output ->
+            FileInputStream(source).use { input ->
+                input.copyTo(output)
+            }
+            output.flush()
+        } ?: throw BackupFailure("无法写入导出位置")
+    }
+
+    private fun callbackOnMain(result: MethodChannel.Result, value: Any?) {
+        activity.runOnUiThread { result.success(value) }
+    }
+
+    private fun errorOnMain(result: MethodChannel.Result, code: String, message: String?) {
+        activity.runOnUiThread { result.error(code, message, null) }
+    }
+
+    private class BackupFailure(message: String) : Exception(message)
+
+    companion object {
+        private const val IMPORT_REQUEST = 705
+        private const val EXPORT_REQUEST = 706
+        private const val MAX_BYTES = 1024L * 1024L * 1024L
+    }
+}

@@ -1,6 +1,6 @@
 # 天籁之声 Android
 
-本工程是 Flutter Android 本地应用，当前版本 `0.2.2+4`。产品依据为根目录 [PRD](../../PRD.md)，执行归属及音乐公开接口见 [开发入口](../../docs/development.md)。独立应用 ID 为 `app.yanzhen.tianlai`，不会覆盖旧小桐信箱 App。
+本工程是 Flutter Android 本地应用，当前版本 `0.2.3+5`。产品依据为根目录 [PRD](../../PRD.md)，执行归属及音乐公开接口见 [开发入口](../../docs/development.md)。独立应用 ID 为 `app.yanzhen.tianlai`，不会覆盖旧小桐信箱 App。
 
 ## 运行与构建
 
@@ -48,7 +48,7 @@ flutter run -d <实际设备ID> --no-pub
 
 schema 3 在 schema 2 的 `media_originals` 和 `entry_media` 上扩展附件元数据及 `media_id` 关联，同时保留旧 `recording_id` 行。原音放在 support 目录的 `recordings/<会话ID>/segment-000000.wav`；照片和视频放在 `media-originals/`，链接以校验后的 URI 保存。记录、附件引用、原音引用和保存回执在一个事务中提交；编辑原文保持已有附件和原音关联。音频、附件与数据库同属本机资料，不是缓存。
 
-音乐包使用同一 support 目录中的自有子目录。应用不读取旧 App 数据，不自动导入个人资料，不预填原型示例或测试歌曲。Android 自动备份关闭，避免把本地私密内容交给未经选择的系统云备份。卸载会删除应用本地数据，当前尚无产品级导出与跨安装恢复功能。
+音乐包使用同一 support 目录中的自有子目录。应用不读取旧 App 数据，不自动导入个人资料，不预填原型示例或测试歌曲。Android 自动备份关闭，避免把本地私密内容交给未经选择的系统云备份。卸载会删除应用本地数据；本地导出包由用户明确选择位置，恢复前需要确认整体替换。
 
 没有修改、连接或部署 Supabase；本版没有云端、账户、同步、模型、ASR 转写或 Agent 功能。原音不会生成模拟转写。未完成模块仍在既有原型评审，本 APK 提供本地音乐、文字记录、原音录制和附件入口。
 
@@ -67,6 +67,8 @@ flutter drive --keep-app-running --driver=test_driver/integration_test.dart \
 宿主测试在临时目录使用 SQLite FFI，覆盖落盘重开、补充关系、重复请求、载荷冲突、修订/CAS、歌曲快照、独立权限、附件原件 hash、附件草稿恢复和缺失失败；界面测试验证实际输入与开关。Android 集成测试使用 sqflite 原生插件和隔离的 `foundation-acceptance-*.sqlite`，不写正式记录库；截图由 driver 保存至 `output/development/foundation/screens/`。
 
 2026-11-13：`0.2.2+4` 附件闭环候选完成。39 项 App 宿主测试、静态分析、Android 附件集成及既有记录集成通过；Android 15/API 35、`-no-audio` 模拟器验证合成图片和链接的复制、SQLite 事务、详情展示及重启回读。最终 APK、迁移字段、截图和边界见 `output/development/foundation/attachment-v1/verification.md`。系统选择器的人工点击、真实私人照片／视频、外部播放器可用性、小米 15 实机和导出恢复仍未验。
+
+2026-11-13：`0.2.3+5` 加入 ZIP 本地导出与隔离恢复。导出包包含 manifest、SQLite 表快照、照片／视频／链接原件、WAV 和歌曲／权限关系；导入逐项校验并在 schema 4 事务中替换本地数据，相同导出包重复恢复不会重复建卡。Android 15/API 35 隔离集成已通过；真实文件选择器点击、跨设备恢复、加密、云同步和导出包外发仍未验。
 
 2026-11-11：静态分析无问题，11 项宿主测试与 Android 原生记录集成测试通过；正式 `lib/main.dart` debug APK 已在隔离 Android 15 模拟器安装。通过系统文件选择器导入合成 WAV 并核对应用副本 SHA256，完成播放→歌曲记录→追加→编辑→强制结束进程→重启恢复歌曲、记录与关联；切换记录页后 MediaSession 仍为 PLAYING。播放器内歌曲记录复用本应用主题。
 
