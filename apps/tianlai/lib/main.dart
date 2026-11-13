@@ -11,7 +11,9 @@ import 'records/record_detail.dart';
 import 'records/record_editor.dart';
 import 'records/record_repository.dart';
 import 'records/records_screen.dart';
+import 'recording/recording_controller.dart';
 import 'ui/app_theme.dart';
+import 'media/audio_stop_recovery.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -37,11 +39,19 @@ class _TianlaiBootstrapState extends State<TianlaiBootstrap> {
     final repository = await RecordRepository.open(
       path.join(directory.path, 'records.sqlite'),
     );
+    final native = await AndroidRecordingDevice().status();
+    await repository.recordings.recover(
+      activeId: ['starting', 'recording', 'paused'].contains(native['state'])
+          ? native['id'] as String?
+          : null,
+    );
     return (repository, directory);
   }
 
   @override
   Widget build(BuildContext context) => MaterialApp(
+    builder: (context, child) =>
+        AudioStopRecoveryNotice(child: child ?? const SizedBox()),
     title: '天籁之声',
     debugShowCheckedModeBanner: false,
     theme: buildTheme(),

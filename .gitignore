@@ -29,6 +29,10 @@ output/development/foundation/screens/*
 !output/development/foundation/screens/android-record-detail.png
 !output/development/foundation/screens/final-music.png
 !output/development/foundation/screens/final-song-records.png
+!output/development/foundation/audio-stop-v3/
+output/development/foundation/audio-stop-v3/*
+!output/development/foundation/audio-stop-v3/verification.md
+!output/development/foundation/audio-stop-v3/candidate-manifest.json
 !output/development/music/
 output/development/music/*
 !output/development/music/VALIDATION.md

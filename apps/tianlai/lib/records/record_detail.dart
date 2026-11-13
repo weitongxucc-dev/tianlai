@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../ui/app_theme.dart';
+import '../media/original_audio_player.dart';
+import '../recording/recording_screen.dart';
 import 'record.dart';
 import 'record_editor.dart';
 import 'record_repository.dart';
@@ -129,6 +131,10 @@ class _RecordDetailState extends State<RecordDetail> {
                       entry.body,
                       style: Theme.of(context).textTheme.bodyLarge,
                     ),
+                    EntryOriginalAudio(
+                      store: widget.repository.recordings,
+                      entryId: entry.id,
+                    ),
                     if (DateUtils.dateOnly(entry.occurredAt) !=
                         DateUtils.dateOnly(entry.createdAt))
                       Padding(
@@ -240,6 +246,10 @@ class _RecordDetailState extends State<RecordDetail> {
                                       context,
                                     ).textTheme.bodyLarge,
                                   ),
+                                  EntryOriginalAudio(
+                                    store: widget.repository.recordings,
+                                    entryId: addition.id,
+                                  ),
                                   const SizedBox(height: 10),
                                   _policies(addition, parent: entry),
                                 ],
@@ -257,22 +267,38 @@ class _RecordDetailState extends State<RecordDetail> {
                   border: Border(top: BorderSide(color: line)),
                 ),
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: TextButton.icon(
-                    key: const Key('append-record'),
-                    onPressed: () => openRecordEditor(
-                      context,
-                      widget.repository,
-                      parent: entry,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: TextButton.icon(
+                          key: const Key('append-record'),
+                          onPressed: () => openRecordEditor(
+                            context,
+                            widget.repository,
+                            parent: entry,
+                          ),
+                          icon: const Icon(Icons.add),
+                          label: const Text('继续补充…'),
+                          style: TextButton.styleFrom(
+                            alignment: Alignment.centerLeft,
+                            minimumSize: const Size(48, 52),
+                          ),
+                        ),
+                      ),
                     ),
-                    icon: const Icon(Icons.add),
-                    label: const Text('继续补充…'),
-                    style: TextButton.styleFrom(
-                      alignment: Alignment.centerLeft,
-                      minimumSize: const Size(48, 52),
+                    IconButton(
+                      key: const Key('append-recording'),
+                      tooltip: '语音补充',
+                      icon: const Icon(Icons.mic_none, color: blue),
+                      onPressed: () => openRecording(
+                        context,
+                        widget.repository,
+                        parent: entry,
+                      ),
                     ),
-                  ),
+                  ],
                 ),
               ),
             ],

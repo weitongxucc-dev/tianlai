@@ -1,14 +1,18 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
+import 'package:path/path.dart' as paths;
 
+import '../media/recording_store.dart';
 import 'record.dart';
 
 class RecordRepository extends ChangeNotifier {
-  RecordRepository._(this._database);
+  RecordRepository._(this._database, this.recordings);
 
   final Database _database;
+  final RecordingStore recordings;
 
   static Future<RecordRepository> open(
     String path, {
@@ -17,7 +21,7 @@ class RecordRepository extends ChangeNotifier {
     final database = await (factory ?? databaseFactory).openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 1,
+        version: 2,
         onConfigure: (database) async {
           await database.execute('PRAGMA foreign_keys = ON');
           await database.execute('PRAGMA synchronous = FULL');
@@ -51,10 +55,20 @@ class RecordRepository extends ChangeNotifier {
           await database.execute('''CREATE TABLE drafts (
             id TEXT PRIMARY KEY, scope TEXT UNIQUE NOT NULL, payload TEXT NOT NULL
           )''');
+          await RecordingStore.createSchema(database);
+        },
+        onUpgrade: (database, oldVersion, newVersion) async {
+          if (oldVersion < 2) await RecordingStore.createSchema(database);
         },
       ),
     );
-    return RecordRepository._(database);
+    return RecordRepository._(
+      database,
+      RecordingStore(
+        database,
+        Directory(paths.join(paths.dirname(database.path), 'recordings')),
+      ),
+    );
   }
 
   Future<List<RecordEntry>> list({String? songId, String search = ''}) async {
@@ -159,8 +173,14 @@ class RecordRepository extends ChangeNotifier {
   }
 
   Future<RecordEntry> save(RecordDraft draft) async {
-    if (draft.body.trim().isEmpty) throw const RecordConflict('先写下一点内容，再保存。');
+    if (draft.body.trim().isEmpty &&
+        draft.recordingIds.isEmpty &&
+        (draft.kind != DraftKind.edit ||
+            (await recordings.forEntry(draft.entryId)).isEmpty)) {
+      throw const RecordConflict('先写下一点内容或留下一段原音，再保存。');
+    }
     final payload = jsonEncode(draft.toJson());
+    await recordings.validateReady(draft);
     final result = await _database.transaction((transaction) async {
       final receipts = await transaction.query(
         'operations',
@@ -230,6 +250,7 @@ class RecordRepository extends ChangeNotifier {
         'entry_id': draft.entryId,
         'revision': nextRevision,
       });
+      await recordings.attach(transaction, draft);
       await transaction.delete(
         'drafts',
         where: 'id = ?',

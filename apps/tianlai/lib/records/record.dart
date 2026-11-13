@@ -49,7 +49,11 @@ class RecordEntry {
   final SongSnapshot? song;
   final int additionCount;
 
-  String get displayTitle => title.isNotEmpty ? title : body.split('\n').first;
+  String get displayTitle => title.isNotEmpty
+      ? title
+      : body.trim().isNotEmpty
+      ? body.split('\n').first
+      : '一段原音';
 
   factory RecordEntry.fromRow(Map<String, Object?> row) => RecordEntry(
     id: row['id'] as String,
@@ -108,6 +112,7 @@ class RecordDraft {
     this.forXiaotong = true,
     this.allowAi = true,
     this.song,
+    this.recordingIds = const [],
   });
 
   final String id;
@@ -122,6 +127,7 @@ class RecordDraft {
   final bool forXiaotong;
   final bool allowAi;
   final SongSnapshot? song;
+  final List<String> recordingIds;
 
   RecordDraft withContent({
     required String title,
@@ -142,6 +148,7 @@ class RecordDraft {
     allowAi: allowAi,
     occurredAt: occurredAt,
     song: song,
+    recordingIds: recordingIds,
   );
 
   Map<String, Object?> toJson() => {
@@ -157,6 +164,7 @@ class RecordDraft {
     'allowAi': allowAi,
     'occurredAt': occurredAt.millisecondsSinceEpoch,
     'song': song?.toJson(),
+    if (recordingIds.isNotEmpty) 'recordingIds': recordingIds,
   };
 
   factory RecordDraft.fromJson(Map<String, dynamic> value) => RecordDraft(
@@ -174,6 +182,8 @@ class RecordDraft {
     song: value['song'] == null
         ? null
         : SongSnapshot.fromJson(value['song'] as Map<String, dynamic>),
+    recordingIds: (value['recordingIds'] as List<dynamic>? ?? [])
+        .cast<String>(),
   );
 }
 

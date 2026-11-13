@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../ui/app_theme.dart';
+import '../media/original_audio_player.dart';
+import '../media/recording_store.dart';
 import 'record.dart';
 import 'record_repository.dart';
 
@@ -83,6 +85,8 @@ class _RecordEditorState extends State<RecordEditor> {
   bool _saving = false;
   bool _discarding = false;
   bool _draftPersisted = false;
+  bool _hasAudio = false;
+  late Future<List<RecordingDraft>> _originals;
 
   @override
   void initState() {
@@ -91,6 +95,18 @@ class _RecordEditorState extends State<RecordEditor> {
     _title = TextEditingController(text: _draft.title)..addListener(_changed);
     _body = TextEditingController(text: _draft.body)..addListener(_changed);
     _draftPersisted = widget.recovered;
+    _hasAudio = _draft.recordingIds.isNotEmpty;
+    _originals = _hasAudio
+        ? Future.wait(_draft.recordingIds.map(widget.repository.recordings.get))
+        : widget.repository.recordings.forEntry(_draft.entryId);
+    _originals.then(
+      (items) {
+        if (mounted && items.isNotEmpty) setState(() => _hasAudio = true);
+      },
+      onError: (Object error) {
+        if (mounted) setState(() => _draftError = '原音读取失败：$error');
+      },
+    );
   }
 
   @override
@@ -129,7 +145,7 @@ class _RecordEditorState extends State<RecordEditor> {
   }
 
   Future<void> _save() async {
-    if (_saving || _body.text.trim().isEmpty) return;
+    if (_saving || (_body.text.trim().isEmpty && !_hasAudio)) return;
     FocusScope.of(context).unfocus();
     setState(() => _saving = true);
     try {
@@ -166,7 +182,7 @@ class _RecordEditorState extends State<RecordEditor> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('丢弃这份草稿？'),
-        content: const Text('只移除未保存的草稿，已经保存的记录与修订会保留。'),
+        content: const Text('只移除编辑草稿。已录原音仍可从本机原音草稿找回，已经保存的记录与修订会保留。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -243,7 +259,9 @@ class _RecordEditorState extends State<RecordEditor> {
           }),
           actions: [
             IconButton(
-              onPressed: busy || _body.text.trim().isEmpty ? null : _save,
+              onPressed: busy || (_body.text.trim().isEmpty && !_hasAudio)
+                  ? null
+                  : _save,
               tooltip: '保存记录',
               icon: _saving
                   ? const SizedBox(
@@ -272,6 +290,20 @@ class _RecordEditorState extends State<RecordEditor> {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 20),
+                FutureBuilder<List<RecordingDraft>>(
+                  future: _originals,
+                  builder: (context, snapshot) => Column(
+                    children: [
+                      for (final original
+                          in snapshot.data ?? <RecordingDraft>[])
+                        OriginalAudioPlayer(
+                          key: ValueKey(original.id),
+                          recording: original,
+                        ),
+                      if (snapshot.hasError) Text('原音读取失败：${snapshot.error}'),
+                    ],
+                  ),
+                ),
                 if (_draft.kind != DraftKind.append)
                   TextField(
                     key: const Key('record-title'),
@@ -295,6 +327,8 @@ class _RecordEditorState extends State<RecordEditor> {
                   decoration: InputDecoration(
                     hintText: _draft.kind == DraftKind.append
                         ? '继续写下后来想到的…'
+                        : _hasAudio
+                        ? '可以补充文字，也可以只保存原音。当前未接入语音转写。'
                         : '今天，有什么想留下来？',
                     filled: false,
                     contentPadding: EdgeInsets.zero,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../ui/app_theme.dart';
+import '../recording/recording_screen.dart';
 import 'record.dart';
 import 'record_detail.dart';
 import 'record_editor.dart';
@@ -55,6 +56,15 @@ class _RecordsScreenState extends State<RecordsScreen> {
 
   Future<void> _create() async {
     final result = await openRecordEditor(
+      context,
+      widget.repository,
+      song: widget.song,
+    );
+    if (result != null && mounted) await _open(result);
+  }
+
+  Future<void> _record() async {
+    final result = await openRecording(
       context,
       widget.repository,
       song: widget.song,
@@ -153,10 +163,22 @@ class _RecordsScreenState extends State<RecordsScreen> {
       actions: [
         if (widget.onShowAll != null)
           TextButton(onPressed: widget.onShowAll, child: const Text('全部记录')),
-        IconButton(
-          onPressed: _drafts,
+        PopupMenuButton<String>(
+          onSelected: (value) => value == 'audio'
+              ? openRecordingDrafts(context, widget.repository)
+              : _drafts(),
           tooltip: '查看草稿',
           icon: const Icon(Icons.drafts_outlined),
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: 'text', child: Text('文字与确认草稿')),
+            PopupMenuItem(value: 'audio', child: Text('本机原音草稿')),
+          ],
+        ),
+        IconButton(
+          key: const Key('new-recording'),
+          onPressed: _record,
+          tooltip: '语音记录',
+          icon: const Icon(Icons.mic_none, color: blue),
         ),
         IconButton(
           onPressed: _create,

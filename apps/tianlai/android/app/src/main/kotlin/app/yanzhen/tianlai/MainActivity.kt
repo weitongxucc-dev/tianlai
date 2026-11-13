@@ -1,5 +1,108 @@
 package app.yanzhen.tianlai
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import com.ryanheise.audioservice.AudioServiceActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
-class MainActivity : AudioServiceActivity()
+class MainActivity : AudioServiceActivity() {
+    private val originalAudio by lazy { OriginalAudioPlayback.get(applicationContext) }
+    private var permissionResult: MethodChannel.Result? = null
+    private val handler = Handler(Looper.getMainLooper())
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/original_audio")
+            .setMethodCallHandler { call, result ->
+                val id = call.argument<String>("id")
+                if (id == null) result.error("original_audio", "缺少原音会话", null)
+                else originalAudio.handle(call.method, id, call.argument<List<String>>("paths"), result)
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/recording")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "permission" -> result.success(hasMicrophone())
+                    "requestPermission" -> {
+                        if (hasMicrophone()) result.success(true)
+                        else if (permissionResult != null) result.error("busy", "权限请求尚未结束", null)
+                        else {
+                            permissionResult = result
+                            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 602)
+                        }
+                    }
+                    "status" -> result.success(RecordingService.snapshot())
+                    "start", "resume" -> {
+                        if (!hasMicrophone()) result.error("permission", "请先允许麦克风权限", null)
+                        else if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                            result.error("background", "请在应用前台开始录音", null)
+                        } else {
+                            val sessionId: String
+                            val sessionDirectory: File
+                            try {
+                                sessionId = call.argument<String>("id") ?: error("缺少录音标识")
+                                sessionDirectory = File(call.argument<String>("directory") ?: error("缺少目录")).canonicalFile
+                                val allowed = File(filesDir, "recordings").canonicalFile
+                                require(sessionId.matches(Regex("[a-zA-Z0-9-]+")) &&
+                                    sessionDirectory.parentFile == allowed && sessionDirectory.name == sessionId) { "录音目录无效" }
+                            } catch (failure: Exception) {
+                                result.error("start_rejected", failure.message, null)
+                                return@setMethodCallHandler
+                            }
+                            try {
+                                val intent = Intent(this, RecordingService::class.java)
+                                    .setAction(call.method).putExtra("id", sessionId)
+                                    .putExtra("directory", sessionDirectory.path)
+                                if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+                                awaitState(result, sessionId, "recording", 100)
+                            } catch (failure: Exception) {
+                                result.error("start", failure.message, null)
+                            }
+                        }
+                    }
+                    "pause", "stop", "interrupt" -> {
+                        val sessionId = call.argument<String>("id")
+                        if (sessionId != RecordingService.snapshot()["id"]) {
+                            result.error("stale", "录音会话不匹配", null)
+                        } else {
+                            RecordingService.command(call.method)
+                            awaitState(result, sessionId!!, if (call.method == "pause") "paused" else "ended", 100)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun hasMicrophone() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    override fun onDestroy() {
+        originalAudio.activityClosed()
+        super.onDestroy()
+    }
+
+    private fun awaitState(result: MethodChannel.Result, id: String, expected: String, remaining: Int) {
+        val value = RecordingService.snapshot()
+        val state = value["state"]
+        val terminal = state in listOf("ready", "interrupted", "failed")
+        if (value["id"] == id && (state == expected || (expected == "ended" && terminal))) result.success(value)
+        else if (value["id"] == id && terminal) result.error("recording", value["message"]?.toString() ?: "录音已中断", value)
+        else if (remaining == 0) {
+            RecordingService.command("interrupt")
+            result.error("timeout", "录音服务未确认状态，已请求中断；请检查原音草稿", null)
+        } else handler.postDelayed({ awaitState(result, id, expected, remaining - 1) }, 100)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 602) {
+            permissionResult?.success(hasMicrophone())
+            permissionResult = null
+        }
+    }
+}

@@ -1,0 +1,536 @@
+{
+  "schemaVersion": 1,
+  "createdAt": "2026-11-11T13:48:08.561582+00:00",
+  "localDate": "2026-11-11",
+  "timezone": "Asia/Singapore",
+  "application": {
+    "id": "app.yanzhen.tianlai",
+    "versionName": "0.2.1",
+    "versionCode": 3,
+    "entrypoint": "apps/tianlai/lib/main.dart",
+    "buildMode": "debug",
+    "releaseSigning": false
+  },
+  "artifact": {
+    "path": "output/development/foundation/audio-stop-v3/tianlai-0.2.1+3-debug.apk",
+    "bytes": 197091034,
+    "sha256": "03d53bdf94aceb250dc052f9de0df28d86aa85640ab1d98f57a55074c9ae3351",
+    "installedApkSha256Matches": true
+  },
+  "previousArtifacts": [
+    {
+      "path": "output/development/foundation/tianlai-debug.apk",
+      "sha256": "a9b5ba7387a9589696fd19f331864bd4985f4bb33ba40fc8a252bcbefa64da4b"
+    },
+    {
+      "path": "output/development/foundation/recording-v2/tianlai-0.2.0+2-debug.apk",
+      "sha256": "624a8002a1c2cbccee1b2979c9250e2c6587f9bafd8eff461371442d4008b796"
+    }
+  ],
+  "source": {
+    "gitHeadAtHandoff": "e6e701926b833a0c0f56ba4af742ea82f94b806d",
+    "taskStartedAtGitHead": "fdbe3791e6286b6557a07255c8351b87393019f1",
+    "uncommittedAppChanges": true,
+    "scopes": [
+      "apps/tianlai",
+      "packages/tianlai_music"
+    ],
+    "fingerprintAlgorithm": "SHA256 of sorted path<TAB>file_sha256<LF>",
+    "fingerprint": "50258aea195bf1b6f3a50c36ccfd98833902d3303d34f34232390f7f4c2d4079",
+    "onlyFilesModifiedAfterApk": [],
+    "files": [
+      {
+        "path": "apps/tianlai/.gitignore",
+        "bytes": 703,
+        "sha256": "4a8d984279954e0461e0ffef9b9e7455340a0a762f227c01065a53482a83a4f1",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/.metadata",
+        "bytes": 968,
+        "sha256": "07ba951beacf64b79a3c365cc4a0a0db0b23a12a14e2431ea688d453ae7ea0ab",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/README.md",
+        "bytes": 9735,
+        "sha256": "e1d9f4b526991d3fe28fccc9193b826c103d1c8a72fb7d33f69d96f97a2fb26f",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/analysis_options.yaml",
+        "bytes": 1420,
+        "sha256": "e0ea485cfdbc3e12b93efb8679a5ea73ebfe20ea4ca0c473dc594fc2fb274ed5",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/android/.gitignore",
+        "bytes": 253,
+        "sha256": "b027c9de1011765c015e5819bf857c0d75bfcd0886fb01721c091159012e50f1",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/android/app/build.gradle.kts",
+        "bytes": 1386,
+        "sha256": "8c402bf0cc5405f9871442e7494dd9697882e3cfa30a530cc7e052bb9ce3a449",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/android/app/src/debug/AndroidManifest.xml",
+        "bytes": 378,
+        "sha256": "30b0832ed8b92dfbd6ae2abfa939ccf26333d37600056b1572bd4a397a18a74b",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/AndroidManifest.xml",
+        "bytes": 3413,
+        "sha256": "d6936395111ceba02680c024b7d45e3624e3b7ebc34bf8d0c72f63b82200ad3a",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/kotlin/app/yanzhen/tianlai/MainActivity.kt",
+        "bytes": 5990,
+        "sha256": "e2beddf9900e328de77569ec177b2afb22ff98462f88697bafffa7566bd60489",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/kotlin/app/yanzhen/tianlai/OriginalAudioPlayback.kt",
+        "bytes": 8332,
+        "sha256": "0bf48ca72e99363984ba1450935fd50d459074c26bac27104e54815e959bed0d",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/kotlin/app/yanzhen/tianlai/RecordingService.kt",
+        "bytes": 17032,
+        "sha256": "e10517508143385c4e98768a0b0792a0ad3d9598c16f62dbbdf23262aa7216b8",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/kotlin/app/yanzhen/tianlai/WavSegment.kt",
+        "bytes": 1226,
+        "sha256": "4793e6d741fd9c1ea72d436f252cae52de9853a2b3f1d0247904ecc2ed844a58",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/res/drawable-v21/launch_background.xml",
+        "bytes": 438,
+        "sha256": "7ca6d5cec2169c5a98661a119db23a6f3399c8fef2256ff04f3a642831282478",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/res/drawable/launch_background.xml",
+        "bytes": 434,
+        "sha256": "94433756fe10005ddd6fc55cc5c0b1e9f3c10b66a08ceac795ece6713d34e28a",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/res/mipmap-hdpi/ic_launcher.png",
+        "bytes": 544,
+        "sha256": "6a7c8f0d703e3682108f9662f813302236240d3f8f638bb391e32bfb96055fef",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/res/mipmap-mdpi/ic_launcher.png",
+        "bytes": 442,
+        "sha256": "c7c0c0189145e4e32a401c61c9bdc615754b0264e7afae24e834bb81049eaf81",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/res/mipmap-xhdpi/ic_launcher.png",
+        "bytes": 721,
+        "sha256": "e14aa40904929bf313fded22cf7e7ffcbf1d1aac4263b5ef1be8bfce650397aa",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png",
+        "bytes": 1031,
+        "sha256": "4d470bf22d5c17d84edc5f82516d1ba8a1c09559cd761cefb792f86d9f52b540",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png",
+        "bytes": 1443,
+        "sha256": "3c34e1f298d0c9ea3455d46db6b7759c8211a49e9ec6e44b635fc5c87dfb4180",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/res/values-night/styles.xml",
+        "bytes": 995,
+        "sha256": "8c5bad5152f217e837519f9c15211d19f39bd45f5f67faf6dd81cb4b299e518f",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/android/app/src/main/res/values/styles.xml",
+        "bytes": 996,
+        "sha256": "937d7c82f539c72eb94fd3a3773f29b3d3fef1997213c92cb632298cedf4bda9",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/android/app/src/profile/AndroidManifest.xml",
+        "bytes": 378,
+        "sha256": "30b0832ed8b92dfbd6ae2abfa939ccf26333d37600056b1572bd4a397a18a74b",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/android/build.gradle.kts",
+        "bytes": 537,
+        "sha256": "6a26dba2cb8dfba1e74f540b0d17a89d96c1301d3c3bfda14348bed257fddcba",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/android/gradle.properties",
+        "bytes": 138,
+        "sha256": "5539cf5f17c53900a72cf0065e450f0a8ba5b929dd2b364724c1296d0285d9dc",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/android/gradle/wrapper/gradle-wrapper.properties",
+        "bytes": 201,
+        "sha256": "297c9e63b6fa6e7e8b221900fa1787c1a0e38869d8957da66389fd0f6b00f78e",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/android/settings.gradle.kts",
+        "bytes": 772,
+        "sha256": "a9b5756048f668d4ebf355116678fd334cd5f2169b7d4518ad19b8df14d3af36",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/integration_test/audio_confirmation_android_test.dart",
+        "bytes": 4600,
+        "sha256": "5bf7f4f009d713807642bd7fb46045c6efd2b33604795853190f81dc7e0ad90a",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/integration_test/records_android_test.dart",
+        "bytes": 6540,
+        "sha256": "ca8fbed27c5b4bce0f2af8d932d9ea1ae2b92c3e31bbb151772284aa4ce6e9c7",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/lib/main.dart",
+        "bytes": 7340,
+        "sha256": "01ec915cdce06e13674cc76c3ec1507b01d2a33a69ede14f2d95a2663e93c85d",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/lib/media/audio_stop_recovery.dart",
+        "bytes": 2303,
+        "sha256": "ffc6193c626069239821960f6ebefbdf7df5eb7ddf6556cb63db4166b576c570",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/lib/media/original_audio_device.dart",
+        "bytes": 3199,
+        "sha256": "867372ce8f15bf8e42e6be2eb672a6fd283cc29a037123116502b1a896909baa",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/lib/media/original_audio_player.dart",
+        "bytes": 8606,
+        "sha256": "3e8d35bade104a728e0f84a28fe00bc919a6c01939f61331d9521dc146b9295d",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/lib/media/recording_store.dart",
+        "bytes": 12586,
+        "sha256": "6f9e14d509e71134848b00b6cece6e3998f08191b68a4196981cb34159801221",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/lib/recording/recording_controller.dart",
+        "bytes": 11316,
+        "sha256": "726cda5fb1f4967d4d0add7467e96cc8daf7e1392ee2e73c3ea357c66c6b7635",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/lib/recording/recording_screen.dart",
+        "bytes": 18834,
+        "sha256": "2c1a4a9b2841c74bd97b249bda709a6ad0f6257cc69843b47552ac4058cf4ea0",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/lib/records/record.dart",
+        "bytes": 5217,
+        "sha256": "fd9cde9695ac3b777e188628bd8bcb5c144d6d33159e64d978eb9bce751eb65d",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/lib/records/record_detail.dart",
+        "bytes": 16299,
+        "sha256": "0999f2c8a844790de7121ebe00edac041b063eb7baf636792b6a8607b7e367dd",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/lib/records/record_editor.dart",
+        "bytes": 13835,
+        "sha256": "5c1550964bc427bcbf3ef6c7e1d3348530ca9fa4f8578c5483ccf1a7e190f32a",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/lib/records/record_repository.dart",
+        "bytes": 9953,
+        "sha256": "67ed2188f0cb38f0ca03ad6076d3338c8d76d864162b49a9b7a1425c409dc92b",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/lib/records/records_screen.dart",
+        "bytes": 14713,
+        "sha256": "987162c555baffb0f841c40adb53f862f6939760bfc554a0e6ce79a0a714a466",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/lib/ui/app_theme.dart",
+        "bytes": 2903,
+        "sha256": "910eb9267fdf2599aa2edfa5ef12001fd529dafe1bf8740b8af511c5bb35661f",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/pubspec.lock",
+        "bytes": 20420,
+        "sha256": "14f5ebc100bd17bb501b9479a3e88692d662500f603d2f83a96196752e4f0d15",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/pubspec.yaml",
+        "bytes": 558,
+        "sha256": "a8049d96a587f46713ee0cf9282924eb309000fd0fee78c6c224a9332fc424c4",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/test/audio_stop_recovery_test.dart",
+        "bytes": 973,
+        "sha256": "76cc345f1cd4be3f51478beb858d5631cff07ebc4b6b9d04dc44d81f4fce8395",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/test/original_audio_device_test.dart",
+        "bytes": 1958,
+        "sha256": "669604d0ef8fd5fe4240b84964648120569975a0e624d6be61427b9ed9c14633",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/test/original_audio_player_test.dart",
+        "bytes": 6027,
+        "sha256": "4d7f14ba3adb42fc3b1f91c1b14aa7241d25ebae25ee45ba025b1dbbf7f1f0c9",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/test/record_editor_test.dart",
+        "bytes": 6260,
+        "sha256": "bd74b44ae1ffbf3e4336e554012084d6fa475a97814b7a44f9bb56d9c5da9b3a",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/test/record_repository_test.dart",
+        "bytes": 8548,
+        "sha256": "f176ee5a2da8c5a60002ea98e53384d462a1b513766463572d36925dad35fe6a",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/test/recording_controller_test.dart",
+        "bytes": 10682,
+        "sha256": "39cc3879890f1c7466a36c2b4f112bbe31d2cc8a77564723e629851f4d3e67c8",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/test/recording_store_test.dart",
+        "bytes": 9271,
+        "sha256": "15456736386d27416bfcbeaceaaa7e7d843120ddd7c1b6055d0c6dac628aceaa",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "apps/tianlai/test_driver/integration_test.dart",
+        "bytes": 604,
+        "sha256": "056b5c90ea25fad283a2efe9f2b5ed10d01b3261b72099e4b5e889a7931b52bd",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "packages/tianlai_music/README.md",
+        "bytes": 13143,
+        "sha256": "f4aab39dd63370322985da4fa2778db2174c2dc744bec52ee628d49b2ff9c1b9",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "packages/tianlai_music/analysis_options.yaml",
+        "bytes": 44,
+        "sha256": "c1e9534c05acb3643e72a82ad3d92d56d2ba9b0df2add014c18f7e1d462f24e4",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "packages/tianlai_music/lib/src/lyrics.dart",
+        "bytes": 1764,
+        "sha256": "91523b668f0fe27cec6bb3a78d26720c30f229ded7aab36e35a85c4497589740",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "packages/tianlai_music/lib/src/music_audio_focus.dart",
+        "bytes": 1005,
+        "sha256": "c41732d0306c3a7bb3a752506155e499d04ee699df5ceb137b4b4031949793bd",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "packages/tianlai_music/lib/src/music_library.dart",
+        "bytes": 11390,
+        "sha256": "89e572cebcc6876eea34cb852c36b3f02e062943709dc675e598a9736a816896",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "packages/tianlai_music/lib/src/music_screen.dart",
+        "bytes": 15765,
+        "sha256": "c4e2cc82e9f2ed7e27433a2dc1f8f52d8808bd5bb0a437096cc77413d5daa804",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "packages/tianlai_music/lib/src/music_session.dart",
+        "bytes": 8354,
+        "sha256": "c770d0dd56e3ad062397d7a15e7bb7c7b11db6773d3b444d185949ca21e589f5",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "packages/tianlai_music/lib/src/music_widgets.dart",
+        "bytes": 2915,
+        "sha256": "e87b9adf9bb6b6aecc7db246eac556ce2930148d03bdba3bdfde333d86e96da4",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "packages/tianlai_music/lib/src/playback.dart",
+        "bytes": 18403,
+        "sha256": "e00599c007a7579acea0a7a4fe4866c58a6da1b3cc7307b1ce254501c22a2796",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "packages/tianlai_music/lib/src/player_screen.dart",
+        "bytes": 21180,
+        "sha256": "52f613519629e795e647cc6dfc4c6c1b0c1ac34c0cdb6b65084ce774038efdd2",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "packages/tianlai_music/lib/src/recording_pause.dart",
+        "bytes": 154,
+        "sha256": "9352f292b7ba980fabd3981b2a57840b86fca1ed7abf3800ad76cddaf572707a",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "packages/tianlai_music/lib/src/song.dart",
+        "bytes": 1859,
+        "sha256": "9d51a3d75b4c8784bba01cf438439ea1cb0473d9027ed20df87656b66c533cc6",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "packages/tianlai_music/lib/tianlai_music.dart",
+        "bytes": 243,
+        "sha256": "494a3cd889963311fedf8aaac3be9b0e7a99950bfc8e28b7e69eba09925bd0bf",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "packages/tianlai_music/pubspec.lock",
+        "bytes": 18419,
+        "sha256": "fd04e43611254164c612358211faf877da759d395ab6e8334d08fa69416d213b",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "packages/tianlai_music/pubspec.yaml",
+        "bytes": 471,
+        "sha256": "294304375adffa5de1f6c6032f2e68140925ce128aa3d3ab77c1c9c398953b43",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "packages/tianlai_music/test/lyrics_test.dart",
+        "bytes": 1490,
+        "sha256": "01eed445356d32eb8565882721cccef1bd0f6d90dcd5833aeb518816d85bc740",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "packages/tianlai_music/test/music_library_test.dart",
+        "bytes": 9196,
+        "sha256": "ac8a9237f42cb9343a47174f65b62b600105b1db0d717ba8abfc385a94e92eef",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "packages/tianlai_music/test/music_screen_test.dart",
+        "bytes": 12035,
+        "sha256": "86756099562d29634ef0c749996ace44edaf821ecfd53eb0e19faf94991340a0",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "packages/tianlai_music/test/music_session_test.dart",
+        "bytes": 4429,
+        "sha256": "595228402a6a1a0f33a42b51b8882cd985956ac3a1b4803c17d7fa3bf16496e0",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "packages/tianlai_music/test/playback_adapter_test.dart",
+        "bytes": 2732,
+        "sha256": "605240f5d0a2c70335a6fe52d1c46c8049badd297ac17ce64f7ed1c9cbe7c168",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "packages/tianlai_music/test/recording_pause_test.dart",
+        "bytes": 15865,
+        "sha256": "fe41c6a6d7193acf01241a939c7c23681b154d533ef3a04b1806e1b6e334b9ca",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "packages/tianlai_music/test/support/controlled_audio.dart",
+        "bytes": 4082,
+        "sha256": "4664f8abef988fd4267d755eeb5ebb83da98907a2a8774dfedb6c599080ef6a9",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "packages/tianlai_music/test/support/fake_playback.dart",
+        "bytes": 2138,
+        "sha256": "d1cfbfaa3bb46718ed78d1aa2202798f55413417ec446b4600cbad453c32f6a2",
+        "modifiedAfterApk": false
+      },
+      {
+        "path": "packages/tianlai_music/test/support/synthetic_audio.dart",
+        "bytes": 1307,
+        "sha256": "6e7be5972a5f58c68b89e1e887fb3eb4bc325929507bd32732d7d893bfe4173d",
+        "modifiedAfterApk": false
+      }
+    ],
+    "changedSinceRecordingV2": [
+      "apps/tianlai/README.md",
+      "apps/tianlai/android/app/src/main/kotlin/app/yanzhen/tianlai/MainActivity.kt",
+      "apps/tianlai/android/app/src/main/kotlin/app/yanzhen/tianlai/OriginalAudioPlayback.kt",
+      "apps/tianlai/android/app/src/main/kotlin/app/yanzhen/tianlai/RecordingService.kt",
+      "apps/tianlai/integration_test/audio_confirmation_android_test.dart",
+      "apps/tianlai/lib/main.dart",
+      "apps/tianlai/lib/media/audio_stop_recovery.dart",
+      "apps/tianlai/lib/media/original_audio_device.dart",
+      "apps/tianlai/lib/media/original_audio_player.dart",
+      "apps/tianlai/lib/recording/recording_controller.dart",
+      "apps/tianlai/lib/recording/recording_screen.dart",
+      "apps/tianlai/pubspec.lock",
+      "apps/tianlai/pubspec.yaml",
+      "apps/tianlai/test/audio_stop_recovery_test.dart",
+      "apps/tianlai/test/original_audio_device_test.dart",
+      "apps/tianlai/test/original_audio_player_test.dart",
+      "apps/tianlai/test/recording_controller_test.dart"
+    ],
+    "musicPackageFiles": 24,
+    "musicPackageUnchangedSinceRecordingV2": true
+  },
+  "verification": {
+    "appHostTests": 35,
+    "androidNativeScenarioPassed": true,
+    "nativeScenarioLog": "native-integration-final.log",
+    "musicPackageTestsRerun": false,
+    "analysisPassed": true,
+    "buildPassed": true,
+    "device": "tianlai_foundation_api35 / emulator-5562 / Android 15 API 35",
+    "emulatorAudioDisabled": true,
+    "initialIntegrationUninstalledTestPackage": true,
+    "restoredOriginalDatabaseByteExact": true,
+    "originalDatabaseRowsPreserved": true,
+    "originalMediaHashesMatch": 11,
+    "newRegisteredMediaDecoded": 2,
+    "limitations": [
+      "故障注入为受控设备边界测试，并非真实 Android 驱动故障复现",
+      "小米 15、真实麦克风/听音、耳机/蓝牙及厂商后台策略未验",
+      "Android 7/7.1 焦点分支已编译，未在 API 24/25 实机运行",
+      "隔离测试资料曾被测试工具卸载，已从备份恢复；音乐测试索引来自首版合成曲备份，旧播放位置未证明原样保留"
+    ]
+  }
+}
