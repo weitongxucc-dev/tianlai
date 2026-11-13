@@ -1,0 +1,643 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:sqflite/sqflite.dart';
+
+import '../records/record.dart';
+import '../records/record_repository.dart';
+
+class AiNotConfigured implements Exception {
+  const AiNotConfigured(this.provider);
+  final String provider;
+  @override
+  String toString() => '$provider 尚未配置';
+}
+
+class AiProviderConfig {
+  const AiProviderConfig({
+    this.minimaxApiKey,
+    this.deepseekApiKey,
+    this.minimaxEndpoint = 'https://api.minimax.io/v1/audio/transcriptions',
+    this.deepseekEndpoint = 'https://api.deepseek.com/chat/completions',
+  });
+
+  final String? minimaxApiKey;
+  final String? deepseekApiKey;
+  final String minimaxEndpoint;
+  final String deepseekEndpoint;
+}
+
+abstract interface class AiTranscriptionService {
+  String get provider;
+  bool get configured;
+  Future<String> transcribe({
+    required String entryId,
+    required List<String> audioPaths,
+  });
+}
+
+abstract interface class AiPolishService {
+  String get provider;
+  bool get configured;
+  Future<String> polish({required String entryId, required String sourceText});
+}
+
+class FakeTranscriptionService implements AiTranscriptionService {
+  const FakeTranscriptionService(this.text, {this.provider = 'fake'});
+  final String text;
+  @override
+  final String provider;
+  @override
+  bool get configured => true;
+  @override
+  Future<String> transcribe({
+    required String entryId,
+    required List<String> audioPaths,
+  }) async => text;
+}
+
+class FakePolishService implements AiPolishService {
+  const FakePolishService(this.text, {this.provider = 'fake'});
+  final String text;
+  @override
+  final String provider;
+  @override
+  bool get configured => true;
+  @override
+  Future<String> polish({
+    required String entryId,
+    required String sourceText,
+  }) async => text;
+}
+
+class AiServices {
+  const AiServices({required this.transcription, required this.polish});
+
+  factory AiServices.unconfigured() => const AiServices(
+    transcription: _UnconfiguredTranscription(),
+    polish: _UnconfiguredPolish(),
+  );
+
+  factory AiServices.fromConfig(AiProviderConfig config) => AiServices(
+    transcription: _TranscriptionChain(
+      primary: MiniMaxTranscriptionService(
+        apiKey: config.minimaxApiKey,
+        endpoint: config.minimaxEndpoint,
+      ),
+      fallback: DeepSeekTranscriptionService(
+        apiKey: config.deepseekApiKey,
+        endpoint: config.deepseekEndpoint,
+      ),
+    ),
+    polish: _PolishChain(
+      primary: MiniMaxPolishService(
+        apiKey: config.minimaxApiKey,
+        endpoint: config.minimaxEndpoint,
+      ),
+      fallback: DeepSeekPolishService(
+        apiKey: config.deepseekApiKey,
+        endpoint: config.deepseekEndpoint,
+      ),
+    ),
+  );
+
+  final AiTranscriptionService transcription;
+  final AiPolishService polish;
+}
+
+class AiTextState {
+  const AiTextState({
+    required this.entryId,
+    required this.originalText,
+    required this.correctedText,
+    required this.pendingPolish,
+    required this.confirmedPolish,
+    required this.jobs,
+  });
+
+  final String entryId;
+  final String? originalText;
+  final String? correctedText;
+  final String? pendingPolish;
+  final String? confirmedPolish;
+  final List<AiJob> jobs;
+
+  String? get editableText => correctedText ?? originalText;
+}
+
+class AiJob {
+  const AiJob({
+    required this.id,
+    required this.entryId,
+    required this.kind,
+    required this.operationId,
+    required this.status,
+    required this.provider,
+    required this.error,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  final String id;
+  final String entryId;
+  final String kind;
+  final String operationId;
+  final String status;
+  final String? provider;
+  final String? error;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  factory AiJob.fromRow(Map<String, Object?> row) => AiJob(
+    id: row['id'] as String,
+    entryId: row['entry_id'] as String,
+    kind: row['kind'] as String,
+    operationId: row['operation_id'] as String,
+    status: row['status'] as String,
+    provider: row['provider'] as String?,
+    error: row['error'] as String?,
+    createdAt: DateTime.fromMillisecondsSinceEpoch(row['created_at'] as int),
+    updatedAt: DateTime.fromMillisecondsSinceEpoch(row['updated_at'] as int),
+  );
+}
+
+class AiStore {
+  AiStore(this.database);
+  final Database database;
+
+  Future<AiTextState?> get(String entryId) async {
+    final rows = await database.query(
+      'ai_texts',
+      where: 'entry_id = ?',
+      whereArgs: [entryId],
+    );
+    final jobs = await database.query(
+      'ai_jobs',
+      where: 'entry_id = ?',
+      whereArgs: [entryId],
+      orderBy: 'created_at DESC',
+    );
+    if (rows.isEmpty && jobs.isEmpty) return null;
+    final row = rows.isEmpty ? <String, Object?>{} : rows.single;
+    return AiTextState(
+      entryId: entryId,
+      originalText: row['original_text'] as String?,
+      correctedText: row['corrected_text'] as String?,
+      pendingPolish: row['pending_polish'] as String?,
+      confirmedPolish: row['confirmed_polish'] as String?,
+      jobs: jobs.map(AiJob.fromRow).toList(),
+    );
+  }
+
+  Future<void> saveText(
+    String entryId, {
+    String? original,
+    String? corrected,
+    String? pending,
+    String? confirmed,
+  }) async {
+    final current = await database.query(
+      'ai_texts',
+      where: 'entry_id = ?',
+      whereArgs: [entryId],
+    );
+    final old = current.isEmpty ? <String, Object?>{} : current.single;
+    await database.insert('ai_texts', {
+      'entry_id': entryId,
+      'original_text': original ?? old['original_text'],
+      'corrected_text': corrected ?? old['corrected_text'],
+      'pending_polish': pending ?? old['pending_polish'],
+      'confirmed_polish': confirmed ?? old['confirmed_polish'],
+      'updated_at': DateTime.now().millisecondsSinceEpoch,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<AiJob?> job(String operationId) async {
+    final rows = await database.query(
+      'ai_jobs',
+      where: 'operation_id = ?',
+      whereArgs: [operationId],
+    );
+    return rows.isEmpty ? null : AiJob.fromRow(rows.single);
+  }
+
+  Future<void> saveJob({
+    required String entryId,
+    required String kind,
+    required String operationId,
+    required String status,
+    String? provider,
+    String? error,
+    String? sourceText,
+  }) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final current = await job(operationId);
+    await database.insert('ai_jobs', {
+      'id': current?.id ?? operationId,
+      'entry_id': entryId,
+      'kind': kind,
+      'operation_id': operationId,
+      'status': status,
+      'provider': provider,
+      'error': error,
+      'source_text': sourceText,
+      'created_at': current == null
+          ? now
+          : current.createdAt.millisecondsSinceEpoch,
+      'updated_at': now,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+}
+
+class AiCoordinator {
+  AiCoordinator(this.repository, {AiServices? services})
+    : services = services ?? AiServices.unconfigured();
+  final RecordRepository repository;
+  final AiServices services;
+
+  Future<AiTextState?> state(String entryId) => repository.ai.get(entryId);
+
+  Future<AiTextState?> requestTranscription(String entryId) async {
+    await _ensureAllowed(entryId);
+    final recordings = await repository.recordings.forEntry(entryId);
+    final paths = recordings
+        .expand((item) => item.segments.map((segment) => segment.path))
+        .toList();
+    if (paths.isEmpty) throw const RecordConflict('这条记录没有可转写的原音。');
+    const kind = 'transcription';
+    final operationId = 'ai-transcription:$entryId';
+    final existing = await repository.ai.job(operationId);
+    if (existing?.status == 'succeeded') return state(entryId);
+    if (!services.transcription.configured) {
+      await repository.ai.saveJob(
+        entryId: entryId,
+        kind: kind,
+        operationId: operationId,
+        status: 'not_configured',
+        provider: services.transcription.provider,
+        error: '${services.transcription.provider} 尚未配置',
+      );
+      repository.notifyChanged();
+      return state(entryId);
+    }
+    await repository.ai.saveJob(
+      entryId: entryId,
+      kind: kind,
+      operationId: operationId,
+      status: 'running',
+      provider: services.transcription.provider,
+    );
+    try {
+      final text = await services.transcription.transcribe(
+        entryId: entryId,
+        audioPaths: paths,
+      );
+      await repository.ai.saveText(entryId, original: text);
+      await repository.ai.saveJob(
+        entryId: entryId,
+        kind: kind,
+        operationId: operationId,
+        status: 'succeeded',
+        provider: services.transcription.provider,
+      );
+    } catch (error) {
+      await repository.ai.saveJob(
+        entryId: entryId,
+        kind: kind,
+        operationId: operationId,
+        status: 'failed',
+        provider: services.transcription.provider,
+        error: '$error',
+      );
+    }
+    repository.notifyChanged();
+    return state(entryId);
+  }
+
+  Future<AiTextState?> saveCorrection(String entryId, String text) async {
+    await repository.ai.saveText(entryId, corrected: text);
+    repository.notifyChanged();
+    return state(entryId);
+  }
+
+  Future<AiTextState?> requestPolish(String entryId) async {
+    await _ensureAllowed(entryId);
+    final current = await state(entryId);
+    final source = current?.editableText?.trim();
+    if (source == null || source.isEmpty) {
+      throw const RecordConflict('请先取得或修正转写原文。');
+    }
+    final operationId =
+        'ai-polish:$entryId:${sha256.convert(utf8.encode(source)).toString()}';
+    final existing = await repository.ai.job(operationId);
+    if (existing?.status == 'succeeded') return state(entryId);
+    if (!services.polish.configured) {
+      await repository.ai.saveJob(
+        entryId: entryId,
+        kind: 'polish',
+        operationId: operationId,
+        status: 'not_configured',
+        provider: services.polish.provider,
+        error: '${services.polish.provider} 尚未配置',
+        sourceText: source,
+      );
+      repository.notifyChanged();
+      return state(entryId);
+    }
+    await repository.ai.saveJob(
+      entryId: entryId,
+      kind: 'polish',
+      operationId: operationId,
+      status: 'running',
+      provider: services.polish.provider,
+      sourceText: source,
+    );
+    try {
+      final text = await services.polish.polish(
+        entryId: entryId,
+        sourceText: source,
+      );
+      await repository.ai.saveText(entryId, pending: text);
+      await repository.ai.saveJob(
+        entryId: entryId,
+        kind: 'polish',
+        operationId: operationId,
+        status: 'succeeded',
+        provider: services.polish.provider,
+        sourceText: source,
+      );
+    } catch (error) {
+      await repository.ai.saveJob(
+        entryId: entryId,
+        kind: 'polish',
+        operationId: operationId,
+        status: 'failed',
+        provider: services.polish.provider,
+        error: '$error',
+        sourceText: source,
+      );
+    }
+    repository.notifyChanged();
+    return state(entryId);
+  }
+
+  Future<AiTextState?> confirmPolish(String entryId) async {
+    final current = await state(entryId);
+    final pending = current?.pendingPolish;
+    if (pending == null || pending.isEmpty) {
+      throw const RecordConflict('没有待确认的润色版本。');
+    }
+    await repository.ai.saveText(entryId, confirmed: pending, pending: '');
+    repository.notifyChanged();
+    return state(entryId);
+  }
+
+  Future<void> _ensureAllowed(String entryId) async {
+    if (!await repository.effectiveAiPermission(entryId)) {
+      throw const RecordConflict('这条记录已排除 AI 参考，未发起请求。');
+    }
+  }
+}
+
+class _UnconfiguredTranscription implements AiTranscriptionService {
+  const _UnconfiguredTranscription();
+  @override
+  String get provider => 'MiniMax/DeepSeek';
+  @override
+  bool get configured => false;
+  @override
+  Future<String> transcribe({
+    required String entryId,
+    required List<String> audioPaths,
+  }) => throw AiNotConfigured(provider);
+}
+
+class _UnconfiguredPolish implements AiPolishService {
+  const _UnconfiguredPolish();
+  @override
+  String get provider => 'MiniMax/DeepSeek';
+  @override
+  bool get configured => false;
+  @override
+  Future<String> polish({
+    required String entryId,
+    required String sourceText,
+  }) => throw AiNotConfigured(provider);
+}
+
+class _TranscriptionChain implements AiTranscriptionService {
+  const _TranscriptionChain({required this.primary, required this.fallback});
+  final AiTranscriptionService primary;
+  final AiTranscriptionService fallback;
+  @override
+  String get provider => '${primary.provider}/${fallback.provider}';
+  @override
+  bool get configured => primary.configured || fallback.configured;
+  @override
+  Future<String> transcribe({
+    required String entryId,
+    required List<String> audioPaths,
+  }) async {
+    if (primary.configured) {
+      try {
+        return await primary.transcribe(
+          entryId: entryId,
+          audioPaths: audioPaths,
+        );
+      } catch (_) {}
+    }
+    if (fallback.configured) {
+      return fallback.transcribe(entryId: entryId, audioPaths: audioPaths);
+    }
+    throw AiNotConfigured(provider);
+  }
+}
+
+class _PolishChain implements AiPolishService {
+  const _PolishChain({required this.primary, required this.fallback});
+  final AiPolishService primary;
+  final AiPolishService fallback;
+  @override
+  String get provider => '${primary.provider}/${fallback.provider}';
+  @override
+  bool get configured => primary.configured || fallback.configured;
+  @override
+  Future<String> polish({
+    required String entryId,
+    required String sourceText,
+  }) async {
+    if (primary.configured) {
+      try {
+        return await primary.polish(entryId: entryId, sourceText: sourceText);
+      } catch (_) {}
+    }
+    if (fallback.configured) {
+      return fallback.polish(entryId: entryId, sourceText: sourceText);
+    }
+    throw AiNotConfigured(provider);
+  }
+}
+
+class MiniMaxTranscriptionService extends _HttpTranscriptionService {
+  MiniMaxTranscriptionService({super.apiKey, String? endpoint})
+    : super(
+        providerName: 'MiniMax',
+        endpoint:
+            endpoint ?? 'https://api.minimax.chat/v1/audio/transcriptions',
+      );
+}
+
+class DeepSeekTranscriptionService extends _HttpTranscriptionService {
+  DeepSeekTranscriptionService({super.apiKey, String? endpoint})
+    : super(providerName: 'DeepSeek', endpoint: endpoint ?? '');
+
+  @override
+  bool get configured => false;
+
+  @override
+  Future<String> transcribe({
+    required String entryId,
+    required List<String> audioPaths,
+  }) => throw const AiNotConfigured('DeepSeek 不提供本地音频转写适配');
+}
+
+class MiniMaxPolishService extends _HttpPolishService {
+  MiniMaxPolishService({super.apiKey, String? endpoint})
+    : super(
+        providerName: 'MiniMax',
+        endpoint:
+            endpoint ?? 'https://api.minimax.io/v1/text/chatcompletion_v2',
+        modelName: 'MiniMax-M3',
+      );
+}
+
+class DeepSeekPolishService extends _HttpPolishService {
+  DeepSeekPolishService({super.apiKey, String? endpoint})
+    : super(
+        providerName: 'DeepSeek',
+        endpoint: endpoint ?? 'https://api.deepseek.com/chat/completions',
+        modelName: 'deepseek-chat',
+      );
+}
+
+abstract class _HttpTranscriptionService implements AiTranscriptionService {
+  _HttpTranscriptionService({
+    required this.providerName,
+    this.apiKey,
+    required this.endpoint,
+  });
+  final String providerName;
+  final String? apiKey;
+  final String endpoint;
+  @override
+  String get provider => providerName;
+  @override
+  bool get configured => apiKey?.trim().isNotEmpty ?? false;
+  @override
+  Future<String> transcribe({
+    required String entryId,
+    required List<String> audioPaths,
+  }) async {
+    if (!configured) throw AiNotConfigured(provider);
+    final client = HttpClient();
+    final boundary = 'tianlai-${DateTime.now().microsecondsSinceEpoch}';
+    try {
+      final request = await client.postUrl(Uri.parse(endpoint));
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $apiKey');
+      request.headers.contentType = ContentType(
+        'multipart',
+        'form-data',
+        parameters: {'boundary': boundary},
+      );
+      for (final audioPath in audioPaths) {
+        final file = File(audioPath);
+        if (!await file.exists()) {
+          throw const RecordConflict('原音文件缺失，未发起 AI 请求。');
+        }
+        request.add(
+          utf8.encode(
+            '--$boundary\r\nContent-Disposition: form-data; name="file"; filename="${file.uri.pathSegments.last}"\r\nContent-Type: audio/wav\r\n\r\n',
+          ),
+        );
+        request.add(await file.readAsBytes());
+        request.add(utf8.encode('\r\n'));
+      }
+      request.add(utf8.encode('--$boundary--\r\n'));
+      final response = await request.close();
+      final body = await response.transform(utf8.decoder).join();
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw HttpException('AI HTTP ${response.statusCode}: $body');
+      }
+      final decoded = jsonDecode(body);
+      if (decoded is Map && decoded['text'] is String) {
+        return decoded['text'] as String;
+      }
+      throw const FormatException('AI 转写响应缺少 text');
+    } finally {
+      client.close(force: true);
+    }
+  }
+}
+
+abstract class _HttpPolishService implements AiPolishService {
+  _HttpPolishService({
+    required this.providerName,
+    this.apiKey,
+    required this.endpoint,
+    required this.modelName,
+  });
+  final String providerName;
+  final String? apiKey;
+  final String endpoint;
+  final String modelName;
+  @override
+  String get provider => providerName;
+  @override
+  bool get configured => apiKey?.trim().isNotEmpty ?? false;
+  @override
+  Future<String> polish({
+    required String entryId,
+    required String sourceText,
+  }) async {
+    if (!configured) throw AiNotConfigured(provider);
+    final client = HttpClient();
+    try {
+      final request = await client.postUrl(Uri.parse(endpoint));
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $apiKey');
+      request.headers.contentType = ContentType.json;
+      request.write(
+        jsonEncode({
+          'model': modelName,
+          'messages': [
+            {'role': 'system', 'content': '请只润色用户原话，保持事实、口吻和情绪，不新增未表达的信息。'},
+            {'role': 'user', 'content': sourceText},
+          ],
+          'temperature': 0.3,
+        }),
+      );
+      final response = await request.close();
+      final body = await response.transform(utf8.decoder).join();
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw HttpException('AI HTTP ${response.statusCode}: $body');
+      }
+      final decoded = jsonDecode(body);
+      if (decoded is Map && decoded['text'] is String) {
+        return decoded['text'] as String;
+      }
+      if (decoded is Map &&
+          decoded['choices'] is List &&
+          (decoded['choices'] as List).isNotEmpty) {
+        final first = (decoded['choices'] as List).first;
+        if (first is Map &&
+            first['message'] is Map &&
+            (first['message'] as Map)['content'] is String) {
+          return (first['message'] as Map)['content'] as String;
+        }
+      }
+      throw const FormatException('AI 响应缺少 text');
+    } finally {
+      client.close(force: true);
+    }
+  }
+}

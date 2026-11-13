@@ -49,6 +49,10 @@ output/development/foundation/album-v1/*
 output/development/foundation/ui-v1/*
 !output/development/foundation/ui-v1/verification.md
 !output/development/foundation/ui-v1/candidate-manifest.json
+!output/development/foundation/quote-ai-v1/
+output/development/foundation/quote-ai-v1/*
+!output/development/foundation/quote-ai-v1/verification.md
+!output/development/foundation/quote-ai-v1/candidate-manifest.json
 !output/development/music/
 output/development/music/*
 !output/development/music/VALIDATION.md

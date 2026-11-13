@@ -1,0 +1,163 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as path;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:tianlai/ai/ai_services.dart';
+import 'package:tianlai/records/record.dart';
+import 'package:tianlai/records/record_repository.dart';
+
+Future<void> writeWav(File file) async {
+  final header = ByteData(44);
+  void ascii(int offset, String value) {
+    for (var index = 0; index < value.length; index++) {
+      header.setUint8(offset + index, value.codeUnitAt(index));
+    }
+  }
+
+  ascii(0, 'RIFF');
+  header.setUint32(4, 68, Endian.little);
+  ascii(8, 'WAVEfmt ');
+  header.setUint32(16, 16, Endian.little);
+  header.setUint16(20, 1, Endian.little);
+  header.setUint16(22, 1, Endian.little);
+  header.setUint32(24, 16000, Endian.little);
+  header.setUint32(28, 32000, Endian.little);
+  header.setUint16(32, 2, Endian.little);
+  header.setUint16(34, 16, Endian.little);
+  ascii(36, 'data');
+  header.setUint32(40, 32, Endian.little);
+  await file.writeAsBytes([
+    ...header.buffer.asUint8List(),
+    ...List<int>.filled(32, 0),
+  ]);
+}
+
+void main() {
+  sqfliteFfiInit();
+  late Directory temporary;
+  late RecordRepository repository;
+  setUp(() async {
+    temporary = await Directory.systemTemp.createTemp('tianlai-ai-');
+    repository = await RecordRepository.open(
+      path.join(temporary.path, 'records.sqlite'),
+      factory: databaseFactoryFfiNoIsolate,
+    );
+  });
+  tearDown(() async {
+    await repository.close();
+    await temporary.delete(recursive: true);
+  });
+
+  test('AI permission denial never creates a request', () async {
+    await repository.save(
+      RecordDraft(
+        id: 'ai-denied-operation',
+        scope: 'ai-denied',
+        kind: DraftKind.create,
+        entryId: 'ai-denied-entry',
+        targetId: null,
+        baseRevision: null,
+        occurredAt: DateTime.now(),
+        body: '私密记录',
+        allowAi: false,
+      ),
+    );
+    await expectLater(
+      AiCoordinator(
+        repository,
+        services: AiServices(
+          transcription: const FakeTranscriptionService('不应返回'),
+          polish: const FakePolishService('不应返回'),
+        ),
+      ).requestTranscription('ai-denied-entry'),
+      throwsA(isA<RecordConflict>()),
+    );
+    expect(await repository.ai.get('ai-denied-entry'), isNull);
+  });
+
+  test(
+    'fake transcription preserves original, accepts correction and confirms polish once',
+    () async {
+      final draft = RecordDraft(
+        id: 'ai-operation',
+        scope: 'ai-entry',
+        kind: DraftKind.create,
+        entryId: 'ai-entry',
+        targetId: null,
+        baseRevision: null,
+        occurredAt: DateTime.now(),
+        body: '原始正文',
+        recordingIds: ['ai-recording'],
+      );
+      await repository.recordings.create('ai-recording', draft);
+      await writeWav(
+        File(
+          path.join(
+            repository.recordings.sessionPath('ai-recording'),
+            'segment-000000.wav',
+          ),
+        ),
+      );
+      await repository.recordings.setStatus('ai-recording', 'ready');
+      await repository.recordings.reconcile('ai-recording');
+      await repository.save(draft);
+      final coordinator = AiCoordinator(
+        repository,
+        services: AiServices(
+          transcription: const FakeTranscriptionService('机器原文'),
+          polish: const FakePolishService('确认后的润色'),
+        ),
+      );
+      final first = await coordinator.requestTranscription('ai-entry');
+      expect(first!.originalText, '机器原文');
+      await coordinator.requestTranscription('ai-entry');
+      expect((await repository.database.query('ai_jobs')).length, 1);
+      await coordinator.saveCorrection('ai-entry', '用户修正原文');
+      final pending = await coordinator.requestPolish('ai-entry');
+      expect(pending!.pendingPolish, '确认后的润色');
+      expect(pending.confirmedPolish, isNull);
+      final confirmed = await coordinator.confirmPolish('ai-entry');
+      expect(confirmed!.confirmedPolish, '确认后的润色');
+      expect(confirmed.originalText, '机器原文');
+    },
+  );
+
+  test(
+    'unconfigured provider stores visible state without a model request',
+    () async {
+      final draft = RecordDraft(
+        id: 'ai-unconfigured-operation',
+        scope: 'ai-unconfigured',
+        kind: DraftKind.create,
+        entryId: 'ai-unconfigured-entry',
+        targetId: null,
+        baseRevision: null,
+        occurredAt: DateTime.now(),
+        body: '有原音但没有凭据',
+        recordingIds: ['ai-unconfigured-recording'],
+      );
+      await repository.recordings.create('ai-unconfigured-recording', draft);
+      await writeWav(
+        File(
+          path.join(
+            repository.recordings.sessionPath('ai-unconfigured-recording'),
+            'segment-000000.wav',
+          ),
+        ),
+      );
+      await repository.recordings.setStatus(
+        'ai-unconfigured-recording',
+        'ready',
+      );
+      await repository.recordings.reconcile('ai-unconfigured-recording');
+      await repository.save(draft);
+      final state = await AiCoordinator(
+        repository,
+      ).requestTranscription('ai-unconfigured-entry');
+      expect(state!.jobs.single.status, 'not_configured');
+      expect(state.originalText, isNull);
+    },
+  );
+}

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../media/attachment_device.dart';
 import '../media/attachment_store.dart';
 import '../media/original_audio_player.dart';
+import '../export/backup_device.dart';
 import '../records/record_detail.dart';
 import '../records/record_editor.dart';
 import '../records/record.dart';
@@ -12,6 +13,7 @@ import '../records/record_repository.dart';
 import '../recording/recording_screen.dart';
 import '../ui/app_theme.dart';
 import 'album_store.dart';
+import 'album_share_store.dart';
 
 class AlbumScreen extends StatefulWidget {
   const AlbumScreen({super.key, required this.repository});
@@ -261,6 +263,13 @@ class _PhotoCard extends StatelessWidget {
   );
 }
 
+class _ShareRequest {
+  const _ShareRequest(this.quote, this.signature, this.template);
+  final String quote;
+  final String signature;
+  final AlbumShareTemplate template;
+}
+
 class AlbumPhotoDetail extends StatefulWidget {
   const AlbumPhotoDetail({
     super.key,
@@ -285,6 +294,8 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
     })
   >
   _content;
+  bool _shareBusy = false;
+  String? _shareError;
 
   @override
   void initState() {
@@ -321,6 +332,108 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
       albumPhotoId: widget.photoId,
     );
     if (result != null && mounted) _reload();
+  }
+
+  Future<void> _makeShare(AlbumPhoto photo) async {
+    final quoteController = TextEditingController();
+    final signatureController = TextEditingController();
+    var template = AlbumShareTemplate.clear;
+    final request = await showDialog<_ShareRequest>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('制作金句卡'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: quoteController,
+                  minLines: 2,
+                  maxLines: 5,
+                  autofocus: true,
+                  decoration: const InputDecoration(labelText: '金句'),
+                ),
+                TextField(
+                  controller: signatureController,
+                  decoration: const InputDecoration(labelText: '署名（可选）'),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<AlbumShareTemplate>(
+                  initialValue: template,
+                  decoration: const InputDecoration(labelText: '模板'),
+                  items: const [
+                    DropdownMenuItem(
+                      value: AlbumShareTemplate.clear,
+                      child: Text('清透'),
+                    ),
+                    DropdownMenuItem(
+                      value: AlbumShareTemplate.dark,
+                      child: Text('深墨'),
+                    ),
+                    DropdownMenuItem(
+                      value: AlbumShareTemplate.filmPaper,
+                      child: Text('胶片纸感'),
+                    ),
+                  ],
+                  onChanged: (value) =>
+                      setDialogState(() => template = value ?? template),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(
+                context,
+                _ShareRequest(
+                  quoteController.text,
+                  signatureController.text,
+                  template,
+                ),
+              ),
+              child: const Text('生成 PNG'),
+            ),
+          ],
+        ),
+      ),
+    );
+    quoteController.dispose();
+    signatureController.dispose();
+    if (request == null || !mounted) return;
+    setState(() {
+      _shareBusy = true;
+      _shareError = null;
+    });
+    try {
+      final result = await AlbumShareStore(widget.repository).create(
+        photoId: photo.id,
+        quote: request.quote,
+        signature: request.signature,
+        date: null,
+        template: request.template,
+      );
+      final saved = await BackupDevice.saveFile(
+        result.file.path,
+        result.file.uri.pathSegments.last,
+        'image/png',
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(saved ? '金句卡已保存到手机' : 'PNG 已生成：${result.file.path}'),
+          ),
+        );
+      }
+    } catch (error) {
+      if (mounted) setState(() => _shareError = '$error');
+    } finally {
+      if (mounted) setState(() => _shareBusy = false);
+    }
   }
 
   @override
@@ -366,6 +479,26 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
                   '拍摄于 ${dateLabel(content.photo.capturedAt)}',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  key: const Key('make-quote-card'),
+                  onPressed: _shareBusy
+                      ? null
+                      : () => _makeShare(content.photo),
+                  icon: _shareBusy
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.auto_awesome_outlined),
+                  label: const Text('制作金句卡'),
+                ),
+                if (_shareError != null)
+                  Text(
+                    '金句卡生成失败：$_shareError',
+                    style: const TextStyle(color: muted),
+                  ),
                 if (content.config == null)
                   const Padding(
                     padding: EdgeInsets.only(top: 8),

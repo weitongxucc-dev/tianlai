@@ -15,6 +15,7 @@ class MainActivity : AudioServiceActivity() {
     private val originalAudio by lazy { OriginalAudioPlayback.get(applicationContext) }
     private val attachmentBridge by lazy { AttachmentBridge(this) }
     private val backupBridge by lazy { BackupBridge(this) }
+    private val albumShareBridge = AlbumShareBridge()
     private var permissionResult: MethodChannel.Result? = null
     private val handler = Handler(Looper.getMainLooper())
 
@@ -30,6 +31,8 @@ class MainActivity : AudioServiceActivity() {
             .setMethodCallHandler { call, result -> attachmentBridge.handle(call, result) }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/backup")
             .setMethodCallHandler { call, result -> backupBridge.handle(call, result) }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/album_share")
+            .setMethodCallHandler { call, result -> albumShareBridge.handle(call, result) }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/recording")
             .setMethodCallHandler { call, result ->
                 when (call.method) {

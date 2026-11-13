@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import '../ui/app_theme.dart';
 import '../media/attachment_device.dart';
 import '../media/attachment_store.dart';
+import '../ai/ai_services.dart';
 import '../media/original_audio_player.dart';
 import '../recording/recording_screen.dart';
 import 'record.dart';
@@ -149,6 +150,10 @@ class _RecordDetailState extends State<RecordDetail> {
                       store: widget.repository.recordings,
                       entryId: entry.id,
                     ),
+                    EntryAiPanel(
+                      repository: widget.repository,
+                      entryId: entry.id,
+                    ),
                     EntryAttachments(
                       store: widget.repository.attachments,
                       entryId: entry.id,
@@ -268,6 +273,10 @@ class _RecordDetailState extends State<RecordDetail> {
                                     store: widget.repository.recordings,
                                     entryId: addition.id,
                                   ),
+                                  EntryAiPanel(
+                                    repository: widget.repository,
+                                    entryId: addition.id,
+                                  ),
                                   EntryAttachments(
                                     store: widget.repository.attachments,
                                     entryId: addition.id,
@@ -327,6 +336,178 @@ class _RecordDetailState extends State<RecordDetail> {
         );
       },
     ),
+  );
+}
+
+class EntryAiPanel extends StatefulWidget {
+  const EntryAiPanel({
+    super.key,
+    required this.repository,
+    required this.entryId,
+  });
+
+  final RecordRepository repository;
+  final String entryId;
+
+  @override
+  State<EntryAiPanel> createState() => _EntryAiPanelState();
+}
+
+class _EntryAiPanelState extends State<EntryAiPanel> {
+  late Future<AiTextState?> _state;
+  late final TextEditingController _corrected;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _corrected = TextEditingController();
+    _state = widget.repository.ai.get(widget.entryId);
+    widget.repository.addListener(_reload);
+  }
+
+  @override
+  void dispose() {
+    widget.repository.removeListener(_reload);
+    _corrected.dispose();
+    super.dispose();
+  }
+
+  void _reload() {
+    if (mounted) {
+      setState(() => _state = widget.repository.ai.get(widget.entryId));
+    }
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await action();
+      _reload();
+    } catch (error) {
+      if (mounted) showFailure(context, error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _jobLabel(AiJob job) => switch (job.status) {
+    'not_configured' => '尚未配置',
+    'running' => '处理中',
+    'succeeded' => '已完成',
+    'failed' => '失败：${job.error ?? '未知错误'}',
+    _ => job.status,
+  };
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<AiTextState?>(
+    future: _state,
+    builder: (context, snapshot) {
+      final state = snapshot.data;
+      final latestTranscription = state?.jobs
+          .where((job) => job.kind == 'transcription')
+          .firstOrNull;
+      final latestPolish = state?.jobs
+          .where((job) => job.kind == 'polish')
+          .firstOrNull;
+      if (state?.correctedText != null && _corrected.text.isEmpty) {
+        _corrected.text = state!.correctedText!;
+      }
+      return Card(
+        margin: const EdgeInsets.only(top: 18),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.auto_awesome_outlined, size: 18),
+                  const SizedBox(width: 8),
+                  Text(
+                    'AI 转写与润色',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const Spacer(),
+                  if (_busy)
+                    const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (state?.originalText == null)
+                TextButton(
+                  onPressed: _busy
+                      ? null
+                      : () => _run(() async {
+                          await AiCoordinator(
+                            widget.repository,
+                          ).requestTranscription(widget.entryId);
+                        }),
+                  child: const Text('转写原音'),
+                )
+              else ...[
+                const Text('初始转写原文'),
+                SelectableText(state!.originalText!),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _corrected,
+                  minLines: 2,
+                  maxLines: 5,
+                  decoration: const InputDecoration(labelText: '用户修正原文'),
+                ),
+                TextButton(
+                  onPressed: _busy
+                      ? null
+                      : () => _run(() async {
+                          await AiCoordinator(
+                            widget.repository,
+                          ).saveCorrection(widget.entryId, _corrected.text);
+                        }),
+                  child: const Text('保存修正'),
+                ),
+                TextButton(
+                  onPressed: _busy
+                      ? null
+                      : () => _run(() async {
+                          await AiCoordinator(
+                            widget.repository,
+                          ).requestPolish(widget.entryId);
+                        }),
+                  child: const Text('请求润色'),
+                ),
+                if (state.pendingPolish case final pending?) ...[
+                  const Text('待确认润色版'),
+                  SelectableText(pending),
+                  FilledButton(
+                    onPressed: _busy
+                        ? null
+                        : () => _run(() async {
+                            await AiCoordinator(
+                              widget.repository,
+                            ).confirmPolish(widget.entryId);
+                          }),
+                    child: const Text('确认写入润色版'),
+                  ),
+                ],
+                if (state.confirmedPolish case final confirmed?) ...[
+                  const Text('已确认润色版'),
+                  SelectableText(confirmed),
+                ],
+              ],
+              if (latestTranscription != null)
+                Text('转写：${_jobLabel(latestTranscription)}'),
+              if (latestPolish != null) Text('润色：${_jobLabel(latestPolish)}'),
+              const Text('没有凭据时不会请求模型；原音和原文始终保留。'),
+            ],
+          ),
+        ),
+      );
+    },
   );
 }
 

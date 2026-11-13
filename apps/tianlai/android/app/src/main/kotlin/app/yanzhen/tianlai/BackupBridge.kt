@@ -21,7 +21,8 @@ class BackupBridge(private val activity: Activity) {
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "pickImport" -> pickImport(result)
-            "saveExport" -> saveExport(call.argument<String>("path"), call.argument<String>("name"), result)
+            "saveExport" -> saveFile(call.argument<String>("path"), call.argument<String>("name"), "application/zip", result)
+            "saveFile" -> saveFile(call.argument<String>("path"), call.argument<String>("name"), call.argument<String>("mime") ?: "application/octet-stream", result)
             else -> result.notImplemented()
         }
     }
@@ -74,7 +75,7 @@ class BackupBridge(private val activity: Activity) {
         )
     }
 
-    private fun saveExport(path: String?, name: String?, result: MethodChannel.Result) {
+    private fun saveFile(path: String?, name: String?, mime: String, result: MethodChannel.Result) {
         if (path == null || !File(path).exists()) {
             result.error("backup", "导出文件不存在", null)
             return
@@ -89,8 +90,8 @@ class BackupBridge(private val activity: Activity) {
         activity.startActivityForResult(
             Intent(Intent.ACTION_CREATE_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("application/zip")
-                .putExtra(Intent.EXTRA_TITLE, name ?: "tianlai-backup.zip"),
+                .setType(mime)
+                .putExtra(Intent.EXTRA_TITLE, name ?: "tianlai-file"),
             EXPORT_REQUEST,
         )
     }

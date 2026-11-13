@@ -72,6 +72,8 @@ flutter drive --keep-app-running --driver=test_driver/integration_test.dart \
 
 2026-11-13：`0.2.4+6` 加入小桐相册核心。照片复用 `AttachmentStore` 原件，年龄分组只使用用户明确配置的出生日期；未配置时不显示猜测年龄。照片详情支持文字补充、语音补充、照片关联记录和既有权限语义。schema 5 及 Android 15/API 35 隔离验证通过；模板、云同步、AI、跨设备相册和真实照片仍未验。
 
+2026-11-13：`0.2.5+7` 加入相册金句 PNG 三模板和 AI 转写／润色状态模型。PNG 使用照片原件和 Android Canvas 生成，原图不变；MiniMax 主用、DeepSeek 备用 HTTP adapter 无凭据时明确显示未配置。AI 保留初始原文、用户修正、待确认润色和已确认润色，权限关闭不请求模型。真实模型调用、真实照片和凭据配置仍未验。
+
 2026-11-11：静态分析无问题，11 项宿主测试与 Android 原生记录集成测试通过；正式 `lib/main.dart` debug APK 已在隔离 Android 15 模拟器安装。通过系统文件选择器导入合成 WAV 并核对应用副本 SHA256，完成播放→歌曲记录→追加→编辑→强制结束进程→重启恢复歌曲、记录与关联；切换记录页后 MediaSession 仍为 PLAYING。播放器内歌曲记录复用本应用主题。
 
 交付 APK 为根目录 `output/development/foundation/tianlai-debug.apk`；详细版本、校验值、截图、原始日志及证据边界见 [底座验证记录](../../output/development/foundation/verification.md)。模拟器无音频输出，小米 15 的安装、后台播放、听音、音频焦点、系统锁屏及目标设备表现均需单独实测，模拟器不能替代。

@@ -8,6 +8,7 @@ import 'package:path/path.dart' as paths;
 import '../media/attachment_store.dart';
 import '../media/recording_store.dart';
 import '../album/album_store.dart';
+import '../ai/ai_services.dart';
 import 'record.dart';
 
 class RecordRepository extends ChangeNotifier {
@@ -17,12 +18,14 @@ class RecordRepository extends ChangeNotifier {
         Directory(paths.dirname(_database.path)),
       ) {
     album = AlbumStore(_database, attachments);
+    ai = AiStore(_database);
   }
 
   final Database _database;
   final RecordingStore recordings;
   final AttachmentStore attachments;
   late final AlbumStore album;
+  late final AiStore ai;
 
   Database get database => _database;
 
@@ -35,7 +38,7 @@ class RecordRepository extends ChangeNotifier {
     final database = await (factory ?? databaseFactory).openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 5,
+        version: 6,
         onConfigure: (database) async {
           await database.execute('PRAGMA foreign_keys = ON');
           await database.execute('PRAGMA synchronous = FULL');
@@ -76,6 +79,7 @@ class RecordRepository extends ChangeNotifier {
           )''');
           await RecordingStore.createSchema(database);
           await _createAlbumSchema(database);
+          await _createAiSchema(database);
         },
         onUpgrade: (database, oldVersion, newVersion) async {
           if (oldVersion < 2) {
@@ -88,6 +92,7 @@ class RecordRepository extends ChangeNotifier {
               imported_at INTEGER NOT NULL
             )''');
             await _createAlbumSchema(database);
+            await _createAiSchema(database);
             return;
           }
           if (oldVersion < 3) {
@@ -127,6 +132,9 @@ class RecordRepository extends ChangeNotifier {
               'ALTER TABLE entries ADD COLUMN album_photo_id TEXT REFERENCES album_photos(id)',
             );
             await _createAlbumSchema(database);
+          }
+          if (oldVersion < 6) {
+            await _createAiSchema(database);
           }
         },
       ),
@@ -375,6 +383,22 @@ class RecordRepository extends ChangeNotifier {
     );
     await database.execute(
       'CREATE INDEX IF NOT EXISTS entries_album_photo ON entries(album_photo_id, created_at)',
+    );
+  }
+
+  static Future<void> _createAiSchema(DatabaseExecutor database) async {
+    await database.execute('''CREATE TABLE IF NOT EXISTS ai_texts (
+      entry_id TEXT PRIMARY KEY REFERENCES entries(id),
+      original_text TEXT, corrected_text TEXT, pending_polish TEXT,
+      confirmed_polish TEXT, updated_at INTEGER NOT NULL)''');
+    await database.execute('''CREATE TABLE IF NOT EXISTS ai_jobs (
+      id TEXT PRIMARY KEY, entry_id TEXT NOT NULL REFERENCES entries(id),
+      kind TEXT NOT NULL CHECK(kind IN ('transcription', 'polish')),
+      operation_id TEXT NOT NULL UNIQUE, status TEXT NOT NULL,
+      provider TEXT, error TEXT, source_text TEXT,
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)''');
+    await database.execute(
+      'CREATE INDEX IF NOT EXISTS ai_jobs_entry ON ai_jobs(entry_id, created_at)',
     );
   }
 
