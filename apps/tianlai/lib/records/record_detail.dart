@@ -1,7 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../ui/app_theme.dart';
+import '../media/attachment_device.dart';
+import '../media/attachment_store.dart';
 import '../media/original_audio_player.dart';
 import '../recording/recording_screen.dart';
 import 'record.dart';
@@ -135,6 +139,10 @@ class _RecordDetailState extends State<RecordDetail> {
                       store: widget.repository.recordings,
                       entryId: entry.id,
                     ),
+                    EntryAttachments(
+                      store: widget.repository.attachments,
+                      entryId: entry.id,
+                    ),
                     if (DateUtils.dateOnly(entry.occurredAt) !=
                         DateUtils.dateOnly(entry.createdAt))
                       Padding(
@@ -250,6 +258,10 @@ class _RecordDetailState extends State<RecordDetail> {
                                     store: widget.repository.recordings,
                                     entryId: addition.id,
                                   ),
+                                  EntryAttachments(
+                                    store: widget.repository.attachments,
+                                    entryId: addition.id,
+                                  ),
                                   const SizedBox(height: 10),
                                   _policies(addition, parent: entry),
                                 ],
@@ -307,6 +319,130 @@ class _RecordDetailState extends State<RecordDetail> {
       },
     ),
   );
+}
+
+class EntryAttachments extends StatefulWidget {
+  const EntryAttachments({
+    super.key,
+    required this.store,
+    required this.entryId,
+  });
+
+  final AttachmentStore store;
+  final String entryId;
+
+  @override
+  State<EntryAttachments> createState() => _EntryAttachmentsState();
+}
+
+class _EntryAttachmentsState extends State<EntryAttachments> {
+  late Future<List<MediaAttachment>> _attachments;
+
+  @override
+  void initState() {
+    super.initState();
+    _attachments = widget.store.forEntry(widget.entryId);
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<MediaAttachment>>(
+    future: _attachments,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) return Text('附件读取失败：${snapshot.error}');
+      final attachments = snapshot.data;
+      if (attachments == null || attachments.isEmpty) {
+        return const SizedBox.shrink();
+      }
+      return Padding(
+        padding: const EdgeInsets.only(top: 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('附件'),
+            const SizedBox(height: 10),
+            for (final attachment in attachments)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: _AttachmentCard(attachment: attachment),
+              ),
+          ],
+        ),
+      );
+    },
+  );
+}
+
+class _AttachmentCard extends StatelessWidget {
+  const _AttachmentCard({required this.attachment});
+
+  final MediaAttachment attachment;
+
+  @override
+  Widget build(BuildContext context) {
+    final preview = attachment.kind == AttachmentKind.image
+        ? ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Image.file(
+              File(attachment.path),
+              width: double.infinity,
+              height: 180,
+              fit: BoxFit.cover,
+              errorBuilder: (_, error, _) => Text('图片原件无法读取：$error'),
+            ),
+          )
+        : null;
+    return InkWell(
+      onTap: () async {
+        try {
+          await AttachmentDevice.open(attachment);
+        } catch (error) {
+          if (context.mounted) showFailure(context, error);
+        }
+      },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (attachment.kind == AttachmentKind.image) preview!,
+          if (attachment.kind != AttachmentKind.image)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                border: Border.all(color: line),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  Icon(switch (attachment.kind) {
+                    AttachmentKind.video => Icons.movie_outlined,
+                    AttachmentKind.link => Icons.link,
+                    AttachmentKind.image => Icons.image_outlined,
+                  }, color: blue),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      attachment.label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const Icon(Icons.open_in_new, size: 18),
+                ],
+              ),
+            ),
+          if (attachment.kind == AttachmentKind.image)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                attachment.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 class RevisionHistory extends StatefulWidget {

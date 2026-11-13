@@ -1,6 +1,6 @@
 # 天籁之声 Android
 
-本工程是 Flutter Android 本地应用，当前版本 `0.2.0+2`。产品依据为根目录 [PRD](../../PRD.md)，执行归属及音乐公开接口见 [开发入口](../../docs/development.md)。独立应用 ID 为 `app.yanzhen.tianlai`，不会覆盖旧小桐信箱 App。
+本工程是 Flutter Android 本地应用，当前版本 `0.2.2+4`。产品依据为根目录 [PRD](../../PRD.md)，执行归属及音乐公开接口见 [开发入口](../../docs/development.md)。独立应用 ID 为 `app.yanzhen.tianlai`，不会覆盖旧小桐信箱 App。
 
 ## 运行与构建
 
@@ -30,6 +30,7 @@ flutter run -d <实际设备ID> --no-pub
 - 每次新建/补充/编辑使用稳定操作 ID。同一请求重发返回已有结果，变更载荷不能复用已提交的操作 ID；编辑按已读取修订号比较，过期编辑拒绝覆盖并保留草稿。恢复旧正文生成新修订。
 - 记录页麦克风入口新建原音，卡片详情的“语音补充”追加到该卡片。先授予麦克风权限，再按住录音；松手结束，上滑锁定后可暂停、继续和结束，也可点按开始并锁定。录音开始时固定新建/补充目标和歌曲快照；追加保持父卡片歌曲及权限约束。
 - 原音先落为本机草稿，再由用户确认用于新记录或追加，最后在编辑页保存正式记录。可只存原音，或补写文字；准备、原音落盘与正式保存分别显示。草稿菜单的“本机原音草稿”可找回中断片段，回听支持按序播放，取消只隐藏本次草稿，不删除已落盘原音。
+- 新建卡片和卡片补充可从 Android 系统文件选择器添加照片或视频，也可添加 http/https 链接。所选媒体先复制到应用 support 目录并登记 MIME、字节数、SHA256、尺寸及视频时长；详情页显示照片并可打开视频或链接。复制失败、类型不支持、空间不足和原件校验失败会保留草稿，不提示保存成功。
 
 ## 原音录制与恢复
 
@@ -45,11 +46,11 @@ flutter run -d <实际设备ID> --no-pub
 
 `getApplicationSupportDirectory()` 下的 `records.sqlite` 为本地记录库：`entries` 保存主卡片与补充及权限、歌曲快照；`revisions` 保存不可覆盖的版本；`operations` 保存幂等回执；`drafts` 保存编辑草稿。数据库启用外键和 `synchronous=FULL`，SQLite 事务统一维护写入。
 
-schema 2 在首版表上新增 `media_originals`、`recording_drafts`、`recording_segments` 和 `entry_media`，不重建旧表。原音放在 support 目录的 `recordings/<会话ID>/segment-000000.wav`，检查点为同目录 `state.json`。记录、原音引用和保存回执在一个事务中提交；编辑原文保持已有原音引用。音频与数据库同属本机资料，不是缓存。
+schema 3 在 schema 2 的 `media_originals` 和 `entry_media` 上扩展附件元数据及 `media_id` 关联，同时保留旧 `recording_id` 行。原音放在 support 目录的 `recordings/<会话ID>/segment-000000.wav`；照片和视频放在 `media-originals/`，链接以校验后的 URI 保存。记录、附件引用、原音引用和保存回执在一个事务中提交；编辑原文保持已有附件和原音关联。音频、附件与数据库同属本机资料，不是缓存。
 
 音乐包使用同一 support 目录中的自有子目录。应用不读取旧 App 数据，不自动导入个人资料，不预填原型示例或测试歌曲。Android 自动备份关闭，避免把本地私密内容交给未经选择的系统云备份。卸载会删除应用本地数据，当前尚无产品级导出与跨安装恢复功能。
 
-没有修改、连接或部署 Supabase；本版没有云端、账户、同步、模型、ASR 转写、照片或 Agent 功能。原音不会生成模拟转写。未完成模块仍在既有原型评审，本 APK 提供本地音乐、文字记录和原音录制入口。
+没有修改、连接或部署 Supabase；本版没有云端、账户、同步、模型、ASR 转写或 Agent 功能。原音不会生成模拟转写。未完成模块仍在既有原型评审，本 APK 提供本地音乐、文字记录、原音录制和附件入口。
 
 ## 验证
 
@@ -58,9 +59,14 @@ flutter test --no-pub --reporter expanded
 flutter drive --driver=test_driver/integration_test.dart \
   --target=integration_test/records_android_test.dart \
   --device-id=<实际Android设备ID> --no-pub
+flutter drive --keep-app-running --driver=test_driver/integration_test.dart \
+  --target=integration_test/attachments_android_test.dart \
+  --device-id=<实际Android设备ID> --no-pub
 ```
 
-宿主测试在临时目录使用 SQLite FFI，覆盖落盘重开、补充关系、重复请求、载荷冲突、修订/CAS、歌曲快照、独立权限与草稿恢复；界面测试验证实际输入与开关。Android 集成测试使用 sqflite 原生插件和隔离的 `foundation-acceptance-*.sqlite`，不写正式记录库；截图由 driver 保存至 `output/development/foundation/screens/`。
+宿主测试在临时目录使用 SQLite FFI，覆盖落盘重开、补充关系、重复请求、载荷冲突、修订/CAS、歌曲快照、独立权限、附件原件 hash、附件草稿恢复和缺失失败；界面测试验证实际输入与开关。Android 集成测试使用 sqflite 原生插件和隔离的 `foundation-acceptance-*.sqlite`，不写正式记录库；截图由 driver 保存至 `output/development/foundation/screens/`。
+
+2026-11-13：`0.2.2+4` 附件闭环候选完成。39 项 App 宿主测试、静态分析、Android 附件集成及既有记录集成通过；Android 15/API 35、`-no-audio` 模拟器验证合成图片和链接的复制、SQLite 事务、详情展示及重启回读。最终 APK、迁移字段、截图和边界见 `output/development/foundation/attachment-v1/verification.md`。系统选择器的人工点击、真实私人照片／视频、外部播放器可用性、小米 15 实机和导出恢复仍未验。
 
 2026-11-11：静态分析无问题，11 项宿主测试与 Android 原生记录集成测试通过；正式 `lib/main.dart` debug APK 已在隔离 Android 15 模拟器安装。通过系统文件选择器导入合成 WAV 并核对应用副本 SHA256，完成播放→歌曲记录→追加→编辑→强制结束进程→重启恢复歌曲、记录与关联；切换记录页后 MediaSession 仍为 PLAYING。播放器内歌曲记录复用本应用主题。
 

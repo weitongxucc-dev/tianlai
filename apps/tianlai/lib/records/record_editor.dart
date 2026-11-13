@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../ui/app_theme.dart';
+import '../media/attachment_device.dart';
+import '../media/attachment_store.dart';
 import '../media/original_audio_player.dart';
 import '../media/recording_store.dart';
 import 'record.dart';
@@ -86,7 +88,10 @@ class _RecordEditorState extends State<RecordEditor> {
   bool _discarding = false;
   bool _draftPersisted = false;
   bool _hasAudio = false;
+  bool _hasAttachment = false;
+  bool _attachmentBusy = false;
   late Future<List<RecordingDraft>> _originals;
+  late Future<List<MediaAttachment>> _attachments;
 
   @override
   void initState() {
@@ -96,6 +101,7 @@ class _RecordEditorState extends State<RecordEditor> {
     _body = TextEditingController(text: _draft.body)..addListener(_changed);
     _draftPersisted = widget.recovered;
     _hasAudio = _draft.recordingIds.isNotEmpty;
+    _hasAttachment = _draft.attachmentIds.isNotEmpty;
     _originals = _hasAudio
         ? Future.wait(_draft.recordingIds.map(widget.repository.recordings.get))
         : widget.repository.recordings.forEntry(_draft.entryId);
@@ -105,6 +111,19 @@ class _RecordEditorState extends State<RecordEditor> {
       },
       onError: (Object error) {
         if (mounted) setState(() => _draftError = '原音读取失败：$error');
+      },
+    );
+    _attachments = _draft.attachmentIds.isNotEmpty
+        ? widget.repository.attachments.forIds(_draft.attachmentIds)
+        : _draft.kind == DraftKind.edit
+        ? widget.repository.attachments.forEntry(_draft.entryId)
+        : Future.value(const <MediaAttachment>[]);
+    _attachments.then(
+      (items) {
+        if (mounted && items.isNotEmpty) setState(() => _hasAttachment = true);
+      },
+      onError: (Object error) {
+        if (mounted) setState(() => _draftError = '附件读取失败：$error');
       },
     );
   }
@@ -145,7 +164,10 @@ class _RecordEditorState extends State<RecordEditor> {
   }
 
   Future<void> _save() async {
-    if (_saving || (_body.text.trim().isEmpty && !_hasAudio)) return;
+    if (_saving ||
+        (_body.text.trim().isEmpty && !_hasAudio && !_hasAttachment)) {
+      return;
+    }
     FocusScope.of(context).unfocus();
     setState(() => _saving = true);
     try {
@@ -164,6 +186,74 @@ class _RecordEditorState extends State<RecordEditor> {
       if (mounted) showFailure(context, error);
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _addAttachment(AttachmentKind kind) async {
+    if (_attachmentBusy || _draft.kind == DraftKind.edit) return;
+    setState(() => _attachmentBusy = true);
+    try {
+      final picked = await AttachmentDevice.pick(kind);
+      if (picked == null || !mounted) return;
+      final saved = await widget.repository.attachments.registerCopied(
+        id: picked.id,
+        filePath: picked.path,
+        kind: picked.kind,
+        mime: picked.mime,
+        displayName: picked.displayName,
+        width: picked.width,
+        height: picked.height,
+        durationMs: picked.durationMs,
+      );
+      _draft = _draft.withAttachments([..._draft.attachmentIds, saved.id]);
+      _hasAttachment = true;
+      _attachments = widget.repository.attachments.forIds(_draft.attachmentIds);
+      _persistDraft();
+    } catch (error) {
+      if (mounted) showFailure(context, error);
+    } finally {
+      if (mounted) setState(() => _attachmentBusy = false);
+    }
+  }
+
+  Future<void> _addLink() async {
+    if (_attachmentBusy || _draft.kind == DraftKind.edit) return;
+    final controller = TextEditingController();
+    final value = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('添加链接'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          keyboardType: TextInputType.url,
+          decoration: const InputDecoration(hintText: 'https://…'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text),
+            child: const Text('添加'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (value == null || !mounted) return;
+    setState(() => _attachmentBusy = true);
+    try {
+      final saved = await widget.repository.attachments.addLink(value);
+      _draft = _draft.withAttachments([..._draft.attachmentIds, saved.id]);
+      _hasAttachment = true;
+      _attachments = widget.repository.attachments.forIds(_draft.attachmentIds);
+      _persistDraft();
+    } catch (error) {
+      if (mounted) showFailure(context, error);
+    } finally {
+      if (mounted) setState(() => _attachmentBusy = false);
     }
   }
 
@@ -259,7 +349,11 @@ class _RecordEditorState extends State<RecordEditor> {
           }),
           actions: [
             IconButton(
-              onPressed: busy || (_body.text.trim().isEmpty && !_hasAudio)
+              onPressed:
+                  busy ||
+                      (_body.text.trim().isEmpty &&
+                          !_hasAudio &&
+                          !_hasAttachment)
                   ? null
                   : _save,
               tooltip: '保存记录',
@@ -301,6 +395,73 @@ class _RecordEditorState extends State<RecordEditor> {
                           recording: original,
                         ),
                       if (snapshot.hasError) Text('原音读取失败：${snapshot.error}'),
+                    ],
+                  ),
+                ),
+                FutureBuilder<List<MediaAttachment>>(
+                  future: _attachments,
+                  builder: (context, snapshot) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final attachment
+                          in snapshot.data ?? <MediaAttachment>[])
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(switch (attachment.kind) {
+                            AttachmentKind.image => Icons.image_outlined,
+                            AttachmentKind.video => Icons.movie_outlined,
+                            AttachmentKind.link => Icons.link,
+                          }),
+                          title: Text(
+                            attachment.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            attachment.kind == AttachmentKind.link
+                                ? '链接'
+                                : '${attachment.width} × ${attachment.height}',
+                          ),
+                          onTap: () async {
+                            final messenger = ScaffoldMessenger.of(context);
+                            try {
+                              await AttachmentDevice.open(attachment);
+                            } catch (error) {
+                              if (!mounted) return;
+                              messenger.showSnackBar(
+                                SnackBar(content: Text('未能完成：$error')),
+                              );
+                            }
+                          },
+                        ),
+                      if (_draft.kind != DraftKind.edit)
+                        Wrap(
+                          spacing: 8,
+                          children: [
+                            OutlinedButton.icon(
+                              key: const Key('add-image-attachment'),
+                              onPressed: _attachmentBusy
+                                  ? null
+                                  : () => _addAttachment(AttachmentKind.image),
+                              icon: const Icon(Icons.photo_outlined),
+                              label: const Text('照片'),
+                            ),
+                            OutlinedButton.icon(
+                              key: const Key('add-video-attachment'),
+                              onPressed: _attachmentBusy
+                                  ? null
+                                  : () => _addAttachment(AttachmentKind.video),
+                              icon: const Icon(Icons.videocam_outlined),
+                              label: const Text('视频'),
+                            ),
+                            OutlinedButton.icon(
+                              key: const Key('add-link-attachment'),
+                              onPressed: _attachmentBusy ? null : _addLink,
+                              icon: const Icon(Icons.link),
+                              label: const Text('链接'),
+                            ),
+                          ],
+                        ),
                     ],
                   ),
                 ),

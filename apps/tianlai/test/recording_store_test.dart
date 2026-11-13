@@ -97,7 +97,7 @@ void main() {
       factory: databaseFactoryFfi,
     );
     final after = await databaseFactoryFfi.openDatabase(copy.path);
-    expect(await after.getVersion(), 2);
+    expect(await after.getVersion(), 3);
     for (final table in preserved.keys) {
       expect(
         await after.query(table, orderBy: 'rowid'),

@@ -113,6 +113,7 @@ class RecordDraft {
     this.allowAi = true,
     this.song,
     this.recordingIds = const [],
+    this.attachmentIds = const [],
   });
 
   final String id;
@@ -128,6 +129,7 @@ class RecordDraft {
   final bool allowAi;
   final SongSnapshot? song;
   final List<String> recordingIds;
+  final List<String> attachmentIds;
 
   RecordDraft withContent({
     required String title,
@@ -149,6 +151,24 @@ class RecordDraft {
     occurredAt: occurredAt,
     song: song,
     recordingIds: recordingIds,
+    attachmentIds: attachmentIds,
+  );
+
+  RecordDraft withAttachments(List<String> value) => RecordDraft(
+    id: id,
+    scope: scope,
+    kind: kind,
+    entryId: entryId,
+    targetId: targetId,
+    baseRevision: baseRevision,
+    title: title,
+    body: body,
+    forXiaotong: forXiaotong,
+    allowAi: allowAi,
+    occurredAt: occurredAt,
+    song: song,
+    recordingIds: recordingIds,
+    attachmentIds: List.unmodifiable(value),
   );
 
   Map<String, Object?> toJson() => {
@@ -165,6 +185,7 @@ class RecordDraft {
     'occurredAt': occurredAt.millisecondsSinceEpoch,
     'song': song?.toJson(),
     if (recordingIds.isNotEmpty) 'recordingIds': recordingIds,
+    if (attachmentIds.isNotEmpty) 'attachmentIds': attachmentIds,
   };
 
   factory RecordDraft.fromJson(Map<String, dynamic> value) => RecordDraft(
@@ -183,6 +204,8 @@ class RecordDraft {
         ? null
         : SongSnapshot.fromJson(value['song'] as Map<String, dynamic>),
     recordingIds: (value['recordingIds'] as List<dynamic>? ?? [])
+        .cast<String>(),
+    attachmentIds: (value['attachmentIds'] as List<dynamic>? ?? [])
         .cast<String>(),
   );
 }

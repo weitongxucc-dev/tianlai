@@ -5,14 +5,20 @@ import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart' as paths;
 
+import '../media/attachment_store.dart';
 import '../media/recording_store.dart';
 import 'record.dart';
 
 class RecordRepository extends ChangeNotifier {
-  RecordRepository._(this._database, this.recordings);
+  RecordRepository._(this._database, this.recordings)
+    : attachments = AttachmentStore(
+        _database,
+        Directory(paths.dirname(_database.path)),
+      );
 
   final Database _database;
   final RecordingStore recordings;
+  final AttachmentStore attachments;
 
   static Future<RecordRepository> open(
     String path, {
@@ -21,7 +27,7 @@ class RecordRepository extends ChangeNotifier {
     final database = await (factory ?? databaseFactory).openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 2,
+        version: 3,
         onConfigure: (database) async {
           await database.execute('PRAGMA foreign_keys = ON');
           await database.execute('PRAGMA synchronous = FULL');
@@ -58,7 +64,36 @@ class RecordRepository extends ChangeNotifier {
           await RecordingStore.createSchema(database);
         },
         onUpgrade: (database, oldVersion, newVersion) async {
-          if (oldVersion < 2) await RecordingStore.createSchema(database);
+          if (oldVersion < 2) {
+            await RecordingStore.createSchema(database);
+            return;
+          }
+          if (oldVersion < 3) {
+            await database.execute('''ALTER TABLE media_originals
+              ADD COLUMN display_name TEXT NOT NULL DEFAULT '' ''');
+            await database.execute(
+              'ALTER TABLE media_originals ADD COLUMN source_uri TEXT',
+            );
+            await database.execute(
+              'ALTER TABLE media_originals ADD COLUMN width INTEGER NOT NULL DEFAULT 0',
+            );
+            await database.execute(
+              'ALTER TABLE media_originals ADD COLUMN height INTEGER NOT NULL DEFAULT 0',
+            );
+            await database.execute('''CREATE TABLE entry_media_v3 (
+              entry_id TEXT NOT NULL REFERENCES entries(id),
+              recording_id TEXT UNIQUE REFERENCES recording_drafts(id),
+              media_id TEXT REFERENCES media_originals(id), ordinal INTEGER NOT NULL,
+              CHECK ((recording_id IS NULL) != (media_id IS NULL)),
+              PRIMARY KEY(entry_id, ordinal))''');
+            await database.execute('''INSERT INTO entry_media_v3
+              (entry_id, recording_id, media_id, ordinal)
+              SELECT entry_id, recording_id, NULL, ordinal FROM entry_media''');
+            await database.execute('DROP TABLE entry_media');
+            await database.execute(
+              'ALTER TABLE entry_media_v3 RENAME TO entry_media',
+            );
+          }
         },
       ),
     );
@@ -175,12 +210,14 @@ class RecordRepository extends ChangeNotifier {
   Future<RecordEntry> save(RecordDraft draft) async {
     if (draft.body.trim().isEmpty &&
         draft.recordingIds.isEmpty &&
+        draft.attachmentIds.isEmpty &&
         (draft.kind != DraftKind.edit ||
             (await recordings.forEntry(draft.entryId)).isEmpty)) {
       throw const RecordConflict('先写下一点内容或留下一段原音，再保存。');
     }
     final payload = jsonEncode(draft.toJson());
     await recordings.validateReady(draft);
+    await attachments.validateReady(draft);
     final result = await _database.transaction((transaction) async {
       final receipts = await transaction.query(
         'operations',
@@ -251,6 +288,7 @@ class RecordRepository extends ChangeNotifier {
         'revision': nextRevision,
       });
       await recordings.attach(transaction, draft);
+      await attachments.attach(transaction, draft);
       await transaction.delete(
         'drafts',
         where: 'id = ?',

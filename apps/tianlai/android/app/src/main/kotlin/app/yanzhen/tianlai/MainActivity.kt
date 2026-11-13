@@ -13,6 +13,7 @@ import java.io.File
 
 class MainActivity : AudioServiceActivity() {
     private val originalAudio by lazy { OriginalAudioPlayback.get(applicationContext) }
+    private val attachmentBridge by lazy { AttachmentBridge(this) }
     private var permissionResult: MethodChannel.Result? = null
     private val handler = Handler(Looper.getMainLooper())
 
@@ -24,6 +25,8 @@ class MainActivity : AudioServiceActivity() {
                 if (id == null) result.error("original_audio", "缺少原音会话", null)
                 else originalAudio.handle(call.method, id, call.argument<List<String>>("paths"), result)
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/attachments")
+            .setMethodCallHandler { call, result -> attachmentBridge.handle(call, result) }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/recording")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -84,6 +87,11 @@ class MainActivity : AudioServiceActivity() {
     override fun onDestroy() {
         originalAudio.activityClosed()
         super.onDestroy()
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        attachmentBridge.onActivityResult(requestCode, resultCode, data)
+        super.onActivityResult(requestCode, resultCode, data)
     }
 
     private fun awaitState(result: MethodChannel.Result, id: String, expected: String, remaining: Int) {

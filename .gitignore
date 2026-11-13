@@ -33,6 +33,10 @@ output/development/foundation/screens/*
 output/development/foundation/audio-stop-v3/*
 !output/development/foundation/audio-stop-v3/verification.md
 !output/development/foundation/audio-stop-v3/candidate-manifest.json
+!output/development/foundation/attachment-v1/
+output/development/foundation/attachment-v1/*
+!output/development/foundation/attachment-v1/verification.md
+!output/development/foundation/attachment-v1/candidate-manifest.json
 !output/development/music/
 output/development/music/*
 !output/development/music/VALIDATION.md

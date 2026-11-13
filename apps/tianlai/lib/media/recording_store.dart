@@ -57,7 +57,9 @@ class RecordingStore {
     await database.execute('''CREATE TABLE media_originals (
       id TEXT PRIMARY KEY, path TEXT NOT NULL UNIQUE, kind TEXT NOT NULL,
       mime TEXT NOT NULL, bytes INTEGER NOT NULL, sha256 TEXT NOT NULL,
-      duration_ms INTEGER NOT NULL, created_at INTEGER NOT NULL)''');
+      duration_ms INTEGER NOT NULL, created_at INTEGER NOT NULL,
+      display_name TEXT NOT NULL DEFAULT '', source_uri TEXT,
+      width INTEGER NOT NULL DEFAULT 0, height INTEGER NOT NULL DEFAULT 0)''');
     await database.execute('''CREATE TABLE recording_drafts (
       id TEXT PRIMARY KEY, record_json TEXT NOT NULL, status TEXT NOT NULL,
       message TEXT, committed_entry_id TEXT REFERENCES entries(id))''');
@@ -67,8 +69,10 @@ class RecordingStore {
       PRIMARY KEY(draft_id, ordinal), UNIQUE(media_id))''');
     await database.execute('''CREATE TABLE entry_media (
       entry_id TEXT NOT NULL REFERENCES entries(id),
-      recording_id TEXT NOT NULL UNIQUE REFERENCES recording_drafts(id),
-      ordinal INTEGER NOT NULL, PRIMARY KEY(entry_id, ordinal))''');
+      recording_id TEXT UNIQUE REFERENCES recording_drafts(id),
+      media_id TEXT REFERENCES media_originals(id), ordinal INTEGER NOT NULL,
+      CHECK ((recording_id IS NULL) != (media_id IS NULL)),
+      PRIMARY KEY(entry_id, ordinal))''');
   }
 
   String sessionPath(String id) {
@@ -298,7 +302,7 @@ class RecordingStore {
   Future<List<RecordingDraft>> forEntry(String entryId) async {
     final rows = await database.query(
       'entry_media',
-      where: 'entry_id = ?',
+      where: 'entry_id = ? AND recording_id IS NOT NULL',
       whereArgs: [entryId],
       orderBy: 'ordinal',
     );
