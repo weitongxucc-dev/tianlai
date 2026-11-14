@@ -227,6 +227,71 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
     await checkpoint();
   });
 
+  Future<void> reorderQueue(int oldIndex, int newIndex) => run(() async {
+    if (oldIndex < 0 || oldIndex >= _queue.length) return;
+    if (newIndex < 0 || newIndex > _queue.length) return;
+    if (oldIndex < newIndex) newIndex--;
+    if (oldIndex == newIndex) return;
+    final currentId = current?.reference.id;
+    final wasPlaying = playback.playing;
+    final position = playback.position;
+    final next = _queue.toList();
+    final moved = next.removeAt(oldIndex);
+    next.insert(newIndex, moved);
+    _queue = next;
+    final nextIndex = currentId == null ? -1 : _queue.indexOf(currentId);
+    await playback.load(
+      queueSongs
+          .map((song) => PlaybackTrack(song, library.fileFor(song)))
+          .toList(),
+      nextIndex,
+      position,
+      playback.repeat,
+      library.verify,
+    );
+    if (wasPlaying && nextIndex >= 0) await playback.play();
+    await checkpoint();
+  });
+
+  Future<void> removeFromQueue(int queueIndex) => run(() async {
+    if (queueIndex < 0 || queueIndex >= _queue.length) return;
+    final currentId = current?.reference.id;
+    final wasPlaying = playback.playing;
+    final removedCurrent = _queue[queueIndex] == currentId;
+    final position = removedCurrent ? Duration.zero : playback.position;
+    final next = _queue.toList()..removeAt(queueIndex);
+    _queue = next;
+    final nextIndex = _queue.isEmpty
+        ? -1
+        : currentId != null && _queue.contains(currentId)
+        ? _queue.indexOf(currentId)
+        : queueIndex.clamp(0, _queue.length - 1);
+    await playback.load(
+      queueSongs
+          .map((song) => PlaybackTrack(song, library.fileFor(song)))
+          .toList(),
+      nextIndex,
+      position,
+      playback.repeat,
+      library.verify,
+    );
+    if (wasPlaying && nextIndex >= 0) await playback.play();
+    await checkpoint();
+  });
+
+  Future<void> clearQueue() => run(() async {
+    if (_queue.isEmpty) return;
+    _queue = [];
+    await playback.load(
+      const <PlaybackTrack>[],
+      -1,
+      Duration.zero,
+      playback.repeat,
+      library.verify,
+    );
+    await checkpoint();
+  });
+
   Future<void> seek(Duration position) => run(() async {
     await playback.seek(position);
     await checkpoint();

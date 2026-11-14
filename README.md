@@ -26,6 +26,8 @@ Android 个人应用：音乐、独立日记、小桐相册、持续了解本人
 
 [视觉参考图板与改稿建议](designs/tianlai-reference-study/index.html)：直接对照 Mobbin 可见截图、网易云音乐、Today 与 Mento 官方素材，包含来源、吸收点及取舍。研究建议不等于已确认设计。
 
+[UI/UX 深度研究与审计](docs/research/ui-ux-deep-review.md)：基于当前 Flutter 实现和小米 15 截图，整理 0.5/10 的具体原因、对标依据、语义 tokens、组件规则与页面改造优先级；Mobbin 受限页面未作为证据。
+
 ## 参考资料
 
 以下文件只维护证据，不定义另一套产品需求：
@@ -39,7 +41,7 @@ Android 个人应用：音乐、独立日记、小桐相册、持续了解本人
 
 ## 当前工作区状态
 
-2026-11-14：[Android 工程](apps/tianlai/README.md)已推进到 `0.2.5+10`。在附件闭环、ZIP 导出恢复、相册核心和音乐元数据基础上，加入三种照片金句 PNG 模板、1:1/3:4/9:16 比例、超长金句拒绝，以及 Android Keystore AI 配置入口。AI 保留原文／修正／待确认润色／已确认润色；MiniMax 中国区已按 `api.minimaxi.com` 的当前 ASR 与 OpenAI 兼容接口更新，DeepSeek 文本备用已用真实请求验证。49 项 App 测试、静态分析、原生编译和 Android 15/API 35 隔离验证通过。中国区 MiniMax Key 与 `MiniMax-M3.1-Flash` 已在官方接口验证成功，真实设备转写随新 APK 复测；记录详情与 AI 面板完成第一轮视觉改造，截图证据见 `output/development/foundation/ui-v2/verification.md`。真实照片、跨设备恢复、云同步和 Agent 仍未完成。
+2026-11-14：[Android 工程](apps/tianlai/README.md)已推进到 `0.2.5+11`。在附件闭环、ZIP 导出恢复、相册核心和音乐元数据基础上，加入三种照片金句 PNG 模板、1:1/3:4/9:16 比例、超长金句拒绝，以及 Android Keystore AI 配置入口。AI 保留原文／修正／待确认润色／已确认润色；MiniMax 中国区已按 `api.minimaxi.com` 的当前 ASR 与 OpenAI 兼容接口更新，DeepSeek 文本备用已用真实请求验证。49 项 App 测试、静态分析、原生编译和 Android 15/API 35 隔离验证通过。中国区 MiniMax Key 与 `MiniMax-M3.1-Flash` 已在官方接口验证成功，真实设备转写随新 APK 复测；记录详情与 AI 面板完成第一轮视觉改造，播放队列支持拖动排序、移除和清空，截图证据见 `output/development/foundation/ui-v2/verification.md`。真实照片、跨设备恢复、云同步和 Agent 仍未完成。
 
 [OpenMausBot 隔离实验](experiments/agent-runtime/README.md)已运行固定上游核心：29 项描述性测试中有 9 项复现缺口，原始接入门槛仍未通过。后续[来源撤回适配](experiments/agent-runtime/REVOCATION.md)的 14 项隔离测试及原 29 项基线回归通过，已覆盖消费者会核对来源版本与当前许可；混合记忆文件可能整体隐藏，多轮 Dream、正式记录接收方与统一任务恢复仍待接入。实验不代表真实模型或手机 Agent 已可用。完整证据边界、下一轮分工见 [开发说明](docs/development.md)。
 

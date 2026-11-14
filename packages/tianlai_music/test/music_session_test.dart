@@ -123,4 +123,34 @@ void main() {
     expect(playback.error, contains('缺失'));
     expect(session.songs.length, 1);
   });
+
+  test(
+    'queue supports reorder, remove and clear while preserving playback intent',
+    () async {
+      await session.importFiles([
+        await writeSyntheticWave(root, '队列一'),
+        await writeSyntheticWave(root, '队列二', frequency: 660),
+        await writeSyntheticWave(root, '队列三', frequency: 880),
+      ]);
+      await session.select(1, play: true);
+      final currentId = session.current!.reference.id;
+      await session.reorderQueue(0, 3);
+      expect(session.queueSongs.map((song) => song.reference.title), [
+        '队列二',
+        '队列三',
+        '队列一',
+      ]);
+      expect(session.current!.reference.id, currentId);
+      expect(playback.playing, isTrue);
+      await session.removeFromQueue(0);
+      expect(session.queueSongs.map((song) => song.reference.title), [
+        '队列三',
+        '队列一',
+      ]);
+      expect(playback.playing, isTrue);
+      await session.clearQueue();
+      expect(session.queueSongs, isEmpty);
+      expect(playback.index, -1);
+    },
+  );
 }
