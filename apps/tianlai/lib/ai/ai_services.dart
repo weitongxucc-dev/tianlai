@@ -18,8 +18,8 @@ class AiProviderConfig {
   const AiProviderConfig({
     this.minimaxApiKey,
     this.deepseekApiKey,
-    this.minimaxEndpoint = 'https://api.minimax.io/v1/speech_to_text',
-    this.minimaxPolishEndpoint = 'https://api.minimax.io/v1/chat/completions',
+    this.minimaxEndpoint = 'https://api.minimaxi.com/v1/speech_to_text',
+    this.minimaxPolishEndpoint = 'https://api.minimaxi.com/v1/chat/completions',
     this.deepseekEndpoint = 'https://api.deepseek.com/chat/completions',
     this.minimaxTranscriptionModel = 'asr-1.0',
     this.minimaxPolishModel = 'MiniMax-M3.1-Flash',
@@ -510,7 +510,7 @@ class MiniMaxTranscriptionService extends _HttpTranscriptionService {
     String? modelName,
   }) : super(
          providerName: 'MiniMax',
-         endpoint: endpoint ?? 'https://api.minimax.io/v1/speech_to_text',
+         endpoint: endpoint ?? 'https://api.minimaxi.com/v1/speech_to_text',
          modelName: modelName ?? 'asr-1.0',
        );
 }
@@ -537,7 +537,7 @@ class MiniMaxPolishService extends _HttpPolishService {
   MiniMaxPolishService({super.apiKey, String? endpoint, String? modelName})
     : super(
         providerName: 'MiniMax',
-        endpoint: endpoint ?? 'https://api.minimax.io/v1/chat/completions',
+        endpoint: endpoint ?? 'https://api.minimaxi.com/v1/chat/completions',
         modelName: modelName ?? 'MiniMax-M3.1-Flash',
       );
 }

@@ -1,5 +1,5 @@
 {
-  "version": "0.2.5+8",
+  "version": "0.2.5+9",
   "files": [
     {
       "path": "apps/tianlai/lib/ai/ai_config_device.dart",
@@ -8,8 +8,8 @@
     },
     {
       "path": "apps/tianlai/lib/ai/ai_services.dart",
-      "sha256": "80cef161d393562292783c5361e165c17c2082abfc34a3504a4e8ffa448d8f9a",
-      "bytes": 21507
+      "sha256": "bbba240aa5a4e4d2d02af1acee2529f9eed749d8329f359e0dcf553cc6c42e74",
+      "bytes": 21515
     },
     {
       "path": "apps/tianlai/test/ai_services_test.dart",
@@ -18,7 +18,7 @@
     },
     {
       "path": "apps/tianlai/pubspec.yaml",
-      "sha256": "07986653b4e7a06a12861791d02b7b5d1cf847d2286bd3d37f019dcb098b437e",
+      "sha256": "ff7a9a3cf87909b879298266918aa8a7101e01d7376ba889d5d25a451cac62d5",
       "bytes": 576
     },
     {
@@ -28,9 +28,9 @@
     },
     {
       "path": "output/development/foundation/quote-ai-v3/verification.md",
-      "sha256": "5099aa1a78fba4a3702fcf61a605570d68ec8e2899ba499285c81031704fe87f",
-      "bytes": 2399
+      "sha256": "130c9f59aac40feaea258b4fa5c412620e148b8e37604f8053433b419f7bf539",
+      "bytes": 2585
     }
   ],
-  "fingerprint": "5fb5c4c77d5a3d1c526f4c6ca5831afc984918abea1f475609c073bd09266c92"
+  "fingerprint": "778065a09353f0e1ab83ee70df9564bb3de9b31f81970cde5809380269ad3f34"
 }
