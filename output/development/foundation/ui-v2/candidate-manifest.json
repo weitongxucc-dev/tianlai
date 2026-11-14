@@ -1,0 +1,31 @@
+{
+  "version": "0.2.5+10",
+  "files": [
+    {
+      "path": "apps/tianlai/lib/records/record_detail.dart",
+      "sha256": "5c319e7232b31e2f0f861afba93039e7c7cf85ae1a59c374182e042e71539d98",
+      "bytes": 34229
+    },
+    {
+      "path": "apps/tianlai/lib/ui/app_theme.dart",
+      "sha256": "4da5e8fc371024d2d465c4f0597e93501beeca5f3b90856a178033eec3178a98",
+      "bytes": 11552
+    },
+    {
+      "path": "apps/tianlai/pubspec.yaml",
+      "sha256": "0be818a56b60dd1d111343b51e4ecd890bbd74eda84b49838eeefd105fd46e5a",
+      "bytes": 577
+    },
+    {
+      "path": "output/development/foundation/ui-v2/verification.md",
+      "sha256": "f6a503c8e0f736a845018706e561fb92f65144102e9635ba6132fd3486140fed",
+      "bytes": 1717
+    },
+    {
+      "path": "output/development/foundation/ui-v2/record-detail-ai.png",
+      "sha256": "49fd70ad1fa12dbc082c8493ae31d74e6ad5c7b540c8c495e9d95cf3d509b4c2",
+      "bytes": 170130
+    }
+  ],
+  "fingerprint": "15ea3602dc27aae7663ad0bb7fe61e96541dddb40547b21834e2f1f353cec03c"
+}

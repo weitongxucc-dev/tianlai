@@ -82,7 +82,7 @@ class _RecordDetailState extends State<RecordDetail> {
             size: 15,
             color: ai ? blue : muted,
           ),
-          label: Text(ai ? '允许 AI 参考 · 未启用模型' : '已排除 AI 参考'),
+          label: Text(ai ? '允许 AI 参考' : '已排除 AI 参考'),
         ),
       ],
     );
@@ -108,44 +108,51 @@ class _RecordDetailState extends State<RecordDetail> {
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            dateLabel(entry.createdAt, time: true),
-                            style: Theme.of(context).textTheme.bodySmall,
+                    TianlaiSurface(
+                      padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  dateLabel(entry.createdAt, time: true),
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: '编辑主记录',
+                                onPressed: () => openRecordEditor(
+                                  context,
+                                  widget.repository,
+                                  entry: entry,
+                                ),
+                                icon: const Icon(Icons.edit_outlined, size: 20),
+                              ),
+                              IconButton(
+                                tooltip: '查看主记录修订',
+                                onPressed: () => _history(entry),
+                                icon: const Icon(Icons.history, size: 22),
+                              ),
+                            ],
                           ),
-                        ),
-                        IconButton(
-                          tooltip: '编辑主记录',
-                          onPressed: () => openRecordEditor(
-                            context,
-                            widget.repository,
-                            entry: entry,
+                          const SizedBox(height: 10),
+                          _policies(entry),
+                          if (entry.title.isNotEmpty) ...[
+                            const SizedBox(height: 22),
+                            SelectableText(
+                              entry.title,
+                              style: Theme.of(context).textTheme.headlineSmall,
+                            ),
+                          ],
+                          const SizedBox(height: 14),
+                          SelectableText(
+                            entry.body,
+                            style: Theme.of(context).textTheme.bodyLarge,
                           ),
-                          icon: const Icon(Icons.edit_outlined, size: 20),
-                        ),
-                        IconButton(
-                          tooltip: '查看主记录修订',
-                          onPressed: () => _history(entry),
-                          icon: const Icon(Icons.history, size: 22),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    _policies(entry),
-                    const SizedBox(height: 20),
-                    if (entry.title.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 18),
-                        child: SelectableText(
-                          entry.title,
-                          style: Theme.of(context).textTheme.headlineSmall,
-                        ),
+                        ],
                       ),
-                    SelectableText(
-                      entry.body,
-                      style: Theme.of(context).textTheme.bodyLarge,
                     ),
                     EntryOriginalAudio(
                       store: widget.repository.recordings,
@@ -409,6 +416,55 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
     _ => job.status,
   };
 
+  Widget _statusPill({
+    required IconData icon,
+    required String label,
+    bool active = false,
+  }) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+    decoration: BoxDecoration(
+      color: active ? paleBlue : appSurface,
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: active ? blue.withValues(alpha: .22) : line),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 15, color: active ? blue : muted),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: Theme.of(
+            context,
+          ).textTheme.labelMedium?.copyWith(color: active ? blue : muted),
+        ),
+      ],
+    ),
+  );
+
+  Widget _textBlock(
+    BuildContext context, {
+    required String label,
+    required String text,
+    bool accent = false,
+  }) => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+    decoration: BoxDecoration(
+      color: accent ? paleBlue : appSurface,
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: accent ? blue.withValues(alpha: .18) : line),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: Theme.of(context).textTheme.labelMedium),
+        const SizedBox(height: 8),
+        SelectableText(text, style: Theme.of(context).textTheme.bodyMedium),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) => FutureBuilder<AiProviderConfig>(
     future: _config,
@@ -426,33 +482,73 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
         if (state?.correctedText != null && _corrected.text.isEmpty) {
           _corrected.text = state!.correctedText!;
         }
-        return Card(
-          margin: const EdgeInsets.only(top: 18),
-          child: Padding(
-            padding: const EdgeInsets.all(14),
+        return Padding(
+          padding: const EdgeInsets.only(top: 18),
+          child: TianlaiSurface(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 17),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(Icons.auto_awesome_outlined, size: 18),
-                    const SizedBox(width: 8),
-                    Text(
-                      'AI 转写与润色',
-                      style: Theme.of(context).textTheme.titleMedium,
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: paleBlue,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.auto_awesome_rounded,
+                        color: blue,
+                        size: 20,
+                      ),
                     ),
-                    const Spacer(),
+                    const SizedBox(width: 11),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'AI 转写与润色',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            '原音保留 · 原文可修正 · 确认后入库',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
                     if (_busy)
-                      const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                      const Padding(
+                        padding: EdgeInsets.only(top: 8),
+                        child: SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
                       ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                if (state?.originalText == null)
-                  TextButton(
+                const SizedBox(height: 16),
+                if (state?.originalText == null) ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: appSurface,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Text(
+                      '把这段原音交给模型转成文字。原始录音会一直留在本机。',
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
                     onPressed: _busy
                         ? null
                         : () => _run(() async {
@@ -460,42 +556,72 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
                               widget.entryId,
                             );
                           }),
-                    child: const Text('转写原音'),
-                  )
-                else ...[
-                  const Text('初始转写原文'),
-                  SelectableText(state!.originalText!),
-                  const SizedBox(height: 8),
+                    icon: const Icon(Icons.graphic_eq_rounded, size: 18),
+                    label: const Text('转写原音'),
+                  ),
+                ] else ...[
+                  _textBlock(
+                    context,
+                    label: '转写原文',
+                    text: state!.originalText!.isEmpty
+                        ? '模型没有识别出可用文字，可以手动补充。'
+                        : state.originalText!,
+                  ),
+                  const SizedBox(height: 12),
                   TextField(
                     controller: _corrected,
                     minLines: 2,
                     maxLines: 5,
-                    decoration: const InputDecoration(labelText: '用户修正原文'),
+                    decoration: const InputDecoration(
+                      labelText: '修正原文',
+                      hintText: '先把事实和语气改成你想保留的样子',
+                    ),
                   ),
-                  TextButton(
-                    onPressed: _busy
-                        ? null
-                        : () => _run(() async {
-                            await AiCoordinator(
-                              widget.repository,
-                            ).saveCorrection(widget.entryId, _corrected.text);
-                          }),
-                    child: const Text('保存修正'),
-                  ),
-                  TextButton(
-                    onPressed: _busy
-                        ? null
-                        : () => _run(() async {
-                            await (await _coordinator()).requestPolish(
-                              widget.entryId,
-                            );
-                          }),
-                    child: const Text('请求润色'),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextButton.icon(
+                          onPressed: _busy
+                              ? null
+                              : () => _run(() async {
+                                  await AiCoordinator(
+                                    widget.repository,
+                                  ).saveCorrection(
+                                    widget.entryId,
+                                    _corrected.text,
+                                  );
+                                }),
+                          icon: const Icon(Icons.edit_note_rounded, size: 18),
+                          label: const Text('保存修正'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: _busy
+                              ? null
+                              : () => _run(() async {
+                                  await (await _coordinator()).requestPolish(
+                                    widget.entryId,
+                                  );
+                                }),
+                          icon: const Icon(Icons.auto_awesome, size: 17),
+                          label: const Text('请求润色'),
+                        ),
+                      ),
+                    ],
                   ),
                   if (state.pendingPolish case final pending?) ...[
-                    const Text('待确认润色版'),
-                    SelectableText(pending),
-                    FilledButton(
+                    const SizedBox(height: 12),
+                    _textBlock(
+                      context,
+                      label: '待确认润色版',
+                      text: pending,
+                      accent: true,
+                    ),
+                    const SizedBox(height: 10),
+                    FilledButton.icon(
                       onPressed: _busy
                           ? null
                           : () => _run(() async {
@@ -503,22 +629,53 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
                                 widget.entryId,
                               );
                             }),
-                      child: const Text('确认写入润色版'),
+                      icon: const Icon(Icons.check_rounded, size: 18),
+                      label: const Text('确认写入润色版'),
                     ),
                   ],
                   if (state.confirmedPolish case final confirmed?) ...[
-                    const Text('已确认润色版'),
-                    SelectableText(confirmed),
+                    const SizedBox(height: 12),
+                    _textBlock(context, label: '已确认润色版', text: confirmed),
                   ],
                 ],
-                if (latestTranscription != null)
-                  Text('转写：${_jobLabel(latestTranscription)}'),
-                if (latestPolish != null) Text('润色：${_jobLabel(latestPolish)}'),
-                Text(
-                  '配置：MiniMax ${config.minimaxConfigured ? '已配置' : '未配置'} · '
-                  'DeepSeek 文本备用 ${config.deepseekConfigured ? '已配置' : '未配置'}',
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _statusPill(
+                      icon: latestTranscription?.status == 'succeeded'
+                          ? Icons.check_circle_outline_rounded
+                          : Icons.graphic_eq_rounded,
+                      label: latestTranscription == null
+                          ? '等待转写'
+                          : '转写 · ${_jobLabel(latestTranscription)}',
+                      active: latestTranscription?.status == 'succeeded',
+                    ),
+                    if (latestPolish != null)
+                      _statusPill(
+                        icon: latestPolish.status == 'succeeded'
+                            ? Icons.check_circle_outline_rounded
+                            : Icons.auto_awesome_outlined,
+                        label: '润色 · ${_jobLabel(latestPolish)}',
+                        active: latestPolish.status == 'succeeded',
+                      ),
+                    _statusPill(
+                      icon: config.minimaxConfigured
+                          ? Icons.cloud_done_outlined
+                          : Icons.cloud_off_outlined,
+                      label: config.minimaxConfigured
+                          ? 'MiniMax 已配置'
+                          : 'MiniMax 未配置',
+                      active: config.minimaxConfigured,
+                    ),
+                  ],
                 ),
-                const Text('没有凭据时不会请求模型；原音和原文始终保留。'),
+                const SizedBox(height: 10),
+                Text(
+                  '原音与原文始终保留；模型失败时可以稍后重试。',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
               ],
             ),
           ),
