@@ -18,12 +18,11 @@ class AiProviderConfig {
   const AiProviderConfig({
     this.minimaxApiKey,
     this.deepseekApiKey,
-    this.minimaxEndpoint = 'https://api.minimax.io/v1/audio/transcriptions',
-    this.minimaxPolishEndpoint =
-        'https://api.minimax.io/v1/text/chatcompletion_v2',
+    this.minimaxEndpoint = 'https://api.minimax.io/v1/speech_to_text',
+    this.minimaxPolishEndpoint = 'https://api.minimax.io/v1/chat/completions',
     this.deepseekEndpoint = 'https://api.deepseek.com/chat/completions',
-    this.minimaxTranscriptionModel = 'speech-2.6-turbo',
-    this.minimaxPolishModel = 'MiniMax-M3',
+    this.minimaxTranscriptionModel = 'asr-1.0',
+    this.minimaxPolishModel = 'MiniMax-M3.1-Flash',
     this.deepseekPolishModel = 'deepseek-chat',
   });
 
@@ -454,17 +453,22 @@ class _TranscriptionChain implements AiTranscriptionService {
     required String entryId,
     required List<String> audioPaths,
   }) async {
+    Object? primaryError;
     if (primary.configured) {
       try {
         return await primary.transcribe(
           entryId: entryId,
           audioPaths: audioPaths,
         );
-      } catch (_) {}
+      } catch (error) {
+        primaryError = error;
+      }
     }
     if (fallback.configured) {
       return fallback.transcribe(entryId: entryId, audioPaths: audioPaths);
     }
+    final error = primaryError;
+    if (error != null) throw error;
     throw AiNotConfigured(provider);
   }
 }
@@ -482,14 +486,19 @@ class _PolishChain implements AiPolishService {
     required String entryId,
     required String sourceText,
   }) async {
+    Object? primaryError;
     if (primary.configured) {
       try {
         return await primary.polish(entryId: entryId, sourceText: sourceText);
-      } catch (_) {}
+      } catch (error) {
+        primaryError = error;
+      }
     }
     if (fallback.configured) {
       return fallback.polish(entryId: entryId, sourceText: sourceText);
     }
+    final error = primaryError;
+    if (error != null) throw error;
     throw AiNotConfigured(provider);
   }
 }
@@ -501,9 +510,8 @@ class MiniMaxTranscriptionService extends _HttpTranscriptionService {
     String? modelName,
   }) : super(
          providerName: 'MiniMax',
-         endpoint:
-             endpoint ?? 'https://api.minimax.chat/v1/audio/transcriptions',
-         modelName: modelName ?? 'speech-2.6-turbo',
+         endpoint: endpoint ?? 'https://api.minimax.io/v1/speech_to_text',
+         modelName: modelName ?? 'asr-1.0',
        );
 }
 
@@ -529,9 +537,8 @@ class MiniMaxPolishService extends _HttpPolishService {
   MiniMaxPolishService({super.apiKey, String? endpoint, String? modelName})
     : super(
         providerName: 'MiniMax',
-        endpoint:
-            endpoint ?? 'https://api.minimax.io/v1/text/chatcompletion_v2',
-        modelName: modelName ?? 'MiniMax-M3',
+        endpoint: endpoint ?? 'https://api.minimax.io/v1/chat/completions',
+        modelName: modelName ?? 'MiniMax-M3.1-Flash',
       );
 }
 
@@ -566,25 +573,32 @@ abstract class _HttpTranscriptionService implements AiTranscriptionService {
   }) async {
     if (!configured) throw AiNotConfigured(provider);
     final client = HttpClient();
-    final boundary = 'tianlai-${DateTime.now().microsecondsSinceEpoch}';
     try {
-      final request = await client.postUrl(Uri.parse(endpoint));
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $apiKey');
-      request.headers.contentType = ContentType(
-        'multipart',
-        'form-data',
-        parameters: {'boundary': boundary},
-      );
-      request.add(
-        utf8.encode(
-          '--$boundary\r\nContent-Disposition: form-data; name="model"\r\n\r\n$modelName\r\n',
-        ),
-      );
-      for (final audioPath in audioPaths) {
+      Future<String> transcribeFile(String audioPath) async {
         final file = File(audioPath);
         if (!await file.exists()) {
           throw const RecordConflict('原音文件缺失，未发起 AI 请求。');
         }
+        final boundary =
+            'tianlai-${DateTime.now().microsecondsSinceEpoch}-${audioPath.hashCode}';
+        final request = await client.postUrl(Uri.parse(endpoint));
+        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $apiKey');
+        request.headers.set('language', 'zh');
+        request.headers.contentType = ContentType(
+          'multipart',
+          'form-data',
+          parameters: {'boundary': boundary},
+        );
+        request.add(
+          utf8.encode(
+            '--$boundary\r\nContent-Disposition: form-data; name="model"\r\n\r\n$modelName\r\n',
+          ),
+        );
+        request.add(
+          utf8.encode(
+            '--$boundary\r\nContent-Disposition: form-data; name="response_format"\r\n\r\njson\r\n',
+          ),
+        );
         request.add(
           utf8.encode(
             '--$boundary\r\nContent-Disposition: form-data; name="file"; filename="${file.uri.pathSegments.last}"\r\nContent-Type: audio/wav\r\n\r\n',
@@ -592,18 +606,25 @@ abstract class _HttpTranscriptionService implements AiTranscriptionService {
         );
         request.add(await file.readAsBytes());
         request.add(utf8.encode('\r\n'));
+        request.add(utf8.encode('--$boundary--\r\n'));
+        final response = await request.close();
+        final body = await response.transform(utf8.decoder).join();
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          throw HttpException('AI HTTP ${response.statusCode}: $body');
+        }
+        final decoded = jsonDecode(body);
+        if (decoded is Map && decoded['text'] is String) {
+          return decoded['text'] as String;
+        }
+        throw const FormatException('AI 转写响应缺少 text');
       }
-      request.add(utf8.encode('--$boundary--\r\n'));
-      final response = await request.close();
-      final body = await response.transform(utf8.decoder).join();
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw HttpException('AI HTTP ${response.statusCode}: $body');
+
+      final texts = <String>[];
+      for (final audioPath in audioPaths) {
+        final text = (await transcribeFile(audioPath)).trim();
+        if (text.isNotEmpty) texts.add(text);
       }
-      final decoded = jsonDecode(body);
-      if (decoded is Map && decoded['text'] is String) {
-        return decoded['text'] as String;
-      }
-      throw const FormatException('AI 转写响应缺少 text');
+      return texts.join('\n');
     } finally {
       client.close(force: true);
     }

@@ -196,4 +196,44 @@ void main() {
       await server.close(force: true);
     }
   });
+
+  test(
+    'configured primary errors remain visible when fallback is unavailable',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        request.response
+          ..statusCode = 401
+          ..headers.contentType = ContentType.json
+          ..write('{"error":"invalid api key"}');
+        await request.response.close();
+      });
+      try {
+        final audio = File(path.join(temporary.path, 'invalid-key.wav'));
+        await writeWav(audio);
+        final services = AiServices.fromConfig(
+          AiProviderConfig(
+            minimaxApiKey: 'configured',
+            minimaxEndpoint:
+                'http://${server.address.host}:${server.port}/transcribe',
+          ),
+        );
+        await expectLater(
+          services.transcription.transcribe(
+            entryId: 'invalid-key-entry',
+            audioPaths: [audio.path],
+          ),
+          throwsA(
+            isA<HttpException>().having(
+              (error) => error.message,
+              'message',
+              contains('401'),
+            ),
+          ),
+        );
+      } finally {
+        await server.close(force: true);
+      }
+    },
+  );
 }

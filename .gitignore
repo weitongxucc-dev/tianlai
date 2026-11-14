@@ -57,6 +57,10 @@ output/development/foundation/quote-ai-v1/*
 output/development/foundation/quote-ai-v2/*
 !output/development/foundation/quote-ai-v2/verification.md
 !output/development/foundation/quote-ai-v2/candidate-manifest.json
+!output/development/foundation/quote-ai-v3/
+output/development/foundation/quote-ai-v3/*
+!output/development/foundation/quote-ai-v3/verification.md
+!output/development/foundation/quote-ai-v3/candidate-manifest.json
 !output/development/music/
 output/development/music/*
 !output/development/music/VALIDATION.md

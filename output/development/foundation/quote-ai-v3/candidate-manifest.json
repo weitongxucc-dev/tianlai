@@ -1,0 +1,36 @@
+{
+  "version": "0.2.5+8",
+  "files": [
+    {
+      "path": "apps/tianlai/lib/ai/ai_config_device.dart",
+      "sha256": "4204bf74b4b6baff246fa2f47288796d147c8e5bd698863fb44b3ee133742f86",
+      "bytes": 2156
+    },
+    {
+      "path": "apps/tianlai/lib/ai/ai_services.dart",
+      "sha256": "80cef161d393562292783c5361e165c17c2082abfc34a3504a4e8ffa448d8f9a",
+      "bytes": 21507
+    },
+    {
+      "path": "apps/tianlai/test/ai_services_test.dart",
+      "sha256": "e5e0bf6c704e3d85958f8ded0a36c7e3ef063d8935b1aab729d2ede764804429",
+      "bytes": 7788
+    },
+    {
+      "path": "apps/tianlai/pubspec.yaml",
+      "sha256": "07986653b4e7a06a12861791d02b7b5d1cf847d2286bd3d37f019dcb098b437e",
+      "bytes": 576
+    },
+    {
+      "path": "apps/tianlai/android/app/src/main/kotlin/app/yanzhen/tianlai/AiConfigBridge.kt",
+      "sha256": "055884556446eb06a4bca1f9a5b042992c5500215d8f48cfbab3c910e9804a53",
+      "bytes": 3660
+    },
+    {
+      "path": "output/development/foundation/quote-ai-v3/verification.md",
+      "sha256": "5099aa1a78fba4a3702fcf61a605570d68ec8e2899ba499285c81031704fe87f",
+      "bytes": 2399
+    }
+  ],
+  "fingerprint": "5fb5c4c77d5a3d1c526f4c6ca5831afc984918abea1f475609c073bd09266c92"
+}
