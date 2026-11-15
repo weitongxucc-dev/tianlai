@@ -213,3 +213,5 @@ App 取得麦克风授权、确认录音目标后调用暂停接口，再开始�
 | W7（同步，sheepshead） | `lib/sync/*`、同步相关页面 | 队列状态可见（待上传/上传中/已上传/失败分类）、单条与全部重试（operationId 幂等）、失败不影响本地保存 | 不改已定触发时机（启动时 + 手动）；不实现保存后自动同步（待决策）；不碰主题、音乐、生活与 DB |
 
 冲突规则沿用上一轮，并补充：`main.dart` 的导航与音乐接线、跨模块集成、合并与真机验收全部由主控执行；任何线程需要共享文件改动先报告，不得自行合并其他线程分支。`main` 只由主控合并。
+
+集成状态（2026-11-16，主控本地运行）：两个分支已合入 `main`（`0d7249b`、`5cf59ed`），并接线 `loadRecordLinks` 与「仅暗色主题」（`d7edc95`）。`flutter analyze --no-pub` 无问题；App 测试 118 通过 / 1 失败，失败项是 `recording_store_test.dart` 依赖 `output/development/foundation/production-records.sqlite`（真实首版库副本，按 .gitignore 不入库，当前工作区不存在），属既有缺口，与本轮改动无关；音乐包 `pub get` 后 79 项测试全通过。真机走查（五种状态）与 APK 构建仍待执行。
