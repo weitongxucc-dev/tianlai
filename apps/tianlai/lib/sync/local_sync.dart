@@ -16,6 +16,7 @@ class SyncOperation {
     required this.entityType,
     required this.entityId,
     required this.kind,
+    required this.payload,
     required this.payloadSha256,
     required this.baseRevision,
     required this.localRevision,
@@ -24,12 +25,16 @@ class SyncOperation {
     required this.error,
     required this.createdAt,
     required this.updatedAt,
+    required this.attemptCount,
+    required this.nextAttemptAt,
+    required this.lastAttemptAt,
   });
 
   final String operationId;
   final String entityType;
   final String entityId;
   final String kind;
+  final String payload;
   final String payloadSha256;
   final int? baseRevision;
   final int? localRevision;
@@ -38,12 +43,16 @@ class SyncOperation {
   final String? error;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final int attemptCount;
+  final DateTime? nextAttemptAt;
+  final DateTime? lastAttemptAt;
 
   factory SyncOperation.fromRow(Map<String, Object?> row) => SyncOperation(
     operationId: row['operation_id'] as String,
     entityType: row['entity_type'] as String,
     entityId: row['entity_id'] as String,
     kind: row['kind'] as String,
+    payload: row['payload'] as String? ?? '',
     payloadSha256: row['payload_sha256'] as String,
     baseRevision: row['base_revision'] as int?,
     localRevision: row['local_revision'] as int?,
@@ -52,6 +61,13 @@ class SyncOperation {
     error: row['error'] as String?,
     createdAt: DateTime.fromMillisecondsSinceEpoch(row['created_at'] as int),
     updatedAt: DateTime.fromMillisecondsSinceEpoch(row['updated_at'] as int),
+    attemptCount: row['attempt_count'] as int? ?? 0,
+    nextAttemptAt: (row['next_attempt_at'] as int?) == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(row['next_attempt_at'] as int),
+    lastAttemptAt: (row['last_attempt_at'] as int?) == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(row['last_attempt_at'] as int),
   );
 }
 
@@ -146,11 +162,15 @@ class LocalSyncStore {
       entity_id TEXT NOT NULL,
       kind TEXT NOT NULL,
       payload_sha256 TEXT NOT NULL,
+      payload TEXT NOT NULL,
       base_revision INTEGER,
       local_revision INTEGER,
       status TEXT NOT NULL,
       tombstone INTEGER NOT NULL CHECK(tombstone IN (0, 1)),
       error TEXT,
+      attempt_count INTEGER NOT NULL DEFAULT 0,
+      next_attempt_at INTEGER,
+      last_attempt_at INTEGER,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL)''');
     await database.execute('''CREATE INDEX IF NOT EXISTS sync_operations_status
@@ -202,6 +222,23 @@ class LocalSyncStore {
       ],
       orderBy: 'updated_at, operation_id',
       limit: limit,
+    );
+    return rows.map(SyncOperation.fromRow).toList();
+  }
+
+  Future<List<SyncOperation>> due({DateTime? now, int limit = 10}) async {
+    final timestamp = (now ?? DateTime.now()).millisecondsSinceEpoch;
+    final rows = await database.rawQuery(
+      '''SELECT * FROM sync_operations
+      WHERE status IN (?, ?)
+      AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
+      ORDER BY updated_at, operation_id LIMIT ?''',
+      [
+        SyncOperationStatus.pending.name,
+        SyncOperationStatus.failed.name,
+        timestamp,
+        limit,
+      ],
     );
     return rows.map(SyncOperation.fromRow).toList();
   }
@@ -259,11 +296,15 @@ class LocalSyncStore {
       'entity_id': entityId,
       'kind': kind,
       'payload_sha256': digest,
+      'payload': payload,
       'base_revision': baseRevision,
       'local_revision': localRevision,
       'status': SyncOperationStatus.pending.name,
       'tombstone': tombstone ? 1 : 0,
       'error': null,
+      'attempt_count': 0,
+      'next_attempt_at': null,
+      'last_attempt_at': null,
       'created_at': now,
       'updated_at': now,
     });
@@ -280,12 +321,97 @@ class LocalSyncStore {
       {
         'status': status.name,
         'error': error,
+        if (status == SyncOperationStatus.succeeded) 'next_attempt_at': null,
         'updated_at': DateTime.now().millisecondsSinceEpoch,
       },
       where: 'operation_id = ?',
       whereArgs: [operationId],
     );
     if (affected != 1) throw const RecordConflict('同步操作不存在。');
+  }
+
+  Future<SyncOperation?> claim(String operationId, {DateTime? now}) async {
+    final timestamp = (now ?? DateTime.now()).millisecondsSinceEpoch;
+    final affected = await database.update(
+      'sync_operations',
+      {
+        'status': SyncOperationStatus.sending.name,
+        'attempt_count': 1 + ((await get(operationId))?.attemptCount ?? 0),
+        'last_attempt_at': timestamp,
+        'updated_at': timestamp,
+      },
+      where: '''operation_id = ? AND status IN (?, ?)
+        AND (next_attempt_at IS NULL OR next_attempt_at <= ?)''',
+      whereArgs: [
+        operationId,
+        SyncOperationStatus.pending.name,
+        SyncOperationStatus.failed.name,
+        timestamp,
+      ],
+    );
+    return affected == 0 ? null : get(operationId);
+  }
+
+  Future<void> recoverSending({DateTime? now}) async {
+    final timestamp = (now ?? DateTime.now()).millisecondsSinceEpoch;
+    await database.update(
+      'sync_operations',
+      {
+        'status': SyncOperationStatus.failed.name,
+        'error': '上次同步在发送中断，已等待重试。',
+        'next_attempt_at': timestamp,
+        'updated_at': timestamp,
+      },
+      where: 'status = ?',
+      whereArgs: [SyncOperationStatus.sending.name],
+    );
+  }
+
+  Future<void> markSuccess(String operationId, {DateTime? now}) async {
+    final timestamp = (now ?? DateTime.now()).millisecondsSinceEpoch;
+    final affected = await database.update(
+      'sync_operations',
+      {
+        'status': SyncOperationStatus.succeeded.name,
+        'error': null,
+        'next_attempt_at': null,
+        'updated_at': timestamp,
+      },
+      where: 'operation_id = ?',
+      whereArgs: [operationId],
+    );
+    if (affected != 1) throw const RecordConflict('同步操作不存在。');
+  }
+
+  Future<void> markFailure(
+    String operationId,
+    Object error, {
+    DateTime? now,
+    Duration baseDelay = const Duration(seconds: 5),
+    Duration maxDelay = const Duration(hours: 1),
+  }) async {
+    final current = await get(operationId);
+    if (current == null) throw const RecordConflict('同步操作不存在。');
+    final attempt = current.attemptCount.clamp(1, 30);
+    final multiplier = 1 << (attempt - 1).clamp(0, 10);
+    final delay = Duration(
+      milliseconds: (baseDelay.inMilliseconds * multiplier).clamp(
+        0,
+        maxDelay.inMilliseconds,
+      ),
+    );
+    final timestamp = (now ?? DateTime.now()).millisecondsSinceEpoch;
+    await database.update(
+      'sync_operations',
+      {
+        'status': SyncOperationStatus.failed.name,
+        'error': '$error',
+        'next_attempt_at': timestamp + delay.inMilliseconds,
+        'updated_at': timestamp,
+      },
+      where: 'operation_id = ?',
+      whereArgs: [operationId],
+    );
   }
 
   Future<SyncOperation> markDeleted({

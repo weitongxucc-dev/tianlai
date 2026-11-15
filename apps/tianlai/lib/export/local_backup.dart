@@ -35,7 +35,7 @@ class LocalBackupStore {
   LocalBackupStore(this.repository);
 
   static const _formatVersion = 1;
-  static const _schemaVersion = 7;
+  static const _schemaVersion = 8;
   static const _tables = [
     'entries',
     'revisions',
@@ -334,8 +334,8 @@ class LocalBackupStore {
     final dataSchema = data['schemaVersion'];
     if (manifest['formatVersion'] != _formatVersion ||
         data['formatVersion'] != _formatVersion ||
-        ![4, 5, 6, 7].contains(manifestSchema) ||
-        ![4, 5, 6, 7].contains(dataSchema) ||
+        ![4, 5, 6, 7, 8].contains(manifestSchema) ||
+        ![4, 5, 6, 7, 8].contains(dataSchema) ||
         manifestSchema != dataSchema) {
       throw const RecordConflict('导出包版本与当前应用不兼容。');
     }

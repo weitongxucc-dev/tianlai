@@ -57,6 +57,11 @@ fixtures:
     source: apps/tianlai/test/local_sync_test.dart
     inputs: isolated local database and fake sync responses
     status: covered
+  - id: sync/supabase-queue/v1
+    owner: app-data
+    source: apps/tianlai/test/sync_queue_test.dart
+    inputs: isolated outbox operations, fake transport and loopback REST server
+    status: covered
   - id: agent/task-recovery/v1
     owner: agent-runtime
     source: experiments/agent-runtime/

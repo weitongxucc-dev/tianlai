@@ -10,6 +10,7 @@ import '../media/recording_store.dart';
 import '../album/album_store.dart';
 import '../ai/ai_services.dart';
 import '../sync/local_sync.dart';
+import '../sync/sync_queue.dart';
 import 'record.dart';
 
 class RecordRepository extends ChangeNotifier {
@@ -21,6 +22,7 @@ class RecordRepository extends ChangeNotifier {
     album = AlbumStore(_database, attachments);
     ai = AiStore(_database);
     sync = LocalSyncStore(_database);
+    syncQueue = LocalSyncQueue(sync);
   }
 
   final Database _database;
@@ -29,6 +31,7 @@ class RecordRepository extends ChangeNotifier {
   late final AlbumStore album;
   late final AiStore ai;
   late final LocalSyncStore sync;
+  late final LocalSyncQueue syncQueue;
 
   Database get database => _database;
 
@@ -41,7 +44,7 @@ class RecordRepository extends ChangeNotifier {
     final database = await (factory ?? databaseFactory).openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 7,
+        version: 8,
         onConfigure: (database) async {
           await database.execute('PRAGMA foreign_keys = ON');
           await database.execute('PRAGMA synchronous = FULL');
@@ -143,6 +146,20 @@ class RecordRepository extends ChangeNotifier {
           }
           if (oldVersion < 7) {
             await LocalSyncStore.createSchema(database);
+          }
+          if (oldVersion < 8) {
+            await database.execute(
+              'ALTER TABLE sync_operations ADD COLUMN payload TEXT NOT NULL DEFAULT \'\'',
+            );
+            await database.execute(
+              'ALTER TABLE sync_operations ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0',
+            );
+            await database.execute(
+              'ALTER TABLE sync_operations ADD COLUMN next_attempt_at INTEGER',
+            );
+            await database.execute(
+              'ALTER TABLE sync_operations ADD COLUMN last_attempt_at INTEGER',
+            );
           }
         },
       ),
