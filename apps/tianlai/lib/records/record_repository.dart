@@ -60,6 +60,9 @@ class RecordRepository extends ChangeNotifier {
     );
   }
 
+  /// 当前数据库结构版本；迁移入口与升级测试都以这一处为准。
+  static const schemaVersion = 11;
+
   static Future<RecordRepository> open(
     String path, {
     DatabaseFactory? factory,
@@ -67,7 +70,7 @@ class RecordRepository extends ChangeNotifier {
     final database = await (factory ?? databaseFactory).openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 11,
+        version: schemaVersion,
         onConfigure: (database) async {
           await database.execute('PRAGMA foreign_keys = ON');
           await database.execute('PRAGMA synchronous = FULL');

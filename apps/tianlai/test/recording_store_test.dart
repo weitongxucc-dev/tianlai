@@ -54,6 +54,96 @@ RecordDraft audioDraft(String id, {RecordEntry? parent, SongSnapshot? song}) =>
       recordingIds: [id],
     );
 
+/// 写出与首版完全同构的数据库：四张核心表、一组记录/修订/操作/草稿。
+///
+/// 真实首版库含个人数据，按 `.gitignore` 不入库；本机没有那份副本时用它，
+/// 保证「首版库 → 当前版本」的升级路径在任何环境都能被验证。
+Future<void> writeV1Fixture(String file) async {
+  final database = await databaseFactoryFfi.openDatabase(
+    file,
+    options: OpenDatabaseOptions(
+      version: 1,
+      onCreate: (database, version) async {
+        await database.execute('''CREATE TABLE entries (
+          id TEXT PRIMARY KEY, parent_id TEXT REFERENCES entries(id),
+          created_at INTEGER NOT NULL, occurred_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL, revision INTEGER NOT NULL,
+          title TEXT NOT NULL, body TEXT NOT NULL,
+          for_xiaotong INTEGER NOT NULL CHECK(for_xiaotong IN (0, 1)),
+          allow_ai INTEGER NOT NULL CHECK(allow_ai IN (0, 1)),
+          song_id TEXT, song_json TEXT
+        )''');
+        await database.execute(
+          'CREATE INDEX entries_parent ON entries(parent_id, created_at)',
+        );
+        await database.execute('CREATE INDEX entries_song ON entries(song_id)');
+        await database.execute('''CREATE TABLE revisions (
+          entry_id TEXT NOT NULL REFERENCES entries(id), number INTEGER NOT NULL,
+          title TEXT NOT NULL, body TEXT NOT NULL, saved_at INTEGER NOT NULL,
+          for_xiaotong INTEGER NOT NULL, allow_ai INTEGER NOT NULL,
+          occurred_at INTEGER NOT NULL, PRIMARY KEY(entry_id, number)
+        )''');
+        await database.execute('''CREATE TABLE operations (
+          id TEXT PRIMARY KEY, payload TEXT NOT NULL,
+          entry_id TEXT NOT NULL REFERENCES entries(id), revision INTEGER NOT NULL
+        )''');
+        await database.execute('''CREATE TABLE drafts (
+          id TEXT PRIMARY KEY, scope TEXT UNIQUE NOT NULL, payload TEXT NOT NULL
+        )''');
+      },
+    ),
+  );
+  final occurredAt = DateTime.utc(2025, 1, 2, 3, 4, 5);
+  final stamp = occurredAt.millisecondsSinceEpoch;
+  final receipt = RecordDraft(
+    id: 'fixture-operation',
+    scope: 'fixture-operation',
+    kind: DraftKind.create,
+    entryId: 'fixture-entry',
+    targetId: null,
+    baseRevision: null,
+    occurredAt: occurredAt,
+    title: '旧记录',
+    body: '首版库里的文字',
+  );
+  await database.insert('entries', {
+    'id': receipt.entryId,
+    'parent_id': null,
+    'created_at': stamp,
+    'occurred_at': stamp,
+    'updated_at': stamp,
+    'revision': 1,
+    'title': receipt.title,
+    'body': receipt.body,
+    'for_xiaotong': 1,
+    'allow_ai': 1,
+    'song_id': null,
+    'song_json': null,
+  });
+  await database.insert('revisions', {
+    'entry_id': receipt.entryId,
+    'number': 1,
+    'title': receipt.title,
+    'body': receipt.body,
+    'saved_at': stamp,
+    'for_xiaotong': 1,
+    'allow_ai': 1,
+    'occurred_at': stamp,
+  });
+  await database.insert('operations', {
+    'id': receipt.id,
+    'payload': jsonEncode(receipt.toJson()),
+    'entry_id': receipt.entryId,
+    'revision': 1,
+  });
+  await database.insert('drafts', {
+    'id': 'fixture-draft',
+    'scope': 'fixture-draft',
+    'payload': jsonEncode({'body': receipt.body}),
+  });
+  await database.close();
+}
+
 void main() {
   sqfliteFfiInit();
   late Directory temporary;
@@ -79,13 +169,17 @@ void main() {
     return repository.recordings.reconcile(id);
   }
 
-  test('真实首版库升级保留全部原表、权限、关系与旧操作回执', () async {
+  test('首版库升级保留全部原表、权限、关系与旧操作回执', () async {
     final source = File(
       '../../output/development/foundation/production-records.sqlite',
     );
-    expect(await source.exists(), isTrue);
-    final copy = await source.copy(path.join(temporary.path, 'v1.sqlite'));
-    final before = await databaseFactoryFfi.openDatabase(copy.path);
+    final target = path.join(temporary.path, 'v1.sqlite');
+    if (await source.exists()) {
+      await source.copy(target);
+    } else {
+      await writeV1Fixture(target);
+    }
+    final before = await databaseFactoryFfi.openDatabase(target);
     expect(await before.getVersion(), 1);
     final preserved = <String, List<Map<String, Object?>>>{};
     for (final table in ['entries', 'revisions', 'operations', 'drafts']) {
@@ -93,11 +187,11 @@ void main() {
     }
     await before.close();
     final migrated = await RecordRepository.open(
-      copy.path,
+      target,
       factory: databaseFactoryFfi,
     );
-    final after = await databaseFactoryFfi.openDatabase(copy.path);
-    expect(await after.getVersion(), 9);
+    final after = await databaseFactoryFfi.openDatabase(target);
+    expect(await after.getVersion(), RecordRepository.schemaVersion);
     for (final table in preserved.keys) {
       expect(
         await after.query(
