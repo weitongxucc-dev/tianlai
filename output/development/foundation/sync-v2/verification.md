@@ -1,4 +1,4 @@
-# 本地同步队列与 Supabase REST 适配 `0.2.5+16`
+# 本地同步队列与 Supabase REST 适配 `0.2.5+17`
 
 日期：2026-11-15。对应 GitHub Issue [TL-007](https://github.com/weitongxucc-dev/tianlai/issues/7)。
 
@@ -21,8 +21,8 @@
 - REST fixture：loopback HTTP server 校验 Data API 路径、apikey、Bearer access token 和 operation payload。
 - 真实 Data API 边界：使用项目 publishable key、未认证请求尝试写入被返回 HTTP 401；没有写入测试数据。
 - Supabase 表检查：三张表存在且启用 RLS；安全 advisor 与健康 advisor 无 lint；性能 advisor 的 owner 索引提示已通过 migration 修复。
-- APK：`0.2.5+16`。
-- APK SHA-256：`89d5e7563116535e8dc0baab9ebd62e8b2194315ec8174d8541650d213a4c703`。
+- APK：`0.2.5+17`。
+- APK SHA-256：`8b1188b7f4b3870cb30d1a91dc09aec41c1040b8813f9e775c143e0642a5d6dd`。
 
 ## Supabase 边界
 
