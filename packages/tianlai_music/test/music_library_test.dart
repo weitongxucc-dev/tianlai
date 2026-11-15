@@ -252,6 +252,134 @@ void main() {
     },
   );
 
+  test(
+    'import rejects unsupported, empty and oversized files with readable reasons',
+    () async {
+      final unsupported = File('${sourceDirectory.path}/歌曲.wma')
+        ..writeAsBytesSync(List<int>.filled(64, 0));
+      await expectLater(
+        library.importFile(unsupported, probe: probe),
+        throwsA(
+          isA<MusicFailure>().having(
+            (error) => error.message,
+            'message',
+            contains('格式暂不支持'),
+          ),
+        ),
+      );
+
+      final empty = File('${sourceDirectory.path}/空.wav')
+        ..writeAsBytesSync(const []);
+      await expectLater(
+        library.importFile(empty, probe: probe),
+        throwsA(
+          isA<MusicFailure>().having(
+            (error) => error.message,
+            'message',
+            contains('文件为空'),
+          ),
+        ),
+      );
+
+      final big = await writeSyntheticWave(
+        sourceDirectory,
+        '很长的合成音',
+        milliseconds: 200000,
+      );
+      await expectLater(
+        library.importFile(big, probe: probe, maxBytes: 1024 * 1024),
+        throwsA(
+          isA<MusicFailure>().having(
+            (error) => error.message,
+            'message',
+            contains('超过 1 MB'),
+          ),
+        ),
+      );
+      expect(library.snapshot.songs, isEmpty);
+    },
+  );
+
+  test(
+    'editing metadata persists in the index and leaves the audio copy intact',
+    () async {
+      final source = await writeSyntheticWave(sourceDirectory, '标签前的名字');
+      final imported = await library.importFile(source, probe: probe);
+      final updated = await library.updateMetadata(
+        imported.song.reference.id,
+        title: '  新歌名  ',
+        artist: '新歌手',
+        album: '新专辑',
+      );
+
+      expect(updated.reference.title, '新歌名');
+      expect(updated.reference.artist, '新歌手');
+      expect(updated.album, '新专辑');
+      expect(updated.reference.id, imported.song.reference.id);
+      expect(
+        await library.fileFor(updated).readAsBytes(),
+        await source.readAsBytes(),
+      );
+
+      final reopened = MusicLibrary(Directory('${root.path}/persistent'));
+      await reopened.open();
+      expect(reopened.snapshot.songs.single.reference.title, '新歌名');
+      expect(reopened.snapshot.songs.single.album, '新专辑');
+
+      // 空歌名回退到原值，不写入空标题。
+      final kept = await reopened.updateMetadata(
+        imported.song.reference.id,
+        title: '   ',
+      );
+      expect(kept.reference.title, '新歌名');
+    },
+  );
+
+  test(
+    'removing a song deletes only the managed copy and cleans queue, playlist and recent',
+    () async {
+      final first = await library.importFile(
+        await writeSyntheticWave(sourceDirectory, '要删的歌'),
+        probe: probe,
+      );
+      final second = await library.importFile(
+        await writeSyntheticWave(sourceDirectory, '留下的歌', frequency: 880),
+        probe: probe,
+      );
+      await library.recordPlayed(first.song.reference.id);
+      await library.recordPlayed(second.song.reference.id);
+      await library.savePlaylist(
+        MusicPlaylist(
+          id: 'mix-1',
+          name: '混合',
+          songIds: [first.song.reference.id, second.song.reference.id],
+        ),
+      );
+
+      final managed = await library.fileFor(first.song).readAsBytes();
+      final sourceFile = File('${sourceDirectory.path}/要删的歌.wav');
+      final warning = await library.removeSong(first.song.reference.id);
+
+      expect(warning, isNull);
+      expect(library.snapshot.songs.map((song) => song.reference.title), [
+        '留下的歌',
+      ]);
+      expect(library.snapshot.queue, [second.song.reference.id]);
+      expect(
+        library.snapshot.playlists
+            .firstWhere((playlist) => playlist.id == 'mix-1')
+            .songIds,
+        [second.song.reference.id],
+      );
+      expect(library.recent.map((entry) => entry.songId), [
+        second.song.reference.id,
+      ]);
+      expect(await library.fileFor(first.song).exists(), isFalse);
+      expect(await sourceFile.exists(), isTrue);
+      expect(await sourceFile.readAsBytes(), managed);
+    },
+  );
+
   test('recent plays keep order, deduplicate and survive reopening', () async {
     final first = await library.importFile(
       await writeSyntheticWave(sourceDirectory, '第一首'),

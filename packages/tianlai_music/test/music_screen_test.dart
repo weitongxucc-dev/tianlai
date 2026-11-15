@@ -103,6 +103,17 @@ void main() {
     });
   }
 
+  /// 交替推进 widget 帧与真实文件 IO，等对话框动作真正落盘。
+  /// 不用 pumpAndSettle：输入框光标与页面计时器会让帧永远不静止。
+  Future<void> settleIo(WidgetTester tester) async {
+    for (var attempt = 0; attempt < 40; attempt++) {
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+    }
+  }
+
   Future<void> importSamples(WidgetTester tester) async {
     await tester.runAsync(
       () async => session.importFiles([
@@ -127,6 +138,7 @@ void main() {
       );
       expect(find.text('还没有本地音乐'), findsOneWidget);
       expect(find.text('选择本地音乐'), findsOneWidget);
+      expect(find.text('导入本地音乐'), findsOneWidget);
       expect(find.text('我记得'), findsNothing);
       await capture(tester, 'library-empty-widget');
       expect(tester.takeException(), isNull);
@@ -174,7 +186,7 @@ void main() {
       );
       await tester.tap(find.text('选择本地音乐'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('访问被拒绝'), findsOneWidget);
+      expect(find.textContaining('没有打开文件选择器的权限'), findsOneWidget);
       expect(session.songs, isEmpty);
       expect(tester.takeException(), isNull);
     },
@@ -208,9 +220,10 @@ void main() {
       await tester.runAsync(() async {
         await tester.tap(find.text('选择本地音乐'));
         await Future<void>.delayed(const Duration(milliseconds: 10));
-        // 导入标记先结束、随后才报告无路径文件；等报告真正写入。
+        // 导入标记先结束、随后才报告无路径文件；等逐条结果真正写入。
         var waited = 0;
-        while (session.failure == null && waited < 400) {
+        while (!session.lastImport.any((outcome) => !outcome.ok) &&
+            waited < 400) {
           await Future<void>.delayed(const Duration(milliseconds: 5));
           waited++;
         }
@@ -218,7 +231,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(session.songs.single.reference.title, '系统选择的合成音');
       expect(session.message, contains('1 首'));
-      expect(session.failure, contains('云端尚未下载.mp3'));
+      expect(
+        session.lastImport
+            .where((outcome) => !outcome.ok)
+            .map((outcome) => '${outcome.fileName} ${outcome.failure}')
+            .join(' '),
+        contains('云端尚未下载.mp3'),
+      );
+      expect(session.failure, isNull);
       expect(
         session.library.fileFor(session.songs.single).readAsBytesSync(),
         source.readAsBytesSync(),
@@ -383,6 +403,105 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('import report lists every file result and can be dismissed', (
+    tester,
+  ) async {
+    await size(tester);
+    await importSamples(tester);
+    await tester.pumpWidget(
+      wrap(
+        MusicLibraryView(
+          session: session,
+          onCreateRecord: captured.add,
+          recordsBuilder: records,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.runAsync(
+      () => session.importFiles([File('${root.path}/不存在.wav')]),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('导入结果'), findsOneWidget);
+    expect(find.text('不存在.wav'), findsOneWidget);
+    expect(find.textContaining('不存在'), findsWidgets);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byTooltip('收起导入结果'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('导入结果'), findsNothing);
+  });
+
+  testWidgets('editing a song keeps the managed copy and updates the list', (
+    tester,
+  ) async {
+    await size(tester);
+    await importSamples(tester);
+    await tester.pumpWidget(
+      wrap(
+        MusicLibraryView(
+          session: session,
+          onCreateRecord: captured.add,
+          recordsBuilder: records,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('歌曲操作').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('编辑歌曲信息'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('不会写回音频文件'), findsOneWidget);
+
+    final fields = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(fields.at(0), '改过的歌名');
+    await tester.enterText(fields.at(1), '改过的歌手');
+    await tester.tap(find.text('保存'));
+    await settleIo(tester);
+
+    expect(find.text('改过的歌名'), findsWidgets);
+    expect(session.songs.first.reference.artist, '改过的歌手');
+    expect(File('${root.path}/合成测试音 · 440Hz.wav').existsSync(), isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('removing a song explains it keeps the original file', (
+    tester,
+  ) async {
+    await size(tester);
+    await importSamples(tester);
+    await tester.pumpWidget(
+      wrap(
+        MusicLibraryView(
+          session: session,
+          onCreateRecord: captured.add,
+          recordsBuilder: records,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final source = File('${root.path}/合成测试音 · 440Hz.wav');
+
+    await tester.tap(find.byTooltip('歌曲操作').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('从曲库移除'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('原文件不会被删除'), findsOneWidget);
+
+    await tester.tap(find.text('移除'));
+    await settleIo(tester);
+
+    expect(session.songs, hasLength(1));
+    expect(source.existsSync(), isTrue);
+    expect(tester.takeException(), isNull);
+  });
 }
 
 class ControlledPicker extends FilePicker {

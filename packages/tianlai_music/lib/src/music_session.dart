@@ -49,6 +49,9 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
   bool ready = false;
   bool busy = false;
   bool importing = false;
+  int importDone = 0;
+  int importTotal = 0;
+  List<ImportOutcome> _lastImport = const [];
   String? message;
   String? failure;
   String? _lastSaved;
@@ -67,6 +70,33 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
 
   /// 最近播放读写异常时的可见说明，不阻塞曲库。
   String? get recentFailure => library.recentFailure;
+
+  /// 上一次批量导入的逐条结果；关掉面板前一直可见。
+  List<ImportOutcome> get lastImport => List.unmodifiable(_lastImport);
+
+  void clearImportReport() {
+    if (_lastImport.isEmpty) return;
+    _lastImport = const [];
+    notifyListeners();
+  }
+
+  /// 文件选择器返回了没有本机路径的条目：逐条记入导入结果，不冒充成功。
+  void addImportRejections(Iterable<String> names, String reason) {
+    final rejected = names.where((name) => name.trim().isNotEmpty).toList();
+    if (rejected.isEmpty) return;
+    _lastImport = [
+      ..._lastImport,
+      for (final name in rejected) ImportOutcome.failed(name, reason),
+    ];
+    final failed = _lastImport.where((outcome) => !outcome.ok).length;
+    if (message != null && !message!.contains('失败')) {
+      message = '$message · 失败 $failed 首';
+    } else {
+      message = '失败 $failed 首';
+    }
+    notifyListeners();
+  }
+
   String get activePlaylistId => library.snapshot.activePlaylistId;
   List<LocalSong> get queueSongs => _queue
       .map((id) => songs.firstWhere((song) => song.reference.id == id))
@@ -198,18 +228,24 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> importFiles(List<File> files) => run(() async {
+    final outcomes = <ImportOutcome>[];
     var added = 0;
     var duplicate = 0;
     var repaired = 0;
-    final failures = <String>[];
+    importTotal = files.length;
+    importDone = 0;
+    notifyListeners();
     for (var index = 0; index < files.length; index++) {
+      final file = files[index];
+      final name = paths.basename(file.path);
       message = '正在校验并导入 ${index + 1}/${files.length}';
       notifyListeners();
       try {
-        final result = await library.importFile(files[index], probe: probe);
+        final result = await library.importFile(file, probe: probe);
         switch (result.disposition) {
           case ImportDisposition.added:
             added++;
+            outcomes.add(ImportOutcome.ok(name, result.song));
             _queue = library.snapshot.queue.toList();
             if (!_playbackDirty) {
               await playback.append([
@@ -218,23 +254,84 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
             }
           case ImportDisposition.duplicate:
             duplicate++;
+            outcomes.add(ImportOutcome.duplicate(name, result.song));
           case ImportDisposition.repaired:
             repaired++;
+            outcomes.add(ImportOutcome.ok(name, result.song));
         }
       } on MusicFailure catch (error) {
-        failures.add('${paths.basename(files[index].path)}：${error.message}');
+        outcomes.add(ImportOutcome.failed(name, error.message));
       } on FileSystemException catch (error) {
-        failures.add('${paths.basename(files[index].path)}：${error.message}');
-      } on PlatformException catch (error) {
+        outcomes.add(ImportOutcome.failed(name, describeIoFailure(error)));
+      } on PlatformException {
         _playbackDirty = true;
-        failures.add(
-          '${paths.basename(files[index].path)} 已保存在本机，播放队列更新失败：${error.message ?? error.code}；点击歌曲可重新加载',
+        outcomes.add(
+          ImportOutcome.failed(name, '已保存在本机，但播放队列没有更新；点击这首歌可以重新加载'),
         );
       }
+      importDone = index + 1;
+      notifyListeners();
     }
-    message = '已保存在本机 $added 首 · 重复 $duplicate 首 · 修复 $repaired 首';
-    if (failures.isNotEmpty) failure = failures.join('\n');
+    final failed = outcomes.where((outcome) => !outcome.ok).length;
+    _lastImport = outcomes;
+    message =
+        '已保存在本机 $added 首 · 重复 $duplicate 首 · 修复 $repaired 首'
+        '${failed > 0 ? ' · 失败 $failed 首' : ''}';
+    // 逐条原因由导入结果面板展示，不再把长文本挤进状态行。
+    failure = null;
   }, importOperation: true);
+
+  /// 删除曲库记录与 App 私有副本；不碰用户选择的源文件。
+  /// 返回非空字符串表示私有副本没有删干净。
+  Future<String?> removeSong(LocalSong song) async {
+    String? warning;
+    await run(() async {
+      warning = await library.removeSong(song.reference.id);
+      _queue = library.snapshot.queue.toList();
+      await playback.load(
+        queueSongs
+            .map((value) => PlaybackTrack(value, library.fileFor(value)))
+            .toList(),
+        library.snapshot.currentIndex,
+        library.snapshot.position,
+        library.snapshot.repeat,
+        library.verify,
+      );
+      await checkpoint();
+      message = '已从曲库移除《${song.reference.title}》；手机里的原文件没有动';
+    });
+    return warning;
+  }
+
+  /// 只改曲库元数据，不写回音频文件。
+  Future<void> updateMetadata(
+    String songId, {
+    String? title,
+    String? artist,
+    String? album,
+  }) => run(() async {
+    final updated = await library.updateMetadata(
+      songId,
+      title: title,
+      artist: artist,
+      album: album,
+    );
+    final wasPlaying = playback.playing;
+    final index = playback.index;
+    final position = playback.position;
+    await playback.load(
+      queueSongs
+          .map((value) => PlaybackTrack(value, library.fileFor(value)))
+          .toList(),
+      index,
+      position,
+      playback.repeat,
+      library.verify,
+    );
+    if (wasPlaying) await playback.play();
+    await checkpoint();
+    message = '歌曲信息已保存：${updated.reference.title}';
+  });
 
   Future<void> select(int index, {bool play = false}) => run(() async {
     if (index < 0 || index >= _queue.length) return;

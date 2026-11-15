@@ -174,18 +174,24 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
       final unavailable = result.files
           .where((file) => file.path == null)
           .map((file) => file.name)
-          .join('、');
+          .toList();
       if (files.isNotEmpty) await widget.session.importFiles(files);
       if (unavailable.isNotEmpty) {
-        widget.session.reportFailure(
-          '以下文件无法取得本机路径：$unavailable；请先下载到本机后重新选择',
-          preserveMessage: files.isNotEmpty,
+        widget.session.addImportRejections(
+          unavailable,
+          '这个文件还没有保存到本机；先下载到手机上，再重新选择',
         );
       }
       if (mounted) _reloadLinks();
     } on PlatformException catch (error) {
+      final denied =
+          error.code == 'permission_denied' ||
+          (error.message?.contains('权限') ?? false) ||
+          (error.message?.contains('拒绝') ?? false);
       widget.session.reportFailure(
-        '无法打开系统文件选择器：${error.message ?? error.code}',
+        denied
+            ? '没有打开文件选择器的权限。请在系统设置里允许 Tianlai 访问文件后重试'
+            : '无法打开系统文件选择器。请稍后重试，或先确认系统文件应用可以使用',
       );
     }
   }
@@ -217,6 +223,55 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
   File? _cover(LocalSong song) => song.coverFileName == null
       ? null
       : widget.session.library.coverFileFor(song);
+
+  Future<void> _editSong(LocalSong song) async {
+    final result =
+        await showDialog<({String title, String artist, String album})>(
+          context: context,
+          builder: (context) => _SongMetadataDialog(song: song),
+        );
+    if (result == null || !mounted) return;
+    await widget.session.updateMetadata(
+      song.reference.id,
+      title: result.title,
+      artist: result.artist,
+      album: result.album,
+    );
+    if (!mounted) return;
+    final error = widget.session.failure;
+    if (error != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error)));
+    }
+  }
+
+  Future<void> _deleteSong(LocalSong song) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('从曲库移除《${song.reference.title}》？'),
+        content: const Text(
+          '只会删除本机曲库里的这条记录和 App 私有副本。你手机或电脑里的原文件不会被删除；歌单里的位置也会一起移除。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('移除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final warning = await widget.session.removeSong(song);
+    if (!mounted) return;
+    final note = warning ?? widget.session.failure ?? '已从曲库移除；手机里的原文件没有动';
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(note)));
+  }
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
@@ -357,8 +412,15 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                     ),
                     if (session.importing) ...[
                       const SizedBox(height: 12),
-                      const LinearProgressIndicator(),
+                      LinearProgressIndicator(
+                        value: session.importTotal > 0
+                            ? session.importDone / session.importTotal
+                            : null,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(session.message ?? '正在导入', style: text.bodySmall),
                     ],
+                    _ImportReport(session: session),
                     MusicStatus(session: session),
                     if (recent.isNotEmpty) ...[
                       const SizedBox(height: 26),
@@ -452,7 +514,13 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                       detail: '${session.songs.length} 首',
                     ),
                     const SizedBox(height: 12),
-                    if (songs.isEmpty) TianlaiEmptyMusicState(query: query),
+                    if (songs.isEmpty)
+                      TianlaiEmptyMusicState(
+                        query: query,
+                        onImport: session.busy || session.importing
+                            ? null
+                            : _import,
+                      ),
                     ...songs.map(
                       (song) => Padding(
                         padding: const EdgeInsets.only(bottom: 10),
@@ -479,7 +547,23 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
-                            trailing: const Icon(Icons.chevron_right_rounded),
+                            trailing: PopupMenuButton<_SongAction>(
+                              tooltip: '歌曲操作',
+                              onSelected: (action) => switch (action) {
+                                _SongAction.edit => _editSong(song),
+                                _SongAction.remove => _deleteSong(song),
+                              },
+                              itemBuilder: (context) => const [
+                                PopupMenuItem(
+                                  value: _SongAction.edit,
+                                  child: Text('编辑歌曲信息'),
+                                ),
+                                PopupMenuItem(
+                                  value: _SongAction.remove,
+                                  child: Text('从曲库移除'),
+                                ),
+                              ],
+                            ),
                             selected:
                                 song.reference.id == current?.reference.id,
                             onTap: session.busy ? null : () => _play(song),
@@ -572,6 +656,8 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
   }
 }
 
+enum _SongAction { edit, remove }
+
 String dateOnlyLabel(DateTime value) {
   final local = value.toLocal();
   return '${local.month}月${local.day}日';
@@ -579,6 +665,7 @@ String dateOnlyLabel(DateTime value) {
 
 class _SectionTitle extends StatelessWidget {
   const _SectionTitle({required this.title, required this.detail});
+
   final String title;
   final String detail;
 
@@ -654,6 +741,207 @@ class _RecentCard extends StatelessWidget {
   }
 }
 
+class TianlaiEmptyMusicState extends StatelessWidget {
+  const TianlaiEmptyMusicState({super.key, required this.query, this.onImport});
+  final String query;
+  final VoidCallback? onImport;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 12),
+      child: Column(
+        children: [
+          Icon(
+            query.isEmpty
+                ? Icons.library_music_outlined
+                : Icons.search_off_rounded,
+            size: 38,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(height: 16),
+          Text(query.isEmpty ? '还没有本地音乐' : '没有匹配的歌曲', style: text.titleMedium),
+          const SizedBox(height: 8),
+          Text(
+            query.isEmpty ? '选择普通音乐文件，校验后保存在本机。' : '试试其他关键词。',
+            textAlign: TextAlign.center,
+            style: text.bodySmall,
+          ),
+          if (query.isEmpty && onImport != null) ...[
+            const SizedBox(height: 18),
+            FilledButton.icon(
+              onPressed: onImport,
+              icon: const Icon(Icons.file_upload_outlined),
+              label: const Text('导入本地音乐'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SongMetadataDialog extends StatefulWidget {
+  const _SongMetadataDialog({required this.song});
+  final LocalSong song;
+
+  @override
+  State<_SongMetadataDialog> createState() => _SongMetadataDialogState();
+}
+
+class _SongMetadataDialogState extends State<_SongMetadataDialog> {
+  late final TextEditingController _title;
+  late final TextEditingController _artist;
+  late final TextEditingController _album;
+
+  @override
+  void initState() {
+    super.initState();
+    _title = TextEditingController(text: widget.song.reference.title);
+    _artist = TextEditingController(text: widget.song.reference.artist);
+    _album = TextEditingController(text: widget.song.album ?? '');
+  }
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _artist.dispose();
+    _album.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('编辑歌曲信息'),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _title,
+            decoration: const InputDecoration(labelText: '歌名'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _artist,
+            decoration: const InputDecoration(labelText: '歌手'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _album,
+            decoration: const InputDecoration(labelText: '专辑（可留空）'),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            '只改本机曲库里的信息，不会写回音频文件。',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('取消'),
+      ),
+      FilledButton(
+        onPressed: () => Navigator.pop(context, (
+          title: _title.text,
+          artist: _artist.text,
+          album: _album.text,
+        )),
+        child: const Text('保存'),
+      ),
+    ],
+  );
+}
+
+class _ImportReport extends StatelessWidget {
+  const _ImportReport({required this.session});
+  final MusicSession session;
+
+  @override
+  Widget build(BuildContext context) {
+    final outcomes = session.lastImport;
+    if (outcomes.isEmpty) return const SizedBox.shrink();
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final failed = outcomes.where((outcome) => !outcome.ok).length;
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.fromLTRB(14, 8, 8, 12),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  failed == 0
+                      ? '导入结果 · ${outcomes.length} 首全部入库'
+                      : '导入结果 · $failed 首未入库',
+                  style: text.titleMedium,
+                ),
+              ),
+              IconButton(
+                tooltip: '收起导入结果',
+                onPressed: session.clearImportReport,
+                icon: const Icon(Icons.close_rounded),
+              ),
+            ],
+          ),
+          for (final outcome in outcomes)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    outcome.ok
+                        ? Icons.check_circle_outline_rounded
+                        : Icons.error_outline_rounded,
+                    size: 16,
+                    color: outcome.ok ? scheme.onSurfaceVariant : scheme.error,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          outcome.duplicate
+                              ? '${outcome.fileName} · 已在曲库'
+                              : outcome.fileName,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.bodySmall,
+                        ),
+                        if (outcome.failure case final reason?)
+                          Text(
+                            reason,
+                            style: text.bodySmall?.copyWith(
+                              color: scheme.error,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _RecentCover extends StatelessWidget {
   const _RecentCover({this.file, required this.active});
 
@@ -682,38 +970,6 @@ class _RecentCover extends StatelessWidget {
             errorBuilder: (_, _, _) => fallback,
           );
     return ClipRRect(borderRadius: BorderRadius.circular(13), child: image);
-  }
-}
-
-class TianlaiEmptyMusicState extends StatelessWidget {
-  const TianlaiEmptyMusicState({super.key, required this.query});
-  final String query;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 12),
-      child: Column(
-        children: [
-          Icon(
-            query.isEmpty
-                ? Icons.library_music_outlined
-                : Icons.search_off_rounded,
-            size: 38,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-          const SizedBox(height: 16),
-          Text(query.isEmpty ? '还没有本地音乐' : '没有匹配的歌曲', style: text.titleMedium),
-          const SizedBox(height: 8),
-          Text(
-            query.isEmpty ? '选择普通音乐文件，校验后保存在本机。' : '试试其他关键词。',
-            textAlign: TextAlign.center,
-            style: text.bodySmall,
-          ),
-        ],
-      ),
-    );
   }
 }
 

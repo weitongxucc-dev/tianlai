@@ -27,6 +27,40 @@ class ImportResult {
   final ImportDisposition disposition;
 }
 
+/// 单个文件的导入结果，用于逐条展示，不让失败项被汇总信息淹没。
+class ImportOutcome {
+  const ImportOutcome.ok(this.fileName, this.song)
+    : failure = null,
+      duplicate = false;
+
+  const ImportOutcome.duplicate(this.fileName, this.song)
+    : failure = null,
+      duplicate = true;
+
+  const ImportOutcome.failed(this.fileName, this.failure)
+    : song = null,
+      duplicate = false;
+
+  final String fileName;
+  final LocalSong? song;
+  final String? failure;
+  final bool duplicate;
+
+  bool get ok => failure == null;
+}
+
+String describeIoFailure(FileSystemException error) {
+  final code = error.osError?.errorCode;
+  // ENOSPC（Linux）/ ERROR_DISK_FULL（Windows）与 EACCES / ERROR_ACCESS_DENIED。
+  if (code == 28 || code == 112) {
+    return '本机存储空间不足，已停止导入。清理空间后可以重新选择这些文件';
+  }
+  if (code == 13 || code == 5) {
+    return '没有读写这个文件的权限。请重新选择文件，或检查系统的存储权限';
+  }
+  return '文件读写失败，已保留原有资料。可以稍后重试，或换一个文件再试';
+}
+
 class MusicPlaylist {
   MusicPlaylist({
     required this.id,
@@ -189,6 +223,9 @@ class MusicLibrary {
   /// 最近播放保留条数。
   static const recentLimit = 20;
 
+  /// 单个文件导入上限：单曲远小于此值，避免误选视频或镜像塞满空间。
+  static const maxImportBytes = 512 * 1024 * 1024;
+
   File get _index => File(paths.join(directory.path, 'library.json'));
   File get _recentIndex => File(paths.join(directory.path, 'recent.json'));
   Directory get _covers => Directory(paths.join(directory.path, 'covers'));
@@ -332,6 +369,7 @@ class MusicLibrary {
   Future<ImportResult> importFile(
     File source, {
     required AudioProbe probe,
+    int maxBytes = maxImportBytes,
   }) => _exclusive(() async {
     _requireOpen();
     final extension = paths.extension(source.path).toLowerCase();
@@ -345,13 +383,19 @@ class MusicLibrary {
       '.ogg',
       '.opus',
     }.contains(extension)) {
-      throw const MusicFailure('此文件扩展名暂不支持，请选择普通音乐文件');
+      throw const MusicFailure(
+        '这个格式暂不支持，请选择 mp3、flac、m4a、wav、ogg 或 opus 等普通音乐文件',
+      );
     }
     if (!await source.exists()) {
       throw const MusicFailure('选择的文件已不存在，请重新选择');
     }
     final bytes = await source.length();
     if (bytes == 0) throw const MusicFailure('文件为空，未加入曲库');
+    if (bytes > maxBytes) {
+      final limit = (maxBytes / (1024 * 1024)).round();
+      throw MusicFailure('文件超过 $limit MB，本版不支持导入这么大的文件。请换一个较小的音乐文件');
+    }
     final digest = (await sha256.bind(source.openRead()).first).toString();
     final existing = snapshot.songs
         .where((song) => song.reference.id == digest)
@@ -434,9 +478,7 @@ class MusicLibrary {
         existing == null ? ImportDisposition.added : ImportDisposition.repaired,
       );
     } on FileSystemException catch (error) {
-      throw MusicFailure(
-        '文件读写失败，请检查空间或文件访问权限：${error.osError?.message ?? error.message}',
-      );
+      throw MusicFailure(describeIoFailure(error));
     } finally {
       if (await temporary.exists()) await temporary.delete();
     }
@@ -549,6 +591,121 @@ class MusicLibrary {
         activePlaylistId: id,
       ),
     );
+  });
+
+  /// 修正曲库内的歌名、歌手与专辑。只改库内元数据，不写回音频文件。
+  Future<LocalSong> updateMetadata(
+    String songId, {
+    String? title,
+    String? artist,
+    String? album,
+  }) => _exclusive(() async {
+    _requireOpen();
+    final index = snapshot.songs.indexWhere(
+      (song) => song.reference.id == songId,
+    );
+    if (index < 0) throw const MusicFailure('这首歌已不在曲库');
+    final song = snapshot.songs[index];
+    String normalized(String? value, String fallback) {
+      final trimmed = value?.trim();
+      return trimmed == null || trimmed.isEmpty ? fallback : trimmed;
+    }
+
+    final nextTitle = normalized(title, song.reference.title);
+    final nextArtist = normalized(artist, song.reference.artist);
+    if (nextTitle.length > 80 || nextArtist.length > 80) {
+      throw const MusicFailure('歌名和歌手不能超过 80 个字符');
+    }
+    final rawAlbum = album?.trim();
+    final nextAlbum = rawAlbum == null || rawAlbum.isEmpty ? null : rawAlbum;
+    if (nextAlbum != null && nextAlbum.length > 80) {
+      throw const MusicFailure('专辑名不能超过 80 个字符');
+    }
+    final updated = song.withMetadata(
+      title: nextTitle,
+      artist: nextArtist,
+      album: nextAlbum,
+      trackNumber: song.trackNumber,
+      discNumber: song.discNumber,
+      coverFileName: song.coverFileName,
+    );
+    final songs = [...snapshot.songs]..[index] = updated;
+    await _commit(
+      LibrarySnapshot(
+        songs: songs,
+        queue: snapshot.queue,
+        currentIndex: snapshot.currentIndex,
+        position: snapshot.position,
+        repeat: snapshot.repeat,
+        playlists: snapshot.playlists,
+        activePlaylistId: snapshot.activePlaylistId,
+      ),
+    );
+    return updated;
+  });
+
+  /// 只删曲库记录与 App 私有副本；用户选择的源文件不在本目录，不会被碰。
+  ///
+  /// 返回非空字符串表示索引已更新，但私有副本没有完全删掉。
+  Future<String?> removeSong(String songId) => _exclusive(() async {
+    _requireOpen();
+    final index = snapshot.songs.indexWhere(
+      (song) => song.reference.id == songId,
+    );
+    if (index < 0) throw const MusicFailure('这首歌已不在曲库');
+    final song = snapshot.songs[index];
+    final currentId =
+        snapshot.currentIndex >= 0 &&
+            snapshot.currentIndex < snapshot.queue.length
+        ? snapshot.queue[snapshot.currentIndex]
+        : null;
+    final songs = [...snapshot.songs]..removeAt(index);
+    final queue = snapshot.queue.where((id) => id != songId).toList();
+    final nextIndex = currentId == null || currentId == songId
+        ? (queue.isEmpty
+              ? -1
+              : snapshot.currentIndex.clamp(0, queue.length - 1).toInt())
+        : queue.indexOf(currentId);
+    final playlists = snapshot.playlists
+        .map(
+          (playlist) => playlist.songIds.contains(songId)
+              ? playlist.copyWith(
+                  songIds: playlist.songIds.where((id) => id != songId),
+                )
+              : playlist,
+        )
+        .toList();
+    await _commit(
+      LibrarySnapshot(
+        songs: songs,
+        queue: queue,
+        currentIndex: nextIndex,
+        position: currentId == songId ? Duration.zero : snapshot.position,
+        repeat: snapshot.repeat,
+        playlists: playlists,
+        activePlaylistId: snapshot.activePlaylistId,
+      ),
+    );
+    _recent = _recent.where((entry) => entry.songId != songId).toList();
+    String? warning;
+    try {
+      await _writeRecent();
+    } on MusicFailure catch (error) {
+      warning = error.message;
+    }
+    final targets = <File>[
+      fileFor(song),
+      if (song.coverFileName != null)
+        File(paths.join(_covers.path, song.coverFileName!)),
+    ];
+    for (final target in targets) {
+      try {
+        if (await target.exists()) await target.delete();
+      } on FileSystemException {
+        warning ??= '已从曲库移除，但本机副本没有删干净，可以在文件管理器里清理';
+      }
+    }
+    return warning;
   });
 
   Future<void> importLyrics(String songId, File source) => _exclusive(() async {
