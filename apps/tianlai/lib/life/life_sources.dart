@@ -61,9 +61,75 @@ abstract interface class LifeAutomaticSource {
   Future<LifeSourceReading> readToday(DateTime day);
 }
 
-/// 需要用户授权的自动来源；页面据此决定是否显示「授权」入口。
-abstract interface class LifeSourcePermissionRequest {
+/// 需要用户操作授权或去系统设置的自动来源。
+abstract interface class LifeSourceControls {
+  /// 打开系统授权页；已经拒绝过的也可以再请求一次。
   Future<void> requestPermissions();
+
+  /// 打开系统里管理这个来源的页面，方便撤销或调整授权。
+  Future<void> openSystemSettings();
+}
+
+/// 自动来源的当前状态，用于「自动来源」设置页。
+enum LifeSourceStatusState {
+  notInstalled,
+  updateRequired,
+  available,
+  failure,
+  unsupported;
+
+  String get label => switch (this) {
+    LifeSourceStatusState.notInstalled => '未安装',
+    LifeSourceStatusState.updateRequired => '需要更新',
+    LifeSourceStatusState.available => '已安装',
+    LifeSourceStatusState.failure => '这次读取失败',
+    LifeSourceStatusState.unsupported => '这台设备不支持',
+  };
+}
+
+class LifeSourceStatus {
+  const LifeSourceStatus({
+    required this.source,
+    required this.state,
+    this.granted = const <LifeMetricKind>{},
+    this.withData = const <LifeMetricKind>{},
+    this.checkedAt,
+    this.message,
+  });
+
+  final String source;
+  final LifeSourceStatusState state;
+
+  /// 已经授权的数据类型。
+  final Set<LifeMetricKind> granted;
+
+  /// 今天确实读到了数据的数据类型。
+  final Set<LifeMetricKind> withData;
+  final DateTime? checkedAt;
+
+  /// 读取失败时的可操作说明。
+  final String? message;
+
+  bool get isAvailable => state == LifeSourceStatusState.available;
+
+  String get authorizationLabel {
+    if (!isAvailable) return '先解决上面的状态再授权';
+    if (granted.isEmpty) return '未授权';
+    return '已授权：${granted.map((kind) => kind.label).join('、')}';
+  }
+
+  String metricLabel(LifeMetricKind kind) {
+    if (!isAvailable) return state.label;
+    if (!granted.contains(kind)) return '未授权';
+    return withData.contains(kind) ? '已授权，今天有数据' : '已授权，今天没有数据';
+  }
+}
+
+/// 能给出状态快照与系统设置入口的来源集合。
+abstract interface class LifeSourceStatusProvider {
+  String get sourceLabel;
+
+  Future<LifeSourceStatus> status(DateTime day);
 }
 
 /// 尚未接入的来源，只报告状态与下一步，不弹错误、不静默重试。

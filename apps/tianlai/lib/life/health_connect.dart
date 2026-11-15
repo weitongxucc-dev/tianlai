@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -20,7 +22,7 @@ enum HealthConnectAvailability {
       '这台手机还没有 Health Connect：先到应用商店安装，再回来点「授权」。'
           '在那之前步数、体重、血压都可以手动录入。',
     HealthConnectAvailability.updateRequired =>
-      'Health Connect 需要更新才能读取：先更新系统里的 Health Connect，再回来刷新。',
+      'Health Connect 需要更新才能读取：先更新系统里的 Health Connect，再回来点「刷新」。',
     HealthConnectAvailability.unsupported =>
       '这台设备不支持 Health Connect：步数、体重、血压继续手动录入。',
   };
@@ -108,12 +110,18 @@ class HealthConnectReadFailure implements Exception {
 abstract interface class HealthConnectReader {
   Future<HealthConnectDay> readDay(DateTime day);
   Future<Set<LifeMetricKind>> requestPermissions();
+
+  /// 打开系统里 Health Connect 的权限管理页，用于撤销或调整授权。
+  Future<void> openSettings();
 }
+
+/// 生活模块与原生 Health Connect 桥共用的通道名。
+const healthConnectChannelName = 'app.yanzhen.tianlai/health';
 
 class MethodChannelHealthConnectReader implements HealthConnectReader {
   const MethodChannelHealthConnectReader();
 
-  static const _channel = MethodChannel('app.yanzhen.tianlai/health');
+  static const _channel = MethodChannel(healthConnectChannelName);
 
   @override
   Future<HealthConnectDay> readDay(DateTime day) async {
@@ -156,6 +164,19 @@ class MethodChannelHealthConnectReader implements HealthConnectReader {
       throw const HealthConnectReadFailure('没能打开 Health Connect 的授权页，稍后再试一次。');
     }
   }
+
+  @override
+  Future<void> openSettings() async {
+    try {
+      await _channel.invokeMethod<bool>('openSettings');
+    } on MissingPluginException {
+      return;
+    } on PlatformException {
+      throw const HealthConnectReadFailure(
+        '没能打开系统的健康数据设置页，可以在系统设置里手动找到「健康数据」。',
+      );
+    }
+  }
 }
 
 /// Health Connect 作为步数、体重、血压的自动来源。
@@ -166,11 +187,55 @@ class MethodChannelHealthConnectReader implements HealthConnectReader {
 /// - 已授权但没有数据 → 状态为「已连接」且没有采样值，不写 0；
 /// - 读到数据 → 交给数据层写入，写入规则见 `LifeStore.applyReading`：
 ///   当天已有手动修改时以用户值为准，自动数据不覆盖。
-class HealthConnectSources implements LifeSources, LifeSourcePermissionRequest {
+class HealthConnectSources
+    implements LifeSources, LifeSourceControls, LifeSourceStatusProvider {
   const HealthConnectSources({HealthConnectReader? reader})
     : _reader = reader ?? const MethodChannelHealthConnectReader();
 
   final HealthConnectReader _reader;
+
+  @override
+  String get sourceLabel => 'Health Connect';
+
+  @override
+  Future<LifeSourceStatus> status(DateTime day) async {
+    try {
+      final snapshot = await _reader.readDay(day);
+      final withData = <LifeMetricKind>{
+        if (snapshot.steps != null) LifeMetricKind.steps,
+        if (snapshot.weightKg != null) LifeMetricKind.weight,
+        if (snapshot.systolic != null && snapshot.diastolic != null)
+          LifeMetricKind.bloodPressure,
+      };
+      return LifeSourceStatus(
+        source: sourceLabel,
+        state: switch (snapshot.availability) {
+          HealthConnectAvailability.available =>
+            LifeSourceStatusState.available,
+          HealthConnectAvailability.notInstalled =>
+            LifeSourceStatusState.notInstalled,
+          HealthConnectAvailability.updateRequired =>
+            LifeSourceStatusState.updateRequired,
+          HealthConnectAvailability.unsupported =>
+            LifeSourceStatusState.unsupported,
+        },
+        granted: snapshot.granted,
+        withData: withData,
+        checkedAt: DateTime.now(),
+        message: snapshot.availability.message,
+      );
+    } on HealthConnectReadFailure catch (failure) {
+      return LifeSourceStatus(
+        source: sourceLabel,
+        state: LifeSourceStatusState.failure,
+        checkedAt: DateTime.now(),
+        message: failure.message,
+      );
+    }
+  }
+
+  @override
+  Future<void> openSystemSettings() => _reader.openSettings();
 
   @override
   Future<List<LifeSourceReading>> readings(DateTime day) async {
@@ -184,7 +249,9 @@ class HealthConnectSources implements LifeSources, LifeSourcePermissionRequest {
             kind: kind,
             source: LifeMetricSource.healthConnect,
             state: LifeSourceState.failed,
-            message: '${kind.label}这次没有自动读到：${failure.message}',
+            message:
+                '${kind.label}这次没有自动读到：${failure.message}'
+                '已有数值保留，可以点「刷新」重试或手动录入。',
           ),
       ];
     }
@@ -225,8 +292,9 @@ List<LifeSourceReading> healthConnectReadings(
       day: day,
       granted: snapshot.granted.contains(LifeMetricKind.steps),
       hasValue: snapshot.steps != null,
-      emptyMessage: 'Health Connect 已连接，今天还没有步数数据（记步应用可能还没同步）。手动录入仍然可用。',
-      denialHint: '还没有授权读取步数：点「授权」打开 Health Connect 权限；期间手动录入照样可用。',
+      emptyMessage:
+          'Health Connect 已连接，今天还没有步数数据（记步应用可能还没同步）：可以先手动补录，或者点「刷新」再试。',
+      denialHint: '还没有授权读取步数：点「授权」打开 Health Connect 权限；期间可以手动录入。',
       sample: snapshot.steps == null
           ? null
           : LifeMetricSample(
@@ -243,8 +311,9 @@ List<LifeSourceReading> healthConnectReadings(
       day: day,
       granted: snapshot.granted.contains(LifeMetricKind.weight),
       hasValue: snapshot.weightKg != null,
-      emptyMessage: 'Health Connect 已连接，今天还没有体重数据（秤应用可能还没同步）。手动录入仍然可用。',
-      denialHint: '还没有授权读取体重：点「授权」打开 Health Connect 权限；期间手动录入照样可用。',
+      emptyMessage:
+          'Health Connect 已连接，今天还没有体重数据（秤应用可能还没同步）：可以先手动补录，或者点「刷新」再试。',
+      denialHint: '还没有授权读取体重：点「授权」打开 Health Connect 权限；期间可以手动录入。',
       sample: snapshot.weightKg == null
           ? null
           : LifeMetricSample(
@@ -261,8 +330,8 @@ List<LifeSourceReading> healthConnectReadings(
       day: day,
       granted: snapshot.granted.contains(LifeMetricKind.bloodPressure),
       hasValue: snapshot.systolic != null && snapshot.diastolic != null,
-      emptyMessage: 'Health Connect 已连接，今天还没有血压记录。手动录入仍然可用。',
-      denialHint: '还没有授权读取血压：点「授权」打开 Health Connect 权限；期间手动录入照样可用。',
+      emptyMessage: 'Health Connect 已连接，今天还没有血压记录：可以先手动补录，或者点「刷新」再试。',
+      denialHint: '还没有授权读取血压：点「授权」打开 Health Connect 权限；期间可以手动录入。',
       sample: snapshot.systolic == null || snapshot.diastolic == null
           ? null
           : LifeMetricSample(
@@ -338,6 +407,55 @@ DateTime? _timeOrNull(Object? value) => switch (value) {
   final num value => DateTime.fromMillisecondsSinceEpoch(value.round()),
   _ => null,
 };
+
+/// 卡片上展示的来源标签。
+///
+/// 自动来源当前不可用（授权被撤销、没安装、这次读失败）时，已经写下的数值
+/// 保留不动，但按「手动」展示：历史上它是自动写入的，现在不再随自动数据变化。
+LifeMetricSource lifeDisplaySource(
+  LifeMetricSource stored,
+  LifeSourceState? currentState,
+) {
+  if (!stored.isAutomatic) return stored;
+  if (currentState == null || currentState.isConnected) return stored;
+  return LifeMetricSource.manual;
+}
+
+/// 接收系统发来的「权限说明」请求。
+///
+/// Health Connect 会在用户查看权限时用 `ACTION_SHOW_PERMISSIONS_RATIONALE`
+/// 打开本应用：冷启动时用 [takePending] 取一次，运行中用 [requests] 推送。
+class HealthRationaleRequests {
+  HealthRationaleRequests({MethodChannel? channel})
+    : _channel = channel ?? const MethodChannel(healthConnectChannelName) {
+    _channel.setMethodCallHandler(_handle);
+  }
+
+  final MethodChannel _channel;
+  final StreamController<void> _controller = StreamController<void>.broadcast();
+
+  Stream<void> get requests => _controller.stream;
+
+  Future<void> _handle(MethodCall call) async {
+    if (call.method == 'rationaleRequested') _controller.add(null);
+  }
+
+  /// 冷启动时是否有一次待展示的权限说明请求。
+  Future<bool> takePending() async {
+    try {
+      return await _channel.invokeMethod<bool>('hasRationaleRequest') ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  Future<void> dispose() async {
+    _channel.setMethodCallHandler(null);
+    await _controller.close();
+  }
+}
 
 /// 页面默认的自动来源：Android 上尝试 Health Connect，其他平台只保留手动录入。
 LifeSources defaultLifeSources() =>

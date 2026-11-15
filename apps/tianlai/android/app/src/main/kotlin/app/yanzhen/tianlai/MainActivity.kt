@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
+import android.os.Bundle
 import android.os.Looper
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -32,8 +33,10 @@ class MainActivity : AudioServiceActivity() {
             }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/attachments")
             .setMethodCallHandler { call, result -> attachmentBridge.handle(call, result) }
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/health")
-            .setMethodCallHandler { call, result -> healthBridge.handle(call, result) }
+        val healthChannel =
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/health")
+        healthChannel.setMethodCallHandler { call, result -> healthBridge.handle(call, result) }
+        healthBridge.attach(healthChannel)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/backup")
             .setMethodCallHandler { call, result -> backupBridge.handle(call, result) }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/album_share")
@@ -98,6 +101,18 @@ class MainActivity : AudioServiceActivity() {
     }
 
     private fun hasMicrophone() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // 冷启动：先记下权限说明请求，等 Dart 侧来取。
+        healthBridge.onRationaleIntent(intent, deliverNow = false)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        healthBridge.onRationaleIntent(intent, deliverNow = true)
+    }
 
     override fun onDestroy() {
         originalAudio.activityClosed()

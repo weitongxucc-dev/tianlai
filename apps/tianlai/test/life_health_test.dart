@@ -18,6 +18,7 @@ class _FakeHealthReader implements HealthConnectReader {
   Set<LifeMetricKind> granted = <LifeMetricKind>{};
   int reads = 0;
   int permissionRequests = 0;
+  int settingsOpened = 0;
 
   @override
   Future<HealthConnectDay> readDay(DateTime day) async {
@@ -34,6 +35,11 @@ class _FakeHealthReader implements HealthConnectReader {
   Future<Set<LifeMetricKind>> requestPermissions() async {
     permissionRequests++;
     return granted;
+  }
+
+  @override
+  Future<void> openSettings() async {
+    settingsOpened++;
   }
 }
 
