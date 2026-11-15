@@ -75,7 +75,14 @@ void main() {
       expect(playback.position, const Duration(seconds: 1));
       expect(session.current!.reference.title, '原有合成音');
       expect(session.message, contains('1 首 · 重复 1 首'));
-      expect(session.failure, contains('不存在.wav'));
+      expect(
+        session.lastImport
+            .where((outcome) => !outcome.ok)
+            .map((outcome) => '${outcome.fileName} ${outcome.failure}')
+            .join(' '),
+        contains('不存在.wav'),
+      );
+      expect(session.failure, isNull);
       expect(session.songs.length, 2);
     },
   );
@@ -106,7 +113,13 @@ void main() {
         await writeSyntheticWave(root, '第二首待加载', frequency: 880),
       ]);
       expect(session.songs.length, 2);
-      expect(session.failure, contains('已保存在本机'));
+      expect(
+        session.lastImport
+            .where((outcome) => !outcome.ok)
+            .map((outcome) => outcome.failure)
+            .join(' '),
+        contains('已保存在本机'),
+      );
       expect(session.library.snapshot.queue.length, 2);
       await session.select(0, play: true);
       expect(playback.tracks.length, 2);
@@ -151,6 +164,48 @@ void main() {
       await session.clearQueue();
       expect(session.queueSongs, isEmpty);
       expect(playback.index, -1);
+    },
+  );
+
+  test('import reports per-file outcomes and determinate progress', () async {
+    final existing = await writeSyntheticWave(root, '进度歌');
+    final missing = File('${root.path}/不存在.wav');
+    await session.importFiles([existing, existing, missing]);
+
+    expect(session.importTotal, 3);
+    expect(session.importDone, 3);
+    expect(session.lastImport.map((outcome) => outcome.ok), [
+      true,
+      true,
+      false,
+    ]);
+    expect(session.lastImport[1].duplicate, isTrue);
+    expect(session.lastImport.last.fileName, '不存在.wav');
+    expect(session.lastImport.last.failure, contains('不存在'));
+    expect(session.songs, hasLength(1));
+    expect(session.message, contains('失败 1 首'));
+
+    session.clearImportReport();
+    expect(session.lastImport, isEmpty);
+  });
+
+  test(
+    'removing the current song stops playback and keeps the source file',
+    () async {
+      final first = await writeSyntheticWave(root, '删除当前');
+      final second = await writeSyntheticWave(root, '保留下一首', frequency: 880);
+      await session.importFiles([first, second]);
+      final target = session.songs.first;
+      await session.select(0, play: true);
+      expect(playback.playing, isTrue);
+
+      final warning = await session.removeSong(target);
+
+      expect(warning, isNull);
+      expect(playback.playing, isFalse);
+      expect(session.songs.map((song) => song.reference.title), ['保留下一首']);
+      expect(session.message, contains('已从曲库移除'));
+      expect(await first.exists(), isTrue);
     },
   );
 
