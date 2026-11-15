@@ -2,6 +2,8 @@
 
 产品依据为 [PRD](../PRD.md)，实现中的视觉与交互规范依据为 [DESIGN.md](../DESIGN.md)。原型与参考研究只用于追溯和评审，不覆盖当前契约。本文件维护工程入口、模块边界和当前执行安排，不另定义产品需求。
 
+执行 backlog 见 [development-backlog.md](development-backlog.md)，fixture 规则见 [fixtures.md](fixtures.md)。GitHub Issues 使用同一组 `TL-` 编号；fixture 和设备证据必须在对应 Issue 中回链。
+
 ## 首次交付
 
 第一条真实闭环：选择手机音乐文件 → 完整导入并播放 → 从当前歌新建文字记录 → 在卡片下追加 → 重启后找回歌曲、记录及关联。第一步先验证这条链路，再加入长录音、相册、云端同步与真实 Agent；完整产品范围仍按 PRD。

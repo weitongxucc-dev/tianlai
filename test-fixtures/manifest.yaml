@@ -1,0 +1,59 @@
+# 天籁之声可重复 Fixture 清单
+version: 1
+policy: synthetic-or-isolated-only
+fixtures:
+  - id: record/ai-confirm/v1
+    owner: app-data
+    source: apps/tianlai/test/ai_services_test.dart
+    inputs: synthetic WAV and test Chinese text
+    status: covered
+  - id: record/attachments/v1
+    owner: app-data
+    source: apps/tianlai/test/attachment_store_test.dart
+    inputs: temporary copied image/video/link records
+    status: covered
+  - id: album/quote-card/v1
+    owner: app-data
+    source: apps/tianlai/test/album_share_store_test.dart
+    inputs: generated PNG photo and bounded quote text
+    status: covered
+  - id: music/metadata/v1
+    owner: music
+    source: packages/tianlai_music/test/audio_metadata_test.dart
+    inputs: generated ID3/FLAC/M4A/Ogg metadata and cover bytes
+    status: covered
+  - id: music/lyrics/v1
+    owner: music
+    source: packages/tianlai_music/test/lyrics_test.dart
+    inputs: synthetic LRC with offset, BOM and repeated timestamps
+    status: covered
+  - id: music/queue-reorder/v1
+    owner: music
+    source: packages/tianlai_music/test/music_session_test.dart
+    inputs: generated WAV tracks and FakePlayback
+    status: covered
+  - id: agent/revocation/v1
+    owner: agent-runtime
+    source: experiments/agent-runtime/src/fixture-store.mjs
+    inputs: isolated fictional A/B memory records
+    status: covered
+  - id: device/xiaomi15/ui/v1
+    owner: coordinator
+    source: integration_test/fixtures/
+    inputs: isolated app data and controlled APK
+    status: pending-device
+  - id: device/xiaomi15/music-queue/v1
+    owner: coordinator
+    source: integration_test/fixtures/
+    inputs: local synthetic songs and queue gestures
+    status: pending-device
+  - id: sync/supabase-offline/v1
+    owner: app-data
+    source: not-created
+    inputs: isolated local database and fake sync responses
+    status: planned
+  - id: agent/task-recovery/v1
+    owner: agent-runtime
+    source: experiments/agent-runtime/
+    inputs: isolated task state and model stub
+    status: blocked-by-runtime-contract

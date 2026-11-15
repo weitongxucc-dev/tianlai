@@ -11,6 +11,8 @@ Android 个人应用：音乐、独立日记、小桐相册、持续了解本人
 1. **[PRD.md](PRD.md)**：完整产品需求、设计默认、关键待定、交付建议与验收场景。当前唯一产品需求依据。
 2. [PRODUCT.md](PRODUCT.md)：简短定位与文档入口。
 3. [AGENTS.md](AGENTS.md)：长期适用的开发工作规则。
+4. [开发 Issue Backlog](docs/development-backlog.md)：执行顺序、依赖、完成标准和 GitHub Issue 编号。
+5. [Fixture 体系](docs/fixtures.md)：测试输入、真机回归和隐私隔离规则。
 
 ## 当前交互设计
 
