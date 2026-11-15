@@ -67,7 +67,7 @@ class RecordRepository extends ChangeNotifier {
     final database = await (factory ?? databaseFactory).openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 10,
+        version: 11,
         onConfigure: (database) async {
           await database.execute('PRAGMA foreign_keys = ON');
           await database.execute('PRAGMA synchronous = FULL');
@@ -194,6 +194,11 @@ class RecordRepository extends ChangeNotifier {
             // 生活模块（体重、步数、血压、饮食）：只新增表，不改动已有记录表，
             // 旧数据原样保留。
             await LifeStore.createSchema(database);
+          }
+          if (oldVersion < 11) {
+            // 饮食识别状态改为 unrecognized/pending/confirmed，并新增饮食修订表；
+            // 旧的 manual 值同义迁移为 unrecognized，条目与照片引用不变。
+            await LifeStore.migrateToV11(database);
           }
         },
       ),

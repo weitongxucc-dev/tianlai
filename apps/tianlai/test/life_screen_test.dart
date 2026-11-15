@@ -1,9 +1,11 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:tianlai/life/life_models.dart';
 import 'package:tianlai/life/life_screen.dart';
 import 'package:tianlai/life/life_store.dart';
 import 'package:tianlai/records/record_repository.dart';
@@ -119,6 +121,63 @@ void main() {
     expect(find.text('1 条已计入'), findsOneWidget);
     expect(find.text('番茄炒蛋'), findsOneWidget);
     expect(find.text('今天还没有记录'), findsNothing);
+  });
+
+  testWidgets('照片权限被拒绝时给可操作说明，不显示技术错误', (tester) async {
+    useTallViewport(tester);
+    const channel = MethodChannel('app.yanzhen.tianlai/attachments');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'pick') {
+            throw PlatformException(
+              code: 'permission',
+              message: 'Permission denied',
+            );
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null),
+    );
+
+    await tester.pumpWidget(wrap(repository));
+    await waitFor(tester, find.text('新增'));
+    await tester.tap(find.text('新增'));
+    await pumpUi(tester);
+    await tester.tap(find.text('拍一张或选一张照片'));
+    await pumpUi(tester);
+
+    expect(find.textContaining('没有照片权限'), findsOneWidget);
+    expect(find.textContaining('系统设置'), findsOneWidget);
+    expect(find.textContaining('PlatformException'), findsNothing);
+  });
+
+  testWidgets('待确认的饮食条目要显式确认后才计入今日汇总', (tester) async {
+    useTallViewport(tester);
+    final store = LifeStore.of(repository);
+    final now = DateTime.now();
+    await tester.runAsync(() async {
+      await store.addDiet(
+        eatenAt: DateTime(now.year, now.month, now.day, 12),
+        name: '识别候选的午饭',
+        meal: DietMeal.lunch,
+        status: DietRecognitionStatus.pending,
+      );
+    });
+
+    await tester.pumpWidget(wrap(repository));
+    await waitFor(tester, find.textContaining('1 条待确认'));
+    expect(find.text('0 条已计入 · 1 条待确认'), findsOneWidget);
+    expect(find.text('去确认'), findsOneWidget);
+
+    await tester.tap(find.text('去确认'));
+    await waitFor(tester, find.text('确认'));
+    // 等页面切换动画结束，否则点在新页面还停在屏幕外的位置。
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('确认'));
+    await waitFor(tester, find.text('已确认，这一条计入今日汇总。'));
+    await waitFor(tester, find.textContaining('已确认'));
   });
 
   testWidgets('体重越界时留在面板里说明范围，合法后再写入', (tester) async {

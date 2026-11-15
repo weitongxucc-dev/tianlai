@@ -7,6 +7,7 @@ import '../media/attachment_device.dart';
 import '../media/attachment_store.dart';
 import '../records/record.dart';
 import '../ui/app_theme.dart';
+import 'diet_recognition.dart';
 import 'life_models.dart';
 import 'life_store.dart';
 import 'life_validation.dart';
@@ -67,6 +68,9 @@ Future<BloodPressureEdit?> showBloodPressureEditor(
 );
 
 /// 饮食录入面板返回的内容；照片已在本机原件目录登记完成。
+///
+/// [status] 由面板决定：没有菜名是「未识别」，有识别候选是「待确认」，
+/// 用户自己写并核对过的是「已确认」。
 class DietInput {
   const DietInput({
     required this.eatenAt,
@@ -74,6 +78,7 @@ class DietInput {
     required this.name,
     required this.portion,
     required this.mediaId,
+    required this.status,
     this.calories,
   });
 
@@ -83,11 +88,12 @@ class DietInput {
   final String portion;
   final int? calories;
   final String? mediaId;
+  final DietRecognitionStatus status;
 }
 
 Future<DietInput?> showDietComposer(
   BuildContext context, {
-  required AttachmentStore attachments,
+  required LifeStore store,
   required DateTime eatenAt,
   LifeDietEntry? editing,
 }) => showModalBottomSheet<DietInput>(
@@ -95,7 +101,7 @@ Future<DietInput?> showDietComposer(
   isScrollControlled: true,
   showDragHandle: true,
   builder: (context) =>
-      _DietSheet(attachments: attachments, eatenAt: eatenAt, editing: editing),
+      _DietSheet(store: store, eatenAt: eatenAt, editing: editing),
 );
 
 class _SheetFrame extends StatelessWidget {
@@ -410,13 +416,9 @@ class _BloodPressureSheetState extends State<_BloodPressureSheet> {
 }
 
 class _DietSheet extends StatefulWidget {
-  const _DietSheet({
-    required this.attachments,
-    required this.eatenAt,
-    this.editing,
-  });
+  const _DietSheet({required this.store, required this.eatenAt, this.editing});
 
-  final AttachmentStore attachments;
+  final LifeStore store;
   final DateTime eatenAt;
   final LifeDietEntry? editing;
 
@@ -438,6 +440,10 @@ class _DietSheetState extends State<_DietSheet> {
   String? _mediaId;
   String? _photoPath;
   String? _error;
+  String? _photoError;
+  String? _photoNote;
+  String? _recognitionHint;
+  DietRecognitionStatus _status = DietRecognitionStatus.unrecognized;
   bool _picking = false;
 
   @override
@@ -446,6 +452,10 @@ class _DietSheetState extends State<_DietSheet> {
     _meal = widget.editing?.meal ?? DietMeal.guess(widget.eatenAt);
     _mediaId = widget.editing?.media?.id;
     _photoPath = widget.editing?.media?.path;
+    _status = widget.editing?.status ?? DietRecognitionStatus.unrecognized;
+    if (widget.store.recognition is NotConfiguredDietRecognition) {
+      _recognitionHint = NotConfiguredDietRecognition.message;
+    }
   }
 
   @override
@@ -456,26 +466,58 @@ class _DietSheetState extends State<_DietSheet> {
     super.dispose();
   }
 
+  /// 系统选择器拒绝、格式不支持、空间不足等都换成一句可操作的说明。
+  String _photoFailure(String code) => switch (code) {
+    'permission' ||
+    'denied' ||
+    'camera_permission' => '没有照片权限：到系统设置里允许天籁之声访问照片，或者直接从文件里选一张。',
+    'unsupported' => '这个文件不是可用的照片格式，换一张 JPG 或 PNG 试试。',
+    'storage' => '手机空间不足：先清理一点空间，或者换一张小一点的照片。',
+    'busy' => '上一次选择还没结束，稍等一下再试。',
+    'copy_failed' => '照片复制失败，原来的照片没有被改动，请重试一次。',
+    _ => '没能取到这张照片：可以重试，或者换一张。',
+  };
+
   Future<void> _pickPhoto() async {
-    setState(() => _picking = true);
+    setState(() {
+      _picking = true;
+      _photoError = null;
+      _photoNote = null;
+    });
     try {
       final picked = await AttachmentDevice.pick(AttachmentKind.image);
-      if (picked == null) return;
-      final media = await widget.attachments.registerCopied(
-        id: picked.id,
-        filePath: picked.path,
-        kind: picked.kind,
-        mime: picked.mime,
-        displayName: picked.displayName,
-        width: picked.width,
-        height: picked.height,
-        durationMs: picked.durationMs,
-      );
+      if (picked == null || !mounted) return;
+      final kept = await widget.store.keepPhoto(picked);
       if (!mounted) return;
       setState(() {
-        _mediaId = media.id;
-        _photoPath = media.path;
+        _mediaId = kept.media.id;
+        _photoPath = kept.media.path;
+        _photoNote = kept.reused ? '这张照片已经在原件里，直接用了原来那一份。' : null;
       });
+      if (_name.text.trim().isNotEmpty) return;
+      final outcome = await widget.store.suggestPhoto(
+        kept.media.path,
+        eatenAt: widget.editing?.eatenAt ?? widget.eatenAt,
+      );
+      if (!mounted) return;
+      final suggestion = outcome.suggestion;
+      setState(() {
+        _recognitionHint = outcome.message;
+        if (suggestion != null) {
+          if (_name.text.trim().isEmpty) _name.text = suggestion.name;
+          if (_portion.text.trim().isEmpty) _portion.text = suggestion.portion;
+          if (_calories.text.trim().isEmpty && suggestion.calories != null) {
+            _calories.text = '${suggestion.calories}';
+          }
+          _status = DietRecognitionStatus.pending;
+        }
+      });
+    } on PlatformException catch (error) {
+      if (mounted) setState(() => _photoError = _photoFailure(error.code));
+    } on MissingPluginException {
+      if (mounted) {
+        setState(() => _photoError = '当前设备打不开照片选择：可以先手填菜名和份量。');
+      }
     } catch (error) {
       if (mounted) showFailure(context, error);
     } finally {
@@ -485,12 +527,17 @@ class _DietSheetState extends State<_DietSheet> {
 
   void _save() {
     final name = _name.text.trim();
-    if (name.isEmpty) {
-      setState(() => _error = '先写一个菜名，照片和份量可以之后再补。');
+    if (name.isEmpty && _mediaId == null) {
+      setState(() => _error = '先写一个菜名，或者放一张照片。');
       return;
     }
     try {
       final calories = LifeRules.parseCalories(_calories.text);
+      final status = name.isEmpty
+          ? DietRecognitionStatus.unrecognized
+          : _status == DietRecognitionStatus.pending
+          ? DietRecognitionStatus.pending
+          : DietRecognitionStatus.confirmed;
       Navigator.pop(
         context,
         DietInput(
@@ -500,6 +547,7 @@ class _DietSheetState extends State<_DietSheet> {
           portion: _portion.text.trim(),
           calories: calories,
           mediaId: _mediaId,
+          status: status,
         ),
       );
     } on RecordConflict catch (error) {
@@ -508,96 +556,160 @@ class _DietSheetState extends State<_DietSheet> {
   }
 
   @override
-  Widget build(BuildContext context) => _SheetFrame(
-    title: widget.editing == null ? '记一顿饭' : '修改饮食记录',
-    subtitle: '照片留在本机；AI 识别尚未接入，先记下菜名和份量。',
-    fields: [
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (_photoPath != null)
-            ClipRRect(
-              borderRadius: TianlaiRadii.small,
-              child: Image.file(
-                File(_photoPath!),
-                width: 72,
-                height: 72,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => const SizedBox(
+  Widget build(BuildContext context) {
+    final muted = Theme.of(context).extension<TianlaiThemeTokens>()?.muted;
+    return _SheetFrame(
+      title: widget.editing == null ? '记一顿饭' : '修改饮食记录',
+      subtitle: widget.editing == null
+          ? '照片留在本机；只有照片也可以先存，补上菜名确认后才计入统计。'
+          : '改菜名、份量或热量都会保留修订；确认之后仍然可以改。',
+      fields: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (_photoPath != null)
+              ClipRRect(
+                borderRadius: TianlaiRadii.small,
+                child: Image.file(
+                  File(_photoPath!),
                   width: 72,
                   height: 72,
-                  child: Center(child: Text('照片读取失败')),
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => const SizedBox(
+                    width: 72,
+                    height: 72,
+                    child: Center(child: Text('照片读取失败')),
+                  ),
+                ),
+              ),
+            if (_photoPath != null) const SizedBox(width: 12),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _picking ? null : _pickPhoto,
+                icon: const Icon(Icons.add_photo_alternate_outlined),
+                label: Text(
+                  _picking
+                      ? '正在选择照片…'
+                      : _photoPath == null
+                      ? '拍一张或选一张照片'
+                      : '更换照片',
                 ),
               ),
             ),
-          if (_photoPath != null) const SizedBox(width: 12),
-          Expanded(
-            child: OutlinedButton.icon(
-              onPressed: _picking ? null : _pickPhoto,
-              icon: const Icon(Icons.add_photo_alternate_outlined),
-              label: Text(
-                _picking
-                    ? '正在选择照片…'
-                    : _photoPath == null
-                    ? '拍照或选一张照片'
-                    : '更换照片',
-              ),
+          ],
+        ),
+        if (_photoError != null) ...[
+          const SizedBox(height: 8),
+          Text(
+            _photoError!,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.error,
             ),
           ),
         ],
-      ),
-      const SizedBox(height: 14),
-      TextField(
-        key: const Key('life-diet-name'),
-        controller: _name,
-        textInputAction: TextInputAction.next,
-        decoration: InputDecoration(labelText: '菜名', errorText: _error),
-      ),
-      const SizedBox(height: 12),
-      TextField(
-        key: const Key('life-diet-portion'),
-        controller: _portion,
-        decoration: const InputDecoration(
-          labelText: '份量（可选）',
-          hintText: '例如一小碗、两片',
+        if (_photoNote != null) ...[
+          const SizedBox(height: 8),
+          Text(_photoNote!, style: Theme.of(context).textTheme.bodySmall),
+        ],
+        const SizedBox(height: 14),
+        TextField(
+          key: const Key('life-diet-name'),
+          controller: _name,
+          textInputAction: TextInputAction.next,
+          decoration: InputDecoration(
+            labelText: '菜名',
+            hintText: '可以手填；识别候选会出现在这里',
+            errorText: _error,
+          ),
         ),
-      ),
-      const SizedBox(height: 12),
-      TextField(
-        key: const Key('life-diet-calories'),
-        controller: _calories,
-        keyboardType: TextInputType.number,
-        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-        decoration: const InputDecoration(
-          labelText: '估算热量（可选）',
-          suffixText: '千卡',
+        const SizedBox(height: 12),
+        TextField(
+          key: const Key('life-diet-portion'),
+          controller: _portion,
+          decoration: const InputDecoration(
+            labelText: '份量（可选）',
+            hintText: '例如一小碗、两片',
+          ),
         ),
-      ),
-      const SizedBox(height: 14),
-      Wrap(
-        spacing: 8,
-        children: [
-          for (final meal in DietMeal.values)
-            ChoiceChip(
-              label: Text(meal.label),
-              selected: _meal == meal,
-              onSelected: (_) => setState(() => _meal = meal),
+        const SizedBox(height: 12),
+        TextField(
+          key: const Key('life-diet-calories'),
+          controller: _calories,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          decoration: const InputDecoration(
+            labelText: '估算热量（可选）',
+            suffixText: '千卡',
+          ),
+        ),
+        const SizedBox(height: 14),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final meal in DietMeal.values)
+              ChoiceChip(
+                label: Text(meal.label),
+                selected: _meal == meal,
+                onSelected: (_) => setState(() => _meal = meal),
+              ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            Text(
+              '识别状态：${_status.label}',
+              style: Theme.of(context).textTheme.bodySmall,
             ),
+            const Spacer(),
+            if (_status == DietRecognitionStatus.pending)
+              OutlinedButton.icon(
+                onPressed: () => setState(() {
+                  _status = DietRecognitionStatus.confirmed;
+                }),
+                icon: const Icon(Icons.check),
+                label: const Text('确认这条'),
+              ),
+          ],
+        ),
+        if (_status == DietRecognitionStatus.pending) ...[
+          const SizedBox(height: 4),
+          Text(
+            '这是识别候选：核对菜名和份量后点「确认这条」，才会计入今日汇总。',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+        if (_recognitionHint != null) ...[
+          const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.info_outline, size: 14, color: muted),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  _recognitionHint!,
+                  key: const Key('life-diet-recognition-hint'),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+      actions: Row(
+        children: [
+          const Spacer(),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          const SizedBox(width: 8),
+          FilledButton(onPressed: _save, child: const Text('保存')),
         ],
       ),
-    ],
-    actions: Row(
-      children: [
-        const Spacer(),
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
-        ),
-        const SizedBox(width: 8),
-        FilledButton(onPressed: _save, child: const Text('保存')),
-      ],
-    ),
-  );
+    );
+  }
 }
 
 /// 打开体重面板并写入。返回 null 表示用户取消或写入失败（失败已就地提示）。
@@ -654,11 +766,7 @@ Future<LifeDietEntry?> lifeAddDiet(
   LifeStore store, {
   required DateTime eatenAt,
 }) async {
-  final input = await showDietComposer(
-    context,
-    attachments: store.attachments,
-    eatenAt: eatenAt,
-  );
+  final input = await showDietComposer(context, store: store, eatenAt: eatenAt);
   if (input == null) return null;
   try {
     return await store.addDiet(
@@ -668,6 +776,7 @@ Future<LifeDietEntry?> lifeAddDiet(
       calories: input.calories,
       meal: input.meal,
       mediaId: input.mediaId,
+      status: input.status,
     );
   } catch (error) {
     if (context.mounted) showFailure(context, error);
@@ -683,7 +792,7 @@ Future<LifeDietEntry?> lifeEditDiet(
 ) async {
   final input = await showDietComposer(
     context,
-    attachments: store.attachments,
+    store: store,
     eatenAt: entry.eatenAt,
     editing: entry,
   );
@@ -696,6 +805,7 @@ Future<LifeDietEntry?> lifeEditDiet(
       calories: input.calories,
       clearCalories: input.calories == null,
       meal: input.meal,
+      status: input.status,
     );
   } catch (error) {
     if (context.mounted) showFailure(context, error);

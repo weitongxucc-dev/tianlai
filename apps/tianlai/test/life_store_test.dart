@@ -56,7 +56,7 @@ void main() {
     await temporary.delete(recursive: true);
   });
 
-  test('v9 数据库升级到 v10：新增生活表且旧记录无损', () async {
+  test('v9 数据库升级到 v11：新增生活表且旧记录无损', () async {
     await repository.close();
     final legacyPath = path.join(temporary.path, 'legacy.sqlite');
     final legacy = await databaseFactoryFfi.openDatabase(
@@ -101,7 +101,7 @@ void main() {
     );
     store = LifeStore.of(repository);
 
-    expect(await repository.database.getVersion(), 10);
+    expect(await repository.database.getVersion(), 11);
     final entries = await repository.list();
     expect(entries.single.body, '升级前的记录');
     final tables = await repository.database.query(
@@ -121,7 +121,7 @@ void main() {
     expect(written.written, isTrue);
   });
 
-  test('v1 库直接升级到 v10：提前返回的分支也会补齐生活表', () async {
+  test('v1 库直接升级到 v11：提前返回的分支也会补齐生活表', () async {
     await repository.close();
     final legacyPath = path.join(temporary.path, 'v1.sqlite');
     final legacy = await databaseFactoryFfi.openDatabase(
@@ -170,7 +170,7 @@ void main() {
     );
     store = LifeStore.of(repository);
 
-    expect(await repository.database.getVersion(), 10);
+    expect(await repository.database.getVersion(), 11);
     expect((await repository.list()).single.body, '第一版的记录');
     final result = await store.saveSteps(DateTime(2026, 11, 15), 1200);
     expect(result.written, isTrue);
@@ -277,7 +277,7 @@ void main() {
     );
     expect(lunch.meal, DietMeal.lunch);
     expect(lunch.media!.path, image.path);
-    expect(lunch.status, DietRecognitionStatus.manual);
+    expect(lunch.status, DietRecognitionStatus.confirmed);
 
     final dinner = await store.addDiet(
       eatenAt: DateTime(2026, 11, 15, 19, 10),
@@ -319,7 +319,8 @@ void main() {
     final summary = await store.dietSummary(day);
     expect(summary.counted, 0);
     expect(summary.pending, 1);
-    expect(summary.latest, isNull);
+    // 最近一条仍然可展示，但未确认的条目不算「已计入」。
+    expect(summary.latest!.id, pending.id);
 
     await store.updateDiet(
       pending.id,

@@ -86,25 +86,32 @@ enum DietMeal {
   }
 }
 
-/// 饮食条目的识别状态。识别结果一律先「待确认」，确认前不参与今日汇总。
+/// 饮食条目的识别状态。
+///
+/// 未识别：只有照片或还没写菜名，识别结果不存在（模型未配置时也是这个状态）。
+/// 待确认：已经有了识别候选，但用户还没核对；不参与任何统计。
+/// 已确认：用户核过（或自己写的）名字与份量，可以计入今日汇总。
 enum DietRecognitionStatus {
-  manual,
+  unrecognized,
   pending,
   confirmed;
 
-  bool get countsInSummary => this != DietRecognitionStatus.pending;
+  bool get countsInSummary => this == DietRecognitionStatus.confirmed;
 
   String get label => switch (this) {
-    DietRecognitionStatus.manual => '手动录入',
+    DietRecognitionStatus.unrecognized => '未识别',
     DietRecognitionStatus.pending => '待确认',
     DietRecognitionStatus.confirmed => '已确认',
   };
 
-  static DietRecognitionStatus fromName(Object? raw) =>
-      DietRecognitionStatus.values.firstWhere(
-        (value) => value.name == raw,
-        orElse: () => DietRecognitionStatus.manual,
-      );
+  static DietRecognitionStatus fromName(Object? raw) {
+    // 兼容 v10 存下的旧值：旧的「手动录入」与当前「未识别」同义。
+    if (raw == 'manual') return DietRecognitionStatus.unrecognized;
+    return DietRecognitionStatus.values.firstWhere(
+      (value) => value.name == raw,
+      orElse: () => DietRecognitionStatus.unrecognized,
+    );
+  }
 }
 
 class LifeBloodPressure {
@@ -208,7 +215,7 @@ class LifeDietEntry {
   final DateTime createdAt;
   final DateTime updatedAt;
 
-  String get label => name.trim().isEmpty ? '未命名食物' : name.trim();
+  String get label => name.trim().isEmpty ? '未识别照片' : name.trim();
 
   String get detailLabel {
     final parts = <String>[
@@ -241,6 +248,40 @@ class LifeDietEntry {
     createdAt: createdAt,
     updatedAt: updatedAt,
   );
+}
+
+/// 饮食条目的修订记录：确认之后仍可改，每次字段变化都留一行。
+class LifeDietRevision {
+  const LifeDietRevision({
+    required this.id,
+    required this.entryId,
+    required this.field,
+    required this.newValue,
+    required this.changedAt,
+    this.oldValue,
+  });
+
+  final String id;
+  final String entryId;
+
+  /// name / portion / calories / meal / status
+  final String field;
+  final String? oldValue;
+  final String newValue;
+  final DateTime changedAt;
+
+  String get fieldLabel => switch (field) {
+    'name' => '菜名',
+    'portion' => '份量',
+    'calories' => '热量',
+    'meal' => '餐次',
+    'status' => '识别状态',
+    _ => field,
+  };
+
+  String get changeLabel => oldValue == null
+      ? '$fieldLabel：$newValue'
+      : '$fieldLabel：$oldValue → $newValue';
 }
 
 /// 一项数值的修订记录：何时、旧值、来源。旧值不覆盖历史，便于以后回溯。
@@ -287,19 +328,25 @@ class LifeDaySummary {
   DateTime get day => metrics.day;
 }
 
-/// 今日饮食汇总：已计入的条数、待确认条数、最近一条。
+/// 今日饮食汇总：已计入、待确认、未识别的条数，以及最近一条。
 class LifeDietSummary {
   const LifeDietSummary({
     required this.counted,
     required this.pending,
+    this.unrecognized = 0,
     this.latest,
   });
 
   final int counted;
   final int pending;
+  final int unrecognized;
+
+  /// 最近一条（任何状态），用于今日卡片的缩略图与菜名。
   final LifeDietEntry? latest;
 
-  bool get isEmpty => counted == 0 && pending == 0;
+  bool get isEmpty => counted == 0 && pending == 0 && unrecognized == 0;
+
+  bool get hasUnconfirmed => pending > 0 || unrecognized > 0;
 }
 
 String lifeTimeLabel(DateTime value, {DateTime? now}) {

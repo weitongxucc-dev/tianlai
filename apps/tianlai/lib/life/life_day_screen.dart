@@ -24,11 +24,15 @@ class _DayContent {
     required this.metrics,
     required this.diet,
     required this.revisions,
+    required this.dietRevisions,
   });
 
   final LifeDailyMetrics metrics;
   final List<LifeDietEntry> diet;
   final List<LifeMetricRevision> revisions;
+
+  /// 每条饮食记录最近一次修订，用来说明「确认后仍可改，且留了旧值」。
+  final Map<String, LifeDietRevision> dietRevisions;
 }
 
 class _LifeDayScreenState extends State<LifeDayScreen> {
@@ -44,10 +48,17 @@ class _LifeDayScreenState extends State<LifeDayScreen> {
 
   Future<_DayContent> _load() async {
     final metrics = await _store.day(_day);
+    final diet = await _store.dietFor(_day);
+    final dietRevisions = await _store.dietRevisions(day: _day, limit: 40);
+    final latestByEntry = <String, LifeDietRevision>{};
+    for (final revision in dietRevisions) {
+      latestByEntry.putIfAbsent(revision.entryId, () => revision);
+    }
     return _DayContent(
       metrics: metrics ?? LifeDailyMetrics(day: _day),
-      diet: await _store.dietFor(_day),
+      diet: diet,
       revisions: await _store.revisions(day: _day, limit: 20),
+      dietRevisions: latestByEntry,
     );
   }
 
@@ -113,6 +124,19 @@ class _LifeDayScreenState extends State<LifeDayScreen> {
   Future<void> _editDiet(LifeDietEntry entry) async {
     final updated = await lifeEditDiet(context, _store, entry);
     if (updated != null && mounted) _refresh();
+  }
+
+  Future<void> _confirmDiet(LifeDietEntry entry) async {
+    try {
+      await _store.confirmDiet(entry.id);
+      if (!mounted) return;
+      _refresh();
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('已确认，这一条计入今日汇总。')));
+    } catch (error) {
+      if (mounted) showFailure(context, error);
+    }
   }
 
   Future<void> _deleteDiet(LifeDietEntry entry) async {
@@ -255,7 +279,9 @@ class _LifeDayScreenState extends State<LifeDayScreen> {
                       if (index > 0) const Divider(height: 1),
                       _DietRow(
                         entry: content.diet[index],
+                        revision: content.dietRevisions[content.diet[index].id],
                         onEdit: () => _editDiet(content.diet[index]),
+                        onConfirm: () => _confirmDiet(content.diet[index]),
                         onDelete: () => _deleteDiet(content.diet[index]),
                       ),
                     ],
@@ -396,18 +422,26 @@ class _DietRow extends StatelessWidget {
   const _DietRow({
     required this.entry,
     required this.onEdit,
+    required this.onConfirm,
     required this.onDelete,
+    this.revision,
   });
 
   final LifeDietEntry entry;
+  final LifeDietRevision? revision;
   final VoidCallback onEdit;
+  final VoidCallback onConfirm;
   final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
     final path = entry.media?.path;
+    final muted =
+        Theme.of(context).extension<TianlaiThemeTokens>()?.muted ??
+        Theme.of(context).colorScheme.onSurfaceVariant;
     return ListTile(
       onTap: onEdit,
+      isThreeLine: true,
       leading: SizedBox(
         width: 48,
         height: 48,
@@ -436,15 +470,44 @@ class _DietRow extends StatelessWidget {
               ),
       ),
       title: Text(entry.label, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        entry.detailLabel,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(entry.detailLabel, maxLines: 2, overflow: TextOverflow.ellipsis),
+          if (entry.status == DietRecognitionStatus.pending)
+            Text(
+              '识别候选还没确认，暂时不计入汇总。',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.error,
+              ),
+            ),
+          if (entry.status == DietRecognitionStatus.unrecognized)
+            Text(
+              '未识别：补上菜名后点「确认」才计入汇总。',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          if (revision != null)
+            Text(
+              '修订：${revision!.changeLabel} · ${lifeTimeLabel(revision!.changedAt)}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: muted),
+            ),
+        ],
       ),
-      trailing: IconButton(
-        tooltip: '删除这条饮食记录',
-        onPressed: onDelete,
-        icon: const Icon(Icons.delete_outline),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (entry.status != DietRecognitionStatus.confirmed)
+            TextButton(onPressed: onConfirm, child: const Text('确认')),
+          IconButton(
+            tooltip: '删除这条饮食记录',
+            onPressed: onDelete,
+            icon: const Icon(Icons.delete_outline),
+          ),
+        ],
       ),
     );
   }

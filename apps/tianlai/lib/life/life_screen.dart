@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../records/record_repository.dart';
 import '../ui/app_theme.dart';
+import 'diet_recognition.dart';
 import 'life_day_screen.dart';
 import 'life_editors.dart';
 import 'life_models.dart';
@@ -318,6 +319,7 @@ class _LifeScreenState extends State<LifeScreen> {
     if (diet.isEmpty) return '今天还没有记录饮食';
     final parts = <String>['${diet.counted} 条已计入'];
     if (diet.pending > 0) parts.add('${diet.pending} 条待确认');
+    if (diet.unrecognized > 0) parts.add('${diet.unrecognized} 条未识别');
     return parts.join(' · ');
   }
 
@@ -359,6 +361,23 @@ class _LifeScreenState extends State<LifeScreen> {
                 ),
               ],
             ),
+          if (diet.hasUnconfirmed) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _unconfirmedLabel(diet),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => _openDay(lifeDay(DateTime.now())),
+                  child: const Text('去确认'),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 12),
           Divider(
             height: 1,
@@ -377,7 +396,7 @@ class _LifeScreenState extends State<LifeScreen> {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  'AI 识别尚未接入：现在只保存照片和手填菜名，识别结果未确认前不计入汇总。',
+                  _recognitionHint,
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
@@ -387,6 +406,20 @@ class _LifeScreenState extends State<LifeScreen> {
       ),
     );
   }
+
+  String _unconfirmedLabel(LifeDietSummary diet) {
+    final parts = <String>[
+      if (diet.pending > 0) '${diet.pending} 条待确认',
+      if (diet.unrecognized > 0) '${diet.unrecognized} 条未识别',
+    ];
+    return '${parts.join(' · ')}：确认后才计入今日汇总。';
+  }
+
+  /// 识别模型未配置时给一句实话；接上真实模型后这里随之改变。
+  String get _recognitionHint =>
+      _store.recognition is NotConfiguredDietRecognition
+      ? NotConfiguredDietRecognition.message
+      : '识别结果一律先「待确认」，核对后才计入今日汇总。';
 
   List<Widget> _dayList(List<LifeDaySummary> history) {
     if (history.isEmpty) {
