@@ -216,58 +216,91 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                       ),
                     ),
                     const SizedBox(height: 18),
-                    Container(
-                      padding: const EdgeInsets.fromLTRB(22, 22, 18, 18),
-                      decoration: BoxDecoration(
-                        color: const Color(0xff111823),
-                        borderRadius: BorderRadius.circular(24),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x24111823),
-                            blurRadius: 24,
-                            offset: Offset(0, 12),
-                          ),
-                        ],
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '给路上的时间，\n留一首歌。',
-                            style: text.headlineSmall?.copyWith(
-                              color: Colors.white,
-                              height: 1.32,
-                              fontWeight: FontWeight.w600,
+                    if (current == null)
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(20, 18, 16, 18),
+                        decoration: BoxDecoration(
+                          color: scheme.surfaceContainerLow,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: scheme.outlineVariant),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              Icons.library_music_outlined,
+                              color: scheme.primary,
+                              size: 28,
                             ),
-                          ),
-                          const SizedBox(height: 22),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  current?.reference.title ?? '从自己的第一首音乐开始',
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: text.bodyMedium?.copyWith(
-                                    color: const Color(0xffd8e0f0),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('从第一首歌开始', style: text.titleMedium),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '导入本地音乐，之后可以在播放时留下记录。',
+                                    style: text.bodySmall,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      Material(
+                        color: scheme.surfaceContainerLow,
+                        borderRadius: BorderRadius.circular(20),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(20),
+                          onTap: _openPlayer,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+                            child: Row(
+                              children: [
+                                _SongCover(
+                                  file: current.coverFileName == null
+                                      ? null
+                                      : widget.session.library.coverFileFor(
+                                          current,
+                                        ),
+                                  active: session.playback.playing,
+                                  size: 48,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '正在播放',
+                                        style: text.labelMedium?.copyWith(
+                                          color: scheme.primary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        current.reference.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: text.titleMedium,
+                                      ),
+                                    ],
                                   ),
                                 ),
-                              ),
-                              if (current != null)
-                                IconButton.filled(
+                                IconButton(
                                   tooltip: '打开播放器',
                                   onPressed: _openPlayer,
-                                  style: IconButton.styleFrom(
-                                    backgroundColor: const Color(0xffeaf0ff),
-                                    foregroundColor: const Color(0xff263b9b),
-                                  ),
-                                  icon: const Icon(Icons.play_arrow_rounded),
+                                  icon: const Icon(Icons.open_in_full_rounded),
                                 ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ],
+                        ),
                       ),
-                    ),
                     const SizedBox(height: 16),
                     FilledButton.tonalIcon(
                       onPressed: session.busy || session.importing
