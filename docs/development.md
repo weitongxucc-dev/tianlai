@@ -64,7 +64,7 @@ MusicScreen({
 - 音乐：29 项包测试、分析与格式检查通过；包级交付中的“等待 App 集成”为较早状态，同一 APK 集成结果以底座后续证据为准。小米 15、实际听音、锁屏/蓝牙/来电中断仍未验证。
 - Agent：通用深研与 `milind-soni/OpenMausBot` 专项均已完成交接，结论见[研究 §15](research/personal-agent-deep-research.md#15-openmausbot-源码与复用专项)。固定 commit `7776162947298b73a9390fc2b75fdd24cb9087c4`；主控复核 52 份完整源码/文档的 Git blob 与 SHA-256，和交付报告指纹均匹配。结论为值得隔离小样，尚不整套接入；许可分区、原资料撤回与实际工具写入仍需按报告明确的边界适配和运行验证。源码完整性不等于功能验收，当前没有框架采用决定。
 
-当前已集成版本为 Android `0.2.5+12`，包含长录音、原音保存、回听、停止确认、媒体附件、本地 ZIP 导出与隔离恢复、小桐相册核心、三种照片金句 PNG 模板、三种导出比例、超长拒绝和 Android Keystore AI 配置入口。MiniMax 中国区已按 `api.minimaxi.com` 的官方 `asr-1.0`／`/v1/speech_to_text` 与 `/v1/chat/completions` 更新，主用请求失败时保留真实错误；DeepSeek 文本备用已用 App 适配器完成真实请求。49 项 App 测试、静态分析、原生编译和 Android 15/API 35 隔离验证已通过；音乐包另有 74 项测试通过；UI 按 [DESIGN.md](../DESIGN.md) 统一。中国区 MiniMax Key 与 `MiniMax-M3.1-Flash` 已在官方接口验证成功；记录详情与 AI 面板完成第一轮视觉改造；音乐首页已移除宣传式渐变卡并改为真实状态入口，音乐播放队列支持拖动排序、移除和清空，设备截图见 `../output/development/foundation/ui-v2/verification.md`，队列证据见 `../output/development/music/QUEUE-V1-VALIDATION.md`。真实照片、跨设备恢复、云端与 Agent 仍未完成，AI 接口证据见 `../output/development/foundation/quote-ai-v3/verification.md`。
+当前已集成版本为 Android `0.2.5+17`，包含长录音、原音保存、回听、停止确认、媒体附件、本地 ZIP 导出与隔离恢复、小桐相册核心、三种照片金句 PNG 模板、三种导出比例、超长拒绝和 Android Keystore AI 配置入口。MiniMax 中国区已按 `api.minimaxi.com` 的官方 `asr-1.0`／`/v1/speech_to_text` 与 `/v1/chat/completions` 更新，主用请求失败时保留真实错误；DeepSeek 文本备用已用 App 适配器完成真实请求。同步队列已加入离线重试、进程中断恢复和 Supabase REST 边界；61 项 App 测试、静态分析和 Android debug 构建通过。真实项目的表/RLS 已应用，但 Auth 会话、媒体上传、跨设备恢复、真实照片和小米 15 仍未完成，AI 接口证据见 `../output/development/foundation/quote-ai-v3/verification.md`，同步证据见 `../output/development/foundation/sync-v2/verification.md`。
 
 2026-11-11 第二轮阶段复核：
 
