@@ -12,18 +12,31 @@ class MusicStatus extends StatelessWidget {
     final error = session.failure ?? session.playback.error;
     final text = error ?? session.message;
     if (text == null) return const SizedBox.shrink();
+    final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: Semantics(
         liveRegion: true,
-        child: Text(
-          text,
-          style: TextStyle(
-            color: error != null
-                ? (dark ? const Color(0xffffc5b9) : const Color(0xffad3228))
-                : (dark ? const Color(0xffb9d6e3) : const Color(0xff45617a)),
-            fontSize: 13,
-          ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              error != null
+                  ? Icons.error_outline_rounded
+                  : Icons.info_outline_rounded,
+              size: 18,
+              color: error != null ? scheme.error : scheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                text,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: error != null ? scheme.error : scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -53,7 +66,7 @@ Future<void> showMusicQueue(BuildContext context, MusicSession session) =>
                       Expanded(
                         child: Text(
                           '播放队列 · ${session.queueSongs.length} 首',
-                          style: const TextStyle(fontSize: 20),
+                          style: Theme.of(context).textTheme.titleLarge,
                         ),
                       ),
                       if (session.queueSongs.isNotEmpty)
@@ -65,51 +78,68 @@ Future<void> showMusicQueue(BuildContext context, MusicSession session) =>
                   ),
                 ),
                 Expanded(
-                  child: ReorderableListView.builder(
-                    itemCount: session.queueSongs.length,
-                    onReorder: (oldIndex, newIndex) {
-                      if (!session.busy) {
-                        session.reorderQueue(oldIndex, newIndex);
-                      }
-                    },
-                    buildDefaultDragHandles: false,
-                    itemBuilder: (context, index) {
-                      final song = session.queueSongs[index];
-                      return ListTile(
-                        key: ValueKey(song.reference.id),
-                        title: Text(song.reference.title),
-                        subtitle: Text(song.reference.artist),
-                        selected: session.playback.index == index,
-                        leading: Icon(
-                          session.playback.index == index
-                              ? Icons.graphic_eq
-                              : Icons.music_note,
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              tooltip: '从队列移除',
-                              onPressed: session.busy
-                                  ? null
-                                  : () => session.removeFromQueue(index),
-                              icon: const Icon(Icons.close_rounded),
-                            ),
-                            ReorderableDragStartListener(
-                              index: index,
-                              child: const Padding(
-                                padding: EdgeInsets.all(12),
-                                child: Icon(Icons.drag_handle_rounded),
+                  child: session.queueSongs.isEmpty
+                      ? Center(
+                          child: Text(
+                            '队列为空',
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                        )
+                      : ReorderableListView.builder(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          itemCount: session.queueSongs.length,
+                          onReorder: (oldIndex, newIndex) {
+                            if (!session.busy) {
+                              session.reorderQueue(oldIndex, newIndex);
+                            }
+                          },
+                          buildDefaultDragHandles: false,
+                          itemBuilder: (context, index) {
+                            final song = session.queueSongs[index];
+                            final selected = session.playback.index == index;
+                            final scheme = Theme.of(context).colorScheme;
+                            return Material(
+                              key: ValueKey(song.reference.id),
+                              color: selected
+                                  ? scheme.primaryContainer
+                                  : Colors.transparent,
+                              child: ListTile(
+                                title: Text(song.reference.title),
+                                subtitle: Text(song.reference.artist),
+                                selected: selected,
+                                selectedColor: scheme.onPrimaryContainer,
+                                leading: Icon(
+                                  selected
+                                      ? Icons.graphic_eq
+                                      : Icons.music_note,
+                                ),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    IconButton(
+                                      tooltip: '从队列移除',
+                                      onPressed: session.busy
+                                          ? null
+                                          : () =>
+                                                session.removeFromQueue(index),
+                                      icon: const Icon(Icons.close_rounded),
+                                    ),
+                                    ReorderableDragStartListener(
+                                      index: index,
+                                      child: const Padding(
+                                        padding: EdgeInsets.all(12),
+                                        child: Icon(Icons.drag_handle_rounded),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                onTap: session.busy
+                                    ? null
+                                    : () => session.select(index, play: true),
                               ),
-                            ),
-                          ],
+                            );
+                          },
                         ),
-                        onTap: session.busy
-                            ? null
-                            : () => session.select(index, play: true),
-                      );
-                    },
-                  ),
                 ),
                 Padding(
                   padding: const EdgeInsets.all(12),

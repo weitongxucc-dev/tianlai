@@ -10,6 +10,50 @@ import 'music_widgets.dart';
 import 'music_session.dart';
 import 'song.dart';
 
+ThemeData _playerTheme(BuildContext context) {
+  final scheme =
+      ColorScheme.fromSeed(
+        seedColor: const Color(0xffa9bbff),
+        brightness: Brightness.dark,
+      ).copyWith(
+        surface: const Color(0xff0b1119),
+        surfaceContainer: const Color(0xff111b27),
+        surfaceContainerHighest: const Color(0xff1b2938),
+        primary: const Color(0xffb1c2ff),
+        onPrimary: const Color(0xff17264e),
+        primaryContainer: const Color(0xff263867),
+        onPrimaryContainer: const Color(0xffdce3ff),
+        onSurface: const Color(0xfff5f7fc),
+        onSurfaceVariant: const Color(0xffb9c5d6),
+        outline: const Color(0xff344453),
+        outlineVariant: const Color(0xff263541),
+      );
+  final parent = Theme.of(context);
+  return ThemeData.dark(useMaterial3: true).copyWith(
+    colorScheme: scheme,
+    scaffoldBackgroundColor: scheme.surface,
+    textTheme: parent.textTheme.apply(
+      bodyColor: scheme.onSurface,
+      displayColor: scheme.onSurface,
+    ),
+    sliderTheme: SliderThemeData(
+      activeTrackColor: scheme.primary,
+      inactiveTrackColor: scheme.primary.withValues(alpha: .25),
+      thumbColor: scheme.onPrimaryContainer,
+      overlayColor: scheme.primary.withValues(alpha: .16),
+      trackHeight: 3,
+    ),
+    bottomSheetTheme: const BottomSheetThemeData(
+      backgroundColor: Color(0xff111b27),
+      surfaceTintColor: Colors.transparent,
+      showDragHandle: true,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+    ),
+  );
+}
+
 class MusicPlayerScreen extends StatefulWidget {
   const MusicPlayerScreen({
     super.key,
@@ -61,33 +105,11 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
 
   @override
   Widget build(BuildContext context) => Theme(
-    data: ThemeData.dark(useMaterial3: true).copyWith(
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xffbde0ec),
-        brightness: Brightness.dark,
-      ),
-      textTheme: Theme.of(context).textTheme.apply(
-        bodyColor: const Color(0xfff5f7fc),
-        displayColor: const Color(0xfff5f7fc),
-      ),
-      sliderTheme: const SliderThemeData(
-        activeTrackColor: Color(0xffb6caff),
-        inactiveTrackColor: Color(0x4db6caff),
-        thumbColor: Color(0xfff5f7fc),
-        overlayColor: Color(0x1fb6caff),
-      ),
-    ),
+    data: _playerTheme(context),
     child: Scaffold(
-      backgroundColor: const Color(0xff111823),
-      body: DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: RadialGradient(
-            center: Alignment(-.7, -.9),
-            radius: 1.35,
-            colors: [Color(0xff243b61), Color(0xff151f30), Color(0xff0e131b)],
-            stops: [0, .45, 1],
-          ),
-        ),
+      backgroundColor: const Color(0xff0b1119),
+      body: ColoredBox(
+        color: Color(0xff0b1119),
         child: SafeArea(
           child: AnimatedBuilder(
             animation: widget.session,
@@ -108,7 +130,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
               return Column(
                 children: [
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                     child: Row(
                       children: [
                         IconButton(
@@ -116,17 +138,22 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                           onPressed: () => Navigator.of(context).pop(),
                           icon: const Icon(Icons.keyboard_arrow_down),
                         ),
-                        const Expanded(
+                        Expanded(
                           child: Column(
                             children: [
                               Text(
                                 '正在播放',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: Color(0xffb6d1df),
-                                ),
+                                style: Theme.of(context).textTheme.labelMedium
+                                    ?.copyWith(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.onSurfaceVariant,
+                                    ),
                               ),
-                              Text('本地音乐', style: TextStyle(fontSize: 14)),
+                              Text(
+                                '本地音乐',
+                                style: Theme.of(context).textTheme.titleSmall,
+                              ),
                             ],
                           ),
                         ),
@@ -138,39 +165,75 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                       ],
                     ),
                   ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      for (var index = 0; index < 3; index++)
-                        TextButton(
-                          onPressed: () => _pages.animateToPage(
-                            index,
-                            duration: MediaQuery.disableAnimationsOf(context)
-                                ? Duration.zero
-                                : const Duration(milliseconds: 220),
-                            curve: Curves.easeOut,
-                          ),
-                          style: TextButton.styleFrom(
-                            foregroundColor: _page == index
-                                ? Colors.white
-                                : const Color(0xffa9c6d5),
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(const ['记录', '播放', '歌词'][index]),
-                              const SizedBox(height: 4),
-                              Container(
-                                height: 2,
-                                width: 16,
-                                color: _page == index
-                                    ? Colors.white
-                                    : Colors.transparent,
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        for (var index = 0; index < 3; index++)
+                          Semantics(
+                            button: true,
+                            selected: _page == index,
+                            label: '${const ['记录', '播放', '歌词'][index]}页',
+                            child: TextButton(
+                              onPressed: () => _pages.animateToPage(
+                                index,
+                                duration:
+                                    MediaQuery.disableAnimationsOf(context)
+                                    ? Duration.zero
+                                    : const Duration(milliseconds: 220),
+                                curve: Curves.easeOutCubic,
                               ),
-                            ],
+                              style: TextButton.styleFrom(
+                                foregroundColor: _page == index
+                                    ? Theme.of(context).colorScheme.onSurface
+                                    : Theme.of(
+                                        context,
+                                      ).colorScheme.onSurfaceVariant,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 8,
+                                ),
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(const ['记录', '播放', '歌词'][index]),
+                                  const SizedBox(height: 5),
+                                  AnimatedContainer(
+                                    duration:
+                                        MediaQuery.disableAnimationsOf(context)
+                                        ? Duration.zero
+                                        : const Duration(milliseconds: 220),
+                                    curve: Curves.easeOutCubic,
+                                    height: 2,
+                                    width: _page == index ? 24 : 8,
+                                    decoration: BoxDecoration(
+                                      color: _page == index
+                                          ? Theme.of(
+                                              context,
+                                            ).colorScheme.primary
+                                          : Theme.of(
+                                              context,
+                                            ).colorScheme.outlineVariant,
+                                      borderRadius: BorderRadius.circular(2),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      '左滑歌词 · 右滑歌曲记录',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
                   ),
                   Expanded(
                     child: PageView(
@@ -231,10 +294,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                           current.reference.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 26,
-                            fontWeight: FontWeight.w600,
-                          ),
+                          style: Theme.of(context).textTheme.headlineSmall,
                         ),
                         const SizedBox(height: 4),
                         Text(
@@ -248,7 +308,12 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                           ].join(' · '),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Color(0xffb9d6e3)),
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onSurfaceVariant,
+                              ),
                         ),
                         if (session.failure != null ||
                             playback.error != null ||
@@ -290,12 +355,12 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                       children: [
                         Text(
                           formatTime(Duration(milliseconds: progress.toInt())),
-                          style: const TextStyle(fontSize: 11),
+                          style: Theme.of(context).textTheme.labelSmall,
                         ),
                         const Spacer(),
                         Text(
                           formatTime(duration),
-                          style: const TextStyle(fontSize: 11),
+                          style: Theme.of(context).textTheme.labelSmall,
                         ),
                       ],
                     ),
@@ -324,15 +389,18 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                         child: SizedBox(
                           width: 64,
                           height: 64,
-                          child: IconButton.filledTonal(
+                          child: IconButton.filled(
                             tooltip: playback.playing ? '暂停' : '播放',
                             onPressed: session.busy ? null : session.toggle,
                             icon: playback.loading
-                                ? const SizedBox(
+                                ? SizedBox(
                                     width: 24,
                                     height: 24,
                                     child: CircularProgressIndicator(
                                       strokeWidth: 2,
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.onPrimary,
                                     ),
                                   )
                                 : Icon(
@@ -423,76 +491,91 @@ class _VinylDiscState extends State<VinylDisc>
   }
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    label: widget.cover == null ? '无专辑封面的本地唱片' : '本地音乐专辑封面唱片',
-    child: RotationTransition(
-      turns: _rotation,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          CustomPaint(painter: _VinylPainter()),
-          if (widget.cover != null)
-            Padding(
-              padding: const EdgeInsets.all(72),
-              child: ClipOval(
-                child: Image.file(
-                  widget.cover!,
-                  fit: BoxFit.cover,
-                  errorBuilder: (context, error, stack) => const SizedBox(),
-                ),
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      label: widget.cover == null ? '无专辑封面的本地唱片' : '本地音乐专辑封面唱片',
+      child: RotationTransition(
+        turns: _rotation,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            CustomPaint(
+              painter: _VinylPainter(
+                base: scheme.surfaceContainerHighest,
+                groove: scheme.outlineVariant,
+                label: scheme.primaryContainer,
+                centerColor: scheme.onPrimaryContainer,
               ),
             ),
-        ],
+            if (widget.cover != null)
+              Padding(
+                padding: const EdgeInsets.all(72),
+                child: ClipOval(
+                  child: Image.file(
+                    widget.cover!,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stack) => const SizedBox(),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _VinylPainter extends CustomPainter {
+  const _VinylPainter({
+    required this.base,
+    required this.groove,
+    required this.label,
+    required this.centerColor,
+  });
+
+  final Color base;
+  final Color groove;
+  final Color label;
+  final Color centerColor;
+
   @override
   void paint(Canvas canvas, Size size) {
     final center = size.center(Offset.zero);
     final radius = math.min(size.width, size.height) / 2;
-    canvas.drawCircle(center, radius, Paint()..color = const Color(0xff101d27));
+    canvas.drawCircle(center, radius, Paint()..color = base);
     for (var ring = 1; ring < 14; ring++) {
       canvas.drawCircle(
         center,
         radius * (.5 + ring * .034),
         Paint()
-          ..color = const Color(0xff293944)
+          ..color = groove
           ..style = PaintingStyle.stroke
           ..strokeWidth = .7,
       );
     }
-    canvas.drawCircle(
-      center,
-      radius * .48,
-      Paint()
-        ..shader = const LinearGradient(
-          colors: [Color(0xff8bb7c4), Color(0xff32667b)],
-        ).createShader(Rect.fromCircle(center: center, radius: radius * .48)),
-    );
+    canvas.drawCircle(center, radius * .48, Paint()..color = label);
     final note = TextPainter(
       text: TextSpan(
         text: String.fromCharCode(Icons.music_note.codePoint),
         style: TextStyle(
           fontFamily: Icons.music_note.fontFamily,
           fontSize: radius * .5,
-          color: const Color(0xffd7edf1),
+          color: centerColor,
         ),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
     note.paint(canvas, center - Offset(note.width / 2, note.height / 2));
-    canvas.drawCircle(
-      center,
-      radius * .045,
-      Paint()..color = const Color(0xff152a3c),
-    );
+    canvas.drawCircle(center, radius * .045, Paint()..color = base);
   }
 
   @override
-  bool shouldRepaint(_VinylPainter oldDelegate) => false;
+  bool shouldRepaint(_VinylPainter oldDelegate) =>
+      base != oldDelegate.base ||
+      groove != oldDelegate.groove ||
+      label != oldDelegate.label ||
+      centerColor != oldDelegate.centerColor;
 }
 
 class LyricsPane extends StatefulWidget {
@@ -556,63 +639,83 @@ class _LyricsPaneState extends State<LyricsPane> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      Expanded(
-        child: _lyrics.lines.isEmpty
-            ? const Center(
-                child: Padding(
-                  padding: EdgeInsets.all(20),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.lyrics_outlined, size: 44),
-                      SizedBox(height: 14),
-                      Text('给这首歌添加歌词'),
-                      SizedBox(height: 8),
-                      Text('选择本地 LRC，歌词会跟随播放时间。', textAlign: TextAlign.center),
-                    ],
-                  ),
-                ),
-              )
-            : SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 28,
-                  vertical: 32,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (var index = 0; index < _lyrics.lines.length; index++)
-                      InkWell(
-                        key: _keys[index],
-                        onTap: () => widget.onSeek(_lyrics.lines[index].time),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          child: Text(
-                            _lyrics.lines[index].text,
-                            style: TextStyle(
-                              fontSize: index == _active ? 23 : 19,
-                              fontWeight: index == _active
-                                  ? FontWeight.w600
-                                  : FontWeight.normal,
-                              height: 1.5,
-                              color: index == _active
-                                  ? Colors.white
-                                  : const Color(0xff9ebcca),
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return ColoredBox(
+      color: scheme.surface,
+      child: Column(
+        children: [
+          Expanded(
+            child: _lyrics.lines.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.lyrics_outlined,
+                            size: 44,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                          const SizedBox(height: 14),
+                          Text('给这首歌添加歌词', style: text.titleMedium),
+                          const SizedBox(height: 8),
+                          Text(
+                            '选择本地 LRC，歌词会跟随播放时间。',
+                            textAlign: TextAlign.center,
+                            style: text.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : SingleChildScrollView(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 28,
+                      vertical: 32,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (
+                          var index = 0;
+                          index < _lyrics.lines.length;
+                          index++
+                        )
+                          InkWell(
+                            key: _keys[index],
+                            onTap: () =>
+                                widget.onSeek(_lyrics.lines[index].time),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              child: Text(
+                                _lyrics.lines[index].text,
+                                style: TextStyle(
+                                  fontSize: index == _active ? 23 : 19,
+                                  fontWeight: index == _active
+                                      ? FontWeight.w600
+                                      : FontWeight.normal,
+                                  height: 1.5,
+                                  color: index == _active
+                                      ? scheme.onSurface
+                                      : scheme.onSurfaceVariant,
+                                ),
+                              ),
                             ),
                           ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
+                      ],
+                    ),
+                  ),
+          ),
+          TextButton.icon(
+            onPressed: widget.onImport,
+            icon: const Icon(Icons.upload_file),
+            label: Text(widget.source == null ? '选择 LRC 歌词' : '更换 LRC 歌词'),
+          ),
+        ],
       ),
-      TextButton.icon(
-        onPressed: widget.onImport,
-        icon: const Icon(Icons.upload_file),
-        label: Text(widget.source == null ? '选择 LRC 歌词' : '更换 LRC 歌词'),
-      ),
-    ],
-  );
+    );
+  }
 }

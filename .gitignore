@@ -66,12 +66,16 @@ output/development/foundation/ui-v2/*
 !output/development/foundation/ui-v2/verification.md
 !output/development/foundation/ui-v2/candidate-manifest.json
 !output/development/foundation/ui-v2/record-detail-ai.png
+!output/development/foundation/ui-v3/
+output/development/foundation/ui-v3/*
+!output/development/foundation/ui-v3/verification.md
 !output/development/music/
 output/development/music/*
 !output/development/music/VALIDATION.md
 !output/development/music/source-sha256.txt
 !output/development/music/ROUND-02-VALIDATION.md
 !output/development/music/QUEUE-V1-VALIDATION.md
+!output/development/music/MUSIC-UI-V2-VALIDATION.md
 !output/development/music/round-02-source-sha256.txt
 !output/development/music/*-widget.png
 !output/development/agent-runtime/

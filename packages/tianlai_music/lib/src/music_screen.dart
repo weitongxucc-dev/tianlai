@@ -197,13 +197,6 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                             ],
                           ),
                         ),
-                        IconButton(
-                          tooltip: '导入本地音乐',
-                          onPressed: session.busy || session.importing
-                              ? null
-                              : _import,
-                          icon: const Icon(Icons.add),
-                        ),
                       ],
                     ),
                     const SizedBox(height: 20),
