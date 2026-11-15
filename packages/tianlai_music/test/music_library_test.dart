@@ -251,4 +251,82 @@ void main() {
       expect(await source.exists(), isTrue);
     },
   );
+
+  test('recent plays keep order, deduplicate and survive reopening', () async {
+    final first = await library.importFile(
+      await writeSyntheticWave(sourceDirectory, '第一首'),
+      probe: probe,
+    );
+    final second = await library.importFile(
+      await writeSyntheticWave(sourceDirectory, '第二首', frequency: 880),
+      probe: probe,
+    );
+    await library.recordPlayed(first.song.reference.id);
+    await library.recordPlayed(second.song.reference.id);
+    await library.recordPlayed(first.song.reference.id);
+
+    expect(library.recent.map((entry) => entry.songId), [
+      first.song.reference.id,
+      second.song.reference.id,
+    ]);
+    expect(library.recentSongs.map((song) => song.reference.title), [
+      '第一首',
+      '第二首',
+    ]);
+
+    final reopened = MusicLibrary(Directory('${root.path}/persistent'));
+    await reopened.open();
+    expect(reopened.recent.map((entry) => entry.songId), [
+      first.song.reference.id,
+      second.song.reference.id,
+    ]);
+    expect(reopened.recentFailure, isNull);
+  });
+
+  test('recent plays ignore unknown songs and cap the list', () async {
+    await library.recordPlayed('missing-song');
+    expect(library.recent, isEmpty);
+
+    final played = <String>[];
+    for (var index = 0; index < MusicLibrary.recentLimit + 3; index++) {
+      final result = await library.importFile(
+        await writeSyntheticWave(
+          sourceDirectory,
+          '曲目 $index',
+          frequency: 200 + index,
+        ),
+        probe: probe,
+      );
+      played.add(result.song.reference.id);
+      await library.recordPlayed(result.song.reference.id);
+    }
+
+    expect(library.recent.length, MusicLibrary.recentLimit);
+    expect(library.recent.first.songId, played.last);
+    expect(
+      library.recent.map((entry) => entry.songId),
+      played.reversed.take(MusicLibrary.recentLimit),
+    );
+  });
+
+  test(
+    'corrupt recent file is quarantined instead of silently dropped',
+    () async {
+      final recentFile = File('${library.directory.path}/recent.json');
+      await recentFile.writeAsString('{broken');
+
+      final reopened = MusicLibrary(Directory('${root.path}/persistent'));
+      await reopened.open();
+
+      expect(reopened.recent, isEmpty);
+      expect(reopened.recentFailure, contains('最近播放'));
+      final quarantined = library.directory
+          .listSync()
+          .whereType<File>()
+          .where((file) => file.path.contains('recent.json.corrupt-'))
+          .toList();
+      expect(quarantined, hasLength(1));
+      expect(await quarantined.single.readAsString(), '{broken');
+    },
+  );
 }

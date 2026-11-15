@@ -153,4 +153,35 @@ void main() {
       expect(playback.index, -1);
     },
   );
+
+  test('recent plays record only when playback actually starts', () async {
+    await session.importFiles([
+      await writeSyntheticWave(root, '最近一'),
+      await writeSyntheticWave(root, '最近二', frequency: 660),
+    ]);
+
+    // 只选中不播放，不算听过。
+    await session.select(1);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(session.recentSongs, isEmpty);
+
+    await session.toggle();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(session.recentSongs.map((song) => song.reference.title), ['最近二']);
+
+    await session.select(0, play: true);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(session.recentSongs.map((song) => song.reference.title), [
+      '最近一',
+      '最近二',
+    ]);
+
+    // 重听旧歌只调整顺序，不重复插入。
+    await session.select(1, play: true);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(session.recentSongs.map((song) => song.reference.title), [
+      '最近二',
+      '最近一',
+    ]);
+  });
 }

@@ -113,7 +113,7 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
     contentPadding: EdgeInsets.zero,
     leading: Icon(
       configured ? Icons.check_circle_outline : Icons.radio_button_unchecked,
-      color: configured ? blue : muted,
+      color: configured ? context.tianlai.ink : context.tianlai.muted,
     ),
     title: Text(title),
     subtitle: Text('$detail · ${configured ? '已配置' : '尚未配置'}'),
@@ -193,9 +193,9 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
               child: const Text('清除所有 AI key'),
             ),
             const SizedBox(height: 12),
-            const Text(
+            Text(
               'AI 只处理明确允许 AI 参考的记录。原音、原始转写和用户修正始终保留；没有 key 时不会发起模型请求。',
-              style: TextStyle(color: muted),
+              style: TextStyle(color: context.tianlai.muted),
             ),
           ],
         );

@@ -9,17 +9,33 @@ import 'music_widgets.dart';
 import 'player_screen.dart';
 import 'song.dart';
 
+/// 记录库里某首歌的关联摘要，由宿主注入。
+///
+/// 音乐包不依赖记录库：宿主把自己统计到的关联条数传进来，首页才能显示
+/// 「按记录关联的歌」。不注入时不显示该区块，不伪造推荐位。
+class SongRecordLink {
+  const SongRecordLink({required this.songId, this.noteCount = 0, this.lastAt});
+
+  final String songId;
+  final int noteCount;
+  final DateTime? lastAt;
+}
+
 class MusicScreen extends StatefulWidget {
   const MusicScreen({
     super.key,
     required this.storageDirectory,
     required this.onCreateRecord,
     required this.recordsBuilder,
+    this.loadRecordLinks,
   });
 
   final Directory storageDirectory;
   final ValueChanged<SongReference> onCreateRecord;
   final Widget Function(BuildContext, SongReference) recordsBuilder;
+
+  /// 宿主提供的歌曲—记录关联来源；为空时首页不显示关联区块。
+  final Future<List<SongRecordLink>> Function()? loadRecordLinks;
 
   @override
   State<MusicScreen> createState() => _MusicScreenState();
@@ -69,6 +85,7 @@ class _MusicScreenState extends State<MusicScreen> {
         session: session,
         onCreateRecord: widget.onCreateRecord,
         recordsBuilder: widget.recordsBuilder,
+        loadRecordLinks: widget.loadRecordLinks,
       );
     },
   );
@@ -80,11 +97,13 @@ class MusicLibraryView extends StatefulWidget {
     required this.session,
     required this.onCreateRecord,
     required this.recordsBuilder,
+    this.loadRecordLinks,
   });
 
   final MusicSession session;
   final ValueChanged<SongReference> onCreateRecord;
   final Widget Function(BuildContext, SongReference) recordsBuilder;
+  final Future<List<SongRecordLink>> Function()? loadRecordLinks;
 
   @override
   State<MusicLibraryView> createState() => _MusicLibraryViewState();
@@ -93,6 +112,33 @@ class MusicLibraryView extends StatefulWidget {
 class _MusicLibraryViewState extends State<MusicLibraryView> {
   String _query = '';
   final TextEditingController _search = TextEditingController();
+  late Future<List<SongRecordLink>> _links;
+  String? _linksError;
+
+  @override
+  void initState() {
+    super.initState();
+    _links = _loadLinks();
+  }
+
+  Future<List<SongRecordLink>> _loadLinks() async {
+    final load = widget.loadRecordLinks;
+    if (load == null) return const [];
+    try {
+      final links = await load();
+      if (mounted) setState(() => _linksError = null);
+      return links;
+    } catch (error) {
+      if (mounted) setState(() => _linksError = '无法读取歌曲记录关联：$error');
+      return const [];
+    }
+  }
+
+  void _reloadLinks() {
+    setState(() {
+      _links = _loadLinks();
+    });
+  }
 
   @override
   void dispose() {
@@ -136,6 +182,7 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
           preserveMessage: files.isNotEmpty,
         );
       }
+      if (mounted) _reloadLinks();
     } on PlatformException catch (error) {
       widget.session.reportFailure(
         '无法打开系统文件选择器：${error.message ?? error.code}',
@@ -143,17 +190,33 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
     }
   }
 
-  void _openPlayer() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => MusicPlayerScreen(
-          session: widget.session,
-          onCreateRecord: widget.onCreateRecord,
-          recordsBuilder: widget.recordsBuilder,
-        ),
+  void _openPlayer() => Navigator.of(context).push(
+    musicPlayerRoute(
+      context,
+      (_) => MusicPlayerScreen(
+        session: widget.session,
+        onCreateRecord: widget.onCreateRecord,
+        recordsBuilder: widget.recordsBuilder,
       ),
+    ),
+  );
+
+  Future<void> _play(LocalSong song) async {
+    if (widget.session.busy) return;
+    final index = widget.session.queueSongs.indexWhere(
+      (queued) => queued.reference.id == song.reference.id,
     );
+    if (index < 0) {
+      widget.session.reportFailure('这首歌已不在播放队列，请在全部歌曲里重新打开');
+      return;
+    }
+    await widget.session.select(index, play: true);
+    if (mounted) _openPlayer();
   }
+
+  File? _cover(LocalSong song) => song.coverFileName == null
+      ? null
+      : widget.session.library.coverFileFor(song);
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
@@ -171,6 +234,7 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
           .toList();
       final scheme = Theme.of(context).colorScheme;
       final text = Theme.of(context).textTheme;
+      final recent = query.isEmpty ? session.recentSongs : const [];
       return ColoredBox(
         color: scheme.surface,
         child: SafeArea(
@@ -180,32 +244,21 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('音乐', style: text.headlineLarge),
-                              const SizedBox(height: 4),
-                              Text(
-                                current == null
-                                    ? '从一首歌开始，留下今天。'
-                                    : '正在听 · ${current.reference.artist}',
-                                style: text.bodySmall,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+                    Text('我的音乐', style: text.headlineLarge),
+                    const SizedBox(height: 4),
+                    Text(
+                      current == null
+                          ? '本地歌曲、最近播放，和那些留下过记录的旋律。'
+                          : '正在听 · ${current.reference.artist}',
+                      style: text.bodySmall,
                     ),
                     const SizedBox(height: 20),
                     TextField(
                       controller: _search,
                       onChanged: (value) => setState(() => _query = value),
-                      decoration: InputDecoration(
+                      decoration: const InputDecoration(
                         hintText: '搜索本地歌曲、艺人',
-                        prefixIcon: const Icon(Icons.search, size: 21),
+                        prefixIcon: Icon(Icons.search, size: 21),
                       ),
                     ),
                     const SizedBox(height: 18),
@@ -213,7 +266,7 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                       Container(
                         padding: const EdgeInsets.fromLTRB(20, 18, 16, 18),
                         decoration: BoxDecoration(
-                          color: scheme.surfaceContainerLow,
+                          color: scheme.surfaceContainerHigh,
                           borderRadius: BorderRadius.circular(20),
                           border: Border.all(color: scheme.outlineVariant),
                         ),
@@ -222,7 +275,7 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                           children: [
                             Icon(
                               Icons.library_music_outlined,
-                              color: scheme.primary,
+                              color: scheme.onSurfaceVariant,
                               size: 28,
                             ),
                             const SizedBox(width: 14),
@@ -244,7 +297,7 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                       )
                     else
                       Material(
-                        color: scheme.surfaceContainerLow,
+                        color: scheme.surfaceContainerHigh,
                         borderRadius: BorderRadius.circular(20),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(20),
@@ -254,11 +307,7 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                             child: Row(
                               children: [
                                 _SongCover(
-                                  file: current.coverFileName == null
-                                      ? null
-                                      : widget.session.library.coverFileFor(
-                                          current,
-                                        ),
+                                  file: _cover(current),
                                   active: session.playback.playing,
                                   size: 48,
                                 ),
@@ -269,9 +318,13 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                                         CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        '正在播放',
+                                        session.playback.playing
+                                            ? '正在播放'
+                                            : '暂停中',
                                         style: text.labelMedium?.copyWith(
-                                          color: scheme.primary,
+                                          color: session.playback.playing
+                                              ? scheme.primary
+                                              : scheme.onSurfaceVariant,
                                         ),
                                       ),
                                       const SizedBox(height: 3),
@@ -307,16 +360,96 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                       const LinearProgressIndicator(),
                     ],
                     MusicStatus(session: session),
-                    const SizedBox(height: 26),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Expanded(child: Text('全部歌曲', style: text.titleLarge)),
-                        Text(
-                          '${session.songs.length} 首',
-                          style: text.bodySmall,
+                    if (recent.isNotEmpty) ...[
+                      const SizedBox(height: 26),
+                      _SectionTitle(
+                        title: '最近播放',
+                        detail: '${recent.length} 首',
+                      ),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        height: 160,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: recent.length,
+                          separatorBuilder: (_, _) => const SizedBox(width: 12),
+                          itemBuilder: (context, index) => _RecentCard(
+                            song: recent[index],
+                            cover: _cover(recent[index]),
+                            active:
+                                recent[index].reference.id ==
+                                current?.reference.id,
+                            onTap: () => _play(recent[index]),
+                          ),
                         ),
-                      ],
+                      ),
+                    ],
+                    FutureBuilder<List<SongRecordLink>>(
+                      future: _links,
+                      builder: (context, linkSnapshot) {
+                        final linked = _linkedSongs(
+                          linkSnapshot.data ?? const [],
+                        );
+                        final linkError = _linksError;
+                        if (linked.isEmpty && linkError == null) {
+                          return const SizedBox.shrink();
+                        }
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const SizedBox(height: 26),
+                            _SectionTitle(
+                              title: '留下过记录的歌',
+                              detail: '${linked.length} 首',
+                            ),
+                            const SizedBox(height: 8),
+                            if (linkError != null)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Text(
+                                  linkError,
+                                  style: text.bodySmall?.copyWith(
+                                    color: scheme.error,
+                                  ),
+                                ),
+                              ),
+                            for (final item in linked)
+                              ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                leading: _SongCover(
+                                  file: _cover(item.song),
+                                  active: false,
+                                  size: 44,
+                                ),
+                                title: Text(
+                                  item.song.reference.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                subtitle: Text(
+                                  [
+                                    item.song.reference.artist,
+                                    '${item.noteCount} 条记录',
+                                    if (item.lastAt case final at?)
+                                      '最近 ${dateOnlyLabel(at)}',
+                                  ].join(' · '),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                trailing: Icon(
+                                  Icons.play_circle_outline_rounded,
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                                onTap: () => _play(item.song),
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 26),
+                    _SectionTitle(
+                      title: '全部歌曲',
+                      detail: '${session.songs.length} 首',
                     ),
                     const SizedBox(height: 12),
                     if (songs.isEmpty) TianlaiEmptyMusicState(query: query),
@@ -332,9 +465,7 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                               6,
                             ),
                             leading: _SongCover(
-                              file: song.coverFileName == null
-                                  ? null
-                                  : widget.session.library.coverFileFor(song),
+                              file: _cover(song),
                               active:
                                   song.reference.id == current?.reference.id,
                             ),
@@ -351,17 +482,7 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                             trailing: const Icon(Icons.chevron_right_rounded),
                             selected:
                                 song.reference.id == current?.reference.id,
-                            onTap: session.busy
-                                ? null
-                                : () async {
-                                    final index = session.queueSongs.indexWhere(
-                                      (queued) =>
-                                          queued.reference.id ==
-                                          song.reference.id,
-                                    );
-                                    await session.select(index, play: true);
-                                    if (mounted) _openPlayer();
-                                  },
+                            onTap: session.busy ? null : () => _play(song),
                           ),
                         ),
                       ),
@@ -371,7 +492,7 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
               ),
               if (current != null)
                 Material(
-                  color: scheme.surfaceContainerHighest,
+                  color: scheme.surfaceContainerHigh,
                   child: InkWell(
                     onTap: _openPlayer,
                     child: Padding(
@@ -379,9 +500,7 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                       child: Row(
                         children: [
                           _SongCover(
-                            file: current.coverFileName == null
-                                ? null
-                                : widget.session.library.coverFileFor(current),
+                            file: _cover(current),
                             active: session.playback.playing,
                             size: 42,
                           ),
@@ -428,6 +547,142 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
       );
     },
   );
+
+  /// 只保留曲库里还能播放的歌，避免死链。
+  List<({LocalSong song, int noteCount, DateTime? lastAt})> _linkedSongs(
+    List<SongRecordLink> links,
+  ) {
+    final result = <({LocalSong song, int noteCount, DateTime? lastAt})>[];
+    for (final link in links) {
+      final song = widget.session.songs
+          .where((value) => value.reference.id == link.songId)
+          .firstOrNull;
+      if (song == null) continue;
+      result.add((song: song, noteCount: link.noteCount, lastAt: link.lastAt));
+    }
+    result.sort((a, b) {
+      final left = a.lastAt;
+      final right = b.lastAt;
+      if (left == null && right == null) return 0;
+      if (left == null) return 1;
+      if (right == null) return -1;
+      return right.compareTo(left);
+    });
+    return result;
+  }
+}
+
+String dateOnlyLabel(DateTime value) {
+  final local = value.toLocal();
+  return '${local.month}月${local.day}日';
+}
+
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle({required this.title, required this.detail});
+  final String title;
+  final String detail;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Expanded(child: Text(title, style: text.titleLarge)),
+        Text(detail, style: text.bodySmall),
+      ],
+    );
+  }
+}
+
+class _RecentCard extends StatelessWidget {
+  const _RecentCard({
+    required this.song,
+    required this.cover,
+    required this.active,
+    required this.onTap,
+  });
+
+  final LocalSong song;
+  final File? cover;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return Semantics(
+      button: true,
+      label: '播放 ${song.reference.title}',
+      child: SizedBox(
+        width: 108,
+        child: Material(
+          color: scheme.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(16),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: _RecentCover(file: cover, active: active),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    song.reference.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.labelLarge,
+                  ),
+                  Text(
+                    song.reference.artist,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RecentCover extends StatelessWidget {
+  const _RecentCover({this.file, required this.active});
+
+  final File? file;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final fallback = ColoredBox(
+      color: active ? scheme.primary : scheme.surfaceContainerHighest,
+      child: Center(
+        child: Icon(
+          active ? Icons.graphic_eq_rounded : Icons.music_note_rounded,
+          color: active ? scheme.onPrimary : scheme.onSurfaceVariant,
+        ),
+      ),
+    );
+    final image = file == null
+        ? fallback
+        : Image.file(
+            file!,
+            fit: BoxFit.cover,
+            width: double.infinity,
+            height: double.infinity,
+            errorBuilder: (_, _, _) => fallback,
+          );
+    return ClipRRect(borderRadius: BorderRadius.circular(13), child: image);
+  }
 }
 
 class TianlaiEmptyMusicState extends StatelessWidget {
@@ -446,7 +701,7 @@ class TianlaiEmptyMusicState extends StatelessWidget {
                 ? Icons.library_music_outlined
                 : Icons.search_off_rounded,
             size: 38,
-            color: Theme.of(context).colorScheme.primary,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
           const SizedBox(height: 16),
           Text(query.isEmpty ? '还没有本地音乐' : '没有匹配的歌曲', style: text.titleMedium),
@@ -470,20 +725,17 @@ class _SongCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final fallback = Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: active
-            ? Theme.of(context).colorScheme.primary
-            : Theme.of(context).colorScheme.surfaceContainerHighest,
+        color: active ? scheme.primary : scheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(13),
       ),
       child: Icon(
         active ? Icons.graphic_eq_rounded : Icons.music_note_rounded,
-        color: active
-            ? Colors.white
-            : Theme.of(context).colorScheme.onSurfaceVariant,
+        color: active ? scheme.onPrimary : scheme.onSurfaceVariant,
       ),
     );
     if (file == null) return fallback;

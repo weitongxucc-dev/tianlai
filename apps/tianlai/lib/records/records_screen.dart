@@ -264,7 +264,8 @@ class _RecordsScreenState extends State<RecordsScreen> {
             ),
             'account' => Navigator.of(context).push<void>(
               MaterialPageRoute(
-                builder: (_) => SyncAccountScreen(repository: widget.repository),
+                builder: (_) =>
+                    SyncAccountScreen(repository: widget.repository),
               ),
             ),
             _ => _drafts(),
@@ -349,7 +350,7 @@ class _RecordsScreenState extends State<RecordsScreen> {
                               _search.isEmpty
                                   ? Icons.notes_outlined
                                   : Icons.search_off_outlined,
-                              color: Theme.of(context).colorScheme.primary,
+                              color: context.tianlai.muted,
                               size: 34,
                             ),
                             const SizedBox(height: 24),
@@ -363,7 +364,10 @@ class _RecordsScreenState extends State<RecordsScreen> {
                                   ? '短短一句也好。以后想到什么，\n再回到这条下面继续写。'
                                   : '试试另一组关键词，也会搜索卡片下的补充。',
                               style: Theme.of(context).textTheme.bodyMedium
-                                  ?.copyWith(height: 1.7, color: muted),
+                                  ?.copyWith(
+                                    height: 1.7,
+                                    color: context.tianlai.muted,
+                                  ),
                             ),
                             const SizedBox(height: 24),
                             if (_search.isEmpty)
@@ -409,7 +413,7 @@ class _RecordsScreenState extends State<RecordsScreen> {
                                         ? Icons.bookmark_border
                                         : Icons.lock_outline,
                                     size: 14,
-                                    color: muted,
+                                    color: context.tianlai.muted,
                                   ),
                                   const SizedBox(width: 4),
                                   Text(
@@ -435,8 +439,8 @@ class _RecordsScreenState extends State<RecordsScreen> {
                                     entry.body,
                                     maxLines: 3,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: muted,
+                                    style: TextStyle(
+                                      color: context.tianlai.muted,
                                       height: 1.8,
                                     ),
                                   ),
@@ -450,17 +454,17 @@ class _RecordsScreenState extends State<RecordsScreen> {
                                     Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        const Icon(
+                                        Icon(
                                           Icons.music_note_outlined,
-                                          color: blue,
+                                          color: context.tianlai.muted,
                                           size: 16,
                                         ),
                                         const SizedBox(width: 4),
                                         Flexible(
                                           child: Text(
                                             '${song.title} · ${song.artist}',
-                                            style: const TextStyle(
-                                              color: blue,
+                                            style: TextStyle(
+                                              color: context.tianlai.muted,
                                               fontSize: 12,
                                             ),
                                           ),

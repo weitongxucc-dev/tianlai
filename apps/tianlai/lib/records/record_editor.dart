@@ -366,7 +366,7 @@ class _RecordEditorState extends State<RecordEditor> {
                       height: 22,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Icon(Icons.check, color: blue),
+                  : Icon(Icons.check, color: context.tianlai.accentText),
             ),
           ],
         ),
@@ -504,16 +504,16 @@ class _RecordEditorState extends State<RecordEditor> {
                     padding: const EdgeInsets.only(bottom: 16),
                     child: Row(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.music_note_outlined,
                           size: 18,
-                          color: blue,
+                          color: context.tianlai.muted,
                         ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             '${song.title} · ${song.artist}',
-                            style: const TextStyle(color: blue),
+                            style: TextStyle(color: context.tianlai.muted),
                           ),
                         ),
                       ],
@@ -557,7 +557,10 @@ class _RecordEditorState extends State<RecordEditor> {
                   alignment: Alignment.centerLeft,
                   child: TextButton(
                     onPressed: busy ? null : _discard,
-                    child: const Text('丢弃这份草稿', style: TextStyle(color: muted)),
+                    child: Text(
+                      '丢弃这份草稿',
+                      style: TextStyle(color: context.tianlai.accentText),
+                    ),
                   ),
                 ),
               ],

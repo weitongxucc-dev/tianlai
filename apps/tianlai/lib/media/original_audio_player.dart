@@ -230,7 +230,7 @@ class _OriginalAudioPlayerState extends State<OriginalAudioPlayer> {
         if (_playing)
           Text(
             '片段 ${_index + 1} · ${audioTime(_positionMs)}',
-            style: const TextStyle(color: blue),
+            style: TextStyle(color: context.tianlai.accentText),
           ),
         if (_error != null)
           Text(

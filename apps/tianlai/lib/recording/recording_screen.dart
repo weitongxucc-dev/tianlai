@@ -278,8 +278,8 @@ class _RecordingScreenState extends State<RecordingScreen> {
               children: [
                 Text(
                   parentId == null ? '保存目标 · 新建一条记录' : '保存目标 · 在所属卡片下继续补充',
-                  style: const TextStyle(
-                    color: blue,
+                  style: TextStyle(
+                    color: context.tianlai.muted,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -294,7 +294,7 @@ class _RecordingScreenState extends State<RecordingScreen> {
                     padding: const EdgeInsets.only(top: 12),
                     child: Text(
                       '关联歌曲 · ${savedSong.title} · ${savedSong.artist}',
-                      style: const TextStyle(color: muted),
+                      style: TextStyle(color: context.tianlai.muted),
                     ),
                   ),
                 const SizedBox(height: 36),
@@ -351,19 +351,21 @@ class _RecordingScreenState extends State<RecordingScreen> {
                         key: const Key('hold-record'),
                         height: 88,
                         decoration: BoxDecoration(
-                          color: busy ? blue.withValues(alpha: .4) : blue,
+                          color: busy
+                              ? context.tianlai.accent.withValues(alpha: .4)
+                              : context.tianlai.accent,
                           borderRadius: BorderRadius.circular(24),
                         ),
                         alignment: Alignment.center,
-                        child: const Row(
+                        child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.mic, color: Colors.white),
-                            SizedBox(width: 10),
+                            Icon(Icons.mic, color: context.tianlai.onAccent),
+                            const SizedBox(width: 10),
                             Text(
                               '按住说话',
                               style: TextStyle(
-                                color: Colors.white,
+                                color: context.tianlai.onAccent,
                                 fontSize: 18,
                               ),
                             ),
@@ -440,9 +442,9 @@ class _RecordingScreenState extends State<RecordingScreen> {
                     child: TextButton(
                       key: const Key('cancel-recording'),
                       onPressed: busy ? null : _cancel,
-                      child: const Text(
+                      child: Text(
                         '取消这次录音',
-                        style: TextStyle(color: muted),
+                        style: TextStyle(color: context.tianlai.accentText),
                       ),
                     ),
                   ),

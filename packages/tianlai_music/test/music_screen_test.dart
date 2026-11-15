@@ -40,7 +40,16 @@ void main() {
   tearDown(() async {
     session.dispose();
     playback.dispose();
-    await root.delete(recursive: true);
+    // Windows 上音频文件句柄释放稍晚；只重试本测试自己创建的临时目录。
+    for (var attempt = 0; ; attempt++) {
+      try {
+        if (await root.exists()) await root.delete(recursive: true);
+        return;
+      } on FileSystemException {
+        if (attempt >= 4) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+    }
   });
 
   Widget records(BuildContext context, SongReference song) => Column(
@@ -199,8 +208,11 @@ void main() {
       await tester.runAsync(() async {
         await tester.tap(find.text('选择本地音乐'));
         await Future<void>.delayed(const Duration(milliseconds: 10));
-        while (session.importing) {
+        // 导入标记先结束、随后才报告无路径文件；等报告真正写入。
+        var waited = 0;
+        while (session.failure == null && waited < 400) {
           await Future<void>.delayed(const Duration(milliseconds: 5));
+          waited++;
         }
       });
       await tester.pumpAndSettle();
@@ -211,6 +223,45 @@ void main() {
         session.library.fileFor(session.songs.single).readAsBytesSync(),
         source.readAsBytesSync(),
       );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'library home shows recent plays and injected record links without fake rows',
+    (tester) async {
+      await size(tester);
+      await importSamples(tester);
+      await tester.runAsync(() async {
+        await session.select(0, play: true);
+      });
+      final played = session.songs.first.reference.id;
+      await tester.pumpWidget(
+        wrap(
+          MusicLibraryView(
+            session: session,
+            onCreateRecord: captured.add,
+            recordsBuilder: records,
+            loadRecordLinks: () async => [
+              SongRecordLink(
+                songId: played,
+                noteCount: 3,
+                lastAt: DateTime(2026, 11, 15),
+              ),
+              const SongRecordLink(songId: 'missing-song', noteCount: 1),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('我的音乐'), findsOneWidget);
+      expect(find.text('最近播放'), findsOneWidget);
+      expect(find.text('留下过记录的歌'), findsOneWidget);
+      expect(find.textContaining('3 条记录'), findsOneWidget);
+      // 曲库里不存在的关联歌曲不显示，避免死链。
+      expect(find.textContaining('1 条记录'), findsNothing);
+      expect(find.text('推荐歌单'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );

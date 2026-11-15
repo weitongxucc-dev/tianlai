@@ -199,7 +199,11 @@ class _AlbumScreenState extends State<AlbumScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Icon(Icons.photo_library_outlined, color: blue, size: 40),
+            Icon(
+              Icons.photo_library_outlined,
+              color: context.tianlai.muted,
+              size: 40,
+            ),
             const SizedBox(height: 20),
             Text('先配置年龄来源', style: Theme.of(context).textTheme.headlineSmall),
             const SizedBox(height: 12),
@@ -299,7 +303,7 @@ class _PhotoCard extends StatelessWidget {
       button: true,
       label: '照片，拍摄于 $date',
       child: Material(
-        color: Theme.of(context).colorScheme.surfaceContainerLow,
+        color: context.tianlai.surfaceRaised,
         borderRadius: TianlaiRadii.surface,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -552,12 +556,13 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
               children: [
                 ClipRRect(
                   borderRadius: BorderRadius.circular(16),
-                  child: Image.file(
-                    File(content.photo.media.path),
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, _, _) => ColoredBox(
-                      color: Theme.of(context).colorScheme.surfaceContainerLow,
-                      child: Padding(
+                  child: ColoredBox(
+                    // 大图解码前的占位底色。
+                    color: context.tianlai.surfaceSunken,
+                    child: Image.file(
+                      File(content.photo.media.path),
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) => Padding(
                         padding: const EdgeInsets.all(32),
                         child: Text(
                           '照片原件读取失败',
@@ -597,7 +602,7 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
                 if (_shareError != null)
                   Text(
                     '金句卡生成失败：$_shareError',
-                    style: const TextStyle(color: muted),
+                    style: TextStyle(color: context.tianlai.muted),
                   ),
                 if (content.config == null)
                   const Padding(
@@ -632,7 +637,7 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
                     const Spacer(),
                     Text(
                       '${content.notes.length}',
-                      style: const TextStyle(color: muted),
+                      style: TextStyle(color: context.tianlai.muted),
                     ),
                   ],
                 ),
