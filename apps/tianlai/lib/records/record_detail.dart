@@ -59,9 +59,14 @@ class _RecordDetailState extends State<RecordDetail> {
     ),
   );
 
-  Widget _policies(RecordEntry entry, {RecordEntry? parent}) {
+  Widget _policies(
+    BuildContext context,
+    RecordEntry entry, {
+    RecordEntry? parent,
+  }) {
     final future = entry.forXiaotong && (parent?.forXiaotong ?? true);
     final ai = entry.allowAi && (parent?.allowAi ?? true);
+    final tokens = context.tianlai;
     return Wrap(
       spacing: 8,
       runSpacing: 4,
@@ -72,7 +77,7 @@ class _RecordDetailState extends State<RecordDetail> {
                 ? Icons.bookmark_outline_rounded
                 : Icons.lock_outline_rounded,
             size: 15,
-            color: future ? blue : muted,
+            color: future ? tokens.ink : tokens.muted,
           ),
           label: Text(future ? '留给小桐 · 尚未开放' : '私密 · 仅自己'),
         ),
@@ -80,7 +85,7 @@ class _RecordDetailState extends State<RecordDetail> {
           avatar: Icon(
             ai ? Icons.auto_awesome_outlined : Icons.visibility_off_outlined,
             size: 15,
-            color: ai ? blue : muted,
+            color: ai ? tokens.ink : tokens.muted,
           ),
           label: Text(ai ? '允许 AI 参考' : '已排除 AI 参考'),
         ),
@@ -138,7 +143,7 @@ class _RecordDetailState extends State<RecordDetail> {
                             ],
                           ),
                           const SizedBox(height: 10),
-                          _policies(entry),
+                          _policies(context, entry),
                           if (entry.title.isNotEmpty) ...[
                             const SizedBox(height: 22),
                             SelectableText(
@@ -181,16 +186,16 @@ class _RecordDetailState extends State<RecordDetail> {
                         padding: const EdgeInsets.only(top: 20),
                         child: Row(
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.music_note_outlined,
                               size: 18,
-                              color: blue,
+                              color: context.tianlai.muted,
                             ),
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
                                 '${song.title} · ${song.artist}',
-                                style: const TextStyle(color: blue),
+                                style: TextStyle(color: context.tianlai.muted),
                               ),
                             ),
                           ],
@@ -214,7 +219,7 @@ class _RecordDetailState extends State<RecordDetail> {
                         const Spacer(),
                         Text(
                           '${additions.length}',
-                          style: const TextStyle(color: muted),
+                          style: TextStyle(color: context.tianlai.muted),
                         ),
                       ],
                     ),
@@ -234,10 +239,10 @@ class _RecordDetailState extends State<RecordDetail> {
                           children: [
                             Row(
                               children: [
-                                const Icon(
+                                Icon(
                                   Icons.circle_outlined,
                                   size: 8,
-                                  color: blue,
+                                  color: context.tianlai.muted,
                                 ),
                                 const SizedBox(width: 12),
                                 Expanded(
@@ -292,7 +297,7 @@ class _RecordDetailState extends State<RecordDetail> {
                                     entryId: addition.id,
                                   ),
                                   const SizedBox(height: 10),
-                                  _policies(addition, parent: entry),
+                                  _policies(context, addition, parent: entry),
                                 ],
                               ),
                             ),
@@ -305,8 +310,8 @@ class _RecordDetailState extends State<RecordDetail> {
               ),
               Container(
                 decoration: BoxDecoration(
-                  color: raisedSurface,
-                  border: const Border(top: BorderSide(color: line)),
+                  color: context.tianlai.surfaceRaised,
+                  border: Border(top: BorderSide(color: context.tianlai.line)),
                 ),
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                 child: Row(
@@ -530,12 +535,12 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
                       width: 38,
                       height: 38,
                       decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.primaryContainer,
+                        color: context.tianlai.surfaceSunken,
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Icon(
                         Icons.auto_awesome_rounded,
-                        color: Theme.of(context).colorScheme.onPrimaryContainer,
+                        color: context.tianlai.muted,
                         size: 20,
                       ),
                     ),
@@ -830,12 +835,16 @@ class _AttachmentCard extends StatelessWidget {
     final preview = attachment.kind == AttachmentKind.image
         ? ClipRRect(
             borderRadius: BorderRadius.circular(12),
-            child: Image.file(
-              File(attachment.path),
-              width: double.infinity,
-              height: 180,
-              fit: BoxFit.cover,
-              errorBuilder: (_, error, _) => Text('图片原件无法读取：$error'),
+            child: ColoredBox(
+              // 图片未解码前的占位底色，避免暗底上闪出一块亮色。
+              color: context.tianlai.surfaceSunken,
+              child: Image.file(
+                File(attachment.path),
+                width: double.infinity,
+                height: 180,
+                fit: BoxFit.cover,
+                errorBuilder: (_, error, _) => Text('图片原件无法读取：$error'),
+              ),
             ),
           )
         : null;
@@ -856,7 +865,7 @@ class _AttachmentCard extends StatelessWidget {
               width: double.infinity,
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                border: Border.all(color: line),
+                border: Border.all(color: context.tianlai.line),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Row(
@@ -865,7 +874,7 @@ class _AttachmentCard extends StatelessWidget {
                     AttachmentKind.video => Icons.movie_outlined,
                     AttachmentKind.link => Icons.link,
                     AttachmentKind.image => Icons.image_outlined,
-                  }, color: blue),
+                  }, color: context.tianlai.muted),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
@@ -980,9 +989,9 @@ class _RevisionHistoryState extends State<RevisionHistory> {
         return ListView(
           padding: const EdgeInsets.all(24),
           children: [
-            const Text(
+            Text(
               '原始记录一直保留。恢复旧版，会生成新的修订。',
-              style: TextStyle(color: muted),
+              style: TextStyle(color: context.tianlai.muted),
             ),
             const SizedBox(height: 16),
             for (final revision in snapshot.data!)

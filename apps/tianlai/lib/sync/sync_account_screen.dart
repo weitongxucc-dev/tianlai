@@ -185,7 +185,7 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
     required String value,
   }) => ListTile(
     contentPadding: EdgeInsets.zero,
-    leading: Icon(icon, color: Theme.of(context).colorScheme.primary),
+    leading: Icon(icon, color: context.tianlai.signal),
     title: Text(title),
     subtitle: Text(value),
   );
@@ -303,9 +303,9 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
           ),
         ],
         const SizedBox(height: 12),
-        const Text(
+        Text(
           '云端同步只上传你允许的内容；退出登录或断网都不会删除本机资料。',
-          style: TextStyle(color: muted),
+          style: TextStyle(color: context.tianlai.muted),
         ),
       ],
     ),
