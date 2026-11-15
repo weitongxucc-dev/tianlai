@@ -150,6 +150,16 @@ class SyncOperationConflict implements Exception {
   String toString() => message;
 }
 
+class SyncOwnerMismatch implements Exception {
+  const SyncOwnerMismatch(this.bound, this.requested);
+  final String bound;
+  final String requested;
+
+  @override
+  String toString() =>
+      '本机资料已绑定另一个账号（$bound），不能上传到账号 $requested。为避免混淆，这份资料保持只在本机使用。';
+}
+
 class LocalSyncStore {
   LocalSyncStore(this.database);
 
@@ -194,6 +204,9 @@ class LocalSyncStore {
       remote_payload_sha256 TEXT NOT NULL,
       status TEXT NOT NULL,
       created_at INTEGER NOT NULL)''');
+    await database.execute('''CREATE TABLE IF NOT EXISTS sync_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL)''');
   }
 
   Future<SyncOperation?> get(String operationId) async =>
@@ -534,6 +547,25 @@ class LocalSyncStore {
     await setStatus(operationId, SyncOperationStatus.conflict);
     return (await conflicts()).firstWhere((item) => item.id == id);
   }
+
+  /// The owner this local database is bound to. The first upload binds the
+  /// database to the signed-in account; a different account afterwards never
+  /// receives this database's pending operations (PRD account isolation).
+  Future<String?> boundOwner() async {
+    final rows = await database.query(
+      'sync_settings',
+      where: 'key = ?',
+      whereArgs: ['owner_id'],
+    );
+    final value = rows.isEmpty ? null : rows.single['value'] as String?;
+    return (value == null || value.trim().isEmpty) ? null : value;
+  }
+
+  Future<void> bindOwner(String ownerId) => database.insert(
+    'sync_settings',
+    {'key': 'owner_id', 'value': ownerId},
+    conflictAlgorithm: ConflictAlgorithm.replace,
+  );
 
   Future<List<SyncConflictRecord>> conflicts() async {
     final rows = await database.query(

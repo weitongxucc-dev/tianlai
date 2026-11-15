@@ -6,6 +6,7 @@ import 'package:path/path.dart' as path;
 import '../export/backup_device.dart';
 import '../export/local_backup.dart';
 import '../ai/ai_config_screen.dart';
+import '../sync/sync_account_screen.dart';
 import '../ui/app_theme.dart';
 import '../recording/recording_screen.dart';
 import 'record.dart';
@@ -261,6 +262,11 @@ class _RecordsScreenState extends State<RecordsScreen> {
                 builder: (_) => AiConfigScreen(repository: widget.repository),
               ),
             ),
+            'account' => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) => SyncAccountScreen(repository: widget.repository),
+              ),
+            ),
             _ => _drafts(),
           },
           tooltip: '查看草稿',
@@ -273,6 +279,7 @@ class _RecordsScreenState extends State<RecordsScreen> {
             PopupMenuItem(value: 'import', child: Text('恢复本机资料')),
             PopupMenuDivider(),
             PopupMenuItem(value: 'ai-config', child: Text('AI 配置')),
+            PopupMenuItem(value: 'account', child: Text('账号与同步')),
           ],
         ),
         IconButton(

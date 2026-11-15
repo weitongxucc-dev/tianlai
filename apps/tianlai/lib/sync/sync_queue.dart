@@ -45,6 +45,31 @@ class LocalSyncQueue {
   }
 }
 
+/// Project-level build configuration: the public endpoint and publishable
+/// key. Owner identity and the access token come from the signed-in Supabase
+/// Auth session, not from build flags.
+class SupabaseProject {
+  const SupabaseProject({
+    required this.projectUrl,
+    required this.publishableKey,
+  });
+
+  final String projectUrl;
+  final String publishableKey;
+
+  static SupabaseProject? fromEnvironment() {
+    const projectUrl = String.fromEnvironment('SUPABASE_URL');
+    const publishableKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
+    if (projectUrl.trim().isEmpty || publishableKey.trim().isEmpty) {
+      return null;
+    }
+    return SupabaseProject(
+      projectUrl: projectUrl,
+      publishableKey: publishableKey,
+    );
+  }
+}
+
 class SupabaseSyncConfig {
   const SupabaseSyncConfig({
     required this.projectUrl,

@@ -43,7 +43,7 @@ Android 个人应用：音乐、独立日记、小桐相册、持续了解本人
 
 ## 当前工作区状态
 
-2026-11-15：[Android 工程](apps/tianlai/README.md)已推进到 `0.2.5+17`。在附件闭环、ZIP 导出恢复、相册核心和音乐元数据基础上，加入三种照片金句 PNG 模板、1:1/3:4/9:16 比例、超长金句拒绝，以及 Android Keystore AI 配置入口。AI 保留原文／修正／待确认润色／已确认润色；MiniMax 中国区已按 `api.minimaxi.com` 的当前 ASR 与 OpenAI 兼容接口更新，DeepSeek 文本备用已用真实请求验证。同步队列支持离线重试、进程中断恢复和 Supabase REST 边界；61 项 App 测试、静态分析和 Android debug 构建通过。真实项目的表/RLS 已应用，但 Auth 会话、媒体上传、跨设备恢复和小米 15 本轮仍未验收；详见 `output/development/foundation/sync-v2/verification.md`。
+2026-11-15：[Android 工程](apps/tianlai/README.md)已推进到 `0.2.6+18`。在附件闭环、ZIP 导出恢复、相册核心和音乐元数据基础上，加入三种照片金句 PNG 模板、1:1/3:4/9:16 比例、超长金句拒绝，以及 Android Keystore AI 配置入口。AI 保留原文／修正／待确认润色／已确认润色；MiniMax 中国区已按 `api.minimaxi.com` 的当前 ASR 与 OpenAI 兼容接口更新，DeepSeek 文本备用已用真实请求验证。同步队列支持离线重试、进程中断恢复和 Supabase REST 边界；本轮加入 Auth 会话（邮箱密码登录，Keystore 加密持久化、账号隔离与自动刷新），并用真实账号完成 `sync_operations` 的 RLS 写入与读回验证，错 owner 写入被 42501 拒绝；61 项以上 App 测试、静态分析通过。APK 构建、模拟器/小米 15 上的 App 内登录与真实队列写入仍未验收；详见 `output/development/foundation/sync-v3/verification.md`。
 
 [OpenMausBot 隔离实验](experiments/agent-runtime/README.md)已运行固定上游核心：29 项描述性测试中有 9 项复现缺口，原始接入门槛仍未通过。后续[来源撤回适配](experiments/agent-runtime/REVOCATION.md)的 14 项隔离测试及原 29 项基线回归通过，已覆盖消费者会核对来源版本与当前许可；混合记忆文件可能整体隐藏，多轮 Dream、正式记录接收方与统一任务恢复仍待接入。实验不代表真实模型或手机 Agent 已可用。完整证据边界、下一轮分工见 [开发说明](docs/development.md)。
 

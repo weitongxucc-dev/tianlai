@@ -38,11 +38,25 @@ class RecordRepository extends ChangeNotifier {
   Directory get supportDirectory => Directory(paths.dirname(_database.path));
 
   /// Runs one bounded sync pass when a complete runtime configuration exists.
-  /// No network request is made for the default local-only build.
-  Future<SyncQueueResult?> syncOnce({SupabaseSyncConfig? config}) async {
+  /// The local database is bound to the sending owner on first success path
+  /// setup; a different owner is refused instead of uploading another
+  /// account's data. No network request is made for the default local-only
+  /// build.
+  Future<SyncQueueResult?> syncOnce({
+    SupabaseSyncConfig? config,
+    HttpClient? client,
+  }) async {
     final resolved = config ?? SupabaseSyncConfig.fromEnvironment();
     if (resolved == null) return null;
-    return syncQueue.runOnce(transport: SupabaseSyncTransport(resolved));
+    final bound = await sync.boundOwner();
+    if (bound == null) {
+      await sync.bindOwner(resolved.ownerId);
+    } else if (bound != resolved.ownerId) {
+      throw SyncOwnerMismatch(bound, resolved.ownerId);
+    }
+    return syncQueue.runOnce(
+      transport: SupabaseSyncTransport(resolved, client: client),
+    );
   }
 
   static Future<RecordRepository> open(
@@ -52,7 +66,7 @@ class RecordRepository extends ChangeNotifier {
     final database = await (factory ?? databaseFactory).openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 8,
+        version: 9,
         onConfigure: (database) async {
           await database.execute('PRAGMA foreign_keys = ON');
           await database.execute('PRAGMA synchronous = FULL');
@@ -168,6 +182,9 @@ class RecordRepository extends ChangeNotifier {
             await database.execute(
               'ALTER TABLE sync_operations ADD COLUMN last_attempt_at INTEGER',
             );
+          }
+          if (oldVersion < 9) {
+            await LocalSyncStore.createSchema(database);
           }
         },
       ),

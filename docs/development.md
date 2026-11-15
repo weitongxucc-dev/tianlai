@@ -64,7 +64,7 @@ MusicScreen({
 - 音乐：29 项包测试、分析与格式检查通过；包级交付中的“等待 App 集成”为较早状态，同一 APK 集成结果以底座后续证据为准。小米 15、实际听音、锁屏/蓝牙/来电中断仍未验证。
 - Agent：通用深研与 `milind-soni/OpenMausBot` 专项均已完成交接，结论见[研究 §15](research/personal-agent-deep-research.md#15-openmausbot-源码与复用专项)。固定 commit `7776162947298b73a9390fc2b75fdd24cb9087c4`；主控复核 52 份完整源码/文档的 Git blob 与 SHA-256，和交付报告指纹均匹配。结论为值得隔离小样，尚不整套接入；许可分区、原资料撤回与实际工具写入仍需按报告明确的边界适配和运行验证。源码完整性不等于功能验收，当前没有框架采用决定。
 
-当前已集成版本为 Android `0.2.5+17`，包含长录音、原音保存、回听、停止确认、媒体附件、本地 ZIP 导出与隔离恢复、小桐相册核心、三种照片金句 PNG 模板、三种导出比例、超长拒绝和 Android Keystore AI 配置入口。MiniMax 中国区已按 `api.minimaxi.com` 的官方 `asr-1.0`／`/v1/speech_to_text` 与 `/v1/chat/completions` 更新，主用请求失败时保留真实错误；DeepSeek 文本备用已用 App 适配器完成真实请求。同步队列已加入离线重试、进程中断恢复和 Supabase REST 边界；61 项 App 测试、静态分析和 Android debug 构建通过。真实项目的表/RLS 已应用，但 Auth 会话、媒体上传、跨设备恢复、真实照片和小米 15 仍未完成，AI 接口证据见 `../output/development/foundation/quote-ai-v3/verification.md`，同步证据见 `../output/development/foundation/sync-v2/verification.md`。
+当前已集成版本为 Android `0.2.6+18`，包含长录音、原音保存、回听、停止确认、媒体附件、本地 ZIP 导出与隔离恢复、小桐相册核心、三种照片金句 PNG 模板、三种导出比例、超长拒绝和 Android Keystore AI 配置入口。MiniMax 中国区已按 `api.minimaxi.com` 的官方 `asr-1.0`／`/v1/speech_to_text` 与 `/v1/chat/completions` 更新，主用请求失败时保留真实错误；DeepSeek 文本备用已用 App 适配器完成真实请求。同步队列已加入离线重试、进程中断恢复和 Supabase REST 边界；本轮（sync-v3）加入 Auth 会话：邮箱密码登录（不发邮件，规避 Gmail 大陆不可达与免费档限流）、Keystore 加密持久化、owner 绑定与账号隔离、过期自动刷新、「账号与同步」页面和启动尽力同步。已用真实账号验证 `sync_operations` RLS 写入（201）与读回，错 owner 被 42501 拒绝。Windows 宿主 `flutter analyze` 与测试通过（72/73，1 项依赖开发机 fixture）；本轮未构建 APK，模拟器/小米 15 的 App 内登录与真实队列写入未验，AI 接口证据见 `../output/development/foundation/quote-ai-v3/verification.md`，同步证据见 `../output/development/foundation/sync-v3/verification.md`。
 
 2026-11-11 第二轮阶段复核：
 
@@ -145,7 +145,7 @@ App 取得麦克风授权、确认录音目标后调用暂停接口，再开始�
 
 本节承接第二轮阶段交接，产品规则与已认可设计不变；不是启动另一套产品方案。
 
-1. **底座进入下一开发切片**：本地同步契约、队列重试和 Supabase REST 适配已完成；真实项目 migration、RLS 与 advisor 已核对。下一项是补 Auth 会话入口或明确手动 token 注入，再验证真实队列写入；媒体上传与删除策略继续后置。
+1. **底座进入下一开发切片**：本地同步契约、队列重试、Supabase REST 适配与 Auth 会话（sync-v3）已完成；真实账号的 RLS 写入已人工验证。下一项是在开发机构建 APK，在模拟器/小米 15 上完成 App 内密码登录、启动同步与真实队列写入的实机验收；媒体上传与删除策略继续后置。
 2. **音乐先支持当前集成**：本轮代码保持稳定；仅针对底座提交的具体接口／原生行为缺陷修复，并将变更和新指纹反馈底座。主控收到同一 APK 交接后，再派发文件元数据／封面、真实格式与歌词、歌单队列及免费来源的后续工作，避免在验收中途更换播放器实现。
 3. **Agent 撤回工作包已交付**：按上方第三轮证据接受为隔离适配，保持原始基线和新适配的独立验收。已发送给模型的内容无法追溯收回，真实驱动若延迟联网还须在发送点检查。暂不扩大成整套服务器部署或接私人资料；实际 App 数据源、多轮来源和记忆逐条失效须在正式接入时补齐。
 4. **下一批 Agent 接入边界待冻结**：[REVOCATION.md](../experiments/agent-runtime/REVOCATION.md)末尾已有具体接收方与唯一恢复 owner 建议，仍非已实现接口。记录 owner 负责内容、关系、来源／父版本检查与操作收据同事务；按原 operationId 查询未知结果，不更换 ID 重写。任务持久化问题与已接受回答，由唯一协调器恢复，调度器不能覆盖未回答问题。主控在底座本轮修复交接后协调正式接口与独占目录，期间不让 Agent 线程修改 App 或共享迁移，不默认接受上游两个恢复循环并行运行。
@@ -172,5 +172,6 @@ App 取得麦克风授权、确认录音目标后调用暂停接口，再开始�
 ### 2026-11-15 TL-007 实际接入收口
 
 - 真实 Supabase 项目 `tianlai` 已创建于 `ap-southeast-1`，状态 `ACTIVE_HEALTHY`；`sync_operations`、`sync_media_states`、`sync_conflicts` 均已存在并启用 RLS。
-- 安全与健康 advisor 无 lint；媒体 owner 索引提示已通过 `sync_media_owner_index` migration 修复。App 侧 61 项测试和静态分析通过。
-- 未认证的 publishable-key REST 写入得到 HTTP 401，说明 RLS/Auth 门禁生效；当前没有创建测试用户，也没有写入测试数据。下一项必须是正规的 Supabase Auth 会话，而不是把 publishable key 当作用户身份。
+- 安全与健康 advisor 无 lint；媒体 owner 索引提示已通过 `sync_media_owner_index` migration 修复。
+- 未认证的 publishable-key REST 写入得到 HTTP 401，RLS/Auth 门禁生效。
+- **sync-v3 已完成 Auth 会话**：关闭邮箱确认后采用邮箱密码登录（OTP 方案因 Gmail 大陆不可达、免费档限流与链接预取被放弃，过程记录见收据）；真实账号注册返回会话，`sync_operations` 正确 owner 写入 201 并读回一致，错误 owner 写入被 42501 拒绝。App 侧为 `0.2.6+18`，账号隔离（owner 绑定）、Keystore 会话存储与自动刷新已实现；APK 构建与实机（模拟器/小米 15）登录、App 内真实队列写入待验。

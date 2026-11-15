@@ -54,6 +54,9 @@ output/development/foundation/sync-v1/*
 !output/development/foundation/sync-v2/
 output/development/foundation/sync-v2/*
 !output/development/foundation/sync-v2/verification.md
+!output/development/foundation/sync-v3/
+output/development/foundation/sync-v3/*
+!output/development/foundation/sync-v3/verification.md
 !output/development/foundation/ui-v1/
 output/development/foundation/ui-v1/*
 !output/development/foundation/ui-v1/verification.md

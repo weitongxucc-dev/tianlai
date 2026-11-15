@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -13,6 +14,7 @@ import 'records/record_editor.dart';
 import 'records/record_repository.dart';
 import 'records/records_screen.dart';
 import 'recording/recording_controller.dart';
+import 'sync/cloud_sync.dart';
 import 'ui/app_theme.dart';
 import 'media/audio_stop_recovery.dart';
 
@@ -45,6 +47,15 @@ class _TianlaiBootstrapState extends State<TianlaiBootstrap> {
       activeId: ['starting', 'recording', 'paused'].contains(native['state'])
           ? native['id'] as String?
           : null,
+    );
+    // Best-effort cloud sync on launch. It needs a signed-in session and a
+    // configured project; offline or not signed in simply keeps everything
+    // local, and failures never block opening the app.
+    unawaited(
+      CloudSync(repository)
+          .syncNow()
+          .then<void>((_) {})
+          .catchError((Object _) {}),
     );
     return (repository, directory);
   }
