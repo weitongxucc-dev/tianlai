@@ -9,6 +9,7 @@ import '../media/attachment_store.dart';
 import '../media/recording_store.dart';
 import '../album/album_store.dart';
 import '../ai/ai_services.dart';
+import '../life/life_store.dart';
 import '../sync/local_sync.dart';
 import '../sync/sync_queue.dart';
 import 'record.dart';
@@ -66,7 +67,7 @@ class RecordRepository extends ChangeNotifier {
     final database = await (factory ?? databaseFactory).openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 9,
+        version: 11,
         onConfigure: (database) async {
           await database.execute('PRAGMA foreign_keys = ON');
           await database.execute('PRAGMA synchronous = FULL');
@@ -109,6 +110,7 @@ class RecordRepository extends ChangeNotifier {
           await _createAlbumSchema(database);
           await _createAiSchema(database);
           await LocalSyncStore.createSchema(database);
+          await LifeStore.createSchema(database);
         },
         onUpgrade: (database, oldVersion, newVersion) async {
           if (oldVersion < 2) {
@@ -123,6 +125,8 @@ class RecordRepository extends ChangeNotifier {
             await _createAlbumSchema(database);
             await _createAiSchema(database);
             await LocalSyncStore.createSchema(database);
+            // 从 v1 直接升级时这条分支会提前返回，因此在这里补齐生活模块表。
+            await LifeStore.createSchema(database);
             return;
           }
           if (oldVersion < 3) {
@@ -185,6 +189,16 @@ class RecordRepository extends ChangeNotifier {
           }
           if (oldVersion < 9) {
             await LocalSyncStore.createSchema(database);
+          }
+          if (oldVersion < 10) {
+            // 生活模块（体重、步数、血压、饮食）：只新增表，不改动已有记录表，
+            // 旧数据原样保留。
+            await LifeStore.createSchema(database);
+          }
+          if (oldVersion < 11) {
+            // 饮食识别状态改为 unrecognized/pending/confirmed，并新增饮食修订表；
+            // 旧的 manual 值同义迁移为 unrecognized，条目与照片引用不变。
+            await LifeStore.migrateToV11(database);
           }
         },
       ),
