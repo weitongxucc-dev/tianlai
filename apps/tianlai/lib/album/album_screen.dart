@@ -143,13 +143,24 @@ class _AlbumScreenState extends State<AlbumScreen> {
         return ListView(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 100),
           children: [
-            _sourceBanner(content.config!),
+            _albumHeader(content.config!, content.photos.length),
             for (final group in groups.entries) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 20, 4, 10),
-                child: Text(
-                  group.key,
-                  style: Theme.of(context).textTheme.titleLarge,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        group.key,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ),
+                    Text(
+                      '${group.value.length} 张',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
                 ),
               ),
               GridView.builder(
@@ -221,9 +232,57 @@ class _AlbumScreenState extends State<AlbumScreen> {
     ),
   );
 
-  Widget _sourceBanner(AlbumAgeConfig config) => Text(
-    '年龄来源：用户配置的出生日期 ${dateLabel(config.birthDate)}',
-    style: Theme.of(context).textTheme.bodySmall,
+  Widget _albumHeader(AlbumAgeConfig config, int photoCount) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('小桐相册', style: Theme.of(context).textTheme.headlineSmall),
+        const SizedBox(height: 5),
+        Text(
+          '按她的年龄回看照片，也把想说的话留在照片下面。',
+          style: Theme.of(context).textTheme.bodyMedium,
+        ),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            Icon(
+              Icons.cake_outlined,
+              size: 18,
+              color: Theme.of(context).colorScheme.secondary,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '年龄来源：用户配置的出生日期 ${dateLabel(config.birthDate)}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+            Text(
+              '$photoCount 张照片',
+              style: Theme.of(context).textTheme.labelMedium,
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+
+  Widget _sourceBanner(AlbumAgeConfig config) => Row(
+    children: [
+      Icon(
+        Icons.cake_outlined,
+        size: 18,
+        color: Theme.of(context).colorScheme.secondary,
+      ),
+      const SizedBox(width: 8),
+      Expanded(
+        child: Text(
+          '年龄来源：用户配置的出生日期 ${dateLabel(config.birthDate)}',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ),
+    ],
   );
 }
 
@@ -234,33 +293,50 @@ class _PhotoCard extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Card(
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Image.file(
-              File(photo.media.path),
-              width: double.infinity,
-              fit: BoxFit.cover,
-              errorBuilder: (_, error, _) =>
-                  Center(child: Text('照片读取失败：$error')),
-            ),
+  Widget build(BuildContext context) {
+    final date = dateLabel(photo.capturedAt);
+    return Semantics(
+      button: true,
+      label: '照片，拍摄于 $date',
+      child: Material(
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
+        borderRadius: TianlaiRadii.surface,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Image.file(
+                  File(photo.media.path),
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => ColoredBox(
+                    color: Theme.of(context).colorScheme.surfaceContainer,
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Text(
+                          '照片读取失败',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 9, 12, 11),
+                child: Text(date, style: Theme.of(context).textTheme.bodySmall),
+              ),
+            ],
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 9, 12, 11),
-            child: Text(
-              dateLabel(photo.capturedAt),
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ),
-        ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _ShareRequest {
@@ -479,6 +555,16 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
                   child: Image.file(
                     File(content.photo.media.path),
                     fit: BoxFit.contain,
+                    errorBuilder: (_, _, _) => ColoredBox(
+                      color: Theme.of(context).colorScheme.surfaceContainerLow,
+                      child: Padding(
+                        padding: const EdgeInsets.all(32),
+                        child: Text(
+                          '照片原件读取失败',
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -494,7 +580,7 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 12),
-                OutlinedButton.icon(
+                FilledButton.tonalIcon(
                   key: const Key('make-quote-card'),
                   onPressed: _shareBusy
                       ? null
