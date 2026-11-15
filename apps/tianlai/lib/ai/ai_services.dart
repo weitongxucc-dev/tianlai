@@ -138,6 +138,11 @@ class AiTextState {
   final List<AiJob> jobs;
 
   String? get editableText => correctedText ?? originalText;
+
+  static String? _optionalText(Object? value) {
+    final text = value as String?;
+    return text == null || text.isEmpty ? null : text;
+  }
 }
 
 class AiJob {
@@ -198,8 +203,8 @@ class AiStore {
       entryId: entryId,
       originalText: row['original_text'] as String?,
       correctedText: row['corrected_text'] as String?,
-      pendingPolish: row['pending_polish'] as String?,
-      confirmedPolish: row['confirmed_polish'] as String?,
+      pendingPolish: AiTextState._optionalText(row['pending_polish']),
+      confirmedPolish: AiTextState._optionalText(row['confirmed_polish']),
       jobs: jobs.map(AiJob.fromRow).toList(),
     );
   }

@@ -61,6 +61,9 @@ output/development/foundation/quote-ai-v2/*
 output/development/foundation/quote-ai-v3/*
 !output/development/foundation/quote-ai-v3/verification.md
 !output/development/foundation/quote-ai-v3/candidate-manifest.json
+!output/development/foundation/quote-ai-v4/
+output/development/foundation/quote-ai-v4/*
+!output/development/foundation/quote-ai-v4/verification.md
 !output/development/foundation/ui-v2/
 output/development/foundation/ui-v2/*
 !output/development/foundation/ui-v2/verification.md

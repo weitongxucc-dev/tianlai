@@ -121,6 +121,7 @@ void main() {
       expect(pending.confirmedPolish, isNull);
       final confirmed = await coordinator.confirmPolish('ai-entry');
       expect(confirmed!.confirmedPolish, '确认后的润色');
+      expect(confirmed.pendingPolish, isNull);
       expect(confirmed.originalText, '机器原文');
     },
   );

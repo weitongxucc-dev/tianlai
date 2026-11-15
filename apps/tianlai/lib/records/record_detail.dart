@@ -161,6 +161,7 @@ class _RecordDetailState extends State<RecordDetail> {
                     EntryAiPanel(
                       repository: widget.repository,
                       entryId: entry.id,
+                      allowAi: entry.allowAi,
                     ),
                     EntryAttachments(
                       store: widget.repository.attachments,
@@ -284,6 +285,7 @@ class _RecordDetailState extends State<RecordDetail> {
                                   EntryAiPanel(
                                     repository: widget.repository,
                                     entryId: addition.id,
+                                    allowAi: addition.allowAi && entry.allowAi,
                                   ),
                                   EntryAttachments(
                                     store: widget.repository.attachments,
@@ -352,10 +354,12 @@ class EntryAiPanel extends StatefulWidget {
     super.key,
     required this.repository,
     required this.entryId,
+    this.allowAi = true,
   });
 
   final RecordRepository repository;
   final String entryId;
+  final bool allowAi;
 
   @override
   State<EntryAiPanel> createState() => _EntryAiPanelState();
@@ -366,6 +370,7 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
   late Future<AiProviderConfig> _config;
   late final TextEditingController _corrected;
   bool _busy = false;
+  bool? _hasAudio;
 
   @override
   void initState() {
@@ -373,6 +378,7 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
     _corrected = TextEditingController();
     _state = widget.repository.ai.get(widget.entryId);
     _config = AiConfigDevice.read();
+    _loadAudio();
     widget.repository.addListener(_reload);
   }
 
@@ -387,7 +393,15 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
     if (mounted) {
       setState(() => _state = widget.repository.ai.get(widget.entryId));
       _config = AiConfigDevice.read();
+      _loadAudio();
     }
+  }
+
+  Future<void> _loadAudio() async {
+    final hasAudio = (await widget.repository.recordings.forEntry(
+      widget.entryId,
+    )).isNotEmpty;
+    if (mounted) setState(() => _hasAudio = hasAudio);
   }
 
   Future<void> _run(Future<void> Function() action) async {
@@ -423,20 +437,34 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
   }) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
     decoration: BoxDecoration(
-      color: active ? paleBlue : appSurface,
+      color: active
+          ? Theme.of(context).colorScheme.primaryContainer
+          : Theme.of(context).colorScheme.surfaceContainerLow,
       borderRadius: BorderRadius.circular(10),
-      border: Border.all(color: active ? blue.withValues(alpha: .22) : line),
+      border: Border.all(
+        color: active
+            ? Theme.of(context).colorScheme.primary.withValues(alpha: .22)
+            : Theme.of(context).colorScheme.outlineVariant,
+      ),
     ),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 15, color: active ? blue : muted),
+        Icon(
+          icon,
+          size: 15,
+          color: active
+              ? Theme.of(context).colorScheme.onPrimaryContainer
+              : Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
         const SizedBox(width: 6),
         Text(
           label,
-          style: Theme.of(
-            context,
-          ).textTheme.labelMedium?.copyWith(color: active ? blue : muted),
+          style: Theme.of(context).textTheme.labelMedium?.copyWith(
+            color: active
+                ? Theme.of(context).colorScheme.onPrimaryContainer
+                : Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
         ),
       ],
     ),
@@ -451,9 +479,15 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
     width: double.infinity,
     padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
     decoration: BoxDecoration(
-      color: accent ? paleBlue : appSurface,
+      color: accent
+          ? Theme.of(context).colorScheme.primaryContainer
+          : Theme.of(context).colorScheme.surfaceContainerLow,
       borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: accent ? blue.withValues(alpha: .18) : line),
+      border: Border.all(
+        color: accent
+            ? Theme.of(context).colorScheme.primary.withValues(alpha: .18)
+            : Theme.of(context).colorScheme.outlineVariant,
+      ),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -496,12 +530,12 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
                       width: 38,
                       height: 38,
                       decoration: BoxDecoration(
-                        color: paleBlue,
+                        color: Theme.of(context).colorScheme.primaryContainer,
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.auto_awesome_rounded,
-                        color: blue,
+                        color: Theme.of(context).colorScheme.onPrimaryContainer,
                         size: 20,
                       ),
                     ),
@@ -534,12 +568,51 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
                   ],
                 ),
                 const SizedBox(height: 16),
-                if (state?.originalText == null) ...[
+                if (!widget.allowAi) ...[
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: appSurface,
+                      color: Theme.of(context).colorScheme.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.visibility_off_outlined,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            '这条记录已排除 AI 参考。原音和已有文字仍保留，不会发起模型请求。',
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ] else if (_hasAudio == false &&
+                    state?.originalText == null) ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Text(
+                      '这条记录还没有可转写的原音。先按住录音，或直接补充文字。',
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                  ),
+                ] else if (state?.originalText == null) ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.surfaceContainerLow,
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: Text(
@@ -612,7 +685,8 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
                       ),
                     ],
                   ),
-                  if (state.pendingPolish case final pending?) ...[
+                  if (state.pendingPolish case final pending?
+                      when pending.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     _textBlock(
                       context,
@@ -633,7 +707,8 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
                       label: const Text('确认写入润色版'),
                     ),
                   ],
-                  if (state.confirmedPolish case final confirmed?) ...[
+                  if (state.confirmedPolish case final confirmed?
+                      when confirmed.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     _textBlock(context, label: '已确认润色版', text: confirmed),
                   ],
@@ -668,6 +743,15 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
                           ? 'MiniMax 已配置'
                           : 'MiniMax 未配置',
                       active: config.minimaxConfigured,
+                    ),
+                    _statusPill(
+                      icon: config.deepseekConfigured
+                          ? Icons.cloud_done_outlined
+                          : Icons.cloud_off_outlined,
+                      label: config.deepseekConfigured
+                          ? 'DeepSeek 已配置'
+                          : 'DeepSeek 未配置',
+                      active: config.deepseekConfigured,
                     ),
                   ],
                 ),
