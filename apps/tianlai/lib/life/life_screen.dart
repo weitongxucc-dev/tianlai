@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../records/record_repository.dart';
 import '../ui/app_theme.dart';
 import 'diet_recognition.dart';
+import 'health_connect.dart';
 import 'life_day_screen.dart';
 import 'life_editors.dart';
 import 'life_models.dart';
@@ -16,9 +17,12 @@ import 'life_trend.dart';
 ///
 /// 手动录入始终可用；自动来源未接入时只在卡片里说明现状，不报错、不空卡。
 class LifeScreen extends StatefulWidget {
-  const LifeScreen({super.key, required this.repository});
+  const LifeScreen({super.key, required this.repository, this.sources});
 
   final RecordRepository repository;
+
+  /// 自动来源集合。默认在 Android 上读 Health Connect，其他平台只保留手动录入。
+  final LifeSources? sources;
 
   @override
   State<LifeScreen> createState() => _LifeScreenState();
@@ -30,16 +34,28 @@ class _LifeContent {
     required this.diet,
     required this.readings,
     required this.history,
+    this.conflicts = const [],
+    this.canAuthorize = false,
   });
 
   final LifeDailyMetrics today;
   final LifeDietSummary diet;
   final List<LifeSourceReading> readings;
   final List<LifeDaySummary> history;
+
+  /// 自动数据因为当天已有手动值而被跳过的说明。
+  final List<String> conflicts;
+
+  /// 已安装 Health Connect 但还没授权，页面给出授权入口。
+  final bool canAuthorize;
 }
 
 class _LifeScreenState extends State<LifeScreen> {
-  late final LifeStore _store = LifeStore.of(widget.repository);
+  late final LifeSources _sources = widget.sources ?? defaultLifeSources();
+  late final LifeStore _store = LifeStore.of(
+    widget.repository,
+    sources: _sources,
+  );
   late Future<_LifeContent> _content;
 
   @override
@@ -50,13 +66,30 @@ class _LifeScreenState extends State<LifeScreen> {
 
   Future<_LifeContent> _load() async {
     final today = lifeDay(DateTime.now());
+    // 先按「手动优先」规则同步自动来源，再读回当天数值。
+    final sync = await _store.syncAutomatic(today);
     final metrics = await _store.day(today);
     return _LifeContent(
       today: metrics ?? LifeDailyMetrics(day: today),
       diet: await _store.dietSummary(today),
-      readings: await _store.readings(today),
+      readings: sync.readings,
       history: await _store.history(days: 30),
+      conflicts: sync.notices,
+      canAuthorize:
+          _store.canRequestSourcePermissions &&
+          sync.readings.any(
+            (reading) => reading.state == LifeSourceState.denied,
+          ),
     );
+  }
+
+  Future<void> _authorizeSources() async {
+    try {
+      await _store.requestSourcePermissions();
+      if (mounted) _refresh();
+    } catch (error) {
+      if (mounted) showFailure(context, error);
+    }
   }
 
   void _refresh() {
@@ -151,6 +184,9 @@ class _LifeScreenState extends State<LifeScreen> {
               if (today.isEmpty && content.diet.isEmpty) _startHint(),
               const SizedBox(height: 16),
               _metricCards(content),
+              if (content.canAuthorize) _authorizeRow(),
+              if (content.conflicts.isNotEmpty)
+                _conflictNotice(content.conflicts.first),
               const SizedBox(height: 24),
               TianlaiSectionHeader(
                 title: '今日饮食',
@@ -197,6 +233,45 @@ class _LifeScreenState extends State<LifeScreen> {
         Text(
           '只记录，不判断。数字是你自己的回顾，不是健康结论。',
           style: Theme.of(context).textTheme.bodyMedium,
+        ),
+      ],
+    ),
+  );
+
+  Widget _authorizeRow() => Padding(
+    padding: const EdgeInsets.only(top: 10),
+    child: Row(
+      children: [
+        Icon(
+          Icons.link,
+          size: 16,
+          color: Theme.of(context).extension<TianlaiThemeTokens>()?.muted,
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            '可以从手机的健康数据自动读取步数、体重和血压；读取不到时退回手动录入。',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+        TextButton(onPressed: _authorizeSources, child: const Text('授权')),
+      ],
+    ),
+  );
+
+  Widget _conflictNotice(String notice) => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(
+          Icons.info_outline,
+          size: 16,
+          color: Theme.of(context).extension<TianlaiThemeTokens>()?.muted,
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(notice, style: Theme.of(context).textTheme.bodySmall),
         ),
       ],
     ),

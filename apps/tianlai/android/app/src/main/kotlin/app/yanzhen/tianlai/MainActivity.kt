@@ -17,6 +17,7 @@ class MainActivity : AudioServiceActivity() {
     private val backupBridge by lazy { BackupBridge(this) }
     private val aiConfigBridge by lazy { AiConfigBridge(this) }
     private val supabaseSessionBridge by lazy { SupabaseSessionBridge(this) }
+    private val healthBridge by lazy { HealthBridge(this) }
     private val albumShareBridge = AlbumShareBridge()
     private var permissionResult: MethodChannel.Result? = null
     private val handler = Handler(Looper.getMainLooper())
@@ -31,6 +32,8 @@ class MainActivity : AudioServiceActivity() {
             }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/attachments")
             .setMethodCallHandler { call, result -> attachmentBridge.handle(call, result) }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/health")
+            .setMethodCallHandler { call, result -> healthBridge.handle(call, result) }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/backup")
             .setMethodCallHandler { call, result -> backupBridge.handle(call, result) }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/album_share")
@@ -102,8 +105,9 @@ class MainActivity : AudioServiceActivity() {
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        attachmentBridge.onActivityResult(requestCode, resultCode, data)
-        backupBridge.onActivityResult(requestCode, resultCode, data)
+        if (!attachmentBridge.onActivityResult(requestCode, resultCode, data)) {
+            backupBridge.onActivityResult(requestCode, resultCode, data)
+        }
         super.onActivityResult(requestCode, resultCode, data)
     }
 
@@ -121,6 +125,7 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (attachmentBridge.onRequestPermissionsResult(requestCode, grantResults)) return
         if (requestCode == 602) {
             permissionResult?.success(hasMicrophone())
             permissionResult = null

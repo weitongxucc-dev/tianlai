@@ -2,13 +2,14 @@ import 'life_models.dart';
 
 /// 自动来源的读取状态。
 ///
-/// 本轮没有接入 Health Connect、蓝牙秤或饮食识别，页面只能拿到
-/// [LifeSourceState.notConnected] 和一句下一步说明；接上真实来源后只需实现
-/// [LifeAutomaticSource]，表结构与页面都不必改。
+/// 页面只消费这个状态：能读到数据（connected）、没授权（denied）、
+/// 设备上根本没有这个来源（notConnected）、这次读失败（failed）。
+/// 任何一种情况都不阻塞手动录入。
 enum LifeSourceState {
   notConnected,
   denied,
-  connected;
+  connected,
+  failed;
 
   bool get isConnected => this == LifeSourceState.connected;
 }
@@ -60,6 +61,11 @@ abstract interface class LifeAutomaticSource {
   Future<LifeSourceReading> readToday(DateTime day);
 }
 
+/// 需要用户授权的自动来源；页面据此决定是否显示「授权」入口。
+abstract interface class LifeSourcePermissionRequest {
+  Future<void> requestPermissions();
+}
+
 /// 尚未接入的来源，只报告状态与下一步，不弹错误、不静默重试。
 class NotConnectedSource implements LifeAutomaticSource {
   const NotConnectedSource({
@@ -83,15 +89,15 @@ class NotConnectedSource implements LifeAutomaticSource {
   );
 }
 
-/// 本轮的自动来源集合：三项都是「未接入」，手动录入始终可用。
-class LifeSources {
-  const LifeSources([List<LifeAutomaticSource> sources = const []])
-    : _sources = sources;
-
-  final List<LifeAutomaticSource> _sources;
+/// 页面与数据层使用的自动来源集合。
+///
+/// 默认实现是「全部未接入」：生活页照样可以手动录入，
+/// 接上 Health Connect 时换成 [HealthConnectSources]。
+abstract interface class LifeSources {
+  factory LifeSources([List<LifeAutomaticSource> sources]) = StaticLifeSources;
 
   /// 默认集合：明确说明每一种自动来源为什么还没有数据。
-  static const notConnected = LifeSources([
+  static const notConnected = StaticLifeSources([
     NotConnectedSource(
       kind: LifeMetricKind.steps,
       source: LifeMetricSource.healthConnect,
@@ -109,6 +115,17 @@ class LifeSources {
     ),
   ]);
 
+  Future<List<LifeSourceReading>> readings(DateTime day);
+}
+
+/// 固定列表的来源集合，用于「未接入」和测试替身。
+class StaticLifeSources implements LifeSources {
+  const StaticLifeSources([List<LifeAutomaticSource> sources = const []])
+    : _sources = sources;
+
+  final List<LifeAutomaticSource> _sources;
+
+  @override
   Future<List<LifeSourceReading>> readings(DateTime day) async {
     final result = <LifeSourceReading>[];
     for (final source in _sources) {

@@ -387,46 +387,92 @@ class LifeStore {
         LifeDailyMetrics(day: lifeDay(day));
   }
 
-  /// 未来自动来源的统一入口：有采样值时按来源写入，没有值时什么都不做。
+  /// 自动来源的统一入口：有采样值时按来源写入，没有值时什么都不做。
   ///
-  /// 来源未接入时页面拿不到采样值，因此本轮不会走到写入分支；接上真实来源
-  /// 后不需要改表结构或页面规则。
+  /// 规则（与手动录入的关系）：
+  /// - 当天这一项已经手动改过（`manualEdited`）→ 自动数据不覆盖，返回说明；
+  /// - 用户之后再手动改 → 永远以用户最后一次值为准，来源回到「手动」；
+  /// - 自动数据不符合区间（例如反向血压、两位小数体重）→ 不写入并说明，
+  ///   不把越界值塞进库里，也不把异常抛给页面；
+  /// - 没有采样值（授权了但没数据、来源未安装）→ 什么都不写，不动已有数值。
   Future<LifeMetricWriteResult> applyReading(
     LifeSourceReading reading, {
     DateTime? day,
   }) async {
     final sample = reading.sample;
+    final target = day ?? sample?.recordedAt ?? DateTime.now();
     final current =
-        await this.day(day ?? DateTime.now()) ??
-        LifeDailyMetrics(day: lifeDay(day ?? DateTime.now()));
+        await this.day(target) ?? LifeDailyMetrics(day: lifeDay(target));
     if (sample == null || !reading.state.isConnected) {
       return LifeMetricWriteResult(metrics: current, written: false);
     }
-    final target = day ?? sample.recordedAt;
-    return switch (sample.kind) {
-      LifeMetricKind.weight => saveWeight(
-        target,
-        sample.weightKg,
-        source: sample.source,
-      ),
-      LifeMetricKind.steps => saveSteps(
-        target,
-        sample.steps,
-        source: sample.source,
-      ),
-      LifeMetricKind.bloodPressure => saveBloodPressure(
-        target,
-        systolic: sample.systolic,
-        diastolic: sample.diastolic,
-        pulse: sample.pulse,
-        source: sample.source,
-      ),
-    };
+    try {
+      return await switch (sample.kind) {
+        LifeMetricKind.weight => saveWeight(
+          target,
+          _roundToOneDecimal(sample.weightKg),
+          source: sample.source,
+        ),
+        LifeMetricKind.steps => saveSteps(
+          target,
+          sample.steps,
+          source: sample.source,
+        ),
+        LifeMetricKind.bloodPressure => saveBloodPressure(
+          target,
+          systolic: sample.systolic,
+          diastolic: sample.diastolic,
+          pulse: sample.pulse,
+          source: sample.source,
+        ),
+      };
+    } on RecordConflict catch (conflict) {
+      return LifeMetricWriteResult(
+        metrics: current,
+        written: false,
+        notice:
+            '自动读取的${sample.kind.label}没有通过校验（${conflict.message}），'
+            '没有写入；可以手动录入。',
+      );
+    }
   }
 
-  /// 今天各项自动来源的实际状态（本轮恒为「未接入」）。
+  /// 自动来源的体重按一位小数取整：设备常给 68.44 这样的值，
+  /// 记录规则是一位小数，取整比拒绝更有用。
+  static double? _roundToOneDecimal(double? value) =>
+      value == null ? null : (value * 10).roundToDouble() / 10;
+
+  /// 今天各项自动来源的实际状态。
   Future<List<LifeSourceReading>> readings(DateTime day) =>
       sources.readings(day);
+
+  /// 页面是否能提供「授权自动来源」入口。
+  bool get canRequestSourcePermissions =>
+      sources is LifeSourcePermissionRequest;
+
+  /// 打开系统授权页。没有可授权的来源时什么都不做。
+  Future<void> requestSourcePermissions() async {
+    final current = sources;
+    if (current is LifeSourcePermissionRequest) {
+      await (current as LifeSourcePermissionRequest).requestPermissions();
+    }
+  }
+
+  /// 读取所有自动来源，并把读到的数值按「手动优先」规则写入。
+  ///
+  /// 没有数据的来源不写 0；当天已有手动修改的数值不会被覆盖，
+  /// 被跳过的原因放进 [LifeAutoSyncResult.notices] 供页面提示。
+  Future<LifeAutoSyncResult> syncAutomatic(DateTime day) async {
+    final readings = await sources.readings(day);
+    final notices = <String>[];
+    for (final reading in readings) {
+      if (reading.sample == null) continue;
+      final result = await applyReading(reading, day: day);
+      final notice = result.notice;
+      if (notice != null) notices.add(notice);
+    }
+    return LifeAutoSyncResult(readings: readings, notices: notices);
+  }
 
   Future<List<LifeDietEntry>> dietFor(DateTime day) async {
     final rows = await database.query(
@@ -1023,4 +1069,16 @@ class DietRecognitionResult {
 
   final LifeDietEntry entry;
   final DietRecognitionOutcome outcome;
+}
+
+/// 一次自动来源同步的结果：页面用它展示来源状态与冲突提示。
+class LifeAutoSyncResult {
+  const LifeAutoSyncResult({required this.readings, required this.notices});
+
+  final List<LifeSourceReading> readings;
+
+  /// 因为「当天已有手动值」而没有写入的说明；空表示没有冲突。
+  final List<String> notices;
+
+  bool get hasConflict => notices.isNotEmpty;
 }

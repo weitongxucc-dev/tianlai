@@ -6,15 +6,40 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tianlai/life/life_models.dart';
+import 'package:tianlai/life/life_sources.dart';
 import 'package:tianlai/life/life_screen.dart';
 import 'package:tianlai/life/life_store.dart';
 import 'package:tianlai/records/record_repository.dart';
 import 'package:tianlai/ui/app_theme.dart';
 
-Widget wrap(RecordRepository repository) => MaterialApp(
+Widget wrap(RecordRepository repository, {LifeSources? sources}) => MaterialApp(
   theme: buildTheme(),
-  home: LifeScreen(repository: repository),
+  home: LifeScreen(
+    repository: repository,
+    sources: sources ?? LifeSources.notConnected,
+  ),
 );
+
+/// 已安装但未授权的假来源，用来验证「授权」入口。
+class _DeniedSources implements LifeSources, LifeSourcePermissionRequest {
+  int requests = 0;
+
+  @override
+  Future<List<LifeSourceReading>> readings(DateTime day) async => [
+    for (final kind in LifeMetricKind.values)
+      LifeSourceReading(
+        kind: kind,
+        source: LifeMetricSource.healthConnect,
+        state: LifeSourceState.denied,
+        message: '还没有授权读取${kind.label}：点「授权」打开 Health Connect 权限；期间手动录入照样可用。',
+      ),
+  ];
+
+  @override
+  Future<void> requestPermissions() async {
+    requests++;
+  }
+}
 
 /// 生活页比默认 800×600 视口高，放大视口让所有分区都真正构建出来。
 void useTallViewport(WidgetTester tester) {
@@ -128,7 +153,7 @@ void main() {
     const channel = MethodChannel('app.yanzhen.tianlai/attachments');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
-          if (call.method == 'pick') {
+          if (call.method == 'capture' || call.method == 'pick') {
             throw PlatformException(
               code: 'permission',
               message: 'Permission denied',
@@ -148,8 +173,8 @@ void main() {
     await tester.tap(find.text('拍一张或选一张照片'));
     await pumpUi(tester);
 
-    expect(find.textContaining('没有照片权限'), findsOneWidget);
-    expect(find.textContaining('系统设置'), findsOneWidget);
+    expect(find.textContaining('没有相机权限'), findsWidgets);
+    expect(find.textContaining('系统设置'), findsWidgets);
     expect(find.textContaining('PlatformException'), findsNothing);
   });
 
@@ -178,6 +203,18 @@ void main() {
     await tester.tap(find.text('确认'));
     await waitFor(tester, find.text('已确认，这一条计入今日汇总。'));
     await waitFor(tester, find.textContaining('已确认'));
+  });
+
+  testWidgets('未授权时给出「授权」入口，来源仍显示手动可用', (tester) async {
+    useTallViewport(tester);
+    final sources = _DeniedSources();
+    await tester.pumpWidget(wrap(repository, sources: sources));
+    await waitFor(tester, find.text('授权'));
+    expect(find.textContaining('还没有授权读取步数'), findsWidgets);
+
+    await tester.tap(find.text('授权'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(sources.requests, 1);
   });
 
   testWidgets('体重越界时留在面板里说明范围，合法后再写入', (tester) async {
