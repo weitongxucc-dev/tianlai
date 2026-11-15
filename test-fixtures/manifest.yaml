@@ -42,6 +42,11 @@ fixtures:
     source: integration_test/fixtures/
     inputs: isolated app data and controlled APK
     status: pending-device
+  - id: ui/theme-foundation/v1
+    owner: coordinator
+    source: apps/tianlai/test/app_theme_test.dart
+    inputs: semantic light/dark tokens, reduced-motion media query and 48dp controls
+    status: covered
   - id: device/xiaomi15/music-queue/v1
     owner: coordinator
     source: integration_test/fixtures/

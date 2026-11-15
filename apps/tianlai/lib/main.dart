@@ -56,6 +56,8 @@ class _TianlaiBootstrapState extends State<TianlaiBootstrap> {
     title: '天籁之声',
     debugShowCheckedModeBanner: false,
     theme: buildTheme(),
+    darkTheme: buildTheme(brightness: Brightness.dark),
+    themeMode: ThemeMode.system,
     locale: const Locale('zh', 'CN'),
     supportedLocales: const [Locale('zh', 'CN')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -185,7 +187,7 @@ class _TianlaiHomeState extends State<TianlaiHome> {
             storageDirectory: widget.storageDirectory,
             onCreateRecord: _fromSong,
             recordsBuilder: (context, song) => Theme(
-              data: buildTheme(),
+              data: Theme.of(context),
               child: RecordsScreen(
                 repository: widget.repository,
                 song: _snapshot(song),
