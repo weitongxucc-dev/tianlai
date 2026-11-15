@@ -20,7 +20,7 @@
 - Queue fixture：成功发送、指数退避、到期重试、发送中断恢复。
 - REST fixture：loopback HTTP server 校验 Data API 路径、apikey、Bearer access token 和 operation payload。
 - 真实 Data API 边界：使用项目 publishable key、未认证请求尝试写入被返回 HTTP 401；没有写入测试数据。
-- Supabase 表检查：三张表存在且启用 RLS；安全 advisor 与健康 advisor 无 lint；性能 advisor 的 owner 索引提示已通过 migration 修复。
+- Supabase 表检查：三张表存在且启用 RLS；安全 advisor 与健康 advisor 无 lint；性能 advisor 目前只报告三项尚未被真实流量使用的索引 INFO，不再报告缺少 owner 覆盖索引。
 - APK：`0.2.5+17`。
 - APK SHA-256：`8b1188b7f4b3870cb30d1a91dc09aec41c1040b8813f9e775c143e0642a5d6dd`。
 
