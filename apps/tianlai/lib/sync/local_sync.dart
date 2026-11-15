@@ -10,6 +10,153 @@ enum SyncOperationStatus { pending, sending, succeeded, failed, conflict }
 
 enum SyncMediaState { pending, uploading, ready, failed, deleted }
 
+/// 同步失败的分类。判定只依赖异常类型名和可读文本，不保存堆栈，
+/// 界面据此选择中文文案和可执行的下一步。
+enum SyncFailureKind { network, authExpired, serverRejected, contentInvalid, unknown }
+
+/// 入队前的输入校验失败。脏数据在这里被挡住，不会写入 sync_operations。
+class SyncInputRejected implements Exception {
+  const SyncInputRejected(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+const int maxOperationPayloadBytes = 64 * 1024;
+const int maxOperationIdentifierLength = 200;
+
+/// 失败原因在 `error` 列里的存储格式：`kind|可读消息`。
+/// 早期写入的行没有前缀，读取时回退到文本分类。
+const String _failureSeparator = '|';
+
+bool _containsAny(String haystack, List<String> needles) {
+  final lower = haystack.toLowerCase();
+  return needles.any((needle) => lower.contains(needle));
+}
+
+SyncFailureKind classifySyncFailure(Object? error) {
+  if (error == null) return SyncFailureKind.unknown;
+  final text = '$error';
+  final type = error.runtimeType.toString();
+  if (type.contains('SupabaseAuthRequired') ||
+      type.contains('SupabaseAuthError') ||
+      _containsAny(text, [
+        'jwt',
+        'access token',
+        'token has expired',
+        'invalid claim',
+        '401',
+      ])) {
+    return SyncFailureKind.authExpired;
+  }
+  if (type.contains('SocketException') ||
+      type.contains('HandshakeException') ||
+      type.contains('TimeoutException') ||
+      _containsAny(text, [
+        'socketexception',
+        'handshakeexception',
+        'timeoutexception',
+        'failed host lookup',
+        'connection refused',
+        'connection closed',
+        'connection reset',
+        'network is unreachable',
+      ])) {
+    return SyncFailureKind.network;
+  }
+  if (type.contains('SyncOperationConflict') ||
+      _containsAny(text, [
+        '409',
+        'conflict',
+        'duplicate key',
+        'invalid input syntax',
+        'payload_sha256',
+        '校验',
+      ])) {
+    return SyncFailureKind.contentInvalid;
+  }
+  if (type.contains('FormatException')) {
+    return SyncFailureKind.contentInvalid;
+  }
+  if (type.contains('HttpException') || _containsAny(text, ['http 4', 'http 5'])) {
+    return SyncFailureKind.serverRejected;
+  }
+  return SyncFailureKind.unknown;
+}
+
+/// 写入 `error` 列前的格式化：保留分类前缀，压平换行并截断，
+/// 避免把异常堆栈原样存进本地库或展示给用户。
+String storeFailureText(Object error) {
+  final kind = classifySyncFailure(error);
+  final flattened = '$error'.replaceAll(RegExp(r'\s+'), ' ').trim();
+  final message = flattened.length > 160
+      ? '${flattened.substring(0, 160)}…'
+      : flattened;
+  return '${kind.name}$_failureSeparator$message';
+}
+
+SyncFailureKind parseFailureKind(String? stored) {
+  if (stored == null || stored.trim().isEmpty) return SyncFailureKind.unknown;
+  final index = stored.indexOf(_failureSeparator);
+  if (index > 0) {
+    final token = stored.substring(0, index);
+    for (final kind in SyncFailureKind.values) {
+      if (kind.name == token) return kind;
+    }
+  }
+  return classifySyncFailure(stored);
+}
+
+String? parseFailureMessage(String? stored) {
+  if (stored == null || stored.trim().isEmpty) return null;
+  final index = stored.indexOf(_failureSeparator);
+  final message = (index > 0 ? stored.substring(index + 1) : stored).trim();
+  return message.isEmpty ? null : message;
+}
+
+/// 入队前的真实边界校验。payload 必须是 JSON 对象或数组，且不超过上限；
+/// 标识为空或过长的操作直接拒绝，不进入重试队列。
+void validateSyncInput({
+  required String operationId,
+  required String entityType,
+  required String entityId,
+  required String kind,
+  required String payload,
+}) {
+  if (operationId.trim().isEmpty) {
+    throw const SyncInputRejected('同步操作缺少 operationId，未入队。');
+  }
+  if (operationId.length > maxOperationIdentifierLength ||
+      entityId.length > maxOperationIdentifierLength) {
+    throw const SyncInputRejected('同步标识超过上限，未入队。');
+  }
+  if (entityType.trim().isEmpty ||
+      entityId.trim().isEmpty ||
+      kind.trim().isEmpty) {
+    throw const SyncInputRejected('同步操作缺少实体类型、实体标识或操作类型，未入队。');
+  }
+  final bytes = utf8.encode(payload);
+  if (bytes.isEmpty) {
+    throw const SyncInputRejected('同步内容为空，未入队。');
+  }
+  if (bytes.length > maxOperationPayloadBytes) {
+    throw const SyncInputRejected(
+      '同步内容超过 $maxOperationPayloadBytes 字节上限，未入队。',
+    );
+  }
+  Object? decoded;
+  try {
+    decoded = jsonDecode(payload);
+  } on FormatException {
+    throw const SyncInputRejected('同步内容不是合法 JSON，未入队。');
+  }
+  if (decoded is! Map && decoded is! List) {
+    throw const SyncInputRejected('同步内容必须是 JSON 对象或数组，未入队。');
+  }
+}
+
 class SyncOperation {
   const SyncOperation({
     required this.operationId,
@@ -46,6 +193,15 @@ class SyncOperation {
   final int attemptCount;
   final DateTime? nextAttemptAt;
   final DateTime? lastAttemptAt;
+
+  /// 失败分类，成功或待上传时为 null。
+  SyncFailureKind? get failureKind => status == SyncOperationStatus.failed ||
+          status == SyncOperationStatus.conflict
+      ? parseFailureKind(error)
+      : null;
+
+  /// 可读的失败原因，已去掉分类前缀和换行。
+  String? get failureMessage => parseFailureMessage(error);
 
   factory SyncOperation.fromRow(Map<String, Object?> row) => SyncOperation(
     operationId: row['operation_id'] as String,
@@ -256,6 +412,30 @@ class LocalSyncStore {
     return rows.map(SyncOperation.fromRow).toList();
   }
 
+  /// 指定多条操作中的可发送项，用于单条与批量重试，不受普通轮次 limit 影响。
+  Future<List<SyncOperation>> dueIds(
+    Set<String> operationIds, {
+    DateTime? now,
+  }) async {
+    if (operationIds.isEmpty) return const [];
+    final timestamp = (now ?? DateTime.now()).millisecondsSinceEpoch;
+    final placeholders = List.filled(operationIds.length, '?').join(', ');
+    final rows = await database.rawQuery(
+      '''SELECT * FROM sync_operations
+      WHERE operation_id IN ($placeholders)
+      AND status IN (?, ?)
+      AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
+      ORDER BY updated_at, operation_id''',
+      [
+        ...operationIds,
+        SyncOperationStatus.pending.name,
+        SyncOperationStatus.failed.name,
+        timestamp,
+      ],
+    );
+    return rows.map(SyncOperation.fromRow).toList();
+  }
+
   Future<SyncOperation> register({
     required String operationId,
     required String entityType,
@@ -290,6 +470,13 @@ class LocalSyncStore {
     int? localRevision,
     bool tombstone = false,
   }) async {
+    validateSyncInput(
+      operationId: operationId,
+      entityType: entityType,
+      entityId: entityId,
+      kind: kind,
+      payload: payload,
+    );
     final digest = sha256.convert(utf8.encode(payload)).toString();
     final existing = await getOn(executor, operationId);
     if (existing != null) {
@@ -371,13 +558,63 @@ class LocalSyncStore {
       'sync_operations',
       {
         'status': SyncOperationStatus.failed.name,
-        'error': '上次同步在发送中断，已等待重试。',
+        'error': '${SyncFailureKind.network.name}|上次同步在发送中断，已等待重试。',
         'next_attempt_at': timestamp,
         'updated_at': timestamp,
       },
       where: 'status = ?',
       whereArgs: [SyncOperationStatus.sending.name],
     );
+  }
+
+  /// 单条重试：只把这一条恢复为立即可发送。operationId 不变，
+  /// 服务端 upsert 仍按同一主键合并，不会产生重复记录。
+  Future<SyncOperation?> retry(String operationId, {DateTime? now}) async {
+    final timestamp = (now ?? DateTime.now()).millisecondsSinceEpoch;
+    final affected = await database.update(
+      'sync_operations',
+      {
+        'status': SyncOperationStatus.pending.name,
+        'next_attempt_at': null,
+        'updated_at': timestamp,
+      },
+      where: 'operation_id = ? AND status IN (?, ?, ?)',
+      whereArgs: [
+        operationId,
+        SyncOperationStatus.pending.name,
+        SyncOperationStatus.failed.name,
+        SyncOperationStatus.conflict.name,
+      ],
+    );
+    return affected == 0 ? null : get(operationId);
+  }
+
+  /// 全部重试：清空退避时间，让队列在下一次同步里重新尝试。
+  Future<int> retryAll({DateTime? now}) async {
+    final timestamp = (now ?? DateTime.now()).millisecondsSinceEpoch;
+    return database.update(
+      'sync_operations',
+      {
+        'status': SyncOperationStatus.pending.name,
+        'next_attempt_at': null,
+        'updated_at': timestamp,
+      },
+      where: 'status IN (?, ?)',
+      whereArgs: [
+        SyncOperationStatus.failed.name,
+        SyncOperationStatus.conflict.name,
+      ],
+    );
+  }
+
+  /// 界面用的最近操作列表，包含已上传的条目。
+  Future<List<SyncOperation>> recent({int limit = 20}) async {
+    final rows = await database.query(
+      'sync_operations',
+      orderBy: 'updated_at DESC, operation_id',
+      limit: limit,
+    );
+    return rows.map(SyncOperation.fromRow).toList();
   }
 
   Future<void> markSuccess(String operationId, {DateTime? now}) async {
@@ -418,7 +655,7 @@ class LocalSyncStore {
       'sync_operations',
       {
         'status': SyncOperationStatus.failed.name,
-        'error': '$error',
+        'error': storeFailureText(error),
         'next_attempt_at': timestamp + delay.inMilliseconds,
         'updated_at': timestamp,
       },

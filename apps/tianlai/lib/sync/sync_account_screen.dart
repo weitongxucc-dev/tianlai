@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../records/record_repository.dart';
 import '../ui/app_theme.dart';
 import 'cloud_sync.dart';
+import 'local_sync.dart';
+import 'sync_status.dart';
 
 /// Account and cloud sync entry. Login uses an email and a password; nothing
 /// is uploaded until the owner signs in, and local records always stay on the
@@ -29,6 +31,8 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
   int _lastSent = 0;
   int _lastFailed = 0;
   bool _hasLastRun = false;
+  List<SyncOperationView> _queue = const [];
+  String _queueSummary = '';
 
   @override
   void initState() {
@@ -49,6 +53,7 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
   Future<void> _reload() async {
     final session = await _cloud.storedSession();
     final pending = await _cloud.pendingCount();
+    final queue = await _cloud.recentOperations();
     if (!mounted) return;
     setState(() {
       _loaded = true;
@@ -57,7 +62,103 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
           : null;
       _sessionOwnerId = session?.ownerId;
       _pending = pending;
+      _queue = queue.map(describeSyncOperation).toList();
+      _queueSummary = describeQueueSummary(queue);
     });
+  }
+
+  /// 同步失败一律用分类文案反馈，不把异常原文或堆栈抛到界面。
+  void _reportSyncFailure(Object error) {
+    if (!mounted) return;
+    if (error is SyncOwnerMismatch) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('$error')));
+      return;
+    }
+    final copy = describeFailureKind(classifySyncFailure(error));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('${copy.label}：${copy.nextStep}')),
+    );
+  }
+
+  Future<void> _retryOne(String operationId) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final result = await _cloud.retryOperation(operationId);
+      await _reload();
+      if (!mounted) return;
+      if (result == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('尚未登录，记录继续保留在本机。')),
+        );
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            result.failed > 0 ? '这条仍未上传成功，本机记录完整保留。' : '这条已上传。',
+          ),
+        ),
+      );
+    } catch (error) {
+      _reportSyncFailure(error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _retryAll() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final result = await _cloud.retryAll();
+      await _reload();
+      if (!mounted) return;
+      if (result == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('尚未登录，记录继续保留在本机。')),
+        );
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            result.failed > 0
+                ? '${result.sent} 条已上传，${result.failed} 条仍未成功。'
+                : '${result.sent} 条已全部上传。',
+          ),
+        ),
+      );
+    } catch (error) {
+      _reportSyncFailure(error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// 登录失效时只清会话，本机记录与未上传队列都保留，重新登录后继续。
+  Future<void> _relogin() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await _cloud.logout();
+      if (!mounted) return;
+      setState(() {
+        _hasLastRun = false;
+        _signUpMode = false;
+      });
+      await _reload();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('请重新登录；未上传的记录仍在本机。')),
+      );
+    } catch (error) {
+      _reportSyncFailure(error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _submit() async {
@@ -190,6 +291,62 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
     subtitle: Text(value),
   );
 
+  Widget _queueRow(SyncOperationView item) {
+    final scheme = Theme.of(context).colorScheme;
+    final stageColor = switch (item.stage) {
+      SyncStage.uploaded => scheme.primary,
+      SyncStage.failed => scheme.error,
+      _ => muted,
+    };
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        item.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      item.stageLabel,
+                      style: TextStyle(
+                        color: stageColor,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+                if (item.failureLabel != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    '${item.failureLabel} · ${item.nextStep}',
+                    style: const TextStyle(color: muted, fontSize: 12),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (item.canRetry)
+            TextButton(
+              onPressed: _busy ? null : () => _retryOne(item.operationId),
+              child: const Text('重试'),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('账号与同步')),
@@ -217,7 +374,11 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
                 _statusRow(
                   icon: Icons.cloud_off_outlined,
                   title: '登录账号',
-                  value: _loaded ? '未登录 · 记录仅保存在本机' : '正在读取…',
+                  value: !_loaded
+                      ? '正在读取…'
+                      : _pending == 0
+                      ? '未登录 · 记录仅保存在本机'
+                      : '未登录 · $_pending 条待上传，仍保存在本机',
                 ),
               if (_hasLastRun)
                 _statusRow(
@@ -296,6 +457,36 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
             icon: _busy ? _spinner : const Icon(Icons.sync),
             label: const Text('立即同步'),
           ),
+          const SizedBox(height: 20),
+          Text('同步状态', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 4),
+          Text(_queueSummary, style: const TextStyle(color: muted)),
+          const SizedBox(height: 8),
+          for (final item in _queue) _queueRow(item),
+          if (_queue.any((item) => item.stage == SyncStage.failed)) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _busy ? null : _retryAll,
+              icon: const Icon(Icons.refresh),
+              label: const Text('全部重试'),
+            ),
+          ],
+          if (_queue.any(
+            (item) => item.failureKind == SyncFailureKind.authExpired,
+          )) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                const Expanded(
+                  child: Text('登录已失效，需要重新登录后继续上传。'),
+                ),
+                TextButton(
+                  onPressed: _busy ? null : _relogin,
+                  child: const Text('重新登录'),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 8),
           TextButton(
             onPressed: _busy ? null : _logout,
