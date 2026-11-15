@@ -23,10 +23,13 @@ class LocalSyncQueue {
     required SyncTransport transport,
     DateTime? now,
     int limit = 10,
+    Set<String>? only,
   }) async {
     final timestamp = now ?? DateTime.now();
     await store.recoverSending(now: timestamp);
-    final due = await store.due(now: timestamp, limit: limit);
+    final due = only == null
+        ? await store.due(now: timestamp, limit: limit)
+        : await store.dueIds(only, now: timestamp);
     var sent = 0;
     var failed = 0;
     for (final operation in due) {

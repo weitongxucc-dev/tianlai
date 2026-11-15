@@ -120,4 +120,50 @@ class CloudSync {
     final pending = await repository.sync.pending();
     return pending.length;
   }
+
+  /// 最近同步操作，供状态列表展示。
+  Future<List<SyncOperation>> recentOperations({int limit = 20}) =>
+      repository.sync.recent(limit: limit);
+
+  /// 单条重试：沿用原 operationId，仅把这一条重新发送一次，
+  /// 不触发队列里其他条目。
+  Future<SyncQueueResult?> retryOperation(String operationId) async {
+    final config = await _sessionConfig();
+    if (config == null) return null;
+    final restored = await repository.sync.retry(operationId);
+    if (restored == null) return const SyncQueueResult(sent: 0, failed: 0);
+    return repository.syncQueue.runOnce(
+      transport: SupabaseSyncTransport(config, client: _client),
+      only: {operationId},
+    );
+  }
+
+  /// 全部重试：清空退避时间后整队列再跑一轮。
+  Future<SyncQueueResult?> retryAll() async {
+    final config = await _sessionConfig();
+    if (config == null) return null;
+    await repository.sync.retryAll();
+    return repository.syncQueue.runOnce(
+      transport: SupabaseSyncTransport(config, client: _client),
+    );
+  }
+
+  /// 重试路径需要与 syncOnce 一致的账号隔离检查：本机数据库只能上传到
+  /// 已绑定的同一个账号。
+  Future<SupabaseSyncConfig?> _sessionConfig() async {
+    final target = project;
+    if (target == null) return null;
+    final session = await currentSession();
+    if (session == null) return null;
+    final bound = await repository.sync.boundOwner();
+    if (bound != null && bound != session.ownerId) {
+      throw SyncOwnerMismatch(bound, session.ownerId);
+    }
+    return SupabaseSyncConfig(
+      projectUrl: target.projectUrl,
+      publishableKey: target.publishableKey,
+      ownerId: session.ownerId,
+      accessToken: session.accessToken,
+    );
+  }
 }
