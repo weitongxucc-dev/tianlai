@@ -150,14 +150,19 @@ class SupabaseAuthClient {
     final request = await _client.postUrl(Uri.parse('$base$path'));
     request.headers
       ..set('apikey', publishableKey)
-      ..set(HttpHeaders.contentTypeHeader, 'application/json');
+      ..set(
+        HttpHeaders.contentTypeHeader,
+        'application/json; charset=utf-8',
+      );
     if (authenticated && bearer != null) {
       request.headers.set(
         HttpHeaders.authorizationHeader,
         'Bearer ${bearer.accessToken}',
       );
     }
-    request.write(jsonEncode(payload));
+    // Send UTF-8 bytes: HttpClientRequest.write defaults to latin1 when the
+    // request has no charset, which rejects non-ASCII passwords or names.
+    request.add(utf8.encode(jsonEncode(payload)));
     final response = await request.close();
     final body = await response.transform(utf8.decoder).join();
     if (response.statusCode < 200 || response.statusCode >= 300) {

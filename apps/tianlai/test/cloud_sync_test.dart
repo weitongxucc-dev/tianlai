@@ -126,6 +126,29 @@ void main() {
     );
   });
 
+  test('an operation with Chinese text is sent as UTF-8', () async {
+    final sync = cloud();
+    await repository.sync.register(
+      operationId: 'op-chinese',
+      entityType: 'entry',
+      entityId: 'entry-chinese',
+      kind: 'create',
+      payload: jsonEncode({'title': '开心', 'body': '不开心'}),
+      localRevision: 1,
+    );
+    await sync.login('father@example.com', 'password-123');
+
+    final result = await sync.syncNow();
+
+    expect(result?.sent, 1);
+    expect(result?.failed, 0);
+    final payload =
+        jsonDecode(sentOperations.single['payload']! as String)
+            as Map<String, Object?>;
+    expect(payload['title'], '开心');
+    expect(payload['body'], '不开心');
+  });
+
   test('a second account is refused and never receives local operations', () async {
     final sync = cloud();
     await enqueue('op-private');

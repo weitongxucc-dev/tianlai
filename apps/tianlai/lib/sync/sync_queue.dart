@@ -147,26 +147,33 @@ class SupabaseSyncTransport implements SyncTransport {
         HttpHeaders.authorizationHeader,
         'Bearer ${config.accessToken ?? config.publishableKey}',
       )
-      ..set(HttpHeaders.contentTypeHeader, 'application/json')
+      ..set(
+        HttpHeaders.contentTypeHeader,
+        'application/json; charset=utf-8',
+      )
       ..set('Prefer', 'resolution=merge-duplicates,return=minimal');
-    request.write(
-      jsonEncode({
-        'operation_id': operation.operationId,
-        'owner_id': config.ownerId,
-        'entity_type': operation.entityType,
-        'entity_id': operation.entityId,
-        'kind': operation.kind,
-        'payload': operation.payload,
-        'payload_sha256': operation.payloadSha256,
-        'base_revision': operation.baseRevision,
-        'local_revision': operation.localRevision,
-        'status': operation.status.name,
-        'tombstone': operation.tombstone,
-        'error': operation.error,
-        'attempt_count': operation.attemptCount,
-        'created_at': operation.createdAt.toUtc().toIso8601String(),
-        'updated_at': operation.updatedAt.toUtc().toIso8601String(),
-      }),
+    // Write UTF-8 bytes directly: HttpClientRequest.write falls back to
+    // latin1 whenever the request has no charset, which rejects Chinese text.
+    request.add(
+      utf8.encode(
+        jsonEncode({
+          'operation_id': operation.operationId,
+          'owner_id': config.ownerId,
+          'entity_type': operation.entityType,
+          'entity_id': operation.entityId,
+          'kind': operation.kind,
+          'payload': operation.payload,
+          'payload_sha256': operation.payloadSha256,
+          'base_revision': operation.baseRevision,
+          'local_revision': operation.localRevision,
+          'status': operation.status.name,
+          'tombstone': operation.tombstone,
+          'error': operation.error,
+          'attempt_count': operation.attemptCount,
+          'created_at': operation.createdAt.toUtc().toIso8601String(),
+          'updated_at': operation.updatedAt.toUtc().toIso8601String(),
+        }),
+      ),
     );
     final response = await request.close();
     final body = await response.transform(utf8.decoder).join();

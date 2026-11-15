@@ -35,8 +35,17 @@
 - 不需要修改任何邮件模板（密码登录不发邮件）。
 - Auth provider 状态实测：email=true、disable_signup=false、mailer_autoconfirm 已按上述操作关闭（即注册即确认）。
 
+## 小米 15 实机验证（2026-11-15 17:0x–17:18）
+
+设备：Xiaomi 15（`24129PN74C`，Android 16 / HyperOS V816），经 adb 安装与操作。
+
+- 构建：debug APK（`flutter build apk --debug`，Flutter 3.41.6，versionName 0.2.6 / versionCode 18），约 154 MB；SHA-256 `da8c1011dac5f1531dd6a8c445a24846f5b0c8521f066ff133612311399e5a78`。构建在 ASCII 路径副本（`D:\tianlai-src`）执行，源码仍以仓库 `D:\天籁之声\tianlai` 为准。
+- 安装：卸载上一版测试安装后全新安装。MIUI/HyperOS 拦截普通安装（`INSTALL_FAILED_USER_RESTRICTED`），以 `adb install -r -i com.android.vending` 通过；首次数据为空库（用户已确认旧数据均为测试数据，无需迁移）。
+- App 内登录：记录页 → 草稿菜单 → 账号与同步；云端项目显示「已连接」；输入邮箱与密码后提交，页面显示「登录账号 weitongxucc@gmail.com · 0 条待同步 · 7cd6a9e4」，并提示「登录成功，本机记录开始同步」。会话由 `SupabaseSessionBridge` 经 Android Keystore 加密保存。
+- App 启动时的后台同步：启动后无崩溃、无阻断，未登录状态静默跳过（本机上次运行未登录时的行为）。
+- 说明：新装设备本地记录为 0，因此「最近同步 0 条成功」符合预期；从 App 发起的真实队列写入仍需在设备上创建一条记录后复核。
+
 ## 未验证项（保持 pending）
 
-- 未构建 APK（本机无 Android SDK/JDK；需在开发机执行 debug/release 构建并更新指纹）。
-- Keystore 会话桥、App 内登录页面、启动同步在模拟器/小米 15 上的实机行为未验证。
-- 从 App 发起的真实队列写入（本轮为等价 HTTP 请求人工验证）、跨设备恢复、媒体上传策略仍按 TL-007 剩余范围推进。
+- 从 App 发起的真实队列写入在小米 15 上复核（需先在 App 内新建一条记录再同步；此前服务器侧为等价 HTTP 请求验证）。
+- 跨设备恢复、媒体上传策略、release 签名构建仍按 TL-007 剩余范围推进。
