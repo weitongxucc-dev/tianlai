@@ -3,10 +3,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../media/attachment_device.dart';
-import '../media/attachment_store.dart';
 import '../records/record.dart';
 import '../ui/app_theme.dart';
+import 'diet_photo_picker.dart';
 import 'diet_recognition.dart';
 import 'life_models.dart';
 import 'life_store.dart';
@@ -467,17 +466,6 @@ class _DietSheetState extends State<_DietSheet> {
   }
 
   /// 系统选择器拒绝、格式不支持、空间不足等都换成一句可操作的说明。
-  String _photoFailure(String code) => switch (code) {
-    'permission' ||
-    'denied' ||
-    'camera_permission' => '没有照片权限：到系统设置里允许天籁之声访问照片，或者直接从文件里选一张。',
-    'unsupported' => '这个文件不是可用的照片格式，换一张 JPG 或 PNG 试试。',
-    'storage' => '手机空间不足：先清理一点空间，或者换一张小一点的照片。',
-    'busy' => '上一次选择还没结束，稍等一下再试。',
-    'copy_failed' => '照片复制失败，原来的照片没有被改动，请重试一次。',
-    _ => '没能取到这张照片：可以重试，或者换一张。',
-  };
-
   Future<void> _pickPhoto() async {
     setState(() {
       _picking = true;
@@ -485,8 +473,14 @@ class _DietSheetState extends State<_DietSheet> {
       _photoNote = null;
     });
     try {
-      final picked = await AttachmentDevice.pick(AttachmentKind.image);
-      if (picked == null || !mounted) return;
+      final pick = await pickDietPhoto();
+      if (!mounted) return;
+      setState(() {
+        _photoError = pick.error;
+        if (pick.note != null) _photoNote = pick.note;
+      });
+      final picked = pick.photo;
+      if (picked == null) return;
       final kept = await widget.store.keepPhoto(picked);
       if (!mounted) return;
       setState(() {
@@ -512,12 +506,6 @@ class _DietSheetState extends State<_DietSheet> {
           _status = DietRecognitionStatus.pending;
         }
       });
-    } on PlatformException catch (error) {
-      if (mounted) setState(() => _photoError = _photoFailure(error.code));
-    } on MissingPluginException {
-      if (mounted) {
-        setState(() => _photoError = '当前设备打不开照片选择：可以先手填菜名和份量。');
-      }
     } catch (error) {
       if (mounted) showFailure(context, error);
     } finally {
@@ -589,7 +577,7 @@ class _DietSheetState extends State<_DietSheet> {
                 icon: const Icon(Icons.add_photo_alternate_outlined),
                 label: Text(
                   _picking
-                      ? '正在选择照片…'
+                      ? '正在打开相机…'
                       : _photoPath == null
                       ? '拍一张或选一张照片'
                       : '更换照片',

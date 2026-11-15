@@ -1,12 +1,15 @@
 package app.yanzhen.tianlai
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.database.Cursor
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.StatFs
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import io.flutter.plugin.common.MethodCall
@@ -24,16 +27,25 @@ class AttachmentBridge(private val activity: Activity) {
     private var pending: MethodChannel.Result? = null
     private var pendingKind: String? = null
 
-    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode != REQUEST_CODE) return
-        val callback = pending ?: return
+    // 拍照：可能先等相机权限，再等相机 App 回传。
+    private var cameraResult: MethodChannel.Result? = null
+    private var cameraTarget: File? = null
+
+    /** @return true 表示这个结果由附件通道处理。 */
+    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        if (requestCode == CAMERA_REQUEST) {
+            finishCamera(resultCode)
+            return true
+        }
+        if (requestCode != REQUEST_CODE) return false
+        val callback = pending ?: return false
         pending = null
         val kind = pendingKind
         pendingKind = null
         val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
         if (uri == null || kind == null) {
             callback.success(null)
-            return
+            return true
         }
         executor.execute {
             try {
@@ -47,13 +59,137 @@ class AttachmentBridge(private val activity: Activity) {
                 }
             }
         }
+        return true
     }
 
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "pick" -> pick(call.argument<String>("kind"), result)
+            "capture" -> capture(result)
             "open" -> open(call, result)
             else -> result.notImplemented()
+        }
+    }
+
+    /// @return true 表示这次权限结果是相机请求的。
+    fun onRequestPermissionsResult(requestCode: Int, grantResults: IntArray): Boolean {
+        if (requestCode != CAMERA_PERMISSION_REQUEST) return false
+        val callback = cameraResult ?: return true
+        cameraResult = null
+        val granted =
+            grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+        if (granted) launchCamera(callback)
+        else callback.error("permission", "没有相机权限", null)
+        return true
+    }
+
+    /**
+     * 拍照：先确认相机权限，再让系统相机把原图写进应用私有目录。
+     *
+     * 输出文件由 FileProvider 授权给相机 App，文件名是唯一 ID，不覆盖既有文件；
+     * 取消或失败都会删掉半成品。返回的字段与选图完全一致，Dart 侧统一处理去重。
+     */
+    private fun capture(result: MethodChannel.Result) {
+        if (pending != null || cameraResult != null) {
+            result.error("busy", "上一次选择还没结束", null)
+            return
+        }
+        if (activity.checkSelfPermission(Manifest.permission.CAMERA) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            cameraResult = result
+            activity.requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA_PERMISSION_REQUEST)
+            return
+        }
+        launchCamera(result)
+    }
+
+    private fun launchCamera(result: MethodChannel.Result) {
+        val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+        if (intent.resolveActivity(activity.packageManager) == null) {
+            result.error("no_camera", "设备上没有可用的相机应用", null)
+            return
+        }
+        val directory = File(activity.filesDir, "media-originals/.camera")
+        if (!directory.mkdirs() && !directory.isDirectory) {
+            result.error("storage", "无法创建照片目录", null)
+            return
+        }
+        val target = File(directory, "${UUID.randomUUID()}.jpg")
+        val uri =
+            try {
+                FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", target)
+            } catch (failure: Exception) {
+                result.error("storage", "无法准备拍照文件", null)
+                return
+            }
+        intent.putExtra(MediaStore.EXTRA_OUTPUT, uri)
+        intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        cameraResult = result
+        cameraTarget = target
+        try {
+            activity.startActivityForResult(intent, CAMERA_REQUEST)
+        } catch (failure: Exception) {
+            cameraResult = null
+            cameraTarget = null
+            target.delete()
+            result.error("no_camera", "无法打开相机", null)
+        }
+    }
+
+    private fun finishCamera(resultCode: Int) {
+        val callback = cameraResult
+        val target = cameraTarget
+        cameraResult = null
+        cameraTarget = null
+        if (callback == null) return
+        if (resultCode != Activity.RESULT_OK || target == null || !target.exists() ||
+            target.length() == 0L
+        ) {
+            target?.delete()
+            callback.success(null)
+            return
+        }
+        executor.execute {
+            try {
+                val originals = File(activity.filesDir, "media-originals")
+                val id = UUID.randomUUID().toString()
+                val finalFile = File(originals, "$id.jpg")
+                if (!target.renameTo(finalFile)) {
+                    FileInputStream(target).use { input ->
+                        FileOutputStream(finalFile).use { output -> input.copyTo(output) }
+                    }
+                    target.delete()
+                }
+                if (!finalFile.exists() || finalFile.length() == 0L) {
+                    throw AttachmentFailure("copy_failed", "照片保存失败")
+                }
+                val mime = "image/jpeg"
+                val metadata = metadata(finalFile, mime, "image")
+                if (!finalFile.setReadOnly()) {
+                    throw AttachmentFailure("copy_failed", "无法锁定照片原件")
+                }
+                val value =
+                    mapOf(
+                        "id" to id,
+                        "path" to finalFile.absolutePath,
+                        "kind" to "image",
+                        "mime" to mime,
+                        "displayName" to "camera-$id.jpg",
+                        "bytes" to finalFile.length(),
+                        "sha256" to digest(finalFile),
+                        "width" to metadata.first,
+                        "height" to metadata.second,
+                        "durationMs" to 0L,
+                    )
+                activity.runOnUiThread { callback.success(value) }
+            } catch (failure: AttachmentFailure) {
+                activity.runOnUiThread { callback.error(failure.code, failure.message, null) }
+            } catch (failure: Exception) {
+                activity.runOnUiThread {
+                    callback.error("copy_failed", failure.message ?: "照片保存失败", null)
+                }
+            }
         }
     }
 
@@ -218,6 +354,8 @@ class AttachmentBridge(private val activity: Activity) {
 
     companion object {
         private const val REQUEST_CODE = 704
+        private const val CAMERA_REQUEST = 705
+        private const val CAMERA_PERMISSION_REQUEST = 706
         private const val MAX_BYTES = 512L * 1024L * 1024L
         private const val SAFETY_BYTES = 4L * 1024L * 1024L
     }
