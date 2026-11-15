@@ -37,6 +37,14 @@ class RecordRepository extends ChangeNotifier {
 
   Directory get supportDirectory => Directory(paths.dirname(_database.path));
 
+  /// Runs one bounded sync pass when a complete runtime configuration exists.
+  /// No network request is made for the default local-only build.
+  Future<SyncQueueResult?> syncOnce({SupabaseSyncConfig? config}) async {
+    final resolved = config ?? SupabaseSyncConfig.fromEnvironment();
+    if (resolved == null) return null;
+    return syncQueue.runOnce(transport: SupabaseSyncTransport(resolved));
+  }
+
   static Future<RecordRepository> open(
     String path, {
     DatabaseFactory? factory,

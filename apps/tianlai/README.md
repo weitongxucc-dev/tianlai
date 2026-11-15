@@ -56,7 +56,17 @@ schema 3 在 schema 2 的 `media_originals` 和 `entry_media` 上扩展附件元
 
 音乐包使用同一 support 目录中的自有子目录。应用不读取旧 App 数据，不自动导入个人资料，不预填原型示例或测试歌曲。Android 自动备份关闭，避免把本地私密内容交给未经选择的系统云备份。卸载会删除应用本地数据；本地导出包由用户明确选择位置，恢复前需要确认整体替换。
 
-没有修改、连接或部署 Supabase；本版没有云端账户或同步。AI 只在用户明确配置凭据并允许记录参考时发起请求，未配置时原音不会生成模拟转写。真实模型质量、网络失败恢复、真实私人照片和小米 15 实机仍需单独验收。
+本版已接入本地同步队列和 Supabase REST transport，但默认不联网；只有通过 `--dart-define` 提供项目 URL、publishable key、owner UUID 和 Supabase Auth access token 才会发送队列。publishable key 不是用户身份，未取得 Auth token 时会保持本地待同步。AI 只在用户明确配置凭据并允许记录参考时发起请求，未配置时原音不会生成模拟转写。真实模型质量、网络失败恢复、真实私人照片和小米 15 实机仍需单独验收。
+
+测试构建可使用以下变量注入（不要提交到源码或日志）：
+
+```sh
+flutter build apk --debug \
+  --dart-define=SUPABASE_URL=https://<project-ref>.supabase.co \
+  --dart-define=SUPABASE_PUBLISHABLE_KEY=<publishable-key> \
+  --dart-define=SUPABASE_OWNER_ID=<authenticated-user-uuid> \
+  --dart-define=SUPABASE_ACCESS_TOKEN=<auth-access-token>
+```
 
 ## 验证
 

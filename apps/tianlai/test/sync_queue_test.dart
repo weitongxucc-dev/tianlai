@@ -144,4 +144,28 @@ void main() {
       }
     },
   );
+
+  test(
+    'transport refuses an unauthenticated publishable-only configuration',
+    () async {
+      final created = await operation('supabase-auth-required');
+      expect(
+        () => SupabaseSyncTransport(
+          const SupabaseSyncConfig(
+            projectUrl: 'https://example.supabase.co',
+            publishableKey: 'publishable-test-key',
+            ownerId: '00000000-0000-0000-0000-000000000000',
+          ),
+        ).send(created),
+        throwsA(isA<SupabaseAuthRequired>()),
+      );
+    },
+  );
+
+  test(
+    'repository keeps local-only mode when no Supabase defines exist',
+    () async {
+      expect(await repository.syncOnce(), isNull);
+    },
+  );
 }

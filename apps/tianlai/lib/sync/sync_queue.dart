@@ -58,16 +58,47 @@ class SupabaseSyncConfig {
   final String ownerId;
   final String? accessToken;
 
+  /// Builds a configuration from `--dart-define` values without placing any
+  /// project credential in the repository. The publishable key is safe for a
+  /// mobile client; the access token must come from Supabase Auth and is
+  /// intentionally optional so the app can continue working offline.
+  static SupabaseSyncConfig? fromEnvironment() {
+    const projectUrl = String.fromEnvironment('SUPABASE_URL');
+    const publishableKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
+    const ownerId = String.fromEnvironment('SUPABASE_OWNER_ID');
+    const accessToken = String.fromEnvironment('SUPABASE_ACCESS_TOKEN');
+    if (projectUrl.trim().isEmpty ||
+        publishableKey.trim().isEmpty ||
+        ownerId.trim().isEmpty) {
+      return null;
+    }
+    return SupabaseSyncConfig(
+      projectUrl: projectUrl,
+      publishableKey: publishableKey,
+      ownerId: ownerId,
+      accessToken: accessToken.trim().isEmpty ? null : accessToken,
+    );
+  }
+
   bool get configured =>
       projectUrl.trim().isNotEmpty &&
       publishableKey.trim().isNotEmpty &&
       ownerId.trim().isNotEmpty;
+
+  bool get authenticated =>
+      configured && accessToken?.trim().isNotEmpty == true;
 }
 
 class SupabaseNotConfigured implements Exception {
   const SupabaseNotConfigured();
   @override
   String toString() => 'Supabase 尚未配置项目 URL 和 publishable key';
+}
+
+class SupabaseAuthRequired implements Exception {
+  const SupabaseAuthRequired();
+  @override
+  String toString() => 'Supabase 尚未获得 Auth access token，队列保持本地待同步。';
 }
 
 class SupabaseSyncTransport implements SyncTransport {
@@ -80,6 +111,7 @@ class SupabaseSyncTransport implements SyncTransport {
   @override
   Future<void> send(SyncOperation operation) async {
     if (!config.configured) throw const SupabaseNotConfigured();
+    if (!config.authenticated) throw const SupabaseAuthRequired();
     final base = config.projectUrl.replaceFirst(RegExp(r'/+$'), '');
     final request = await _client.postUrl(
       Uri.parse('$base/rest/v1/sync_operations'),

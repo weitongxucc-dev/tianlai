@@ -9,19 +9,23 @@
 - 默认退避从 5 秒开始，按尝试次数递增，最多 1 小时；重试不会生成新的 operationId。
 - `SupabaseSyncTransport` 使用 Data REST API `/rest/v1/sync_operations`，只接受运行时 project URL、publishable key、owner UUID 和可选 access token。
 - 提交了带 RLS 的 Supabase migration：`supabase/migrations/202611150001_sync_outbox.sql`，覆盖同步操作、媒体状态和冲突表。
+- 已在真实项目 `tianlai`（ref `bcsiymhldhgxkbskitrq`，`ap-southeast-1`）应用上述 migration，并补应用 owner 索引 migration；项目状态为 `ACTIVE_HEALTHY`。
 - 记录仓库暴露 `syncQueue`，但在没有 Supabase 配置时不自动联网。
+- `SupabaseSyncConfig.fromEnvironment()` 支持运行时 `--dart-define` 配置；没有完整配置时保持纯本地模式，只有带 Auth access token 才允许发送。
 
 ## 验证
 
-- App 测试：59 项通过。
+- App 测试：61 项通过。
 - 静态分析：通过。
 - Queue fixture：成功发送、指数退避、到期重试、发送中断恢复。
 - REST fixture：loopback HTTP server 校验 Data API 路径、apikey、Bearer access token 和 operation payload。
+- 真实 Data API 边界：使用项目 publishable key、未认证请求尝试写入被返回 HTTP 401；没有写入测试数据。
+- Supabase 表检查：三张表存在且启用 RLS；安全 advisor 与健康 advisor 无 lint；性能 advisor 的 owner 索引提示已通过 migration 修复。
 - APK：`0.2.5+16`。
 - APK SHA-256：`89d5e7563116535e8dc0baab9ebd62e8b2194315ec8174d8541650d213a4c703`。
 
 ## Supabase 边界
 
-- 当前没有项目 URL、owner UUID 或 publishable key，因此没有执行远端迁移、真实 REST 请求、RLS advisor 或 Data API 权限验证。
-- 本地没有 Supabase CLI；迁移文件按官方 SQL/RLS 规则提交，待配置真实项目后执行并补充远端收据。
-- 没有把 service_role/secret key 放入源码、APK、测试或 Git。
+- App 仍没有登录/Auth 流程，因此尚未取得真实 owner UUID 和用户 access token；真实队列写入被 RLS/Auth 边界阻止，不能把 HTTP 401 误报为成功同步。
+- 当前只同步 `sync_operations` 结构化操作；媒体原件上传、Storage 策略、冲突合并和跨设备恢复仍未完成。
+- 没有把 service_role/secret key、publishable key 或 access token 放入源码、APK、测试、备份或 Git。
