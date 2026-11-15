@@ -54,9 +54,9 @@ fixtures:
     status: pending-device
   - id: sync/supabase-offline/v1
     owner: app-data
-    source: not-created
+    source: apps/tianlai/test/local_sync_test.dart
     inputs: isolated local database and fake sync responses
-    status: planned
+    status: covered
   - id: agent/task-recovery/v1
     owner: agent-runtime
     source: experiments/agent-runtime/

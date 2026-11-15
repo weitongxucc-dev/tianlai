@@ -11,7 +11,7 @@
 | [TL-003](https://github.com/weitongxucc-dev/tianlai/issues/3) | P1 | 音乐播放器 | 重做音乐首页、Now Playing、歌词/记录页签和队列体验 | TL-001 | In progress · pending device |
 | [TL-004](https://github.com/weitongxucc-dev/tianlai/issues/4) | P1 | 记录与 AI | 把原音、转写、修正、润色和确认做成连续工作流 | TL-001 | In progress |
 | [TL-005](https://github.com/weitongxucc-dev/tianlai/issues/5) | P1 | 小桐相册 | 照片优先的年龄分组、注释时间线和金句卡预览 | TL-001, TL-002 | Ready |
-| [TL-006](https://github.com/weitongxucc-dev/tianlai/issues/6) | P1 | 本地同步 | 冻结本地操作、版本、冲突和媒体同步契约，为 Supabase 接入做准备 | TL-004, TL-005 | Ready |
+| [TL-006](https://github.com/weitongxucc-dev/tianlai/issues/6) | P1 | 本地同步 | 冻结本地操作、版本、冲突和媒体同步契约，为 Supabase 接入做准备 | TL-004, TL-005 | In progress |
 | [TL-007](https://github.com/weitongxucc-dev/tianlai/issues/7) | P2 | Supabase | 同步文字、关系、权限和媒体状态，支持离线重试与幂等恢复 | TL-006 | Blocked by account/project |
 | [TL-008](https://github.com/weitongxucc-dev/tianlai/issues/8) | P2 | Personal Agent | 接入来源检索、记忆纠正、确认写入和一个可恢复任务 | TL-004, TL-006 | Blocked by runtime contract |
 

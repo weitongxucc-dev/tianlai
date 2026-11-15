@@ -9,6 +9,7 @@ import '../media/attachment_store.dart';
 import '../media/recording_store.dart';
 import '../album/album_store.dart';
 import '../ai/ai_services.dart';
+import '../sync/local_sync.dart';
 import 'record.dart';
 
 class RecordRepository extends ChangeNotifier {
@@ -19,6 +20,7 @@ class RecordRepository extends ChangeNotifier {
       ) {
     album = AlbumStore(_database, attachments);
     ai = AiStore(_database);
+    sync = LocalSyncStore(_database);
   }
 
   final Database _database;
@@ -26,6 +28,7 @@ class RecordRepository extends ChangeNotifier {
   final AttachmentStore attachments;
   late final AlbumStore album;
   late final AiStore ai;
+  late final LocalSyncStore sync;
 
   Database get database => _database;
 
@@ -38,7 +41,7 @@ class RecordRepository extends ChangeNotifier {
     final database = await (factory ?? databaseFactory).openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 6,
+        version: 7,
         onConfigure: (database) async {
           await database.execute('PRAGMA foreign_keys = ON');
           await database.execute('PRAGMA synchronous = FULL');
@@ -80,6 +83,7 @@ class RecordRepository extends ChangeNotifier {
           await RecordingStore.createSchema(database);
           await _createAlbumSchema(database);
           await _createAiSchema(database);
+          await LocalSyncStore.createSchema(database);
         },
         onUpgrade: (database, oldVersion, newVersion) async {
           if (oldVersion < 2) {
@@ -93,6 +97,7 @@ class RecordRepository extends ChangeNotifier {
             )''');
             await _createAlbumSchema(database);
             await _createAiSchema(database);
+            await LocalSyncStore.createSchema(database);
             return;
           }
           if (oldVersion < 3) {
@@ -135,6 +140,9 @@ class RecordRepository extends ChangeNotifier {
           }
           if (oldVersion < 6) {
             await _createAiSchema(database);
+          }
+          if (oldVersion < 7) {
+            await LocalSyncStore.createSchema(database);
           }
         },
       ),
@@ -289,6 +297,16 @@ class RecordRepository extends ChangeNotifier {
       final nextRevision = draft.kind == DraftKind.edit
           ? draft.baseRevision! + 1
           : 1;
+      await LocalSyncStore.registerOn(
+        transaction,
+        operationId: draft.id,
+        entityType: 'entry',
+        entityId: draft.entryId,
+        kind: draft.kind.name,
+        payload: payload,
+        baseRevision: draft.baseRevision,
+        localRevision: nextRevision,
+      );
       final values = <String, Object?>{
         'title': draft.title.trim(),
         'body': draft.body,
@@ -345,6 +363,30 @@ class RecordRepository extends ChangeNotifier {
       });
       await recordings.attach(transaction, draft);
       await attachments.attach(transaction, draft);
+      for (final recordingId in draft.recordingIds) {
+        await LocalSyncStore.setMediaStateOn(
+          transaction,
+          mediaId: 'recording:$recordingId',
+          operationId: 'recording-upload:$recordingId',
+          state: SyncMediaState.ready,
+        );
+      }
+      for (final mediaId in draft.attachmentIds) {
+        final mediaRows = await transaction.query(
+          'media_originals',
+          where: 'id = ?',
+          whereArgs: [mediaId],
+        );
+        final media = mediaRows.single;
+        await LocalSyncStore.setMediaStateOn(
+          transaction,
+          mediaId: mediaId,
+          operationId: 'media-upload:$mediaId',
+          state: SyncMediaState.ready,
+          bytes: media['bytes'] as int,
+          sha256: media['sha256'] as String,
+        );
+      }
       await transaction.delete(
         'drafts',
         where: 'id = ?',

@@ -35,7 +35,7 @@ class LocalBackupStore {
   LocalBackupStore(this.repository);
 
   static const _formatVersion = 1;
-  static const _schemaVersion = 6;
+  static const _schemaVersion = 7;
   static const _tables = [
     'entries',
     'revisions',
@@ -49,6 +49,9 @@ class LocalBackupStore {
     'album_photos',
     'ai_texts',
     'ai_jobs',
+    'sync_operations',
+    'sync_media_states',
+    'sync_conflicts',
   ];
 
   final RecordRepository repository;
@@ -331,8 +334,8 @@ class LocalBackupStore {
     final dataSchema = data['schemaVersion'];
     if (manifest['formatVersion'] != _formatVersion ||
         data['formatVersion'] != _formatVersion ||
-        ![4, 5, 6].contains(manifestSchema) ||
-        ![4, 5, 6].contains(dataSchema) ||
+        ![4, 5, 6, 7].contains(manifestSchema) ||
+        ![4, 5, 6, 7].contains(dataSchema) ||
         manifestSchema != dataSchema) {
       throw const RecordConflict('导出包版本与当前应用不兼容。');
     }
@@ -449,6 +452,9 @@ class LocalBackupStore {
       'album_age_config',
       'ai_jobs',
       'ai_texts',
+      'sync_conflicts',
+      'sync_media_states',
+      'sync_operations',
       'recording_segments',
       'recording_drafts',
       'media_originals',
@@ -493,6 +499,15 @@ class LocalBackupStore {
     }
     for (final row in tables['ai_jobs']!) {
       await transaction.insert('ai_jobs', row);
+    }
+    for (final row in tables['sync_operations']!) {
+      await transaction.insert('sync_operations', row);
+    }
+    for (final row in tables['sync_media_states']!) {
+      await transaction.insert('sync_media_states', row);
+    }
+    for (final row in tables['sync_conflicts']!) {
+      await transaction.insert('sync_conflicts', row);
     }
     for (final row in tables['revisions']!) {
       await transaction.insert('revisions', row);
