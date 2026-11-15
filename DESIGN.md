@@ -12,7 +12,7 @@
 
 ## Tokens
 
-暗色是默认；浅色 token 保留给系统强制浅色与后续明暗切换，不再是产品主视觉。页面只读语义 token（Flutter 中为 `lib/ui/app_theme.dart` 的 `TianlaiThemeTokens`，页面写法 `context.tianlai`），不写 raw hex，也不用 `Colors.white` 之类的固定前景色。
+暗色是唯一生效的主题（PRD §15.1）；App 不跟随系统浅色。浅色 token 只保留在 `app_theme.dart` 与测试里，作为后续明确切换主题时的路径，不属于当前产品行为。页面只读语义 token（Flutter 中为 `lib/ui/app_theme.dart` 的 `TianlaiThemeTokens`，页面写法 `context.tianlai`），不写 raw hex，也不用 `Colors.white` 之类的固定前景色。
 
 | Token | 暗色（默认） | 浅色（保留路径） | 用途 |
 | --- | --- | --- | --- |

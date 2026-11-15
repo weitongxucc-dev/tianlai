@@ -67,9 +67,8 @@ class _TianlaiBootstrapState extends State<TianlaiBootstrap> {
         AudioStopRecoveryNotice(child: child ?? const SizedBox()),
     title: '天籁之声',
     debugShowCheckedModeBanner: false,
+    // 全站暗色是产品决定（PRD §15.1），不跟随系统浅色，也不再保留浅色主题。
     theme: buildTheme(),
-    darkTheme: buildTheme(brightness: Brightness.dark),
-    themeMode: ThemeMode.system,
     locale: const Locale('zh', 'CN'),
     supportedLocales: const [Locale('zh', 'CN')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -142,6 +141,30 @@ class _TianlaiHomeState extends State<TianlaiHome> {
   SongSnapshot _snapshot(SongReference song) =>
       SongSnapshot(id: song.id, title: song.title, artist: song.artist);
 
+  /// 「我的音乐」里「留下过记录的歌」：按歌聚合主记录条数与最近一次时间。
+  Future<List<SongRecordLink>> _loadRecordLinks() async {
+    final counts = <String, ({int count, DateTime? lastAt})>{};
+    for (final entry in await widget.repository.list()) {
+      final song = entry.song;
+      if (song == null) continue;
+      final previous = counts[song.id];
+      final lastAt = previous?.lastAt;
+      final createdAt = entry.createdAt;
+      counts[song.id] = (
+        count: (previous?.count ?? 0) + 1,
+        lastAt: lastAt == null || createdAt.isAfter(lastAt) ? createdAt : lastAt,
+      );
+    }
+    return [
+      for (final item in counts.entries)
+        SongRecordLink(
+          songId: item.key,
+          noteCount: item.value.count,
+          lastAt: item.value.lastAt,
+        ),
+    ];
+  }
+
   Future<void> _fromSong(SongReference song) async {
     final captured = _snapshot(song);
     final result = await openRecordEditor(
@@ -198,6 +221,7 @@ class _TianlaiHomeState extends State<TianlaiHome> {
           return MusicScreen(
             storageDirectory: widget.storageDirectory,
             onCreateRecord: _fromSong,
+            loadRecordLinks: _loadRecordLinks,
             recordsBuilder: (context, song) => Theme(
               data: Theme.of(context),
               child: RecordsScreen(
