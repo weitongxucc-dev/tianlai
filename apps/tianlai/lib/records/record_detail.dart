@@ -376,6 +376,8 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
   late final TextEditingController _corrected;
   bool _busy = false;
   bool? _hasAudio;
+  int _segments = 0;
+  Duration _audioLength = Duration.zero;
 
   @override
   void initState() {
@@ -403,10 +405,23 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
   }
 
   Future<void> _loadAudio() async {
-    final hasAudio = (await widget.repository.recordings.forEntry(
+    final recordings = await widget.repository.recordings.forEntry(
       widget.entryId,
-    )).isNotEmpty;
-    if (mounted) setState(() => _hasAudio = hasAudio);
+    );
+    final segments = recordings.fold<int>(
+      0,
+      (total, draft) => total + draft.segments.length,
+    );
+    final milliseconds = recordings.fold<int>(
+      0,
+      (total, draft) => total + draft.durationMs,
+    );
+    if (!mounted) return;
+    setState(() {
+      _hasAudio = recordings.isNotEmpty;
+      _segments = segments;
+      _audioLength = Duration(milliseconds: milliseconds);
+    });
   }
 
   Future<void> _run(Future<void> Function() action) async {
@@ -427,13 +442,391 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
     services: AiServices.fromConfig(await AiConfigDevice.read()),
   );
 
-  String _jobLabel(AiJob job) => switch (job.status) {
-    'not_configured' => '尚未配置',
+  String _jobDetail(AiJob? job) => switch (job?.status) {
+    null => '还没有记录',
+    'not_configured' => '尚未配置模型',
     'running' => '处理中',
     'succeeded' => '已完成',
-    'failed' => '失败：${job.error ?? '未知错误'}',
-    _ => job.status,
+    'failed' => '失败：${job?.error ?? '未知错误'}',
+    _ => job?.status ?? '还没有记录',
   };
+
+  String _audioLabel(Duration value) =>
+      '${value.inMinutes}:${(value.inSeconds % 60).toString().padLeft(2, '0')}';
+
+  /// 按句子切分，让转写像歌词一样一行一句，便于逐句阅读和修正。
+  List<String> _sentences(String text) {
+    final parts = <String>[];
+    final buffer = StringBuffer();
+    for (final rune in text.runes) {
+      final char = String.fromCharCode(rune);
+      buffer.write(char);
+      if ('。！？!?\n'.contains(char)) {
+        final sentence = buffer.toString().trim();
+        if (sentence.isNotEmpty) parts.add(sentence);
+        buffer.clear();
+      }
+    }
+    final rest = buffer.toString().trim();
+    if (rest.isNotEmpty) parts.add(rest);
+    return parts;
+  }
+
+  Widget _sentenceLines(BuildContext context, String text) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      for (final sentence in _sentences(text))
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: SelectableText(
+            sentence,
+            style: Theme.of(
+              context,
+            ).textTheme.bodyMedium?.copyWith(height: 1.8),
+          ),
+        ),
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<AiProviderConfig>(
+    future: _config,
+    builder: (context, configSnapshot) => FutureBuilder<AiTextState?>(
+      future: _state,
+      builder: (context, snapshot) {
+        final config = configSnapshot.data ?? const AiProviderConfig();
+        final state = snapshot.data;
+        final latestTranscription = state?.jobs
+            .where((job) => job.kind == 'transcription')
+            .firstOrNull;
+        final latestPolish = state?.jobs
+            .where((job) => job.kind == 'polish')
+            .firstOrNull;
+        if (state?.correctedText != null && _corrected.text.isEmpty) {
+          _corrected.text = state!.correctedText!;
+        }
+        final hasAudio = _hasAudio ?? false;
+        return Padding(
+          padding: const EdgeInsets.only(top: 18),
+          child: TianlaiSurface(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 17),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: context.tianlai.surfaceSunken,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(
+                        Icons.auto_awesome_rounded,
+                        color: context.tianlai.muted,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 11),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '原音与转写',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            '原音 → 原文 → 修正 → 润色 → 确认',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (_busy)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 8),
+                        child: SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                if (!widget.allowAi)
+                  _notice(
+                    context,
+                    icon: Icons.visibility_off_outlined,
+                    text: '这条记录已排除 AI 参考。原音和已有文字仍保留，不会发起模型请求。',
+                  )
+                else
+                  ..._timeline(
+                    context,
+                    hasAudio: hasAudio,
+                    original: state?.originalText,
+                    corrected: state?.correctedText,
+                    pending: state?.pendingPolish,
+                    confirmed: state?.confirmedPolish,
+                    transcription: latestTranscription,
+                    polish: latestPolish,
+                  ),
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _statusPill(
+                      icon: config.minimaxConfigured
+                          ? Icons.cloud_done_outlined
+                          : Icons.cloud_off_outlined,
+                      label: config.minimaxConfigured
+                          ? 'MiniMax 已配置'
+                          : 'MiniMax 未配置',
+                      active: config.minimaxConfigured,
+                    ),
+                    _statusPill(
+                      icon: config.deepseekConfigured
+                          ? Icons.cloud_done_outlined
+                          : Icons.cloud_off_outlined,
+                      label: config.deepseekConfigured
+                          ? 'DeepSeek 已配置'
+                          : 'DeepSeek 未配置',
+                      active: config.deepseekConfigured,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  '原音与原文始终保留；模型失败时可以稍后重试。',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
+
+  List<Widget> _timeline(
+    BuildContext context, {
+    required bool hasAudio,
+    required String? original,
+    required String? corrected,
+    required String? pending,
+    required String? confirmed,
+    required AiJob? transcription,
+    required AiJob? polish,
+  }) {
+    final pendingReady = pending != null && pending.isNotEmpty;
+    final confirmedReady = confirmed != null && confirmed.isNotEmpty;
+    final correctedReady = corrected != null && corrected.trim().isNotEmpty;
+    final originalReady = original != null;
+    return [
+      _TimelineStage(
+        title: '原音',
+        detail: hasAudio
+            ? '$_segments 个片段 · ${_audioLabel(_audioLength)}'
+            : '还没有原音',
+        state: hasAudio ? _StageState.done : _StageState.current,
+        child: Text(
+          hasAudio ? '原音保存在本机，用上方播放器回听；转写只读取这段原音。' : '先按住录音留下原音，或直接在记录正文里写。',
+          style: Theme.of(context).textTheme.bodyMedium,
+        ),
+      ),
+      _TimelineStage(
+        title: '转写原文',
+        detail: _jobDetail(transcription),
+        state: originalReady
+            ? _StageState.done
+            : (hasAudio ? _StageState.current : _StageState.todo),
+        child: originalReady
+            ? _sentenceLines(
+                context,
+                original.isEmpty ? '模型没有识别出可用文字。' : original,
+              )
+            : hasAudio
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '把这段原音交给模型转成文字。原始录音会一直留在本机。',
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: 10),
+                  FilledButton.icon(
+                    onPressed: _busy
+                        ? null
+                        : () => _run(() async {
+                            await (await _coordinator()).requestTranscription(
+                              widget.entryId,
+                            );
+                          }),
+                    icon: const Icon(Icons.graphic_eq_rounded, size: 18),
+                    label: const Text('转写原音'),
+                  ),
+                ],
+              )
+            : Text(
+                '有原音之后，可以在这里得到逐句的原始转写。',
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+      ),
+      _TimelineStage(
+        title: '我的修正',
+        detail: correctedReady ? '已保存' : null,
+        state: correctedReady
+            ? _StageState.done
+            : (originalReady ? _StageState.current : _StageState.todo),
+        child: originalReady
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: _corrected,
+                    minLines: 2,
+                    maxLines: 6,
+                    decoration: const InputDecoration(
+                      labelText: '逐句改成你想保留的样子',
+                      hintText: '事实和语气都可以改；原文不会被覆盖',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      TextButton.icon(
+                        onPressed: _busy
+                            ? null
+                            : () => _run(() async {
+                                await AiCoordinator(
+                                  widget.repository,
+                                ).saveCorrection(
+                                  widget.entryId,
+                                  _corrected.text,
+                                );
+                              }),
+                        icon: const Icon(Icons.edit_note_rounded, size: 18),
+                        label: const Text('保存修正'),
+                      ),
+                      const Spacer(),
+                      if (correctedReady)
+                        Text(
+                          '原始转写仍保留',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                    ],
+                  ),
+                ],
+              )
+            : Text(
+                '先有转写原文，再逐句修正。',
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+      ),
+      _TimelineStage(
+        title: '待确认润色',
+        detail: pendingReady ? '等你确认' : _jobDetail(polish),
+        state: pendingReady
+            ? _StageState.current
+            : (confirmedReady
+                  ? _StageState.done
+                  : (correctedReady || originalReady
+                        ? _StageState.current
+                        : _StageState.todo)),
+        child: pendingReady
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _sentenceLines(context, pending),
+                  const SizedBox(height: 6),
+                  FilledButton.icon(
+                    onPressed: _busy
+                        ? null
+                        : () => _run(() async {
+                            await (await _coordinator()).confirmPolish(
+                              widget.entryId,
+                            );
+                          }),
+                    icon: const Icon(Icons.check_rounded, size: 18),
+                    label: const Text('确认写入润色版'),
+                  ),
+                ],
+              )
+            : _polishRequest(
+                context,
+                hasSource: correctedReady || originalReady,
+              ),
+      ),
+      _TimelineStage(
+        title: '已确认润色版',
+        detail: confirmedReady ? '已入库' : '还没有确认',
+        state: confirmedReady ? _StageState.done : _StageState.todo,
+        last: true,
+        child: confirmedReady
+            ? _sentenceLines(context, confirmed)
+            : Text(
+                '确认后会写入这条记录；原音和原文仍然保留，可以回看每一步。',
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+      ),
+    ];
+  }
+
+  Widget _polishRequest(BuildContext context, {required bool hasSource}) {
+    if (!hasSource) {
+      return Text(
+        '保存修正后，可以请模型润色。润色版要先确认才会写入。',
+        style: Theme.of(context).textTheme.bodyMedium,
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '请模型润色已保存的文字；原文与修正都保留。',
+          style: Theme.of(context).textTheme.bodyMedium,
+        ),
+        const SizedBox(height: 10),
+        FilledButton.icon(
+          onPressed: _busy
+              ? null
+              : () => _run(() async {
+                  await (await _coordinator()).requestPolish(widget.entryId);
+                }),
+          icon: const Icon(Icons.auto_awesome, size: 17),
+          label: const Text('请求润色'),
+        ),
+      ],
+    );
+  }
+
+  Widget _notice(
+    BuildContext context, {
+    required IconData icon,
+    required String text,
+  }) => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      color: context.tianlai.surfaceSunken,
+      borderRadius: BorderRadius.circular(14),
+    ),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, color: context.tianlai.muted),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(text, style: Theme.of(context).textTheme.bodyMedium),
+        ),
+      ],
+    ),
+  );
 
   Widget _statusPill({
     required IconData icon,
@@ -474,304 +867,121 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
       ],
     ),
   );
+}
 
-  Widget _textBlock(
-    BuildContext context, {
-    required String label,
-    required String text,
-    bool accent = false,
-  }) => Container(
-    width: double.infinity,
-    padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-    decoration: BoxDecoration(
-      color: accent
-          ? Theme.of(context).colorScheme.primaryContainer
-          : Theme.of(context).colorScheme.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(14),
-      border: Border.all(
-        color: accent
-            ? Theme.of(context).colorScheme.primary.withValues(alpha: .18)
-            : Theme.of(context).colorScheme.outlineVariant,
-      ),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: Theme.of(context).textTheme.labelMedium),
-        const SizedBox(height: 8),
-        SelectableText(text, style: Theme.of(context).textTheme.bodyMedium),
-      ],
-    ),
-  );
+enum _StageState { done, current, todo }
+
+/// 转写时间轴的一段：左侧连续轴线 + 当前阶段高亮。
+class _TimelineStage extends StatelessWidget {
+  const _TimelineStage({
+    required this.title,
+    required this.state,
+    required this.child,
+    this.detail,
+    this.last = false,
+  });
+
+  final String title;
+  final String? detail;
+  final _StageState state;
+  final Widget child;
+  final bool last;
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<AiProviderConfig>(
-    future: _config,
-    builder: (context, configSnapshot) => FutureBuilder<AiTextState?>(
-      future: _state,
-      builder: (context, snapshot) {
-        final config = configSnapshot.data ?? const AiProviderConfig();
-        final state = snapshot.data;
-        final latestTranscription = state?.jobs
-            .where((job) => job.kind == 'transcription')
-            .firstOrNull;
-        final latestPolish = state?.jobs
-            .where((job) => job.kind == 'polish')
-            .firstOrNull;
-        if (state?.correctedText != null && _corrected.text.isEmpty) {
-          _corrected.text = state!.correctedText!;
-        }
-        return Padding(
-          padding: const EdgeInsets.only(top: 18),
-          child: TianlaiSurface(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 17),
+  Widget build(BuildContext context) {
+    final tokens = context.tianlai;
+    final text = Theme.of(context).textTheme;
+    final active = state == _StageState.current;
+    final done = state == _StageState.done;
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            width: 22,
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: context.tianlai.surfaceSunken,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(
-                        Icons.auto_awesome_rounded,
-                        color: context.tianlai.muted,
-                        size: 20,
-                      ),
+                const SizedBox(height: 6),
+                Container(
+                  width: 12,
+                  height: 12,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: done
+                        ? tokens.muted
+                        : active
+                        ? tokens.accent
+                        : tokens.surfaceRaised,
+                    border: Border.all(
+                      color: active
+                          ? tokens.accentText
+                          : done
+                          ? tokens.muted
+                          : tokens.line,
+                      width: active ? 3 : 2,
                     ),
-                    const SizedBox(width: 11),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'AI 转写与润色',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            '原音保留 · 原文可修正 · 确认后入库',
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (_busy)
-                      const Padding(
-                        padding: EdgeInsets.only(top: 8),
-                        child: SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      ),
-                  ],
+                  ),
                 ),
-                const SizedBox(height: 16),
-                if (!widget.allowAi) ...[
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(
-                          Icons.visibility_off_outlined,
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            '这条记录已排除 AI 参考。原音和已有文字仍保留，不会发起模型请求。',
-                            style: Theme.of(context).textTheme.bodyMedium,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ] else if (_hasAudio == false &&
-                    state?.originalText == null) ...[
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Text(
-                      '这条记录还没有可转写的原音。先按住录音，或直接补充文字。',
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                  ),
-                ] else if (state?.originalText == null) ...[
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Text(
-                      '把这段原音交给模型转成文字。原始录音会一直留在本机。',
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    onPressed: _busy
-                        ? null
-                        : () => _run(() async {
-                            await (await _coordinator()).requestTranscription(
-                              widget.entryId,
-                            );
-                          }),
-                    icon: const Icon(Icons.graphic_eq_rounded, size: 18),
-                    label: const Text('转写原音'),
-                  ),
-                ] else ...[
-                  _textBlock(
-                    context,
-                    label: '转写原文',
-                    text: state!.originalText!.isEmpty
-                        ? '模型没有识别出可用文字，可以手动补充。'
-                        : state.originalText!,
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _corrected,
-                    minLines: 2,
-                    maxLines: 5,
-                    decoration: const InputDecoration(
-                      labelText: '修正原文',
-                      hintText: '先把事实和语气改成你想保留的样子',
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextButton.icon(
-                          onPressed: _busy
-                              ? null
-                              : () => _run(() async {
-                                  await AiCoordinator(
-                                    widget.repository,
-                                  ).saveCorrection(
-                                    widget.entryId,
-                                    _corrected.text,
-                                  );
-                                }),
-                          icon: const Icon(Icons.edit_note_rounded, size: 18),
-                          label: const Text('保存修正'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: _busy
-                              ? null
-                              : () => _run(() async {
-                                  await (await _coordinator()).requestPolish(
-                                    widget.entryId,
-                                  );
-                                }),
-                          icon: const Icon(Icons.auto_awesome, size: 17),
-                          label: const Text('请求润色'),
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (state.pendingPolish case final pending?
-                      when pending.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    _textBlock(
-                      context,
-                      label: '待确认润色版',
-                      text: pending,
-                      accent: true,
-                    ),
-                    const SizedBox(height: 10),
-                    FilledButton.icon(
-                      onPressed: _busy
-                          ? null
-                          : () => _run(() async {
-                              await (await _coordinator()).confirmPolish(
-                                widget.entryId,
-                              );
-                            }),
-                      icon: const Icon(Icons.check_rounded, size: 18),
-                      label: const Text('确认写入润色版'),
-                    ),
-                  ],
-                  if (state.confirmedPolish case final confirmed?
-                      when confirmed.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    _textBlock(context, label: '已确认润色版', text: confirmed),
-                  ],
-                ],
-                const SizedBox(height: 14),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    _statusPill(
-                      icon: latestTranscription?.status == 'succeeded'
-                          ? Icons.check_circle_outline_rounded
-                          : Icons.graphic_eq_rounded,
-                      label: latestTranscription == null
-                          ? '等待转写'
-                          : '转写 · ${_jobLabel(latestTranscription)}',
-                      active: latestTranscription?.status == 'succeeded',
-                    ),
-                    if (latestPolish != null)
-                      _statusPill(
-                        icon: latestPolish.status == 'succeeded'
-                            ? Icons.check_circle_outline_rounded
-                            : Icons.auto_awesome_outlined,
-                        label: '润色 · ${_jobLabel(latestPolish)}',
-                        active: latestPolish.status == 'succeeded',
-                      ),
-                    _statusPill(
-                      icon: config.minimaxConfigured
-                          ? Icons.cloud_done_outlined
-                          : Icons.cloud_off_outlined,
-                      label: config.minimaxConfigured
-                          ? 'MiniMax 已配置'
-                          : 'MiniMax 未配置',
-                      active: config.minimaxConfigured,
-                    ),
-                    _statusPill(
-                      icon: config.deepseekConfigured
-                          ? Icons.cloud_done_outlined
-                          : Icons.cloud_off_outlined,
-                      label: config.deepseekConfigured
-                          ? 'DeepSeek 已配置'
-                          : 'DeepSeek 未配置',
-                      active: config.deepseekConfigured,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  '原音与原文始终保留；模型失败时可以稍后重试。',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
+                if (!last)
+                  Expanded(child: Container(width: 2, color: tokens.line)),
               ],
             ),
           ),
-        );
-      },
-    ),
-  );
+          const SizedBox(width: 10),
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(bottom: last ? 0 : 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          title,
+                          style: text.titleMedium?.copyWith(
+                            color: active
+                                ? tokens.accentText
+                                : done
+                                ? tokens.ink
+                                : tokens.muted,
+                          ),
+                        ),
+                      ),
+                      if (detail != null)
+                        Text(
+                          detail!,
+                          style: text.labelMedium?.copyWith(
+                            color: active ? tokens.accentText : tokens.muted,
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                    decoration: BoxDecoration(
+                      color: active ? tokens.accentSoft : tokens.surfaceSunken,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: active
+                            ? tokens.accent.withValues(alpha: .35)
+                            : tokens.line,
+                      ),
+                    ),
+                    child: child,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class EntryAttachments extends StatefulWidget {

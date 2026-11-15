@@ -57,9 +57,16 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
   bool _previousRepeat = false;
   bool _disposed = false;
   bool _playbackDirty = false;
+  bool _remembering = false;
 
   List<LocalSong> get songs => library.snapshot.songs;
   List<MusicPlaylist> get playlists => library.playlists;
+
+  /// 最近播放，已与曲库匹配。
+  List<LocalSong> get recentSongs => library.recentSongs;
+
+  /// 最近播放读写异常时的可见说明，不阻塞曲库。
+  String? get recentFailure => library.recentFailure;
   String get activePlaylistId => library.snapshot.activePlaylistId;
   List<LocalSong> get queueSongs => _queue
       .map((id) => songs.firstWhere((song) => song.reference.id == id))
@@ -91,11 +98,34 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
     _checkpoint = Timer.periodic(const Duration(seconds: 5), (_) {
       if (!busy) unawaited(checkpoint());
     });
+    message ??= library.recentFailure;
     notifyListeners();
+  }
+
+  Future<void> _rememberPlayed() async {
+    if (_remembering) return;
+    final song = current;
+    if (song == null) return;
+    _remembering = true;
+    try {
+      await library.recordPlayed(song.reference.id);
+    } on MusicFailure catch (error) {
+      message = error.message;
+    } on FileSystemException catch (error) {
+      message = '最近播放未保存：${error.message}';
+    } finally {
+      _remembering = false;
+    }
+    if (!_disposed) notifyListeners();
   }
 
   void _changed() {
     if (_disposed) return;
+    // 开始播放时才记入最近播放；单纯切歌不播放不算听过。
+    if (playback.playing &&
+        (playback.index != _previousIndex || !_previousPlaying)) {
+      unawaited(_rememberPlayed());
+    }
     if (playback.index != _previousIndex ||
         playback.playing != _previousPlaying ||
         playback.repeat != _previousRepeat) {

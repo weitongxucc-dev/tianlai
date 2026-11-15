@@ -61,6 +61,31 @@ class MusicPlaylist {
   }
 }
 
+/// 一次「听过」记录。只保存歌曲身份与时间，不保存播放位置。
+class RecentPlay {
+  const RecentPlay({required this.songId, required this.at});
+
+  final String songId;
+  final DateTime at;
+
+  Map<String, Object?> toJson() => {
+    'id': songId,
+    'at': at.toUtc().millisecondsSinceEpoch,
+  };
+
+  factory RecentPlay.fromJson(Map<String, dynamic> json) {
+    final id = json['id'] as String;
+    final at = json['at'] as int;
+    if (id.isEmpty || at < 0) {
+      throw const FormatException('最近播放记录无效');
+    }
+    return RecentPlay(
+      songId: id,
+      at: DateTime.fromMillisecondsSinceEpoch(at, isUtc: true),
+    );
+  }
+}
+
 class LibrarySnapshot {
   LibrarySnapshot({
     required Iterable<LocalSong> songs,
@@ -156,8 +181,16 @@ class MusicLibrary {
   );
   Future<void> _pending = Future.value();
   bool _opened = false;
+  List<RecentPlay> _recent = const [];
+
+  /// 最近播放单独存放，损坏时不阻塞曲库；原因留给界面说明。
+  String? recentFailure;
+
+  /// 最近播放保留条数。
+  static const recentLimit = 20;
 
   File get _index => File(paths.join(directory.path, 'library.json'));
+  File get _recentIndex => File(paths.join(directory.path, 'recent.json'));
   Directory get _covers => Directory(paths.join(directory.path, 'covers'));
   File fileFor(LocalSong song) =>
       File(paths.join(directory.path, 'audio', song.fileName));
@@ -194,7 +227,87 @@ class MusicLibrary {
       }
     }
     _opened = true;
+    await _loadRecent();
   });
+
+  Future<void> _loadRecent() async {
+    final file = _recentIndex;
+    if (!await file.exists()) {
+      _recent = const [];
+      return;
+    }
+    try {
+      if (await file.length() > 512 * 1024) {
+        throw const FormatException('最近播放记录过大');
+      }
+      final decoded =
+          jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+      if (decoded['version'] != 1) {
+        throw const FormatException('最近播放版本不受支持');
+      }
+      _recent = (decoded['plays'] as List? ?? const [])
+          .map((value) => RecentPlay.fromJson(value as Map<String, dynamic>))
+          .take(recentLimit)
+          .toList();
+    } on FormatException catch (error) {
+      await _quarantineRecent(error.message);
+    } on TypeError {
+      await _quarantineRecent('最近播放格式不正确');
+    }
+  }
+
+  /// 损坏时保留原文件作为证据，不静默覆盖。
+  Future<void> _quarantineRecent(String reason) async {
+    final file = _recentIndex;
+    _recent = const [];
+    recentFailure = '$reason；原文件已保留，重新播放会重建最近播放';
+    final target = File(
+      '${file.path}.corrupt-${DateTime.now().millisecondsSinceEpoch}',
+    );
+    try {
+      await file.rename(target.path);
+    } on FileSystemException {
+      // 改名失败也保留原文件；下次播放仍会重建，问题在上面的提示里说明。
+    }
+  }
+
+  List<RecentPlay> get recent => List.unmodifiable(_recent);
+
+  /// 与曲库匹配过的最近播放；已移除的歌曲不返回。
+  List<LocalSong> get recentSongs => [
+    for (final entry in _recent)
+      ...snapshot.songs
+          .where((song) => song.reference.id == entry.songId)
+          .take(1),
+  ];
+
+  /// 记录一次播放；同一首歌只保留最近一条。
+  Future<void> recordPlayed(String songId) => _exclusive(() async {
+    _requireOpen();
+    if (!snapshot.songs.any((song) => song.reference.id == songId)) return;
+    _recent = [
+      RecentPlay(songId: songId, at: DateTime.now()),
+      ..._recent.where((entry) => entry.songId != songId),
+    ].take(recentLimit).toList();
+    await _writeRecent();
+  });
+
+  Future<void> _writeRecent() async {
+    final file = _recentIndex;
+    final encoded = jsonEncode({
+      'version': 1,
+      'plays': _recent.map((entry) => entry.toJson()).toList(),
+    });
+    final temporary = File('${file.path}.pending');
+    try {
+      await temporary.writeAsString(encoded, flush: true);
+      await temporary.rename(file.path);
+    } on FileSystemException catch (error) {
+      throw MusicFailure('最近播放未保存：${error.osError?.message ?? error.message}');
+    } finally {
+      if (await temporary.exists()) await temporary.delete();
+    }
+  }
 
   void _requireOpen() {
     if (!_opened) throw StateError('MusicLibrary.open must complete first');

@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -10,48 +11,108 @@ import 'music_widgets.dart';
 import 'music_session.dart';
 import 'song.dart';
 
-ThemeData _playerTheme(BuildContext context) {
-  final scheme =
-      ColorScheme.fromSeed(
-        seedColor: const Color(0xffa9bbff),
-        brightness: Brightness.dark,
-      ).copyWith(
-        surface: const Color(0xff0b1119),
-        surfaceContainer: const Color(0xff111b27),
-        surfaceContainerHighest: const Color(0xff1b2938),
-        primary: const Color(0xffb1c2ff),
-        onPrimary: const Color(0xff17264e),
-        primaryContainer: const Color(0xff263867),
-        onPrimaryContainer: const Color(0xffdce3ff),
-        onSurface: const Color(0xfff5f7fc),
-        onSurfaceVariant: const Color(0xffb9c5d6),
-        outline: const Color(0xff344453),
-        outlineVariant: const Color(0xff263541),
+/// 进出播放器的统一转场：280–360ms 淡入上滑；减少动效时立即切换。
+Route<void> musicPlayerRoute(BuildContext context, WidgetBuilder builder) {
+  final reduce = MediaQuery.disableAnimationsOf(context);
+  final duration = reduce ? Duration.zero : const Duration(milliseconds: 320);
+  return PageRouteBuilder<void>(
+    transitionDuration: duration,
+    reverseTransitionDuration: duration,
+    pageBuilder: (context, _, _) => builder(context),
+    transitionsBuilder: (context, animation, secondary, child) {
+      if (reduce) return child;
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
       );
-  final parent = Theme.of(context);
-  return ThemeData.dark(useMaterial3: true).copyWith(
-    colorScheme: scheme,
-    scaffoldBackgroundColor: scheme.surface,
-    textTheme: parent.textTheme.apply(
-      bodyColor: scheme.onSurface,
-      displayColor: scheme.onSurface,
-    ),
-    sliderTheme: SliderThemeData(
-      activeTrackColor: scheme.primary,
-      inactiveTrackColor: scheme.primary.withValues(alpha: .25),
-      thumbColor: scheme.onPrimaryContainer,
-      overlayColor: scheme.primary.withValues(alpha: .16),
-      trackHeight: 3,
-    ),
-    bottomSheetTheme: const BottomSheetThemeData(
-      backgroundColor: Color(0xff111b27),
-      surfaceTintColor: Colors.transparent,
-      showDragHandle: true,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-    ),
+      return FadeTransition(
+        opacity: curved,
+        child: SlideTransition(
+          position: Tween(
+            begin: const Offset(0, .035),
+            end: Offset.zero,
+          ).animate(curved),
+          child: child,
+        ),
+      );
+    },
   );
+}
+
+/// 低饱和矩阵：播放器背景只留封面的气质，不抢主视觉。
+List<double> _desaturation(double strength) {
+  const lumR = .213;
+  const lumG = .715;
+  const lumB = .072;
+  return <double>[
+    lumR * (1 - strength) + strength,
+    lumG * (1 - strength),
+    lumB * (1 - strength),
+    0,
+    0,
+    lumR * (1 - strength),
+    lumG * (1 - strength) + strength,
+    lumB * (1 - strength),
+    0,
+    0,
+    lumR * (1 - strength),
+    lumG * (1 - strength),
+    lumB * (1 - strength) + strength,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+  ];
+}
+
+/// 封面光晕背景：封面放大模糊 + 去饱和，再压一层主题表面渐变。
+class CoverBackdrop extends StatelessWidget {
+  const CoverBackdrop({super.key, this.cover});
+  final File? cover;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final file = cover;
+    return ColoredBox(
+      color: scheme.surface,
+      child: file == null
+          ? const SizedBox.expand()
+          : Stack(
+              fit: StackFit.expand,
+              children: [
+                ImageFiltered(
+                  imageFilter: ui.ImageFilter.blur(sigmaX: 44, sigmaY: 44),
+                  child: ColorFiltered(
+                    colorFilter: ColorFilter.matrix(_desaturation(.45)),
+                    child: Image.file(
+                      file,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                    ),
+                  ),
+                ),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        scheme.surface.withValues(alpha: .64),
+                        scheme.surface.withValues(alpha: .9),
+                        scheme.surface,
+                      ],
+                      stops: const [0, .58, 1],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
 }
 
 class MusicPlayerScreen extends StatefulWidget {
@@ -104,30 +165,39 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Theme(
-    data: _playerTheme(context),
-    child: Scaffold(
-      backgroundColor: const Color(0xff0b1119),
-      body: ColoredBox(
-        color: Color(0xff0b1119),
-        child: SafeArea(
-          child: AnimatedBuilder(
-            animation: widget.session,
-            builder: (context, _) {
-              final session = widget.session;
-              final current = session.current;
-              if (current == null) return const Center(child: Text('请先导入音乐'));
-              final playback = session.playback;
-              final duration = playback.duration ?? current.duration;
-              final maximum = duration.inMilliseconds.toDouble().clamp(
-                1.0,
-                double.maxFinite,
-              );
-              final progress =
-                  (_drag ?? playback.position.inMilliseconds.toDouble())
-                      .clamp(0.0, maximum)
-                      .toDouble();
-              return Column(
+  Widget build(BuildContext context) => Scaffold(
+    body: AnimatedBuilder(
+      animation: widget.session,
+      builder: (context, _) {
+        final session = widget.session;
+        final current = session.current;
+        final cover = current == null || current.coverFileName == null
+            ? null
+            : session.library.coverFileFor(current);
+        if (current == null) {
+          return Stack(
+            children: [
+              Positioned.fill(child: CoverBackdrop(cover: cover)),
+              const Center(child: Text('请先导入音乐')),
+            ],
+          );
+        }
+        final playback = session.playback;
+        final duration = playback.duration ?? current.duration;
+        final maximum = duration.inMilliseconds.toDouble().clamp(
+          1.0,
+          double.maxFinite,
+        );
+        final progress = (_drag ?? playback.position.inMilliseconds.toDouble())
+            .clamp(0.0, maximum)
+            .toDouble();
+        final scheme = Theme.of(context).colorScheme;
+        final text = Theme.of(context).textTheme;
+        return Stack(
+          children: [
+            Positioned.fill(child: CoverBackdrop(cover: cover)),
+            SafeArea(
+              child: Column(
                 children: [
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -143,17 +213,11 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                             children: [
                               Text(
                                 '正在播放',
-                                style: Theme.of(context).textTheme.labelMedium
-                                    ?.copyWith(
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.onSurfaceVariant,
-                                    ),
+                                style: text.labelMedium?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                ),
                               ),
-                              Text(
-                                '本地音乐',
-                                style: Theme.of(context).textTheme.titleSmall,
-                              ),
+                              Text('本地音乐', style: text.titleSmall),
                             ],
                           ),
                         ),
@@ -181,15 +245,13 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                                 duration:
                                     MediaQuery.disableAnimationsOf(context)
                                     ? Duration.zero
-                                    : const Duration(milliseconds: 220),
+                                    : const Duration(milliseconds: 320),
                                 curve: Curves.easeOutCubic,
                               ),
                               style: TextButton.styleFrom(
                                 foregroundColor: _page == index
-                                    ? Theme.of(context).colorScheme.onSurface
-                                    : Theme.of(
-                                        context,
-                                      ).colorScheme.onSurfaceVariant,
+                                    ? scheme.onSurface
+                                    : scheme.onSurfaceVariant,
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 16,
                                   vertical: 8,
@@ -204,18 +266,14 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                                     duration:
                                         MediaQuery.disableAnimationsOf(context)
                                         ? Duration.zero
-                                        : const Duration(milliseconds: 220),
+                                        : const Duration(milliseconds: 320),
                                     curve: Curves.easeOutCubic,
                                     height: 2,
                                     width: _page == index ? 24 : 8,
                                     decoration: BoxDecoration(
                                       color: _page == index
-                                          ? Theme.of(
-                                              context,
-                                            ).colorScheme.primary
-                                          : Theme.of(
-                                              context,
-                                            ).colorScheme.outlineVariant,
+                                          ? scheme.primary
+                                          : scheme.outlineVariant,
                                       borderRadius: BorderRadius.circular(2),
                                     ),
                                   ),
@@ -230,8 +288,8 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                     padding: const EdgeInsets.only(top: 2),
                     child: Text(
                       '左滑歌词 · 右滑歌曲记录',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      style: text.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
                       ),
                     ),
                   ),
@@ -245,30 +303,22 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                           child: ClipRRect(
                             key: ValueKey(current.reference.id),
                             borderRadius: BorderRadius.circular(24),
-                            child: Theme(
-                              data: ThemeData.light(useMaterial3: true),
-                              child: ColoredBox(
-                                color: const Color(0xfff6f7fa),
-                                child: Builder(
-                                  builder: (context) => widget.recordsBuilder(
-                                    context,
-                                    current.reference,
-                                  ),
-                                ),
+                            child: Builder(
+                              builder: (context) => widget.recordsBuilder(
+                                context,
+                                current.reference,
                               ),
                             ),
                           ),
                         ),
                         Center(
                           child: Padding(
-                            padding: const EdgeInsets.all(28),
+                            padding: const EdgeInsets.all(24),
                             child: AspectRatio(
                               aspectRatio: 1,
                               child: VinylDisc(
                                 playing: playback.playing,
-                                cover: current.coverFileName == null
-                                    ? null
-                                    : session.library.coverFileFor(current),
+                                cover: cover,
                               ),
                             ),
                           ),
@@ -294,7 +344,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                           current.reference.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.headlineSmall,
+                          style: text.headlineSmall,
                         ),
                         const SizedBox(height: 4),
                         Text(
@@ -308,12 +358,9 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                           ].join(' · '),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.onSurfaceVariant,
-                              ),
+                          style: text.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
                         ),
                         if (session.failure != null ||
                             playback.error != null ||
@@ -329,24 +376,37 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                   ),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Slider(
-                      label: formatTime(
-                        Duration(milliseconds: progress.toInt()),
+                    child: SliderTheme(
+                      data: SliderTheme.of(context).copyWith(
+                        activeTrackColor: scheme.primary,
+                        thumbColor: scheme.primary,
+                        overlayColor: scheme.primary.withValues(alpha: .16),
+                        inactiveTrackColor: scheme.surfaceContainerHighest
+                            .withValues(alpha: .7),
+                        trackHeight: 3,
+                        thumbShape: const RoundSliderThumbShape(
+                          enabledThumbRadius: 6,
+                        ),
                       ),
-                      semanticFormatterCallback: (value) =>
-                          formatTime(Duration(milliseconds: value.toInt())),
-                      min: 0,
-                      max: maximum,
-                      value: progress,
-                      onChanged: session.busy
-                          ? null
-                          : (value) => setState(() => _drag = value),
-                      onChangeEnd: (value) async {
-                        await session.seek(
-                          Duration(milliseconds: value.toInt()),
-                        );
-                        if (mounted) setState(() => _drag = null);
-                      },
+                      child: Slider(
+                        label: formatTime(
+                          Duration(milliseconds: progress.toInt()),
+                        ),
+                        semanticFormatterCallback: (value) =>
+                            formatTime(Duration(milliseconds: value.toInt())),
+                        min: 0,
+                        max: maximum,
+                        value: progress,
+                        onChanged: session.busy
+                            ? null
+                            : (value) => setState(() => _drag = value),
+                        onChangeEnd: (value) async {
+                          await session.seek(
+                            Duration(milliseconds: value.toInt()),
+                          );
+                          if (mounted) setState(() => _drag = null);
+                        },
+                      ),
                     ),
                   ),
                   Padding(
@@ -355,13 +415,10 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                       children: [
                         Text(
                           formatTime(Duration(milliseconds: progress.toInt())),
-                          style: Theme.of(context).textTheme.labelSmall,
+                          style: text.labelSmall,
                         ),
                         const Spacer(),
-                        Text(
-                          formatTime(duration),
-                          style: Theme.of(context).textTheme.labelSmall,
-                        ),
+                        Text(formatTime(duration), style: text.labelSmall),
                       ],
                     ),
                   ),
@@ -387,8 +444,8 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 10),
                         child: SizedBox(
-                          width: 64,
-                          height: 64,
+                          width: 68,
+                          height: 68,
                           child: IconButton.filled(
                             tooltip: playback.playing ? '暂停' : '播放',
                             onPressed: session.busy ? null : session.toggle,
@@ -398,16 +455,14 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                                     height: 24,
                                     child: CircularProgressIndicator(
                                       strokeWidth: 2,
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.onPrimary,
+                                      color: scheme.onPrimary,
                                     ),
                                   )
                                 : Icon(
                                     playback.playing
                                         ? Icons.pause
                                         : Icons.play_arrow,
-                                    size: 32,
+                                    size: 34,
                                   ),
                           ),
                         ),
@@ -440,11 +495,11 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                     ),
                   ),
                 ],
-              );
-            },
-          ),
-        ),
-      ),
+              ),
+            ),
+          ],
+        );
+      },
     ),
   );
 }
@@ -495,31 +550,39 @@ class _VinylDiscState extends State<VinylDisc>
     final scheme = Theme.of(context).colorScheme;
     return Semantics(
       label: widget.cover == null ? '无专辑封面的本地唱片' : '本地音乐专辑封面唱片',
-      child: RotationTransition(
-        turns: _rotation,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            CustomPaint(
-              painter: _VinylPainter(
-                base: scheme.surfaceContainerHighest,
-                groove: scheme.outlineVariant,
-                label: scheme.primaryContainer,
-                centerColor: scheme.onPrimaryContainer,
-              ),
+      child: LayoutBuilder(
+        builder: (context, constraints) => RotationTransition(
+          turns: _rotation,
+          child: CustomPaint(
+            painter: _VinylPainter(
+              base: scheme.surfaceContainerHighest,
+              groove: scheme.outlineVariant,
+              label: scheme.surfaceContainerLow,
+              centerColor: scheme.onSurfaceVariant,
+              playingRing: widget.playing ? scheme.primary : null,
             ),
-            if (widget.cover != null)
-              Padding(
-                padding: const EdgeInsets.all(72),
-                child: ClipOval(
-                  child: Image.file(
-                    widget.cover!,
-                    fit: BoxFit.cover,
-                    errorBuilder: (context, error, stack) => const SizedBox(),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (widget.cover != null)
+                  Padding(
+                    // 封面占圆盘主体，让封面成为唯一主视觉。
+                    padding: EdgeInsets.all(
+                      math.min(constraints.maxWidth, constraints.maxHeight) *
+                          .13,
+                    ),
+                    child: ClipOval(
+                      child: Image.file(
+                        widget.cover!,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stack) =>
+                            const SizedBox.shrink(),
+                      ),
+                    ),
                   ),
-                ),
-              ),
-          ],
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -532,12 +595,16 @@ class _VinylPainter extends CustomPainter {
     required this.groove,
     required this.label,
     required this.centerColor,
+    this.playingRing,
   });
 
   final Color base;
   final Color groove;
   final Color label;
   final Color centerColor;
+
+  /// 播放中的红色细环；暂停时为 null。
+  final Color? playingRing;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -554,20 +621,31 @@ class _VinylPainter extends CustomPainter {
           ..strokeWidth = .7,
       );
     }
-    canvas.drawCircle(center, radius * .48, Paint()..color = label);
+    // 中心标签：封面缺失时就是中性封面，不需要额外占位图。
+    canvas.drawCircle(center, radius * .22, Paint()..color = label);
     final note = TextPainter(
       text: TextSpan(
         text: String.fromCharCode(Icons.music_note.codePoint),
         style: TextStyle(
           fontFamily: Icons.music_note.fontFamily,
-          fontSize: radius * .5,
+          fontSize: radius * .26,
           color: centerColor,
         ),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
     note.paint(canvas, center - Offset(note.width / 2, note.height / 2));
-    canvas.drawCircle(center, radius * .045, Paint()..color = base);
+    final ringColor = playingRing;
+    if (ringColor != null) {
+      canvas.drawCircle(
+        center,
+        radius - 1.5,
+        Paint()
+          ..color = ringColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2,
+      );
+    }
   }
 
   @override
@@ -575,7 +653,8 @@ class _VinylPainter extends CustomPainter {
       base != oldDelegate.base ||
       groove != oldDelegate.groove ||
       label != oldDelegate.label ||
-      centerColor != oldDelegate.centerColor;
+      centerColor != oldDelegate.centerColor ||
+      playingRing != oldDelegate.playingRing;
 }
 
 class LyricsPane extends StatefulWidget {
@@ -630,7 +709,7 @@ class _LyricsPaneState extends State<LyricsPane> {
               alignment: .4,
               duration: MediaQuery.disableAnimationsOf(context)
                   ? Duration.zero
-                  : const Duration(milliseconds: 220),
+                  : const Duration(milliseconds: 320),
             );
           }
         });
