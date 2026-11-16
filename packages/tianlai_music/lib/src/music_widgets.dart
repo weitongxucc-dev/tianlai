@@ -151,9 +151,7 @@ Future<void> showMusicQueue(BuildContext context, MusicSession session) =>
                             final scheme = Theme.of(context).colorScheme;
                             return Material(
                               key: ValueKey(song.reference.id),
-                              color: selected
-                                  ? scheme.primaryContainer
-                                  : Colors.transparent,
+                              color: Colors.transparent,
                               child: ListTile(
                                 title: Text(song.reference.title),
                                 subtitle: song.reference.artist.isEmpty
