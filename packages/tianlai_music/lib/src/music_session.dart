@@ -80,6 +80,11 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
   List<LocalSong> get songs => library.snapshot.songs;
   List<MusicPlaylist> get playlists => library.playlists;
 
+  /// 用户创建的歌单；内置「全部歌曲」只作为曲库索引，不显示为普通歌单。
+  List<MusicPlaylist> get customPlaylists => library.customPlaylists;
+
+  MusicPlaylist? playlistById(String id) => library.playlistById(id);
+
   /// 最近播放，已与曲库匹配。
   List<LocalSong> get recentSongs => library.recentSongs;
 
@@ -135,6 +140,7 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
       library.verify,
     );
     ready = true;
+    if (library.playlistFailure case final warning?) failure = warning;
     _previousIndex = playback.index;
     _previousPlaying = playback.playing;
     _previousRepeat = playback.repeat;
@@ -464,37 +470,87 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
     message = updated.coverFileName == null ? '已移除封面' : '封面已保存在本机';
   });
 
-  Future<void> createPlaylist(String name) => run(() async {
-    final normalized = name.trim();
-    if (normalized.isEmpty || normalized.length > 80) {
-      throw const MusicFailure('歌单名称不能为空且不能超过 80 个字符');
-    }
-    final id = 'playlist-${DateTime.now().microsecondsSinceEpoch}';
-    await library.savePlaylist(
-      MusicPlaylist(id: id, name: normalized, songIds: const []),
-    );
-    message = '歌单已保存';
-  });
+  /// 新建歌单；名称校验失败时返回 null，原因留在 [failure]。
+  Future<MusicPlaylist?> createPlaylist(String name) async {
+    MusicPlaylist? created;
+    await run(() async {
+      created = await library.createPlaylist(name);
+      message = '歌单已创建';
+    });
+    return created;
+  }
 
   Future<void> updatePlaylist(MusicPlaylist playlist) => run(() async {
     await library.savePlaylist(playlist);
     message = '歌单已保存';
   });
 
-  Future<void> selectPlaylist(String id, {bool play = false}) => run(() async {
+  Future<void> renamePlaylist(String id, String name) => run(() async {
+    await library.renamePlaylist(id, name);
+    message = '歌单已重命名';
+  });
+
+  Future<void> deletePlaylist(String id) => run(() async {
+    await library.deletePlaylist(id);
+    message = '歌单已删除，歌曲仍在曲库';
+  });
+
+  Future<void> addSongToPlaylist(String playlistId, String songId) =>
+      run(() async {
+        final playlist = await library.addSongToPlaylist(playlistId, songId);
+        message = '已加入歌单《${playlist.name}》';
+      });
+
+  Future<void> removeSongFromPlaylist(String playlistId, String songId) =>
+      run(() async {
+        await library.removeSongFromPlaylist(playlistId, songId);
+        message = '已移出歌单，歌曲仍在曲库';
+      });
+
+  Future<void> reorderPlaylist(String playlistId, int oldIndex, int newIndex) =>
+      run(() async {
+        await library.reorderPlaylist(playlistId, oldIndex, newIndex);
+      });
+
+  /// 打开歌单详情时清理已丢失副本的条目；后台整理，不占住播放按钮。
+  Future<void> healPlaylist(String id) async {
+    try {
+      final changed = await library.healPlaylists(playlistId: id);
+      if (_disposed) return;
+      if (changed) message = '已自动移除失效歌曲';
+      notifyListeners();
+    } on MusicFailure catch (error) {
+      if (_disposed) return;
+      failure = error.message;
+      notifyListeners();
+    } on FileSystemException catch (error) {
+      if (_disposed) return;
+      failure = '无法检查歌单文件：${error.message}';
+      notifyListeners();
+    }
+  }
+
+  Future<void> selectPlaylist(
+    String id, {
+    bool play = false,
+    int startIndex = 0,
+  }) => run(() async {
     await library.activatePlaylist(id);
     final playlist = library.playlists.firstWhere((value) => value.id == id);
     _queue = playlist.songIds.toList();
+    final index = _queue.isEmpty
+        ? -1
+        : startIndex.clamp(0, _queue.length - 1).toInt();
     await playback.load(
       queueSongs
           .map((song) => PlaybackTrack(song, library.fileFor(song)))
           .toList(),
-      _queue.isEmpty ? -1 : 0,
+      index,
       Duration.zero,
       library.snapshot.repeat,
       library.verify,
     );
-    if (play && _queue.isNotEmpty) await playback.play();
+    if (play && index >= 0) await playback.play();
     await checkpoint();
   });
 

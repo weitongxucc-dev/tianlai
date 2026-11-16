@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'music_session.dart';
 import 'music_widgets.dart';
 import 'player_screen.dart';
+import 'playlist_screen.dart';
 import 'song.dart';
 
 /// 记录库里某首歌的关联摘要，由宿主注入。
@@ -228,6 +229,80 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
     ),
   );
 
+  void _openPlaylist(String id) => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => MusicPlaylistScreen(
+        session: widget.session,
+        playlistId: id,
+        onOpenPlayer: _openPlayer,
+      ),
+    ),
+  );
+
+  Future<void> _createPlaylist() async {
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => PlaylistNameDialog(
+        title: '新建歌单',
+        existingNames: widget.session.playlists.map(
+          (playlist) => playlist.name,
+        ),
+      ),
+    );
+    if (name == null || !mounted) return;
+    await widget.session.createPlaylist(name);
+    if (!mounted) return;
+    final error = widget.session.failure;
+    if (error != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error)));
+    }
+  }
+
+  Future<void> _addToPlaylist(LocalSong song) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) =>
+          _AddToPlaylistSheet(session: widget.session, song: song),
+    );
+    if (choice == null || !mounted) return;
+    var playlistId = choice;
+    if (choice == _newPlaylistChoice) {
+      final name = await showDialog<String>(
+        context: context,
+        builder: (context) => PlaylistNameDialog(
+          title: '新建歌单',
+          existingNames: widget.session.playlists.map(
+            (playlist) => playlist.name,
+          ),
+        ),
+      );
+      if (name == null || !mounted) return;
+      final created = await widget.session.createPlaylist(name);
+      if (!mounted) return;
+      if (created == null) {
+        final error = widget.session.failure;
+        if (error != null) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(error)));
+        }
+        return;
+      }
+      playlistId = created.id;
+    }
+    await widget.session.addSongToPlaylist(playlistId, song.reference.id);
+    if (!mounted) return;
+    final error = widget.session.failure;
+    if (error != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error)));
+    }
+  }
+
   Future<void> _play(LocalSong song) async {
     if (widget.session.busy) return;
     final index = widget.session.queueSongs.indexWhere(
@@ -365,6 +440,14 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                         Expanded(
                           child: Text('我的音乐', style: text.headlineLarge),
                         ),
+                        if (session.songs.isNotEmpty)
+                          IconButton(
+                            tooltip: '新建歌单',
+                            onPressed: session.busy || session.importing
+                                ? null
+                                : _createPlaylist,
+                            icon: const Icon(Icons.playlist_add_rounded),
+                          ),
                         IconButton(
                           tooltip: '导入本地音乐',
                           onPressed: session.busy || session.importing
@@ -437,7 +520,7 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                             padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
                             child: Row(
                               children: [
-                                _SongCover(
+                                MusicCover(
                                   file: _cover(current),
                                   active: session.playback.playing,
                                   size: 48,
@@ -491,6 +574,41 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                     ],
                     _ImportReport(session: session),
                     MusicStatus(session: session),
+                    if (session.customPlaylists.isNotEmpty) ...[
+                      const SizedBox(height: 26),
+                      _SectionTitle(
+                        title: '歌单',
+                        detail: '${session.customPlaylists.length} 个',
+                      ),
+                      const SizedBox(height: 4),
+                      for (final playlist in session.customPlaylists)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: scheme.surfaceContainerHigh,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Icon(
+                              Icons.queue_music_rounded,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                          title: Text(
+                            playlist.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text('${playlist.songIds.length} 首'),
+                          trailing: Icon(
+                            Icons.chevron_right_rounded,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                          onTap: () => _openPlaylist(playlist.id),
+                        ),
+                    ],
                     const SizedBox(height: 26),
                     _SectionTitle(
                       title: '全部歌曲',
@@ -514,7 +632,7 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                           padding: const EdgeInsets.symmetric(vertical: 7),
                           child: Row(
                             children: [
-                              _SongCover(
+                              MusicCover(
                                 file: _cover(song),
                                 active: playing,
                                 size: 48,
@@ -556,6 +674,9 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                                   color: scheme.onSurfaceVariant,
                                 ),
                                 onSelected: (action) => switch (action) {
+                                  _SongAction.addToPlaylist => _addToPlaylist(
+                                    song,
+                                  ),
                                   _SongAction.edit => _editSong(song),
                                   _SongAction.cover => _pickCover(song),
                                   _SongAction.removeCover => _removeCover(song),
@@ -571,6 +692,10 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                                       value: _SongAction.removeCover,
                                       child: Text('移除封面'),
                                     ),
+                                  const PopupMenuItem(
+                                    value: _SongAction.addToPlaylist,
+                                    child: Text('加入歌单'),
+                                  ),
                                   const PopupMenuItem(
                                     value: _SongAction.edit,
                                     child: Text('编辑歌曲信息'),
@@ -642,7 +767,7 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                             for (final item in linked)
                               ListTile(
                                 contentPadding: EdgeInsets.zero,
-                                leading: _SongCover(
+                                leading: MusicCover(
                                   file: _cover(item.song),
                                   active: false,
                                   size: 44,
@@ -684,7 +809,7 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                       padding: const EdgeInsets.fromLTRB(20, 6, 12, 6),
                       child: Row(
                         children: [
-                          _SongCover(
+                          MusicCover(
                             file: _cover(current),
                             active: session.playback.playing,
                             size: 42,
@@ -757,7 +882,74 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
   }
 }
 
-enum _SongAction { edit, cover, removeCover, remove }
+enum _SongAction { addToPlaylist, edit, cover, removeCover, remove }
+
+const _newPlaylistChoice = '__new_playlist__';
+
+/// 歌曲行「加入歌单」的选择面板；已在歌单里的行不可重复添加。
+class _AddToPlaylistSheet extends StatelessWidget {
+  const _AddToPlaylistSheet({required this.session, required this.song});
+
+  final MusicSession session;
+  final LocalSong song;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * .6,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text('加入歌单', style: text.titleLarge),
+              ),
+            ),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.only(bottom: 8),
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.add_rounded),
+                    title: const Text('新建歌单'),
+                    onTap: () => Navigator.pop(context, _newPlaylistChoice),
+                  ),
+                  for (final playlist in session.customPlaylists)
+                    ListTile(
+                      leading: Icon(
+                        Icons.queue_music_rounded,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                      title: Text(
+                        playlist.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        playlist.songIds.contains(song.reference.id)
+                            ? '已在歌单中'
+                            : '${playlist.songIds.length} 首',
+                      ),
+                      enabled: !playlist.songIds.contains(song.reference.id),
+                      onTap: () => Navigator.pop(context, playlist.id),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 String dateOnlyLabel(DateTime value) {
   final local = value.toLocal();
@@ -1066,40 +1258,5 @@ class _RecentCover extends StatelessWidget {
             errorBuilder: (_, _, _) => fallback,
           );
     return ClipRRect(borderRadius: BorderRadius.circular(13), child: image);
-  }
-}
-
-class _SongCover extends StatelessWidget {
-  const _SongCover({this.file, required this.active, this.size = 50});
-  final File? file;
-  final bool active;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final fallback = Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(13),
-      ),
-      child: Icon(
-        active ? Icons.graphic_eq_rounded : Icons.music_note_rounded,
-        color: active ? scheme.primary : scheme.onSurfaceVariant,
-      ),
-    );
-    if (file == null) return fallback;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(13),
-      child: Image.file(
-        file!,
-        width: size,
-        height: size,
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => fallback,
-      ),
-    );
   }
 }
