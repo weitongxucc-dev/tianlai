@@ -1,6 +1,50 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import 'music_session.dart';
+
+/// 歌曲列表统一的方形封面；缺失或解码失败时回到中性占位。
+class MusicCover extends StatelessWidget {
+  const MusicCover({
+    super.key,
+    this.file,
+    required this.active,
+    this.size = 50,
+  });
+
+  final File? file;
+  final bool active;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final fallback = Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(13),
+      ),
+      child: Icon(
+        active ? Icons.graphic_eq_rounded : Icons.music_note_rounded,
+        color: active ? scheme.primary : scheme.onSurfaceVariant,
+      ),
+    );
+    if (file == null) return fallback;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(13),
+      child: Image.file(
+        file!,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => fallback,
+      ),
+    );
+  }
+}
 
 class MusicStatus extends StatelessWidget {
   const MusicStatus({super.key, required this.session, this.dark = false});

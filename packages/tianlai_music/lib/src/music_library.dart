@@ -143,6 +143,24 @@ class LibrarySnapshot {
   final List<MusicPlaylist> playlists;
   final String activePlaylistId;
 
+  LibrarySnapshot copyWith({
+    Iterable<LocalSong>? songs,
+    Iterable<String>? queue,
+    int? currentIndex,
+    Duration? position,
+    bool? repeat,
+    Iterable<MusicPlaylist>? playlists,
+    String? activePlaylistId,
+  }) => LibrarySnapshot(
+    songs: songs ?? this.songs,
+    queue: queue ?? this.queue,
+    currentIndex: currentIndex ?? this.currentIndex,
+    position: position ?? this.position,
+    repeat: repeat ?? this.repeat,
+    playlists: playlists ?? this.playlists,
+    activePlaylistId: activePlaylistId ?? this.activePlaylistId,
+  );
+
   Map<String, Object?> toJson() => {
     'version': 2,
     'songs': songs.map((song) => song.toJson()).toList(),
@@ -178,26 +196,38 @@ class LibrarySnapshot {
                 (value) =>
                     MusicPlaylist.fromJson(value as Map<String, dynamic>),
               )
+              // 已退出曲库的歌曲不再留在歌单里；索引不因此拒绝打开。
+              .map(
+                (playlist) => playlist.copyWith(
+                  songIds: playlist.songIds.where(ids.contains).toList(),
+                ),
+              )
               .toList()
         : [MusicPlaylist(id: 'all', name: '全部歌曲', songIds: queue)];
-    final activePlaylistId = version == 2
+    final playlists = parsedPlaylists.any((playlist) => playlist.id == 'all')
+        ? parsedPlaylists
+        : [
+            MusicPlaylist(id: 'all', name: '全部歌曲', songIds: queue),
+            ...parsedPlaylists,
+          ];
+    final playlistIds = playlists.map((playlist) => playlist.id).toSet();
+    if (playlistIds.length != playlists.length) {
+      throw const FormatException('歌单数据无效');
+    }
+    final savedActivePlaylistId = version == 2
         ? json['activePlaylistId'] as String
         : 'all';
-    final playlistIds = parsedPlaylists.map((playlist) => playlist.id).toSet();
-    if (playlistIds.length != parsedPlaylists.length ||
-        !playlistIds.contains(activePlaylistId) ||
-        parsedPlaylists.any(
-          (playlist) => playlist.songIds.any((id) => !ids.contains(id)),
-        )) {
-      throw const FormatException('歌单或播放队列数据无效');
-    }
+    // 活动歌单被删或索引来自旧版本时回到全部歌曲，不阻塞曲库打开。
+    final activePlaylistId = playlistIds.contains(savedActivePlaylistId)
+        ? savedActivePlaylistId
+        : 'all';
     return LibrarySnapshot(
       songs: songs,
       queue: queue,
       currentIndex: index,
       position: Duration(milliseconds: position),
       repeat: json['repeat'] as bool,
-      playlists: parsedPlaylists,
+      playlists: playlists,
       activePlaylistId: activePlaylistId,
     );
   }
@@ -219,6 +249,12 @@ class MusicLibrary {
 
   /// 最近播放单独存放，损坏时不阻塞曲库；原因留给界面说明。
   String? recentFailure;
+
+  /// 歌单自愈写回失败时的可见说明，不阻塞曲库打开。
+  String? playlistFailure;
+
+  /// 内置歌单只由曲库维护，不参与用户歌单的创建、改名和删除。
+  static const systemPlaylistId = 'all';
 
   /// 最近播放保留条数。
   static const recentLimit = 20;
@@ -264,6 +300,8 @@ class MusicLibrary {
       }
     }
     _opened = true;
+    // 歌单里指向已丢失副本的条目在打开时清理，避免留下打不开的行。
+    await _healPlaylistsLocked();
     await _loadRecent();
   });
 
@@ -559,56 +597,277 @@ class MusicLibrary {
 
   List<MusicPlaylist> get playlists => snapshot.playlists;
 
+  List<MusicPlaylist> get customPlaylists => [
+    for (final playlist in snapshot.playlists)
+      if (playlist.id != systemPlaylistId) playlist,
+  ];
+
+  MusicPlaylist? playlistById(String id) =>
+      snapshot.playlists.where((playlist) => playlist.id == id).firstOrNull;
+
+  MusicPlaylist _requireCustomPlaylist(String id) {
+    if (id == systemPlaylistId) {
+      throw const MusicFailure('“全部歌曲”由曲库维护，不能修改');
+    }
+    final playlist = playlistById(id);
+    if (playlist == null) throw const MusicFailure('歌单不存在');
+    return playlist;
+  }
+
+  String _validPlaylistName(String name, {String? ignoreId}) {
+    final normalized = name.trim();
+    if (normalized.isEmpty) throw const MusicFailure('歌单名称不能为空');
+    if (normalized.length > 80) {
+      throw const MusicFailure('歌单名称不能超过 80 个字符');
+    }
+    final folded = normalized.toLowerCase();
+    if (snapshot.playlists.any(
+      (playlist) =>
+          playlist.id != ignoreId &&
+          playlist.name.trim().toLowerCase() == folded,
+    )) {
+      throw const MusicFailure('已有同名歌单，请换一个名字');
+    }
+    return normalized;
+  }
+
+  Future<MusicPlaylist> createPlaylist(String name) => _exclusive(() async {
+    _requireOpen();
+    final normalized = _validPlaylistName(name);
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    var id = 'playlist-$stamp';
+    var suffix = 1;
+    while (playlistById(id) != null) {
+      id = 'playlist-$stamp-$suffix';
+      suffix++;
+    }
+    final playlist = MusicPlaylist(id: id, name: normalized, songIds: const []);
+    await _commit(
+      snapshot.copyWith(playlists: [...snapshot.playlists, playlist]),
+    );
+    return playlist;
+  });
+
+  Future<MusicPlaylist> renamePlaylist(String id, String name) =>
+      _exclusive(() async {
+        _requireOpen();
+        final playlist = _requireCustomPlaylist(id);
+        final updated = playlist.copyWith(
+          name: _validPlaylistName(name, ignoreId: id),
+        );
+        await _commit(
+          snapshot.copyWith(
+            playlists: [
+              for (final value in snapshot.playlists)
+                value.id == id ? updated : value,
+            ],
+          ),
+        );
+        return updated;
+      });
+
+  /// 删除歌单只删歌曲关系，不碰曲库条目、音频副本或其他歌单。
+  Future<void> deletePlaylist(String id) => _exclusive(() async {
+    _requireOpen();
+    _requireCustomPlaylist(id);
+    await _commit(
+      snapshot.copyWith(
+        playlists: [
+          for (final playlist in snapshot.playlists)
+            if (playlist.id != id) playlist,
+        ],
+        activePlaylistId: snapshot.activePlaylistId == id
+            ? systemPlaylistId
+            : snapshot.activePlaylistId,
+      ),
+    );
+  });
+
+  Future<MusicPlaylist> addSongToPlaylist(String playlistId, String songId) =>
+      _exclusive(() async {
+        _requireOpen();
+        final playlist = _requireCustomPlaylist(playlistId);
+        final song = snapshot.songs
+            .where((song) => song.reference.id == songId)
+            .firstOrNull;
+        if (song == null) throw const MusicFailure('这首歌已不在曲库');
+        if (playlist.songIds.contains(songId)) {
+          throw const MusicFailure('这首歌已在歌单中');
+        }
+        if (!await fileFor(song).exists()) {
+          throw const MusicFailure('歌曲文件已缺失，请重新导入原文件修复');
+        }
+        final updated = playlist.copyWith(
+          songIds: [...playlist.songIds, songId],
+        );
+        await _commit(
+          snapshot.copyWith(
+            playlists: [
+              for (final value in snapshot.playlists)
+                value.id == playlistId ? updated : value,
+            ],
+          ),
+        );
+        return updated;
+      });
+
+  Future<MusicPlaylist> removeSongFromPlaylist(
+    String playlistId,
+    String songId,
+  ) => _exclusive(() async {
+    _requireOpen();
+    final playlist = _requireCustomPlaylist(playlistId);
+    if (!playlist.songIds.contains(songId)) {
+      throw const MusicFailure('这首歌不在歌单中');
+    }
+    final updated = playlist.copyWith(
+      songIds: playlist.songIds.where((id) => id != songId).toList(),
+    );
+    await _commit(
+      snapshot.copyWith(
+        playlists: [
+          for (final value in snapshot.playlists)
+            value.id == playlistId ? updated : value,
+        ],
+      ),
+    );
+    return updated;
+  });
+
+  Future<MusicPlaylist> reorderPlaylist(
+    String playlistId,
+    int oldIndex,
+    int newIndex,
+  ) => _exclusive(() async {
+    _requireOpen();
+    final playlist = _requireCustomPlaylist(playlistId);
+    final length = playlist.songIds.length;
+    if (oldIndex < 0 ||
+        oldIndex >= length ||
+        newIndex < 0 ||
+        newIndex > length) {
+      throw const MusicFailure('无法调整歌单顺序');
+    }
+    if (oldIndex < newIndex) newIndex--;
+    if (oldIndex == newIndex) return playlist;
+    final ids = [...playlist.songIds];
+    ids.insert(newIndex, ids.removeAt(oldIndex));
+    final updated = playlist.copyWith(songIds: ids);
+    await _commit(
+      snapshot.copyWith(
+        playlists: [
+          for (final value in snapshot.playlists)
+            value.id == playlistId ? updated : value,
+        ],
+      ),
+    );
+    return updated;
+  });
+
+  /// 清掉歌单里已不在曲库或本机副本已丢失的歌曲；返回是否发生修改。
+  Future<bool> healPlaylists({String? playlistId}) => _exclusive(() async {
+    _requireOpen();
+    return _healPlaylistsLocked(playlistId: playlistId);
+  });
+
+  Future<bool> _healPlaylistsLocked({String? playlistId}) async {
+    final targets = [
+      for (final playlist in snapshot.playlists)
+        if (playlist.id != systemPlaylistId &&
+            (playlistId == null || playlist.id == playlistId))
+          playlist,
+    ];
+    if (targets.isEmpty) return false;
+    final songsById = {
+      for (final song in snapshot.songs) song.reference.id: song,
+    };
+    final available = <String, bool>{};
+    for (final id in targets.expand((playlist) => playlist.songIds).toSet()) {
+      final song = songsById[id];
+      if (song == null) {
+        available[id] = false;
+        continue;
+      }
+      final file = fileFor(song);
+      // 存在性之外再核对字节数，截断或替换过的副本也视为失效；
+      // 同尺寸内容损坏仍由播放前的内容哈希校验发现。
+      available[id] = await file.exists() && await file.length() == song.bytes;
+    }
+    var changed = false;
+    final updated = <MusicPlaylist>[];
+    for (final playlist in snapshot.playlists) {
+      if (playlist.id == systemPlaylistId ||
+          (playlistId != null && playlist.id != playlistId)) {
+        updated.add(playlist);
+        continue;
+      }
+      final ids = [
+        for (final id in playlist.songIds)
+          if (available[id] == true) id,
+      ];
+      if (ids.length == playlist.songIds.length) {
+        updated.add(playlist);
+      } else {
+        changed = true;
+        updated.add(playlist.copyWith(songIds: ids));
+      }
+    }
+    if (!changed) return false;
+    final next = snapshot.copyWith(playlists: updated);
+    try {
+      await _commit(next);
+    } on MusicFailure catch (error) {
+      snapshot = next;
+      playlistFailure = '${error.message}；失效歌曲已从当前歌单移除';
+    } on FileSystemException catch (error) {
+      snapshot = next;
+      playlistFailure = '歌单索引未保存：${error.message}';
+    }
+    return true;
+  }
+
   Future<void> savePlaylist(MusicPlaylist playlist) => _exclusive(() async {
     _requireOpen();
+    if (playlist.id == systemPlaylistId) {
+      throw const MusicFailure('“全部歌曲”由曲库维护，不能修改');
+    }
+    if (!RegExp(r'^[a-z0-9-]{1,64}$').hasMatch(playlist.id)) {
+      throw const MusicFailure('歌单编号无效');
+    }
+    final name = _validPlaylistName(playlist.name, ignoreId: playlist.id);
+    if (playlist.songIds.toSet().length != playlist.songIds.length) {
+      throw const MusicFailure('歌单里有重复歌曲');
+    }
     final ids = snapshot.songs.map((song) => song.reference.id).toSet();
-    if (playlist.id == 'all' ||
-        playlist.songIds.any((id) => !ids.contains(id))) {
+    if (playlist.songIds.any((id) => !ids.contains(id))) {
       throw const MusicFailure('歌单包含不存在的歌曲');
     }
-    if (snapshot.playlists.any((value) => value.id == playlist.id)) {
-      await _commit(
-        LibrarySnapshot(
-          songs: snapshot.songs,
-          queue: snapshot.queue,
-          currentIndex: snapshot.currentIndex,
-          position: snapshot.position,
-          repeat: snapshot.repeat,
-          playlists: snapshot.playlists.map(
-            (value) => value.id == playlist.id ? playlist : value,
-          ),
-          activePlaylistId: snapshot.activePlaylistId,
-        ),
-      );
-      return;
-    }
+    final next = playlist.name == name
+        ? playlist
+        : playlist.copyWith(name: name);
+    final exists = playlistById(playlist.id) != null;
     await _commit(
-      LibrarySnapshot(
-        songs: snapshot.songs,
-        queue: snapshot.queue,
-        currentIndex: snapshot.currentIndex,
-        position: snapshot.position,
-        repeat: snapshot.repeat,
-        playlists: [...snapshot.playlists, playlist],
-        activePlaylistId: snapshot.activePlaylistId,
+      snapshot.copyWith(
+        playlists: exists
+            ? [
+                for (final value in snapshot.playlists)
+                  value.id == playlist.id ? next : value,
+              ]
+            : [...snapshot.playlists, next],
       ),
     );
   });
 
   Future<void> activatePlaylist(String id) => _exclusive(() async {
     _requireOpen();
-    final playlist = snapshot.playlists.firstWhere(
-      (value) => value.id == id,
-      orElse: () => throw const MusicFailure('歌单不存在'),
-    );
+    await _healPlaylistsLocked(playlistId: id);
+    final playlist = playlistById(id);
+    if (playlist == null) throw const MusicFailure('歌单不存在');
     await _commit(
-      LibrarySnapshot(
-        songs: snapshot.songs,
+      snapshot.copyWith(
         queue: playlist.songIds,
         currentIndex: playlist.songIds.isEmpty ? -1 : 0,
         position: Duration.zero,
-        repeat: snapshot.repeat,
-        playlists: snapshot.playlists,
         activePlaylistId: id,
       ),
     );
