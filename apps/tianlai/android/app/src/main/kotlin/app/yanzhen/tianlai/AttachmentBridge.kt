@@ -221,7 +221,7 @@ class AttachmentBridge(private val activity: Activity) {
                     throw AttachmentFailure("copy_failed", "照片保存失败")
                 }
                 val mime = "image/jpeg"
-                val metadata = metadata(finalFile, mime, "image")
+                val metadata = metadata(finalFile, "image")
                 if (!finalFile.setReadOnly()) {
                     throw AttachmentFailure("copy_failed", "无法锁定照片原件")
                 }
@@ -309,12 +309,25 @@ class AttachmentBridge(private val activity: Activity) {
         }
     }
 
-    private fun copy(uri: Uri, kind: String): Map<String, Any> {
+    /** 系统分享的文件：按实际 MIME 决定种类，复制进同一 media-originals 目录。 */
+    fun copyShared(uri: Uri): Map<String, Any> {
+        val mime = activity.contentResolver.getType(uri)?.lowercase()
+            ?: throw AttachmentFailure("unsupported", "无法识别分享文件类型")
+        val kind = when {
+            mime.startsWith("image/") -> "image"
+            mime.startsWith("video/") -> "video"
+            mime.startsWith("audio/") -> "audio"
+            mime.startsWith("application/") -> "file"
+            else -> throw AttachmentFailure("unsupported", "暂不支持这类分享内容")
+        }
+        return copy(uri, kind, mime)
+    }
+
+    private fun copy(uri: Uri, kind: String, resolvedMime: String? = null): Map<String, Any> {
         val resolver = activity.contentResolver
-        val mime = resolver.getType(uri)?.lowercase()
+        val mime = resolvedMime ?: resolver.getType(uri)?.lowercase()
             ?: throw AttachmentFailure("unsupported", "无法识别附件类型")
-        if ((kind == "image" && !mime.startsWith("image/")) ||
-            (kind == "video" && !mime.startsWith("video/"))) {
+        if (!matches(kind, mime)) {
             throw AttachmentFailure("unsupported", "所选附件类型与入口不匹配")
         }
         val size = querySize(uri)
@@ -323,7 +336,7 @@ class AttachmentBridge(private val activity: Activity) {
             throw AttachmentFailure("storage", "存储空间不足，草稿已保留")
         }
         val name = queryName(uri) ?: "附件"
-        val extension = extensionFor(mime)
+        val extension = extensionFor(mime, name)
         val id = UUID.randomUUID().toString()
         val directory = File(activity.filesDir, "media-originals")
         if (!directory.mkdirs() && !directory.isDirectory) {
@@ -340,7 +353,7 @@ class AttachmentBridge(private val activity: Activity) {
             if (target.length() > MAX_BYTES) {
                 throw AttachmentFailure("storage", "复制后存储空间不足，草稿已保留")
             }
-            val metadata = metadata(target, mime, kind)
+            val metadata = metadata(target, kind)
             if (!target.setReadOnly()) {
                 throw AttachmentFailure("copy_failed", "无法锁定附件原件，草稿已保留")
             }
@@ -373,7 +386,7 @@ class AttachmentBridge(private val activity: Activity) {
         }
     }
 
-    private fun metadata(file: File, mime: String, kind: String): Triple<Int, Int, Long> {
+    private fun metadata(file: File, kind: String): Triple<Int, Int, Long> {
         if (kind == "image") {
             val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.path, options)
@@ -382,16 +395,24 @@ class AttachmentBridge(private val activity: Activity) {
             }
             return Triple(options.outWidth, options.outHeight, 0L)
         }
+        if (kind == "file") return Triple(0, 0, 0L)
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(file.path)
-            val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
-            val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
-            val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-            if (width <= 0 || height <= 0 || duration <= 0) {
-                throw AttachmentFailure("unsupported", "视频原件元数据不完整，草稿已保留")
-            }
-            return Triple(width, height, duration)
+            val duration =
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                    ?.toLongOrNull() ?: 0L
+            if (kind == "audio") return Triple(0, 0, maxOf(0L, duration))
+            val width =
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                    ?.toIntOrNull() ?: 0
+            val height =
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                    ?.toIntOrNull() ?: 0
+            return Triple(maxOf(0, width), maxOf(0, height), maxOf(0L, duration))
+        } catch (_: Exception) {
+            // 部分来源的元数据不可读；原件已完整复制，仍允许用户保留并在外部打开。
+            return Triple(0, 0, 0L)
         } finally {
             retriever.release()
         }
@@ -419,10 +440,28 @@ class AttachmentBridge(private val activity: Activity) {
         return hash.digest().joinToString("") { "%02x".format(it) }
     }
 
-    private fun extensionFor(mime: String): String = when (mime.substringAfter('/', "bin")) {
-        "jpeg" -> ".jpg"
-        "quicktime" -> ".mov"
-        else -> ".${mime.substringAfter('/', "bin").replace(Regex("[^a-zA-Z0-9]"), "")}".take(10)
+    private fun extensionFor(mime: String, name: String?): String {
+        val fromName = name?.substringAfterLast('.', "")?.lowercase()
+        if (fromName != null && fromName.matches(Regex("[a-z0-9]{1,8}"))) {
+            return ".$fromName"
+        }
+        val subtype = mime.substringAfter('/', "bin")
+        when (subtype) {
+            "jpeg" -> return ".jpg"
+            "quicktime" -> return ".mov"
+            "mpeg" -> return if (mime.startsWith("audio/")) ".mp3" else ".mpeg"
+            "mp4" -> return if (mime.startsWith("audio/")) ".m4a" else ".mp4"
+        }
+        val safe = subtype.replace(Regex("[^a-zA-Z0-9]"), "").take(8)
+        return if (safe.isEmpty()) ".bin" else ".$safe"
+    }
+
+    private fun matches(kind: String, mime: String): Boolean = when (kind) {
+        "image" -> mime.startsWith("image/")
+        "video" -> mime.startsWith("video/")
+        "audio" -> mime.startsWith("audio/")
+        "file" -> mime.startsWith("application/")
+        else -> false
     }
 
     private class AttachmentFailure(val code: String, override val message: String) : Exception(message)

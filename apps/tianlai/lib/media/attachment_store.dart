@@ -7,7 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../records/record.dart';
 
-enum AttachmentKind { image, video, link }
+enum AttachmentKind { image, video, audio, file, link }
 
 class MediaAttachment {
   const MediaAttachment({
@@ -144,6 +144,16 @@ class AttachmentStore {
     return MediaAttachment.fromRow(rows.single);
   }
 
+  /// 分享重试时同一份原件可能已经登记过；返回 null 表示尚未登记。
+  Future<MediaAttachment?> find(String id) async {
+    final rows = await database.query(
+      'media_originals',
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    return rows.isEmpty ? null : MediaAttachment.fromRow(rows.single);
+  }
+
   Future<List<MediaAttachment>> forIds(List<String> ids) async {
     if (ids.isEmpty) return const [];
     return Future.wait(ids.map(get));
@@ -194,6 +204,8 @@ class AttachmentStore {
     return switch (kind) {
       AttachmentKind.image => value.startsWith('image/'),
       AttachmentKind.video => value.startsWith('video/'),
+      AttachmentKind.audio => value.startsWith('audio/'),
+      AttachmentKind.file => value.startsWith('application/'),
       AttachmentKind.link => false,
     };
   }
