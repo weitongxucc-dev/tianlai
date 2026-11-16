@@ -120,9 +120,7 @@ class _AlbumScreenState extends State<AlbumScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('小桐相册'),
-    ),
+    appBar: AppBar(title: const Text('小桐相册')),
     body: FutureBuilder<({AlbumAgeConfig? config, List<AlbumPhoto> photos})>(
       future: _content,
       builder: (context, snapshot) {
@@ -332,10 +330,7 @@ class _AlbumScreenState extends State<AlbumScreen> {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
-            Text(
-              '$photoCount 张',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
+            Text('$photoCount 张', style: Theme.of(context).textTheme.bodySmall),
             const SizedBox(width: 2),
             Icon(
               Icons.chevron_right_rounded,
@@ -685,13 +680,16 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
                   ),
                 ),
                 const SizedBox(height: 14),
-                Text(
-                  widget.repository.album.groupLabel(
-                    content.photo,
-                    content.config,
+                if (content.config != null) ...[
+                  Text(
+                    widget.repository.album.groupLabel(
+                      content.photo,
+                      content.config,
+                    ),
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
+                  const SizedBox(height: 4),
+                ],
                 Row(
                   children: [
                     Expanded(
@@ -708,7 +706,7 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
                   ],
                 ),
                 const SizedBox(height: 4),
-                FilledButton.tonalIcon(
+                OutlinedButton.icon(
                   key: const Key('make-quote-card'),
                   onPressed: _shareBusy
                       ? null
@@ -745,62 +743,59 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
                       ),
                     ),
                 ],
-                const Divider(height: 32),
-                Row(
-                  children: [
-                    Text(
-                      '照片下的补充',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const Spacer(),
-                    Text(
-                      '${content.notes.length}',
-                      style: TextStyle(color: context.tianlai.muted),
-                    ),
-                  ],
-                ),
-                if (content.notes.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 20),
-                    child: Text('还没有补充'),
+                if (content.notes.isNotEmpty) ...[
+                  const Divider(height: 32),
+                  Row(
+                    children: [
+                      Text(
+                        '照片下的补充',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      const Spacer(),
+                      Text(
+                        '${content.notes.length}',
+                        style: TextStyle(color: context.tianlai.muted),
+                      ),
+                    ],
                   ),
-                for (final note in content.notes)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 14),
-                    child: InkWell(
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => RecordDetail(
-                            repository: widget.repository,
-                            entryId: note.id,
+                  for (final note in content.notes)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 14),
+                      child: InkWell(
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => RecordDetail(
+                              repository: widget.repository,
+                              entryId: note.id,
+                            ),
                           ),
                         ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            dateLabel(note.createdAt, time: true),
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                          if (note.body.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 6),
-                              child: Text(note.body),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              dateLabel(note.createdAt, time: true),
+                              style: Theme.of(context).textTheme.bodySmall,
                             ),
-                          EntryOriginalAudio(
-                            store: widget.repository.recordings,
-                            entryId: note.id,
-                          ),
-                          Text(
-                            note.forXiaotong ? '留给小桐' : '私密 · 仅自己',
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                          const Divider(height: 24),
-                        ],
+                            if (note.body.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Text(note.body),
+                              ),
+                            EntryOriginalAudio(
+                              store: widget.repository.recordings,
+                              entryId: note.id,
+                            ),
+                            Text(
+                              note.forXiaotong ? '留给小桐' : '私密 · 仅自己',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            const Divider(height: 24),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
+                ],
               ],
             );
           },

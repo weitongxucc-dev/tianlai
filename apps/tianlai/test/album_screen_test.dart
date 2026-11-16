@@ -146,7 +146,8 @@ void main() {
 
     await tester.tap(find.text(dateLabel(DateTime.now())).first);
     await waitFor(tester, find.text('修改拍摄日期'));
-    expect(find.text('未配置出生日期'), findsOneWidget);
+    // 未配置生日时照片详情不再重复一行状态，日期与修改入口已足够。
+    expect(find.text('未配置出生日期'), findsNothing);
   });
 
   testWidgets('修改拍摄日期后详情和相册分组立即更新', (tester) async {

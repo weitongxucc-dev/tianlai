@@ -106,13 +106,13 @@ Future<DietInput?> showDietComposer(
 class _SheetFrame extends StatelessWidget {
   const _SheetFrame({
     required this.title,
-    required this.subtitle,
     required this.fields,
     required this.actions,
+    this.subtitle,
   });
 
   final String title;
-  final String subtitle;
+  final String? subtitle;
   final List<Widget> fields;
   final Widget actions;
 
@@ -131,8 +131,10 @@ class _SheetFrame extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(title, style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 4),
-            Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
+            if (subtitle != null) ...[
+              const SizedBox(height: 4),
+              Text(subtitle!, style: Theme.of(context).textTheme.bodySmall),
+            ],
             const SizedBox(height: 18),
             ...fields,
             const SizedBox(height: 8),
@@ -143,6 +145,12 @@ class _SheetFrame extends StatelessWidget {
     ),
   );
 }
+
+Widget _sheetCancel(BuildContext context) => TextButton(
+  onPressed: () => Navigator.pop(context),
+  style: TextButton.styleFrom(foregroundColor: context.tianlai.muted),
+  child: const Text('取消'),
+);
 
 class _WeightSheet extends StatefulWidget {
   const _WeightSheet({required this.day, this.initial});
@@ -180,7 +188,7 @@ class _WeightSheetState extends State<_WeightSheet> {
   @override
   Widget build(BuildContext context) => _SheetFrame(
     title: '记录体重',
-    subtitle: '${lifeDayLabel(widget.day)} · ${LifeRules.weightRangeText}',
+    subtitle: lifeDayLabel(widget.day),
     fields: [
       TextField(
         key: const Key('life-weight-input'),
@@ -204,10 +212,7 @@ class _WeightSheetState extends State<_WeightSheet> {
             child: const Text('清除今天'),
           ),
         const Spacer(),
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
-        ),
+        _sheetCancel(context),
         const SizedBox(width: 8),
         FilledButton(onPressed: _save, child: const Text('保存')),
       ],
@@ -251,7 +256,7 @@ class _StepsSheetState extends State<_StepsSheet> {
   @override
   Widget build(BuildContext context) => _SheetFrame(
     title: '记录步数',
-    subtitle: '${lifeDayLabel(widget.day)} · ${LifeRules.stepsRangeText}',
+    subtitle: lifeDayLabel(widget.day),
     fields: [
       TextField(
         key: const Key('life-steps-input'),
@@ -275,10 +280,7 @@ class _StepsSheetState extends State<_StepsSheet> {
             child: const Text('清除今天'),
           ),
         const Spacer(),
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
-        ),
+        _sheetCancel(context),
         const SizedBox(width: 8),
         FilledButton(onPressed: _save, child: const Text('保存')),
       ],
@@ -344,9 +346,7 @@ class _BloodPressureSheetState extends State<_BloodPressureSheet> {
   @override
   Widget build(BuildContext context) => _SheetFrame(
     title: '记录血压',
-    subtitle:
-        '${lifeDayLabel(widget.day)} · 收缩压 60–250、舒张压 40–160 mmHg，'
-        '收缩压须大于舒张压；心率可选 30–220。',
+    subtitle: lifeDayLabel(widget.day),
     fields: [
       Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -403,10 +403,7 @@ class _BloodPressureSheetState extends State<_BloodPressureSheet> {
             child: const Text('清除今天'),
           ),
         const Spacer(),
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
-        ),
+        _sheetCancel(context),
         const SizedBox(width: 8),
         FilledButton(onPressed: _save, child: const Text('保存')),
       ],
@@ -547,10 +544,7 @@ class _DietSheetState extends State<_DietSheet> {
   Widget build(BuildContext context) {
     final muted = Theme.of(context).extension<TianlaiThemeTokens>()?.muted;
     return _SheetFrame(
-      title: widget.editing == null ? '记一顿饭' : '修改饮食记录',
-      subtitle: widget.editing == null
-          ? '照片留在本机；只有照片也可以先存，补上菜名确认后才计入统计。'
-          : '改菜名、份量或热量都会保留修订；确认之后仍然可以改。',
+      title: widget.editing == null ? '记录一餐' : '修改饮食记录',
       fields: [
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -604,11 +598,7 @@ class _DietSheetState extends State<_DietSheet> {
           key: const Key('life-diet-name'),
           controller: _name,
           textInputAction: TextInputAction.next,
-          decoration: InputDecoration(
-            labelText: '菜名',
-            hintText: '可以手填；识别候选会出现在这里',
-            errorText: _error,
-          ),
+          decoration: InputDecoration(labelText: '菜名', errorText: _error),
         ),
         const SizedBox(height: 12),
         TextField(
@@ -660,13 +650,6 @@ class _DietSheetState extends State<_DietSheet> {
               ),
           ],
         ),
-        if (_status == DietRecognitionStatus.pending) ...[
-          const SizedBox(height: 4),
-          Text(
-            '这是识别候选：核对菜名和份量后点「确认这条」，才会计入今日汇总。',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ],
         if (_recognitionHint != null) ...[
           const SizedBox(height: 10),
           Row(
@@ -688,10 +671,7 @@ class _DietSheetState extends State<_DietSheet> {
       actions: Row(
         children: [
           const Spacer(),
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
-          ),
+          _sheetCancel(context),
           const SizedBox(width: 8),
           FilledButton(onPressed: _save, child: const Text('保存')),
         ],
