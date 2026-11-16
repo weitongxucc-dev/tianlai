@@ -95,10 +95,13 @@ class _MusicPlaylistScreenState extends State<MusicPlaylistScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: Text('删除歌单《${playlist.name}》？'),
-        content: const Text('只删除这个歌单和其中的顺序，不删除歌曲文件，也不影响其他歌单。'),
+        content: const Text('不删除歌曲文件，也不影响其他歌单。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
             child: const Text('取消'),
           ),
           FilledButton(
@@ -402,6 +405,9 @@ class _PlaylistNameDialogState extends State<PlaylistNameDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),
+        style: TextButton.styleFrom(
+          foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
         child: const Text('取消'),
       ),
       FilledButton(onPressed: _submit, child: Text(widget.confirmLabel)),

@@ -411,12 +411,13 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
       context: context,
       builder: (context) => AlertDialog(
         title: Text('从曲库移除《${song.reference.title}》？'),
-        content: const Text(
-          '只会删除本机曲库里的这条记录和 App 私有副本。你手机或电脑里的原文件不会被删除；歌单里的位置也会一起移除。',
-        ),
+        content: const Text('只移除本机曲库副本和歌单位置；原文件不会被删除。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
             child: const Text('取消'),
           ),
           FilledButton(
@@ -572,10 +573,7 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                           ),
                           const SizedBox(height: 4),
                           if (songs.isEmpty)
-                            TianlaiEmptyMusicState(
-                              query: query,
-                              onImport: null,
-                            )
+                            TianlaiEmptyMusicState(query: query, onImport: null)
                           else
                             for (final song in songs)
                               _songRow(session, song, current),
@@ -906,11 +904,7 @@ String dateOnlyLabel(DateTime value) {
 }
 
 class _SectionTitle extends StatelessWidget {
-  const _SectionTitle({
-    required this.title,
-    required this.detail,
-    this.action,
-  });
+  const _SectionTitle({required this.title, required this.detail, this.action});
 
   final String title;
   final String detail;
@@ -925,10 +919,7 @@ class _SectionTitle extends StatelessWidget {
         Expanded(child: Text(title, style: text.titleLarge)),
         Text(detail, style: text.bodySmall),
         if (action != null)
-          Padding(
-            padding: const EdgeInsets.only(left: 4),
-            child: action,
-          ),
+          Padding(padding: const EdgeInsets.only(left: 4), child: action),
       ],
     );
   }
@@ -1204,17 +1195,15 @@ class _SongMetadataDialogState extends State<_SongMetadataDialog> {
             controller: _album,
             decoration: const InputDecoration(labelText: '专辑（可留空）'),
           ),
-          const SizedBox(height: 10),
-          Text(
-            '只改本机曲库里的信息，不会写回音频文件。',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
         ],
       ),
     ),
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),
+        style: TextButton.styleFrom(
+          foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
         child: const Text('取消'),
       ),
       FilledButton(

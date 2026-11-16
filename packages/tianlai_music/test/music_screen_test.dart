@@ -534,7 +534,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('编辑歌曲信息'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('不会写回音频文件'), findsOneWidget);
+    expect(find.text('编辑歌曲信息'), findsOneWidget);
 
     final fields = find.descendant(
       of: find.byType(AlertDialog),
