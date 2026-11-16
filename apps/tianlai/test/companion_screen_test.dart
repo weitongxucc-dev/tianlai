@@ -1,0 +1,346 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as path;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:tianlai/companion/companion_screen.dart';
+import 'package:tianlai/records/record_detail.dart';
+import 'package:tianlai/records/record_repository.dart';
+import 'package:tianlai/ui/app_theme.dart';
+
+import 'companion_test_support.dart';
+
+Widget wrap(RecordRepository repository, {DateTime Function()? now}) =>
+    MaterialApp(
+      theme: buildTheme(),
+      locale: const Locale('zh', 'CN'),
+      supportedLocales: const [Locale('zh', 'CN')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      home: CompanionScreen(repository: repository, now: now),
+    );
+
+void useTallViewport(WidgetTester tester) {
+  tester.view.physicalSize = const Size(1080, 3000);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(() {
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
+}
+
+Future<void> pumpUi(WidgetTester tester) async {
+  await tester.pump();
+  await tester.runAsync(
+    () => Future<void>.delayed(const Duration(milliseconds: 30)),
+  );
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+}
+
+Future<void> waitFor(WidgetTester tester, Finder finder) async {
+  for (var attempt = 0; attempt < 100; attempt++) {
+    await tester.pump(const Duration(milliseconds: 20));
+    if (finder.evaluate().isNotEmpty) return;
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+  }
+  expect(finder, findsWidgets);
+}
+
+/// 真实数据库与文件写入要在测试的 fake async 之外完成。
+Future<void> seed(WidgetTester tester, Future<void> Function() body) =>
+    tester.runAsync(body);
+
+void main() {
+  sqfliteFfiInit();
+  late Directory temporary;
+  late RecordRepository repository;
+
+  setUp(() async {
+    temporary = await Directory.systemTemp.createTemp('tianlai-companion-ui-');
+    repository = await RecordRepository.open(
+      path.join(temporary.path, 'records.sqlite'),
+      factory: databaseFactoryFfiNoIsolate,
+    );
+  });
+
+  tearDown(() async {
+    await repository.close();
+    imageCache.clear();
+    imageCache.clearLiveImages();
+    try {
+      await temporary.delete(recursive: true);
+    } on FileSystemException {
+      // Windows 上图片解码可能短暂持有文件句柄；临时目录不参与断言。
+    }
+  });
+
+  testWidgets('空数据时问候给出可开始的动作', (tester) async {
+    useTallViewport(tester);
+    await tester.pumpWidget(
+      wrap(repository, now: () => DateTime(2026, 11, 16, 9)),
+    );
+    await pumpUi(tester);
+    await waitFor(tester, find.textContaining('相册还没有照片'));
+
+    expect(find.textContaining('早上好'), findsOneWidget);
+    expect(find.byKey(const Key('companion-create-record')), findsOneWidget);
+    expect(find.text('没有找到相关记录'), findsNothing);
+  });
+
+  testWidgets('问候依据今天的记录与相册照片', (tester) async {
+    useTallViewport(tester);
+    await seed(tester, () async {
+      await insertRecord(
+        repository,
+        id: 'today',
+        createdAt: DateTime(2026, 11, 16, 10),
+        title: '今天的事',
+        body: '在公园走了一会儿。',
+      );
+      await insertPhoto(
+        repository,
+        id: 'photo',
+        capturedAt: DateTime(2026, 11, 1),
+      );
+    });
+
+    await tester.pumpWidget(
+      wrap(repository, now: () => DateTime(2026, 11, 16, 20)),
+    );
+    await pumpUi(tester);
+    await waitFor(tester, find.text('今天的事'));
+
+    expect(find.textContaining('今天写了 1 条'), findsOneWidget);
+    expect(find.textContaining('《今天的事》'), findsOneWidget);
+    expect(find.textContaining('相册有 1 张照片'), findsOneWidget);
+    expect(find.text('没有文字补充'), findsOneWidget);
+  });
+
+  testWidgets('关键词可以搜到记录补充并进入现有详情', (tester) async {
+    useTallViewport(tester);
+    await seed(tester, () async {
+      await insertRecord(
+        repository,
+        id: 'parent',
+        createdAt: DateTime(2026, 11, 16, 9),
+        title: '公园散步',
+        body: '看见树。',
+      );
+      await insertRecord(
+        repository,
+        id: 'child',
+        createdAt: DateTime(2026, 11, 16, 10),
+        parentId: 'parent',
+        body: '树叶变黄了。',
+      );
+    });
+
+    await tester.pumpWidget(
+      wrap(repository, now: () => DateTime(2026, 11, 16, 20)),
+    );
+    await pumpUi(tester);
+    await waitFor(tester, find.text('公园散步'));
+
+    await tester.enterText(find.byKey(const Key('companion-search')), '树叶');
+    await waitFor(tester, find.text('补充中提到「树叶」'));
+
+    expect(find.text('公园散步'), findsOneWidget);
+    expect(find.text('补充中提到「树叶」'), findsOneWidget);
+
+    await tester.tap(find.text('公园散步'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(RecordDetail), findsOneWidget);
+  });
+
+  testWidgets('记录时间范围 chip 会过滤结果', (tester) async {
+    useTallViewport(tester);
+    await seed(tester, () async {
+      await insertRecord(
+        repository,
+        id: 'today',
+        createdAt: DateTime(2026, 11, 16, 9),
+        title: '今天的记录',
+      );
+      await insertRecord(
+        repository,
+        id: 'old',
+        createdAt: DateTime(2026, 10, 1, 9),
+        title: '上个月的记录',
+      );
+    });
+
+    await tester.pumpWidget(
+      wrap(repository, now: () => DateTime(2026, 11, 16, 20)),
+    );
+    await pumpUi(tester);
+    await waitFor(tester, find.text('今天的记录'));
+
+    expect(find.text('上个月的记录'), findsNothing);
+
+    final all = find.byKey(const Key('companion-record-range-all'));
+    await tester.ensureVisible(all);
+    await tester.tap(all);
+    await waitFor(tester, find.text('上个月的记录'));
+
+    expect(find.text('今天的记录'), findsOneWidget);
+    expect(find.text('上个月的记录'), findsOneWidget);
+  });
+
+  testWidgets('找照片支持范围过滤和照片文字补充匹配', (tester) async {
+    useTallViewport(tester);
+    await seed(tester, () async {
+      await insertPhoto(
+        repository,
+        id: 'photo-today',
+        capturedAt: DateTime(2026, 11, 16),
+      );
+      final old = await insertPhoto(
+        repository,
+        id: 'photo-old',
+        capturedAt: DateTime(2026, 9, 17),
+      );
+      await insertRecord(
+        repository,
+        id: 'photo-note',
+        createdAt: DateTime(2026, 9, 18, 9),
+        albumPhotoId: old.id,
+        body: '第一次笑。',
+      );
+    });
+
+    await tester.pumpWidget(
+      wrap(repository, now: () => DateTime(2026, 11, 16, 20)),
+    );
+    await pumpUi(tester);
+    await waitFor(tester, find.text('2026年11月16日'));
+
+    expect(find.text('2026年9月17日'), findsNothing);
+
+    final all = find.byKey(const Key('companion-photo-range-all'));
+    await tester.ensureVisible(all);
+    await tester.tap(all);
+    await waitFor(tester, find.text('2026年9月17日'));
+
+    await tester.enterText(find.byKey(const Key('companion-search')), '第一次笑');
+    await waitFor(tester, find.textContaining('补充：第一次笑'));
+
+    expect(find.text('2026年9月17日'), findsOneWidget);
+    expect(find.text('2026年11月16日'), findsNothing);
+  });
+
+  testWidgets('没有结果时说明原因并可清除关键词', (tester) async {
+    useTallViewport(tester);
+    await seed(tester, () async {
+      await insertRecord(
+        repository,
+        id: 'today',
+        createdAt: DateTime(2026, 11, 16, 9),
+        title: '今天的记录',
+      );
+      await insertPhoto(
+        repository,
+        id: 'photo',
+        capturedAt: DateTime(2026, 11, 16),
+      );
+    });
+
+    await tester.pumpWidget(
+      wrap(repository, now: () => DateTime(2026, 11, 16, 20)),
+    );
+    await pumpUi(tester);
+    await waitFor(tester, find.text('今天的记录'));
+
+    await tester.enterText(
+      find.byKey(const Key('companion-search')),
+      '完全不存在的关键词',
+    );
+    await waitFor(tester, find.text('没有找到相关记录'));
+
+    expect(find.text('没有找到相关照片'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('companion-clear-search')));
+    await waitFor(tester, find.text('今天的记录'));
+
+    expect(find.text('没有找到相关记录'), findsNothing);
+    expect(find.text('没有找到相关照片'), findsNothing);
+  });
+
+  testWidgets('关闭供 AI 参考的记录仍可在本机找到并标注', (tester) async {
+    useTallViewport(tester);
+    await seed(tester, () async {
+      await insertRecord(
+        repository,
+        id: 'local-only',
+        createdAt: DateTime(2026, 11, 16, 9),
+        title: '只给本地看',
+        body: '这段内容不供 AI 参考。',
+        allowAi: false,
+      );
+    });
+
+    await tester.pumpWidget(
+      wrap(repository, now: () => DateTime(2026, 11, 16, 20)),
+    );
+    await pumpUi(tester);
+    await waitFor(tester, find.text('只给本地看'));
+
+    await tester.enterText(find.byKey(const Key('companion-search')), '本地');
+    await waitFor(tester, find.text('已排除 AI'));
+
+    expect(find.text('只给本地看'), findsOneWidget);
+    expect(find.text('已排除 AI'), findsOneWidget);
+    expect(find.textContaining('AI 已读'), findsNothing);
+  });
+
+  testWidgets('2 倍字体下页面可滚动且没有布局溢出', (tester) async {
+    tester.view.physicalSize = const Size(400, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+    });
+
+    await seed(tester, () async {
+      await insertRecord(
+        repository,
+        id: 'today',
+        createdAt: DateTime(2026, 11, 16, 9),
+        title: '一段比较长的记录标题用来检查两倍字体下的换行',
+        body: '正文也写得长一些，确保卡片在窄屏和两倍字体下不会把内容挤出边界。',
+      );
+      final photo = await insertPhoto(
+        repository,
+        id: 'photo',
+        capturedAt: DateTime(2026, 11, 16),
+      );
+      await insertRecord(
+        repository,
+        id: 'photo-note',
+        createdAt: DateTime(2026, 11, 16, 10),
+        albumPhotoId: photo.id,
+        body: '照片下也有一段比较长的文字补充，用来检查缩略图旁边的文字换行。',
+      );
+    });
+
+    await tester.pumpWidget(
+      wrap(repository, now: () => DateTime(2026, 11, 16, 20)),
+    );
+    await pumpUi(tester);
+    await waitFor(tester, find.textContaining('今天写了 1 条'));
+
+    expect(tester.takeException(), isNull);
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -3000));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(tester.takeException(), isNull);
+  });
+}
