@@ -447,15 +447,31 @@ class LifeStore {
       sources.readings(day);
 
   /// 页面是否能提供「授权自动来源」入口。
-  bool get canRequestSourcePermissions =>
-      sources is LifeSourcePermissionRequest;
+  bool get canRequestSourcePermissions => sources is LifeSourceControls;
 
   /// 打开系统授权页。没有可授权的来源时什么都不做。
   Future<void> requestSourcePermissions() async {
     final current = sources;
-    if (current is LifeSourcePermissionRequest) {
-      await (current as LifeSourcePermissionRequest).requestPermissions();
+    if (current is LifeSourceControls) {
+      await (current as LifeSourceControls).requestPermissions();
     }
+  }
+
+  /// 打开系统里管理自动来源的页面（例如撤销 Health Connect 授权）。
+  Future<void> openSourceSettings() async {
+    final current = sources;
+    if (current is LifeSourceControls) {
+      await (current as LifeSourceControls).openSystemSettings();
+    }
+  }
+
+  /// 「自动来源」设置页要用的状态快照；没有可展示的来源时返回 null。
+  Future<LifeSourceStatus?> sourceStatus(DateTime day) async {
+    final current = sources;
+    if (current is LifeSourceStatusProvider) {
+      return (current as LifeSourceStatusProvider).status(day);
+    }
+    return null;
   }
 
   /// 读取所有自动来源，并把读到的数值按「手动优先」规则写入。
@@ -886,7 +902,8 @@ class LifeStore {
   }
 
   static String _manualNotice(LifeMetricKind kind) =>
-      '今天的${kind.label}是手动录入的，自动数据不会覆盖它。';
+      '今天的${kind.label}是你手动录入的，自动数据不会覆盖它；'
+      '如果要改用自动数据，先清除这一项再点「刷新」。';
 
   Future<LifeDailyMetrics?> _readDay(
     DatabaseExecutor executor,

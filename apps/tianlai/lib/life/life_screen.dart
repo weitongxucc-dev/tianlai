@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -7,9 +8,11 @@ import '../ui/app_theme.dart';
 import 'diet_recognition.dart';
 import 'health_connect.dart';
 import 'life_day_screen.dart';
+import 'life_health_rationale_screen.dart';
 import 'life_editors.dart';
 import 'life_models.dart';
 import 'life_sources.dart';
+import 'life_sources_screen.dart';
 import 'life_store.dart';
 import 'life_trend.dart';
 
@@ -57,11 +60,54 @@ class _LifeScreenState extends State<LifeScreen> {
     sources: _sources,
   );
   late Future<_LifeContent> _content;
+  HealthRationaleRequests? _rationale;
+  StreamSubscription<void>? _rationaleSubscription;
 
   @override
   void initState() {
     super.initState();
     _content = _load();
+    _listenRationaleRequests();
+  }
+
+  /// 系统在用户查看健康数据权限时会用 rationale intent 打开应用。
+  void _listenRationaleRequests() {
+    final requests = HealthRationaleRequests();
+    _rationale = requests;
+    _rationaleSubscription = requests.requests.listen((_) => _openRationale());
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final pending = await requests.takePending();
+      if (pending && mounted) _openRationale();
+    });
+  }
+
+  @override
+  void dispose() {
+    _rationaleSubscription?.cancel();
+    _rationale?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _openRationale() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => LifeHealthRationaleScreen(
+          repository: widget.repository,
+          sources: _sources,
+        ),
+      ),
+    );
+    if (mounted) _refresh();
+  }
+
+  Future<void> _openSources() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) =>
+            LifeSourcesScreen(repository: widget.repository, sources: _sources),
+      ),
+    );
+    if (mounted) _refresh();
   }
 
   Future<_LifeContent> _load() async {
@@ -158,6 +204,11 @@ class _LifeScreenState extends State<LifeScreen> {
       title: const Text('生活'),
       actions: [
         IconButton(
+          tooltip: '自动来源',
+          onPressed: _openSources,
+          icon: const Icon(Icons.monitor_heart_outlined),
+        ),
+        IconButton(
           tooltip: '刷新',
           onPressed: _refresh,
           icon: const Icon(Icons.refresh),
@@ -187,6 +238,8 @@ class _LifeScreenState extends State<LifeScreen> {
               if (content.canAuthorize) _authorizeRow(),
               if (content.conflicts.isNotEmpty)
                 _conflictNotice(content.conflicts.first),
+              if (_revokedMetrics(content).isNotEmpty)
+                _revokedNotice(_revokedMetrics(content)),
               const SizedBox(height: 24),
               TianlaiSectionHeader(
                 title: '今日饮食',
@@ -277,6 +330,28 @@ class _LifeScreenState extends State<LifeScreen> {
     ),
   );
 
+  Widget _revokedNotice(List<String> metrics) => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(
+          Icons.link_off,
+          size: 16,
+          color: Theme.of(context).extension<TianlaiThemeTokens>()?.muted,
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            '${metrics.join('、')}原来是自动写入的，现在自动来源不可用：'
+            '数值保留并按手动展示，历史不会删除；点右上角「自动来源」可以重新授权。',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+      ],
+    ),
+  );
+
   Widget _startHint() => Padding(
     padding: const EdgeInsets.only(top: 14),
     child: TianlaiSurface(
@@ -305,6 +380,7 @@ class _LifeScreenState extends State<LifeScreen> {
         detail: _readingDetail(
           content.today.weight?.source,
           content.today.weight?.updatedAt,
+          _stateFor(content.readings, LifeMetricKind.weight),
         ),
         onAction: () => _editWeight(content.today),
         sourceNote: content.today.weight == null
@@ -321,6 +397,7 @@ class _LifeScreenState extends State<LifeScreen> {
         detail: _readingDetail(
           content.today.steps?.source,
           content.today.steps?.updatedAt,
+          _stateFor(content.readings, LifeMetricKind.steps),
         ),
         onAction: () => _editSteps(content.today),
         sourceNote: content.today.steps == null
@@ -340,6 +417,7 @@ class _LifeScreenState extends State<LifeScreen> {
                 _readingDetail(
                   content.today.bloodPressure!.source,
                   content.today.bloodPressure!.updatedAt,
+                  _stateFor(content.readings, LifeMetricKind.bloodPressure),
                 ),
               ].join(' · '),
         onAction: () => _editBloodPressure(content.today),
@@ -375,9 +453,38 @@ class _LifeScreenState extends State<LifeScreen> {
     );
   }
 
-  String _readingDetail(LifeMetricSource? source, DateTime? at) {
+  String _readingDetail(
+    LifeMetricSource? source,
+    DateTime? at,
+    LifeSourceState? state,
+  ) {
     if (source == null || at == null) return '还没有数值';
-    return '${source.label} · ${lifeTimeLabel(at)}';
+    return '${lifeDisplaySource(source, state).label} · ${lifeTimeLabel(at)}';
+  }
+
+  LifeSourceState? _stateFor(
+    List<LifeSourceReading> readings,
+    LifeMetricKind kind,
+  ) {
+    for (final reading in readings) {
+      if (reading.kind == kind) return reading.state;
+    }
+    return null;
+  }
+
+  /// 曾经是自动写入、但现在自动来源不再可用（撤销授权/没安装/读取失败）的指标。
+  List<String> _revokedMetrics(_LifeContent content) {
+    final revoked = <String>[];
+    void check(LifeMetricSource? source, LifeMetricKind kind) {
+      if (source == null || !source.isAutomatic) return;
+      final state = _stateFor(content.readings, kind);
+      if (state != null && !state.isConnected) revoked.add(kind.label);
+    }
+
+    check(content.today.weight?.source, LifeMetricKind.weight);
+    check(content.today.steps?.source, LifeMetricKind.steps);
+    check(content.today.bloodPressure?.source, LifeMetricKind.bloodPressure);
+    return revoked;
   }
 
   String? _readingMessage(

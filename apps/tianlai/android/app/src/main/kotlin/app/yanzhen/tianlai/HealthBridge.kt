@@ -1,6 +1,9 @@
 package app.yanzhen.tianlai
 
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
@@ -32,6 +35,8 @@ import kotlinx.coroutines.launch
 class HealthBridge(private val activity: Activity) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var permissionResult: MethodChannel.Result? = null
+    private var channel: MethodChannel? = null
+    private var pendingRationale = false
 
     private val permissionLauncher =
         (activity as ComponentActivity).registerForActivityResult(
@@ -42,8 +47,65 @@ class HealthBridge(private val activity: Activity) {
         when (call.method) {
             "readDay" -> readDay(call, result)
             "requestPermissions" -> requestPermissions(result)
+            "openSettings" -> openSettings(result)
+            "hasRationaleRequest" -> {
+                // 冷启动时由 Dart 取走一次；取走即清除，避免重复打开。
+                val pending = pendingRationale
+                pendingRationale = false
+                result.success(pending)
+            }
             else -> result.notImplemented()
         }
+    }
+
+    /** 由 MainActivity 在创建/复用实例时把通道交给桥，用于主动推送权限说明请求。 */
+    fun attach(methodChannel: MethodChannel) {
+        channel = methodChannel
+    }
+
+    /**
+     * Health Connect 会用 ACTION_SHOW_PERMISSIONS_RATIONALE 打开本应用。
+     *
+     * 冷启动时 Flutter 还没注册好通道，先记下来等 Dart 来取；
+     * 运行中（onNewIntent）直接推送。
+     */
+    fun onRationaleIntent(intent: Intent?, deliverNow: Boolean) {
+        if (intent?.action != RATIONALE_ACTION) return
+        if (deliverNow) {
+            val current = channel
+            if (current != null) {
+                current.invokeMethod("rationaleRequested", null)
+                return
+            }
+        }
+        pendingRationale = true
+    }
+
+    /** 打开系统里管理 Health Connect 授权的页面；找不到就退到应用详情页。 */
+    private fun openSettings(result: MethodChannel.Result) {
+        val candidates =
+            listOf(
+                Intent(HEALTH_CONNECT_SETTINGS_ACTION)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:$HEALTH_CONNECT_PACKAGE"),
+                )
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        for (intent in candidates) {
+            try {
+                if (intent.resolveActivity(activity.packageManager) != null) {
+                    activity.startActivity(intent)
+                    result.success(true)
+                    return
+                }
+            } catch (failure: Exception) {
+                // 试下一个入口
+            }
+        }
+        result.error("settings", "没有可打开的健康数据设置页", null)
     }
 
     private fun availability(): String =
@@ -186,6 +248,10 @@ class HealthBridge(private val activity: Activity) {
     }
 
     companion object {
+        private const val RATIONALE_ACTION = "androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE"
+        private const val HEALTH_CONNECT_SETTINGS_ACTION =
+            "androidx.health.ACTION_HEALTH_CONNECT_SETTINGS"
+        private const val HEALTH_CONNECT_PACKAGE = "com.google.android.apps.healthdata"
         private val STEPS_READ = HealthPermission.getReadPermission(StepsRecord::class)
         private val WEIGHT_READ = HealthPermission.getReadPermission(WeightRecord::class)
         private val PRESSURE_READ = HealthPermission.getReadPermission(BloodPressureRecord::class)

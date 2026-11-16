@@ -21,7 +21,7 @@ Widget wrap(RecordRepository repository, {LifeSources? sources}) => MaterialApp(
 );
 
 /// 已安装但未授权的假来源，用来验证「授权」入口。
-class _DeniedSources implements LifeSources, LifeSourcePermissionRequest {
+class _DeniedSources implements LifeSources, LifeSourceControls {
   int requests = 0;
 
   @override
@@ -35,9 +35,16 @@ class _DeniedSources implements LifeSources, LifeSourcePermissionRequest {
       ),
   ];
 
+  int settingsOpened = 0;
+
   @override
   Future<void> requestPermissions() async {
     requests++;
+  }
+
+  @override
+  Future<void> openSystemSettings() async {
+    settingsOpened++;
   }
 }
 
