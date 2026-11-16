@@ -219,7 +219,7 @@ class _OriginalAudioPlayerState extends State<OriginalAudioPlayer> {
                     style: TextStyle(fontWeight: FontWeight.w600),
                   ),
                   Text(
-                    '${audioTime(widget.recording.durationMs)} · ${widget.recording.segments.length} 个有序片段 · 本机原音',
+                    audioTime(widget.recording.durationMs),
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],

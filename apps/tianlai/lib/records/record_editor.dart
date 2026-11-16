@@ -91,7 +91,6 @@ class _RecordEditorState extends State<RecordEditor> {
   int _pendingWrites = 0;
   bool _saving = false;
   bool _discarding = false;
-  bool _draftPersisted = false;
   bool _hasAudio = false;
   bool _hasAttachment = false;
   bool _attachmentBusy = false;
@@ -104,7 +103,6 @@ class _RecordEditorState extends State<RecordEditor> {
     _draft = widget.initial;
     _title = TextEditingController(text: _draft.title)..addListener(_changed);
     _body = TextEditingController(text: _draft.body)..addListener(_changed);
-    _draftPersisted = widget.recovered;
     _hasAudio = _draft.recordingIds.isNotEmpty;
     _hasAttachment = _draft.attachmentIds.isNotEmpty;
     _originals = _hasAudio
@@ -159,7 +157,6 @@ class _RecordEditorState extends State<RecordEditor> {
       try {
         await widget.repository.saveDraft(snapshot);
         _draftError = null;
-        _draftPersisted = true;
       } catch (error) {
         _draftError = error;
       } finally {
@@ -276,11 +273,11 @@ class _RecordEditorState extends State<RecordEditor> {
         title: const Text('丢弃这份草稿？'),
         content: const Text('只移除编辑草稿；已录原音仍可从原音草稿找回。'),
         actions: [
-          TextButton(
+          DialogCancelButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('继续写'),
+            label: '继续写',
           ),
-          TextButton(
+          FilledButton(
             onPressed: () => Navigator.pop(context, true),
             child: const Text('丢弃草稿'),
           ),
@@ -377,13 +374,13 @@ class _RecordEditorState extends State<RecordEditor> {
               children: [
                 if (_draftError != null ||
                     _pendingWrites > 0 ||
-                    _draftPersisted) ...[
+                    widget.recovered) ...[
                   Text(
                     _draftError != null
                         ? '草稿保存失败：$_draftError'
                         : _pendingWrites > 0
                         ? '正在保存草稿…'
-                        : '${widget.recovered ? '已恢复草稿 · ' : ''}草稿已保存在本机',
+                        : '已恢复草稿',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   const SizedBox(height: 20),
@@ -554,7 +551,6 @@ class _RecordEditorState extends State<RecordEditor> {
                   key: const Key('future-policy'),
                   contentPadding: EdgeInsets.zero,
                   title: const Text('留给小桐'),
-                  subtitle: const Text('当前只有自己可见'),
                   value: _draft.forXiaotong,
                   onChanged: (value) => _policy(forXiaotong: value),
                 ),
@@ -562,7 +558,6 @@ class _RecordEditorState extends State<RecordEditor> {
                   key: const Key('ai-policy'),
                   contentPadding: EdgeInsets.zero,
                   title: const Text('供 AI 参考'),
-                  subtitle: const Text('本版未接入模型'),
                   value: _draft.allowAi,
                   onChanged: (value) => _policy(allowAi: value),
                 ),

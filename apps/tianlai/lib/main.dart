@@ -177,7 +177,7 @@ class _TianlaiHomeState extends State<TianlaiHome> {
       messenger.hideCurrentSnackBar();
       messenger.showSnackBar(
         SnackBar(
-          content: const Text('已存为本地草稿，确认后才会正式保存'),
+          content: const Text('已存为草稿'),
           duration: const Duration(seconds: 8),
           behavior: SnackBarBehavior.floating,
           margin: const EdgeInsets.fromLTRB(16, 0, 16, 96),

@@ -174,7 +174,6 @@ void main() {
         tester.widget<SwitchListTile>(find.byKey(const Key('ai-policy'))).value,
         isFalse,
       );
-      expect(find.text('当前只有自己可见'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },

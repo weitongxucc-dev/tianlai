@@ -740,7 +740,7 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
                     ListTile(
                       contentPadding: EdgeInsets.zero,
                       title: Text(entry.displayTitle),
-                      subtitle: Text(entry.forXiaotong ? '留给小桐' : '私密 · 仅自己'),
+                      subtitle: Text(entry.forXiaotong ? '留给小桐' : '私密'),
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute(
                           builder: (_) => RecordDetail(
@@ -795,7 +795,7 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
                               entryId: note.id,
                             ),
                             Text(
-                              note.forXiaotong ? '留给小桐' : '私密 · 仅自己',
+                              note.forXiaotong ? '留给小桐' : '私密',
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                             const Divider(height: 24),
