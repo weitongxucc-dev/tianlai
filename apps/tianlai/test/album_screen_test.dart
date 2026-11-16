@@ -206,4 +206,43 @@ void main() {
     await waitFor(tester, find.text('0 岁'));
     expect(find.text('1 岁'), findsNothing);
   });
+
+  testWidgets('制作金句卡关闭后输入框与控制器一起释放', (tester) async {
+    useTallViewport(tester);
+    final file = File(path.join(originals.path, 'quote.png'))
+      ..writeAsBytesSync(_png);
+    final media = await tester.runAsync(
+      () => repository.attachments.registerCopied(
+        id: 'quote',
+        filePath: file.path,
+        kind: AttachmentKind.image,
+        mime: 'image/png',
+        displayName: 'quote.png',
+        width: 1,
+        height: 1,
+        durationMs: 0,
+      ),
+    );
+    await tester.runAsync(
+      () => repository.album.addPhoto(
+        mediaId: media!.id,
+        capturedAt: DateTime(2024, 3, 1),
+      ),
+    );
+
+    await tester.pumpWidget(wrap(repository));
+    await waitFor(tester, find.text('2024年3月1日'));
+    await tester.tap(find.text('2024年3月1日'));
+    await waitFor(tester, find.text('制作金句卡'));
+    await tester.tap(find.text('制作金句卡'));
+    await pumpUi(tester);
+    expect(find.text('生成 PNG'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).first, '一句话');
+    await tester.tap(find.text('取消'));
+    await pumpUi(tester);
+    await waitUntilGone(tester, find.text('生成 PNG'));
+    expect(find.text('修改拍摄日期'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

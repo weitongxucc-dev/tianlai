@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../ui/app_theme.dart';
+import '../ui/dialog_actions.dart';
 import '../media/attachment_device.dart';
 import '../media/attachment_store.dart';
 import '../media/original_audio_player.dart';
@@ -83,6 +84,7 @@ class RecordEditor extends StatefulWidget {
 class _RecordEditorState extends State<RecordEditor> {
   late final TextEditingController _title;
   late final TextEditingController _body;
+  final TextEditingController _link = TextEditingController();
   late RecordDraft _draft;
   Future<void> _draftWrites = Future.value();
   Object? _draftError;
@@ -135,6 +137,7 @@ class _RecordEditorState extends State<RecordEditor> {
   void dispose() {
     _title.dispose();
     _body.dispose();
+    _link.dispose();
     super.dispose();
   }
 
@@ -221,30 +224,26 @@ class _RecordEditorState extends State<RecordEditor> {
 
   Future<void> _addLink() async {
     if (_attachmentBusy || _draft.kind == DraftKind.edit) return;
-    final controller = TextEditingController();
+    _link.clear();
     final value = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('添加链接'),
         content: TextField(
-          controller: controller,
+          controller: _link,
           autofocus: true,
           keyboardType: TextInputType.url,
           decoration: const InputDecoration(hintText: 'https://…'),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
-          ),
+          DialogCancelButton(onPressed: () => Navigator.pop(context)),
           FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text),
+            onPressed: () => Navigator.pop(context, _link.text),
             child: const Text('添加'),
           ),
         ],
       ),
     );
-    controller.dispose();
     if (value == null || !mounted) return;
     setState(() => _attachmentBusy = true);
     try {

@@ -12,6 +12,7 @@ import '../records/record.dart';
 import '../records/record_repository.dart';
 import '../recording/recording_screen.dart';
 import '../ui/app_theme.dart';
+import '../ui/dialog_actions.dart';
 import 'album_importer.dart';
 import 'album_store.dart';
 import 'album_share_store.dart';
@@ -438,6 +439,90 @@ class _ShareRequest {
   final AlbumShareRatio ratio;
 }
 
+/// 金句卡参数表单。输入控制器随对话框释放，避免退出动画期间访问已释放的输入框。
+class _QuoteCardDialog extends StatefulWidget {
+  const _QuoteCardDialog();
+
+  @override
+  State<_QuoteCardDialog> createState() => _QuoteCardDialogState();
+}
+
+class _QuoteCardDialogState extends State<_QuoteCardDialog> {
+  final _quote = TextEditingController();
+  final _signature = TextEditingController();
+  var _template = AlbumShareTemplate.clear;
+  var _ratio = AlbumShareRatio.portrait;
+
+  @override
+  void dispose() {
+    _quote.dispose();
+    _signature.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('制作金句卡'),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _quote,
+            minLines: 2,
+            maxLines: 5,
+            decoration: const InputDecoration(labelText: '金句'),
+          ),
+          TextField(
+            controller: _signature,
+            decoration: const InputDecoration(labelText: '署名（可选）'),
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<AlbumShareTemplate>(
+            initialValue: _template,
+            decoration: const InputDecoration(labelText: '模板'),
+            items: const [
+              DropdownMenuItem(
+                value: AlbumShareTemplate.clear,
+                child: Text('清透'),
+              ),
+              DropdownMenuItem(
+                value: AlbumShareTemplate.dark,
+                child: Text('深墨'),
+              ),
+              DropdownMenuItem(
+                value: AlbumShareTemplate.filmPaper,
+                child: Text('胶片纸感'),
+              ),
+            ],
+            onChanged: (value) =>
+                setState(() => _template = value ?? _template),
+          ),
+          DropdownButtonFormField<AlbumShareRatio>(
+            initialValue: _ratio,
+            decoration: const InputDecoration(labelText: '比例'),
+            items: [
+              for (final value in AlbumShareRatio.values)
+                DropdownMenuItem(value: value, child: Text(value.label)),
+            ],
+            onChanged: (value) => setState(() => _ratio = value ?? _ratio),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      DialogCancelButton(onPressed: () => Navigator.pop(context)),
+      FilledButton(
+        onPressed: () => Navigator.pop(
+          context,
+          _ShareRequest(_quote.text, _signature.text, _template, _ratio),
+        ),
+        child: const Text('生成 PNG'),
+      ),
+    ],
+  );
+}
+
 class AlbumPhotoDetail extends StatefulWidget {
   const AlbumPhotoDetail({
     super.key,
@@ -523,87 +608,10 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
   }
 
   Future<void> _makeShare(AlbumPhoto photo) async {
-    final quoteController = TextEditingController();
-    final signatureController = TextEditingController();
-    var template = AlbumShareTemplate.clear;
-    var ratio = AlbumShareRatio.portrait;
     final request = await showDialog<_ShareRequest>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('制作金句卡'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: quoteController,
-                  minLines: 2,
-                  maxLines: 5,
-                  autofocus: true,
-                  decoration: const InputDecoration(labelText: '金句'),
-                ),
-                TextField(
-                  controller: signatureController,
-                  decoration: const InputDecoration(labelText: '署名（可选）'),
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<AlbumShareTemplate>(
-                  initialValue: template,
-                  decoration: const InputDecoration(labelText: '模板'),
-                  items: const [
-                    DropdownMenuItem(
-                      value: AlbumShareTemplate.clear,
-                      child: Text('清透'),
-                    ),
-                    DropdownMenuItem(
-                      value: AlbumShareTemplate.dark,
-                      child: Text('深墨'),
-                    ),
-                    DropdownMenuItem(
-                      value: AlbumShareTemplate.filmPaper,
-                      child: Text('胶片纸感'),
-                    ),
-                  ],
-                  onChanged: (value) =>
-                      setDialogState(() => template = value ?? template),
-                ),
-                DropdownButtonFormField<AlbumShareRatio>(
-                  initialValue: ratio,
-                  decoration: const InputDecoration(labelText: '比例'),
-                  items: [
-                    for (final value in AlbumShareRatio.values)
-                      DropdownMenuItem(value: value, child: Text(value.label)),
-                  ],
-                  onChanged: (value) =>
-                      setDialogState(() => ratio = value ?? ratio),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(
-                context,
-                _ShareRequest(
-                  quoteController.text,
-                  signatureController.text,
-                  template,
-                  ratio,
-                ),
-              ),
-              child: const Text('生成 PNG'),
-            ),
-          ],
-        ),
-      ),
+      builder: (context) => const _QuoteCardDialog(),
     );
-    quoteController.dispose();
-    signatureController.dispose();
     if (request == null || !mounted) return;
     setState(() {
       _shareBusy = true;

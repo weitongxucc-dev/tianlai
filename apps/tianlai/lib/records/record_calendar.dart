@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../ui/app_theme.dart';
+import '../ui/dialog_actions.dart';
 import 'record_repository.dart';
 
 /// 月历选择结果；[date] 为 null 表示回到全部日期。
@@ -161,15 +162,20 @@ class _RecordCalendarDialogState extends State<_RecordCalendarDialog> {
                   return _monthGrid(snapshot.data!);
                 },
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 8),
+              Divider(height: 1, color: tokens.line),
               Row(
-                mainAxisAlignment: MainAxisAlignment.end,
                 children: [
+                  DialogCancelButton(onPressed: () => Navigator.pop(context)),
+                  const Spacer(),
                   TextButton(
                     key: const Key('calendar-all-dates'),
                     onPressed: () => Navigator.pop(
                       context,
                       const RecordCalendarResult.all(),
+                    ),
+                    style: TextButton.styleFrom(
+                      foregroundColor: tokens.accentText,
                     ),
                     child: const Text('全部日期'),
                   ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../records/record_repository.dart';
 import '../ui/app_theme.dart';
+import '../ui/dialog_actions.dart';
 import 'cloud_sync.dart';
 import 'local_sync.dart';
 import 'sync_status.dart';
@@ -245,10 +246,7 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
         title: const Text('退出云端账号？'),
         content: const Text('本机全部记录、原音和照片都会完整保留，只是不再上传；未完成的同步会等下次登录后继续。'),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
+          DialogCancelButton(onPressed: () => Navigator.pop(context, false)),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
             child: const Text('退出'),

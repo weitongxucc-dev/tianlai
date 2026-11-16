@@ -8,6 +8,7 @@ import '../export/local_backup.dart';
 import '../ai/ai_config_screen.dart';
 import '../sync/sync_account_screen.dart';
 import '../ui/app_theme.dart';
+import '../ui/dialog_actions.dart';
 import '../recording/recording_screen.dart';
 import 'record.dart';
 import 'record_calendar.dart';
@@ -236,10 +237,7 @@ class _RecordsScreenState extends State<RecordsScreen> {
             '这会替换当前记录、补充、修订、附件、原音和歌曲关联。导出包会先完整校验；相同导出包重复恢复不会重复建卡。',
           ),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('取消'),
-            ),
+            DialogCancelButton(onPressed: () => Navigator.pop(context, false)),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
               child: const Text('确认恢复'),

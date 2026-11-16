@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../records/record_repository.dart';
 import '../ui/app_theme.dart';
+import '../ui/dialog_actions.dart';
 import 'life_editors.dart';
 import 'life_models.dart';
 import 'life_store.dart';
@@ -146,10 +147,7 @@ class _LifeDayScreenState extends State<LifeDayScreen> {
         title: const Text('删除这条饮食记录？'),
         content: const Text('只删除这一条记录，照片原件仍留在本机。'),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
+          DialogCancelButton(onPressed: () => Navigator.pop(context, false)),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
             child: const Text('删除'),

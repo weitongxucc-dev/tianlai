@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../records/record_repository.dart';
 import '../ui/app_theme.dart';
+import '../ui/dialog_actions.dart';
 import 'ai_config_device.dart';
 import 'ai_services.dart';
 
@@ -76,10 +77,7 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
         title: const Text('清除 AI 配置？'),
         content: const Text('清除后不会再向模型发起请求，已保存的原音和文字不会删除。'),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
+          DialogCancelButton(onPressed: () => Navigator.pop(context, false)),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
             child: const Text('清除'),

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../ui/app_theme.dart';
+import '../ui/dialog_actions.dart';
 import '../media/attachment_device.dart';
 import '../media/attachment_store.dart';
 import '../ai/ai_services.dart';
@@ -1067,10 +1068,7 @@ class _RevisionHistoryState extends State<RevisionHistory> {
         title: Text('恢复第 ${revision.number} 版正文？'),
         content: const Text('会另存为新的修订，旧版本仍保留。'),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
+          DialogCancelButton(onPressed: () => Navigator.pop(context, false)),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
             child: const Text('恢复为新修订'),

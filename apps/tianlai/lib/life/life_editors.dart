@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../records/record.dart';
 import '../ui/app_theme.dart';
+import '../ui/dialog_actions.dart';
 import 'diet_photo_picker.dart';
 import 'diet_recognition.dart';
 import 'life_models.dart';
@@ -146,11 +147,8 @@ class _SheetFrame extends StatelessWidget {
   );
 }
 
-Widget _sheetCancel(BuildContext context) => TextButton(
-  onPressed: () => Navigator.pop(context),
-  style: TextButton.styleFrom(foregroundColor: context.tianlai.muted),
-  child: const Text('取消'),
-);
+Widget _sheetCancel(BuildContext context) =>
+    DialogCancelButton(onPressed: () => Navigator.pop(context));
 
 class _WeightSheet extends StatefulWidget {
   const _WeightSheet({required this.day, this.initial});
