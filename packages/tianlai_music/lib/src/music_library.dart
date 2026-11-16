@@ -1066,6 +1066,25 @@ class MusicLibrary {
     return warning;
   });
 
+  /// 保存这首歌的歌词偏移；正数表示歌词整体延后，负数表示提前。
+  /// 超出 ±30 秒按边界保存，界面与索引都不会出现不可达的值。
+  Future<LocalSong> updateLyricsOffset(String songId, Duration offset) =>
+      _exclusive(() async {
+        _requireOpen();
+        final index = snapshot.songs.indexWhere(
+          (song) => song.reference.id == songId,
+        );
+        if (index < 0) throw const MusicFailure('这首歌已不在曲库');
+        final current = snapshot.songs[index];
+        final updated = current.withLyricsOffset(offset);
+        // 没变化就不重写索引，避免无谓的落盘。
+        if (updated.lyricsOffset == current.lyricsOffset) return updated;
+        await _commit(
+          snapshot.copyWith(songs: [...snapshot.songs]..[index] = updated),
+        );
+        return updated;
+      });
+
   Future<void> importLyrics(String songId, File source) => _exclusive(() async {
     if (await source.length() > 2 * 1024 * 1024) {
       throw const MusicFailure('歌词文件超过 2 MB，请选择较小的文件');

@@ -405,6 +405,67 @@ void main() {
     },
   );
 
+  testWidgets(
+    'lyrics offset menu advances, delays, resets, shows the value and hides for plain text',
+    (tester) async {
+      await size(tester);
+      var offset = Duration.zero;
+      Duration? sought;
+      Widget lyrics(String source) => wrap(
+        StatefulBuilder(
+          builder: (context, setState) => LyricsPane(
+            source: source,
+            position: const Duration(seconds: 1),
+            offset: offset,
+            onSeek: (value) => sought = value,
+            onOffsetChanged: (value) => setState(() => offset = value),
+            onImport: () {},
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(lyrics('[00:01.50]第一句'));
+      expect(find.text('+0.5s'), findsNothing);
+
+      Future<void> choose(String label) async {
+        await tester.tap(find.byTooltip('歌词偏移'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+      }
+
+      await choose('延后 0.5 秒');
+      expect(offset, const Duration(milliseconds: 500));
+      expect(find.text('+0.5s'), findsOneWidget);
+      // 正偏移下同一播放位置仍在第一句之前，不误亮。
+      expect(tester.widget<Text>(find.text('第一句')).style!.fontSize, 19);
+
+      await choose('提前 0.5 秒');
+      expect(offset, Duration.zero);
+      expect(find.text('+0.5s'), findsNothing);
+
+      await choose('提前 0.5 秒');
+      expect(offset, const Duration(milliseconds: -500));
+      expect(find.text('-0.5s'), findsOneWidget);
+      expect(tester.widget<Text>(find.text('第一句')).style!.fontSize, 23);
+
+      // 点歌词按 lyricTime + offset 定位：1.5s - 0.5s = 1s。
+      await tester.tap(find.text('第一句'));
+      expect(sought, const Duration(seconds: 1));
+
+      await choose('重置偏移');
+      expect(offset, Duration.zero);
+
+      // 纯文本没有时间轴，不显示偏移入口和数值。
+      await tester.pumpWidget(lyrics('第一句\n第二句'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('歌词偏移'), findsNothing);
+      expect(find.text('+0.5s'), findsNothing);
+      expect(find.text('-0.5s'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('import report lists every file result and can be dismissed', (
     tester,
   ) async {

@@ -318,8 +318,15 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                           key: ValueKey(current.reference.id),
                           source: current.lyrics,
                           position: playback.position,
+                          offset: current.lyricsOffset,
                           visible: _page == 2,
                           onSeek: session.seek,
+                          onOffsetChanged: session.busy
+                              ? null
+                              : (value) => session.setLyricsOffset(
+                                  current.reference.id,
+                                  value,
+                                ),
                           onImport: session.busy
                               ? null
                               : () => _lyrics(current.reference.id),
@@ -653,19 +660,36 @@ class LyricsPane extends StatefulWidget {
     super.key,
     required this.source,
     required this.position,
+    this.offset = Duration.zero,
     this.visible = true,
     required this.onSeek,
+    this.onOffsetChanged,
     required this.onImport,
   });
   final String? source;
   final Duration position;
 
+  /// 歌曲偏移：正数表示歌词延后，负数表示提前。
+  final Duration offset;
+
   /// 歌词页不在前台时不要抢滚动位置。
   final bool visible;
   final ValueChanged<Duration> onSeek;
+
+  /// 为 null 时不提供偏移入口（例如纯文本歌词、正在处理其他操作）。
+  final ValueChanged<Duration>? onOffsetChanged;
   final VoidCallback? onImport;
   @override
   State<LyricsPane> createState() => _LyricsPaneState();
+}
+
+enum _LyricsOffsetAction { advance, delay, reset }
+
+/// 页内只显示简短数值，例如 `+0.5s`、`-1.5s`。
+String _formatLyricsOffset(Duration value) {
+  final seconds = value.inMilliseconds.abs() / 1000;
+  final digits = seconds == seconds.truncateToDouble() ? 0 : 1;
+  return '${value.isNegative ? '-' : '+'}${seconds.toStringAsFixed(digits)}s';
 }
 
 class _LyricsPaneState extends State<LyricsPane> {
@@ -682,14 +706,17 @@ class _LyricsPaneState extends State<LyricsPane> {
   void _parse() {
     _lyrics = Lyrics.parse(widget.source ?? '');
     _keys = List.generate(_lyrics.lines.length, (_) => GlobalKey());
-    _active = _lyrics.activeIndex(widget.position);
+    _active = _lyrics.activeIndexAt(widget.position, widget.offset);
   }
 
   @override
   void didUpdateWidget(LyricsPane oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.source != widget.source) _parse();
-    final next = _lyrics.synced ? _lyrics.activeIndex(widget.position) : -1;
+    // 高亮与自动滚动都按 position - offset 计算。
+    final next = _lyrics.synced
+        ? _lyrics.activeIndexAt(widget.position, widget.offset)
+        : -1;
     final revealed = !oldWidget.visible && widget.visible;
     if (next != _active) {
       _active = next;
@@ -698,6 +725,22 @@ class _LyricsPaneState extends State<LyricsPane> {
       // 切到歌词页或刚加入歌词时，把当前这一句带回视野。
       _reveal(_active);
     }
+  }
+
+  void _applyOffset(_LyricsOffsetAction action) {
+    final next = switch (action) {
+      _LyricsOffsetAction.advance => widget.offset - lyricsOffsetStep,
+      _LyricsOffsetAction.delay => widget.offset + lyricsOffsetStep,
+      _LyricsOffsetAction.reset => Duration.zero,
+    };
+    widget.onOffsetChanged?.call(clampLyricsOffset(next));
+  }
+
+  void _seekTo(int index) {
+    // 点歌词定位到 lyricTime + offset，与高亮使用的 position - offset 一致；
+    // 偏移可能把开头几句推到负时间，播放位置最小为 0。
+    final target = _lyrics.seekTimeAt(index, widget.offset);
+    widget.onSeek(target < Duration.zero ? Duration.zero : target);
   }
 
   void _reveal(int index) {
@@ -758,9 +801,7 @@ class _LyricsPaneState extends State<LyricsPane> {
                         )
                           InkWell(
                             key: _keys[index],
-                            onTap: _lyrics.synced
-                                ? () => widget.onSeek(_lyrics.lines[index].time)
-                                : null,
+                            onTap: _lyrics.synced ? () => _seekTo(index) : null,
                             child: Padding(
                               padding: const EdgeInsets.symmetric(vertical: 12),
                               child: Text(
@@ -783,10 +824,48 @@ class _LyricsPaneState extends State<LyricsPane> {
                     ),
                   ),
           ),
-          TextButton.icon(
-            onPressed: widget.onImport,
-            icon: const Icon(Icons.upload_file),
-            label: Text(widget.source == null ? '添加歌词' : '更换歌词'),
+          Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 4,
+            children: [
+              TextButton.icon(
+                onPressed: widget.onImport,
+                icon: const Icon(Icons.upload_file),
+                label: Text(widget.source == null ? '添加歌词' : '更换歌词'),
+              ),
+              // 纯文本没有时间轴，不显示无意义的偏移入口。
+              if (_lyrics.synced && widget.offset != Duration.zero)
+                Text(
+                  _formatLyricsOffset(widget.offset),
+                  style: text.labelMedium?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              if (_lyrics.synced && widget.onOffsetChanged != null)
+                PopupMenuButton<_LyricsOffsetAction>(
+                  tooltip: '歌词偏移',
+                  icon: const Icon(Icons.tune),
+                  onSelected: _applyOffset,
+                  itemBuilder: (context) => [
+                    PopupMenuItem(
+                      value: _LyricsOffsetAction.advance,
+                      enabled: widget.offset > -lyricsOffsetLimit,
+                      child: const Text('提前 0.5 秒'),
+                    ),
+                    PopupMenuItem(
+                      value: _LyricsOffsetAction.delay,
+                      enabled: widget.offset < lyricsOffsetLimit,
+                      child: const Text('延后 0.5 秒'),
+                    ),
+                    PopupMenuItem(
+                      value: _LyricsOffsetAction.reset,
+                      enabled: widget.offset != Duration.zero,
+                      child: const Text('重置偏移'),
+                    ),
+                  ],
+                ),
+            ],
           ),
         ],
       ),

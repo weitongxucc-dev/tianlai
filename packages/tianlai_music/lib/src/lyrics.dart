@@ -1,3 +1,16 @@
+/// 单首歌的歌词偏移上限：±30 秒。
+const lyricsOffsetLimit = Duration(seconds: 30);
+
+/// 用户每次调节的歌词偏移步长。
+const lyricsOffsetStep = Duration(milliseconds: 500);
+
+/// 把歌曲偏移限制在 [lyricsOffsetLimit] 内；正偏移表示歌词整体延后。
+Duration clampLyricsOffset(Duration value) => value > lyricsOffsetLimit
+    ? lyricsOffsetLimit
+    : value < -lyricsOffsetLimit
+    ? -lyricsOffsetLimit
+    : value;
+
 class LyricLine {
   const LyricLine(this.time, this.text);
 
@@ -87,4 +100,12 @@ class Lyrics {
     }
     return lower - 1;
   }
+
+  /// 高亮与自动滚动使用 `position - offset`：
+  /// 正偏移表示歌词整体延后，负偏移表示提前。
+  int activeIndexAt(Duration position, Duration offset) =>
+      activeIndex(position - offset);
+
+  /// 点歌词定位到 `lyricTime + offset`，与 [activeIndexAt] 保持同一语义。
+  Duration seekTimeAt(int index, Duration offset) => lines[index].time + offset;
 }

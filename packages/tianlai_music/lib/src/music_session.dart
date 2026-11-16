@@ -464,6 +464,11 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
     message = '歌词已保存在本机';
   });
 
+  /// 保存单首歌的歌词偏移；正数表示歌词延后，负数表示提前。
+  Future<void> setLyricsOffset(String songId, Duration offset) => run(() async {
+    await library.updateLyricsOffset(songId, offset);
+  });
+
   /// 更换或移除封面；null 表示移除。
   Future<void> updateCover(String songId, File? file) => run(() async {
     final updated = await library.updateCover(songId, file);

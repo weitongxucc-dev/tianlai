@@ -59,6 +59,36 @@ void main() {
   );
 
   test(
+    'lyrics offset is saved per song and restored with the current song',
+    () async {
+      await session.importFiles([
+        await writeSyntheticWave(root, '偏移一'),
+        await writeSyntheticWave(root, '偏移二', frequency: 660),
+      ]);
+      await session.setLyricsOffset(
+        session.current!.reference.id,
+        const Duration(milliseconds: 1500),
+      );
+      expect(session.current!.lyricsOffset, const Duration(milliseconds: 1500));
+      expect(session.songs.last.lyricsOffset, Duration.zero);
+
+      final nextPlayback = FakePlayback();
+      final restarted = MusicSession(
+        MusicLibrary(Directory('${root.path}/persistent')),
+        nextPlayback,
+      );
+      await restarted.open();
+      expect(
+        restarted.current!.lyricsOffset,
+        const Duration(milliseconds: 1500),
+      );
+      expect(restarted.songs.last.lyricsOffset, Duration.zero);
+      restarted.dispose();
+      nextPlayback.dispose();
+    },
+  );
+
+  test(
     'batch import reports individual rejection without stopping current playback',
     () async {
       final first = await writeSyntheticWave(root, '原有合成音');
