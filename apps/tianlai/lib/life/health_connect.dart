@@ -19,10 +19,11 @@ enum HealthConnectAvailability {
   String get message => switch (this) {
     HealthConnectAvailability.available => '已连接 Health Connect。',
     HealthConnectAvailability.notInstalled =>
-      '这台手机还没有 Health Connect：先到应用商店安装，再回来点「授权」。'
+      '这台手机还没有 Health Connect：先到应用商店安装，装好后回到这里点右上角「自动来源」授权。'
           '在那之前步数、体重、血压都可以手动录入。',
     HealthConnectAvailability.updateRequired =>
-      'Health Connect 需要更新才能读取：先更新系统里的 Health Connect，再回来点「刷新」。',
+      'Health Connect 需要更新才能读取：先更新系统里的 Health Connect，'
+          '再回来点右上角「自动来源」或「刷新」。',
     HealthConnectAvailability.unsupported =>
       '这台设备不支持 Health Connect：步数、体重、血压继续手动录入。',
   };
@@ -293,8 +294,9 @@ List<LifeSourceReading> healthConnectReadings(
       granted: snapshot.granted.contains(LifeMetricKind.steps),
       hasValue: snapshot.steps != null,
       emptyMessage:
-          'Health Connect 已连接，今天还没有步数数据（记步应用可能还没同步）：可以先手动补录，或者点「刷新」再试。',
-      denialHint: '还没有授权读取步数：点「授权」打开 Health Connect 权限；期间可以手动录入。',
+          'Health Connect 已连接，今天还没有步数：手表或记步应用可能还没同步。'
+          '可以先手动补录，晚一点再点「刷新」看看。',
+      denialHint: '还没有授权读取步数：点下面的「授权」打开 Health Connect 权限；期间可以手动录入。',
       sample: snapshot.steps == null
           ? null
           : LifeMetricSample(
@@ -312,8 +314,9 @@ List<LifeSourceReading> healthConnectReadings(
       granted: snapshot.granted.contains(LifeMetricKind.weight),
       hasValue: snapshot.weightKg != null,
       emptyMessage:
-          'Health Connect 已连接，今天还没有体重数据（秤应用可能还没同步）：可以先手动补录，或者点「刷新」再试。',
-      denialHint: '还没有授权读取体重：点「授权」打开 Health Connect 权限；期间可以手动录入。',
+          'Health Connect 已连接，今天还没有体重：秤或健康应用可能还没同步。'
+          '可以先手动补录，晚一点再点「刷新」看看。',
+      denialHint: '还没有授权读取体重：点下面的「授权」打开 Health Connect 权限；期间可以手动录入。',
       sample: snapshot.weightKg == null
           ? null
           : LifeMetricSample(
@@ -330,8 +333,10 @@ List<LifeSourceReading> healthConnectReadings(
       day: day,
       granted: snapshot.granted.contains(LifeMetricKind.bloodPressure),
       hasValue: snapshot.systolic != null && snapshot.diastolic != null,
-      emptyMessage: 'Health Connect 已连接，今天还没有血压记录：可以先手动补录，或者点「刷新」再试。',
-      denialHint: '还没有授权读取血压：点「授权」打开 Health Connect 权限；期间可以手动录入。',
+      emptyMessage:
+          'Health Connect 已连接，今天还没有血压：血压计或健康应用可能还没同步。'
+          '可以先手动补录，晚一点再点「刷新」看看。',
+      denialHint: '还没有授权读取血压：点下面的「授权」打开 Health Connect 权限；期间可以手动录入。',
       sample: snapshot.systolic == null || snapshot.diastolic == null
           ? null
           : LifeMetricSample(
