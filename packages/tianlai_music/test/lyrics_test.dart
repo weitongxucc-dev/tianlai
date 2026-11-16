@@ -52,4 +52,91 @@ void main() {
     final lyrics = Lyrics.plain('\nA\n\nB\n\n');
     expect(lyrics.lines.map((line) => line.text), ['A', '', 'B']);
   });
+
+  test(
+    'song offset shifts highlight and tap target in opposite directions',
+    () {
+      final lyrics = Lyrics.parse('[00:01.50]第一句\n[00:03]第二句');
+
+      // 正偏移：歌词整体延后，1.8s 时仍停在开头，2.0s 才进入第一句。
+      expect(
+        lyrics.activeIndexAt(
+          const Duration(milliseconds: 1800),
+          const Duration(milliseconds: 500),
+        ),
+        -1,
+      );
+      expect(
+        lyrics.activeIndexAt(
+          const Duration(seconds: 2),
+          const Duration(milliseconds: 500),
+        ),
+        0,
+      );
+
+      // 负偏移：歌词提前，1.0s 已高亮第一句。
+      expect(
+        lyrics.activeIndexAt(
+          const Duration(seconds: 1),
+          const Duration(milliseconds: -500),
+        ),
+        0,
+      );
+
+      // 点行定位到 lyricTime + offset，与高亮保持一致。
+      expect(
+        lyrics.seekTimeAt(0, const Duration(milliseconds: 500)),
+        const Duration(seconds: 2),
+      );
+      expect(
+        lyrics.seekTimeAt(1, const Duration(milliseconds: -500)),
+        const Duration(milliseconds: 2500),
+      );
+    },
+  );
+
+  test(
+    'song offset clamps to ±30 seconds and stacks on embedded LRC offset',
+    () {
+      expect(clampLyricsOffset(const Duration(seconds: 31)), lyricsOffsetLimit);
+      expect(
+        clampLyricsOffset(const Duration(seconds: -31)),
+        -lyricsOffsetLimit,
+      );
+      expect(
+        clampLyricsOffset(const Duration(milliseconds: 29500)),
+        const Duration(milliseconds: 29500),
+      );
+
+      final lyrics = Lyrics.parse('[offset:1000]\n[00:02]第一句');
+      // 解析时已经应用内嵌 [offset:]，歌曲偏移再叠加在解析结果之上。
+      expect(lyrics.lines.single.time, const Duration(seconds: 3));
+      expect(
+        lyrics.activeIndexAt(
+          const Duration(seconds: 3),
+          const Duration(milliseconds: 500),
+        ),
+        -1,
+      );
+      expect(
+        lyrics.seekTimeAt(0, const Duration(milliseconds: -500)),
+        const Duration(milliseconds: 2500),
+      );
+    },
+  );
+
+  test('plain text ignores song offset and never activates a line', () {
+    final plain = Lyrics.parse('第一句\n第二句');
+    expect(
+      plain.activeIndexAt(
+        const Duration(seconds: 30),
+        const Duration(seconds: -30),
+      ),
+      -1,
+    );
+    expect(
+      plain.activeIndexAt(const Duration(seconds: 30), lyricsOffsetLimit),
+      -1,
+    );
+  });
 }

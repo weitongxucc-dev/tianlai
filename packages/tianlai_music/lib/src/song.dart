@@ -1,3 +1,5 @@
+import 'lyrics.dart';
+
 class SongReference {
   const SongReference({
     required this.id,
@@ -21,6 +23,7 @@ class LocalSong {
     this.trackNumber,
     this.discNumber,
     this.coverFileName,
+    this.lyricsOffset = Duration.zero,
   });
 
   final SongReference reference;
@@ -33,6 +36,10 @@ class LocalSong {
   final int? discNumber;
   final String? coverFileName;
 
+  /// 这首歌的歌词整体偏移；正数表示歌词延后，负数表示提前。
+  /// 内嵌 LRC 的 `[offset:]` 已在解析时生效，这里叠加在解析结果之上。
+  final Duration lyricsOffset;
+
   LocalSong withLyrics(String value) => LocalSong(
     reference: reference,
     fileName: fileName,
@@ -43,6 +50,20 @@ class LocalSong {
     trackNumber: trackNumber,
     discNumber: discNumber,
     coverFileName: coverFileName,
+    lyricsOffset: lyricsOffset,
+  );
+
+  LocalSong withLyricsOffset(Duration value) => LocalSong(
+    reference: reference,
+    fileName: fileName,
+    bytes: bytes,
+    duration: duration,
+    lyrics: lyrics,
+    album: album,
+    trackNumber: trackNumber,
+    discNumber: discNumber,
+    coverFileName: coverFileName,
+    lyricsOffset: clampLyricsOffset(value),
   );
 
   LocalSong withMetadata({
@@ -62,6 +83,7 @@ class LocalSong {
     trackNumber: trackNumber,
     discNumber: discNumber,
     coverFileName: coverFileName,
+    lyricsOffset: lyricsOffset,
   );
 
   Map<String, Object?> toJson() => {
@@ -76,6 +98,7 @@ class LocalSong {
     'trackNumber': trackNumber,
     'discNumber': discNumber,
     'coverFileName': coverFileName,
+    'lyricsOffsetMs': lyricsOffset.inMilliseconds,
   };
 
   factory LocalSong.fromJson(Map<String, dynamic> json) {
@@ -96,6 +119,8 @@ class LocalSong {
     final trackNumber = json['trackNumber'] as int?;
     final discNumber = json['discNumber'] as int?;
     final coverFileName = json['coverFileName'] as String?;
+    // 旧版索引没有这个字段，按 0 处理；异常值限制回 ±30 秒，避免阻塞曲库打开。
+    final lyricsOffsetMs = json['lyricsOffsetMs'] as int? ?? 0;
     if ((trackNumber != null && trackNumber <= 0) ||
         (discNumber != null && discNumber <= 0) ||
         (coverFileName != null &&
@@ -118,6 +143,7 @@ class LocalSong {
       trackNumber: trackNumber,
       discNumber: discNumber,
       coverFileName: coverFileName,
+      lyricsOffset: clampLyricsOffset(Duration(milliseconds: lyricsOffsetMs)),
     );
   }
 }

@@ -3,7 +3,9 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tianlai_music/src/lyrics.dart';
 import 'package:tianlai_music/src/music_library.dart';
+import 'package:tianlai_music/src/song.dart';
 
 import 'support/synthetic_audio.dart';
 
@@ -526,4 +528,90 @@ void main() {
       expect(await quarantined.single.readAsString(), '{broken');
     },
   );
+
+  test(
+    'lyrics offset is per song, persisted and zero for older indexes',
+    () async {
+      final first = await library.importFile(
+        await writeSyntheticWave(sourceDirectory, '需要偏移'),
+        probe: probe,
+      );
+      final second = await library.importFile(
+        await writeSyntheticWave(sourceDirectory, '保持零偏移', frequency: 880),
+        probe: probe,
+      );
+
+      final updated = await library.updateLyricsOffset(
+        first.song.reference.id,
+        const Duration(milliseconds: 1500),
+      );
+      expect(updated.lyricsOffset, const Duration(milliseconds: 1500));
+      LocalSong songById(MusicLibrary source, String id) =>
+          source.snapshot.songs.firstWhere((song) => song.reference.id == id);
+      expect(
+        songById(library, second.song.reference.id).lyricsOffset,
+        Duration.zero,
+      );
+
+      var reopened = MusicLibrary(Directory('${root.path}/persistent'));
+      await reopened.open();
+      expect(
+        songById(reopened, first.song.reference.id).lyricsOffset,
+        const Duration(milliseconds: 1500),
+      );
+      expect(
+        songById(reopened, second.song.reference.id).lyricsOffset,
+        Duration.zero,
+      );
+
+      // 模拟旧索引：移除新增字段后仍能打开，并按 0 处理。
+      final index = File('${library.directory.path}/library.json');
+      final decoded =
+          jsonDecode(await index.readAsString()) as Map<String, dynamic>;
+      for (final song
+          in (decoded['songs'] as List).cast<Map<String, dynamic>>()) {
+        song.remove('lyricsOffsetMs');
+      }
+      await index.writeAsString(jsonEncode(decoded));
+      final legacy = MusicLibrary(Directory('${root.path}/persistent'));
+      await legacy.open();
+      expect(
+        legacy.snapshot.songs.every(
+          (song) => song.lyricsOffset == Duration.zero,
+        ),
+        isTrue,
+      );
+
+      // 没有新增字段的索引重新打开后按 0 处理，不影响曲库打开。
+      final reloaded = MusicLibrary(Directory('${root.path}/persistent'));
+      await reloaded.open();
+      expect(
+        songById(reloaded, first.song.reference.id).lyricsOffset,
+        Duration.zero,
+      );
+    },
+  );
+
+  test('lyrics offset clamps to ±30 seconds and survives reopening', () async {
+    final song = (await library.importFile(
+      await writeSyntheticWave(sourceDirectory, '偏移边界'),
+      probe: probe,
+    )).song;
+
+    final delayed = await library.updateLyricsOffset(
+      song.reference.id,
+      const Duration(seconds: 45),
+    );
+    expect(delayed.lyricsOffset, lyricsOffsetLimit);
+
+    final advanced = await library.updateLyricsOffset(
+      song.reference.id,
+      const Duration(seconds: -45),
+    );
+    expect(advanced.lyricsOffset, -lyricsOffsetLimit);
+
+    final reopened = MusicLibrary(Directory('${root.path}/persistent'));
+    await reopened.open();
+    expect(reopened.snapshot.songs.single.lyricsOffset, -lyricsOffsetLimit);
+  });
 }
