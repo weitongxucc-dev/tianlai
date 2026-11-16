@@ -175,7 +175,7 @@ APK：debug，SHA-256 `f26d32c21295b6eb7e8e24d1eaa00093d53494e043ee719ac7defc63b
 
 ## 2026-11-16 全局 UI/交互打磨第二轮（0.2.15+27）
 
-APK：debug，179.0 MB，SHA-256 `c00ccd1b7a30a0ce4a4977633ebf79e2e93b1c6732c34b51288faf7537444ef2`；`adb install -r` 覆盖小米 8（Android 10 / API 29）成功，versionName 0.2.15 / versionCode 27。
+APK：debug，179.0 MB，SHA-256 `20c98a4396fe01d852ab38f869aa711f76b16036ad4bcce9e4c396a3e8c86c54`；`adb install -r` 覆盖小米 8（Android 10 / API 29）成功，versionName 0.2.15 / versionCode 27。
 
 ### 本轮改动
 
