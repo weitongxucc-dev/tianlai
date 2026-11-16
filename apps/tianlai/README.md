@@ -1,6 +1,6 @@
 # 天籁之声 Android
 
-本工程是 Flutter Android 本地应用，当前版本 `0.2.5+7`。产品依据为根目录 [PRD](../../PRD.md)，执行归属及音乐公开接口见 [开发入口](../../docs/development.md)。独立应用 ID 为 `app.yanzhen.tianlai`，不会覆盖旧小桐信箱 App。
+本工程是 Flutter Android 本地应用，当前版本 `0.2.13+25`。产品依据为根目录 [PRD](../../PRD.md)，执行归属及音乐公开接口见 [开发入口](../../docs/development.md)。独立应用 ID 为 `app.yanzhen.tianlai`，不会覆盖旧小桐信箱 App。
 
 ## 运行与构建
 
@@ -95,6 +95,8 @@ flutter drive --keep-app-running --driver=test_driver/integration_test.dart \
 2026-11-13：`0.2.4+6` 加入小桐相册核心。照片复用 `AttachmentStore` 原件，年龄分组只使用用户明确配置的出生日期；未配置时不显示猜测年龄。照片详情支持文字补充、语音补充、照片关联记录和既有权限语义。schema 5 及 Android 15/API 35 隔离验证通过；模板、云同步、AI、跨设备相册和真实照片仍未验。
 
 2026-11-13：`0.2.5+7` 加入相册金句 PNG 三模板和 AI 转写／润色状态模型；本轮补齐 1:1、3:4、9:16 比例、超长金句拒绝、MiniMax/DeepSeek 模型字段、Android Keystore 配置入口和配置清除。Android 15/API 35 隔离集成验证了三种 PNG 尺寸、超长拒绝及配置桥保存/读取/清除；真实模型调用、真实照片、真实 API key 和小米 15 仍未验。
+
+2026-11-16：`0.2.13+25` 自绘 Android 图标与暗色启动窗口；音乐可读内嵌歌词、纯文本歌词、换封面/移除封面，歌词居中并跟随播放高亮；全站排版与文案按网易云级密度收紧，相册未配置生日时用「待整理」浏览。App 196 项、音乐包 108 项测试通过，静态分析无问题；小米 8（Android 10）覆盖安装走查，APK SHA-256 `aa195e20…74a0a`。详见 `output/development/foundation/sync-v3/verification.md`。
 
 2026-11-11：静态分析无问题，11 项宿主测试与 Android 原生记录集成测试通过；正式 `lib/main.dart` debug APK 已在隔离 Android 15 模拟器安装。通过系统文件选择器导入合成 WAV 并核对应用副本 SHA256，完成播放→歌曲记录→追加→编辑→强制结束进程→重启恢复歌曲、记录与关联；切换记录页后 MediaSession 仍为 PLAYING。播放器内歌曲记录复用本应用主题。
 

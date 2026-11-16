@@ -128,7 +128,7 @@ class AlbumStore {
 
   String groupLabel(AlbumPhoto photo, AlbumAgeConfig? config) {
     final age = ageAt(photo.capturedAt, config);
-    return age == null ? '无法按已配置年龄分组' : '$age 岁';
+    return age == null ? '未配置出生日期' : '$age 岁';
   }
 
   AlbumPhoto _fromRow(Map<String, Object?> row) => AlbumPhoto(

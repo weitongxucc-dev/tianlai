@@ -765,6 +765,7 @@ class _LyricsPaneState extends State<LyricsPane> {
                               padding: const EdgeInsets.symmetric(vertical: 12),
                               child: Text(
                                 _lyrics.lines[index].text,
+                                textAlign: TextAlign.center,
                                 style: TextStyle(
                                   fontSize: index == _active ? 23 : 19,
                                   fontWeight: index == _active

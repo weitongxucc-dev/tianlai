@@ -660,11 +660,6 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
                     '金句卡生成失败：$_shareError',
                     style: TextStyle(color: context.tianlai.muted),
                   ),
-                if (content.config == null)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 8),
-                    child: Text('未配置年龄来源，不显示推测年龄。'),
-                  ),
                 if (content.links.isNotEmpty) ...[
                   const SizedBox(height: 20),
                   const Text('关联记录'),

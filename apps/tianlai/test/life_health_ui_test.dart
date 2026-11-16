@@ -161,7 +161,7 @@ void main() {
       ),
     );
     await waitFor(tester, find.text('未安装'));
-    expect(find.textContaining('先到应用商店安装'), findsOneWidget);
+    expect(find.textContaining('到应用商店安装'), findsOneWidget);
     final authorize = tester.widget<FilledButton>(
       find.widgetWithText(FilledButton, '授权'),
     );

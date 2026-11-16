@@ -19,8 +19,7 @@ enum HealthConnectAvailability {
   String get message => switch (this) {
     HealthConnectAvailability.available => '已连接 Health Connect。',
     HealthConnectAvailability.notInstalled =>
-      '这台手机还没有 Health Connect：先到应用商店安装，装好后回到这里点右上角「自动来源」授权。'
-          '在那之前步数、体重、血压都可以手动录入。',
+      '还没有 Health Connect：到应用商店安装后点右上角「自动来源」授权；期间可手动录入。',
     HealthConnectAvailability.updateRequired =>
       'Health Connect 需要更新才能读取：先更新系统里的 Health Connect，'
           '再回来点右上角「自动来源」或「刷新」。',
