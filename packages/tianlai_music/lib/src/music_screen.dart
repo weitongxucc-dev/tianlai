@@ -737,9 +737,14 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                   value: _SongAction.edit,
                   child: Text('编辑歌曲信息'),
                 ),
-                const PopupMenuItem(
+                PopupMenuItem(
                   value: _SongAction.remove,
-                  child: Text('从曲库移除'),
+                  child: Text(
+                    '从曲库移除',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onPrimaryContainer,
+                    ),
+                  ),
                 ),
               ],
             ),

@@ -295,15 +295,21 @@ class _RecordsScreenState extends State<RecordsScreen> {
       },
       tooltip: '查看草稿',
       icon: const Icon(Icons.drafts_outlined),
-      itemBuilder: (_) => const [
-        PopupMenuItem(value: 'text', child: Text('文字与确认草稿')),
-        PopupMenuItem(value: 'audio', child: Text('本机原音草稿')),
-        PopupMenuDivider(),
-        PopupMenuItem(value: 'export', child: Text('导出本机资料')),
-        PopupMenuItem(value: 'import', child: Text('恢复本机资料')),
-        PopupMenuDivider(),
-        PopupMenuItem(value: 'ai-config', child: Text('AI 配置')),
-        PopupMenuItem(value: 'account', child: Text('账号与同步')),
+      itemBuilder: (context) => [
+        const PopupMenuItem(value: 'text', child: Text('文字与确认草稿')),
+        const PopupMenuItem(value: 'audio', child: Text('本机原音草稿')),
+        const PopupMenuDivider(),
+        const PopupMenuItem(value: 'export', child: Text('导出本机资料')),
+        PopupMenuItem(
+          value: 'import',
+          child: Text(
+            '恢复本机资料',
+            style: TextStyle(color: context.tianlai.accentText),
+          ),
+        ),
+        const PopupMenuDivider(),
+        const PopupMenuItem(value: 'ai-config', child: Text('AI 配置')),
+        const PopupMenuItem(value: 'account', child: Text('账号与同步')),
       ],
     ),
     IconButton(

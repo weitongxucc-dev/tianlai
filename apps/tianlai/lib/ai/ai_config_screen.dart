@@ -188,11 +188,6 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
               onPressed: _busy ? null : _clear,
               child: const Text('清除所有 AI key'),
             ),
-            const SizedBox(height: 12),
-            Text(
-              'Key 通过 Android Keystore 加密保存。',
-              style: TextStyle(color: context.tianlai.muted),
-            ),
           ],
         );
       },

@@ -121,7 +121,6 @@ class _MusicPlaylistScreenState extends State<MusicPlaylistScreen> {
       return;
     }
     Navigator.of(context).pop();
-    messenger.showSnackBar(const SnackBar(content: Text('歌单已删除，歌曲仍在曲库')));
   }
 
   @override
@@ -160,14 +159,19 @@ class _MusicPlaylistScreenState extends State<MusicPlaylistScreen> {
                 _PlaylistAction.rename => _rename(session, playlist),
                 _PlaylistAction.delete => _delete(session, playlist),
               },
-              itemBuilder: (context) => const [
-                PopupMenuItem(
+              itemBuilder: (context) => [
+                const PopupMenuItem(
                   value: _PlaylistAction.rename,
                   child: Text('重命名'),
                 ),
                 PopupMenuItem(
                   value: _PlaylistAction.delete,
-                  child: Text('删除歌单'),
+                  child: Text(
+                    '删除歌单',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onPrimaryContainer,
+                    ),
+                  ),
                 ),
               ],
             ),
