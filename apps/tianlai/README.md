@@ -1,6 +1,6 @@
 # 天籁之声 Android
 
-本工程是 Flutter Android 本地应用，当前版本 `0.2.13+25`。产品依据为根目录 [PRD](../../PRD.md)，执行归属及音乐公开接口见 [开发入口](../../docs/development.md)。独立应用 ID 为 `app.yanzhen.tianlai`，不会覆盖旧小桐信箱 App。
+本工程是 Flutter Android 本地应用，当前版本 `0.2.15+27`。产品依据为根目录 [PRD](../../PRD.md)，执行归属及音乐公开接口见 [开发入口](../../docs/development.md)。独立应用 ID 为 `app.yanzhen.tianlai`，不会覆盖旧小桐信箱 App。
 
 ## 运行与构建
 
@@ -95,6 +95,8 @@ flutter drive --keep-app-running --driver=test_driver/integration_test.dart \
 2026-11-13：`0.2.4+6` 加入小桐相册核心。照片复用 `AttachmentStore` 原件，年龄分组只使用用户明确配置的出生日期；未配置时不显示猜测年龄。照片详情支持文字补充、语音补充、照片关联记录和既有权限语义。schema 5 及 Android 15/API 35 隔离验证通过；模板、云同步、AI、跨设备相册和真实照片仍未验。
 
 2026-11-13：`0.2.5+7` 加入相册金句 PNG 三模板和 AI 转写／润色状态模型；本轮补齐 1:1、3:4、9:16 比例、超长金句拒绝、MiniMax/DeepSeek 模型字段、Android Keystore 配置入口和配置清除。Android 15/API 35 隔离集成验证了三种 PNG 尺寸、超长拒绝及配置桥保存/读取/清除；真实模型调用、真实照片、真实 API key 和小米 15 仍未验。
+
+2026-11-16：`0.2.15+27` 完成全局 UI/交互打磨。底部导航去掉指示底、选中项提亮到 `ink`；迷你播放条常驻五个一级页面；播放器顶部只留歌名/歌手与记录、队列，歌词按距离衰减；记录详情把时间与编辑/修订放进顶部栏，空正文不再占位，转写只显示当前可做的阶段，播放器内嵌记录面板去掉第二层 AppBar；记录编辑器改为无边框书写面；生活状态行、陪伴筛选、AI 配置与账号同步移除常驻说明文案。App 231 项、音乐包 127 项测试通过，静态分析无问题；小米 8（Android 10）覆盖安装并逐页走查，APK SHA-256 `c00ccd1b…44ef2`。详见 `output/development/foundation/sync-v3/verification.md`。
 
 2026-11-16：`0.2.13+25` 自绘 Android 图标与暗色启动窗口；音乐可读内嵌歌词、纯文本歌词、换封面/移除封面，歌词居中并跟随播放高亮；全站排版与文案按网易云级密度收紧，相册未配置生日时用「待整理」浏览。App 196 项、音乐包 108 项测试通过，静态分析无问题；小米 8（Android 10）覆盖安装走查，APK SHA-256 `aa195e20…74a0a`。详见 `output/development/foundation/sync-v3/verification.md`。
 

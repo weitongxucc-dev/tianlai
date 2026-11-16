@@ -142,7 +142,7 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
                   ),
                   _providerStatus(
                     title: 'DeepSeek · 文本备用',
-                    detail: '仅用于文本润色，不上传本地原音',
+                    detail: '文本润色；不上传原音',
                     configured: config.deepseekConfigured,
                   ),
                 ],
@@ -151,9 +151,7 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
             const SizedBox(height: 16),
             Text('更新 API key', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 8),
-            const Text(
-              '输入新的 key 才会替换已有配置；留空会保留当前配置。key 通过 Android Keystore 加密保存。',
-            ),
+            const Text('留空则保留当前 key。'),
             const SizedBox(height: 16),
             TextField(
               controller: _minimax,
@@ -194,7 +192,7 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
             ),
             const SizedBox(height: 12),
             Text(
-              'AI 只处理明确允许 AI 参考的记录。原音、原始转写和用户修正始终保留；没有 key 时不会发起模型请求。',
+              'Key 通过 Android Keystore 加密保存。',
               style: TextStyle(color: context.tianlai.muted),
             ),
           ],

@@ -157,24 +157,6 @@ class _CompanionScreenState extends State<CompanionScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 16),
-                _rangeGroup<CompanionRecordRange>(
-                  title: '记录',
-                  ranges: CompanionRecordRange.values,
-                  selected: _controller.recordRange,
-                  label: (value) => value.label,
-                  keyPrefix: 'companion-record-range',
-                  onSelected: _setRecordRange,
-                ),
-                const SizedBox(height: 12),
-                _rangeGroup<CompanionPhotoRange>(
-                  title: '照片',
-                  ranges: CompanionPhotoRange.values,
-                  selected: _controller.photoRange,
-                  label: (value) => value.label,
-                  keyPrefix: 'companion-photo-range',
-                  onSelected: _setPhotoRange,
-                ),
               ],
             ),
           ),
@@ -182,7 +164,18 @@ class _CompanionScreenState extends State<CompanionScreen> {
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(20, 22, 20, 0),
           sliver: SliverToBoxAdapter(
-            child: _sectionHeader(recordTitle, data.records.length, '条'),
+            child: _sectionHeader(
+              recordTitle,
+              data.records.length,
+              '条',
+              trailing: _rangeMenu<CompanionRecordRange>(
+                values: CompanionRecordRange.values,
+                selected: _controller.recordRange,
+                label: (value) => value.label,
+                keyPrefix: 'companion-record-range',
+                onSelected: _setRecordRange,
+              ),
+            ),
           ),
         ),
         if (data.records.isEmpty)
@@ -203,7 +196,18 @@ class _CompanionScreenState extends State<CompanionScreen> {
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
           sliver: SliverToBoxAdapter(
-            child: _sectionHeader(photoTitle, data.photos.length, '张'),
+            child: _sectionHeader(
+              photoTitle,
+              data.photos.length,
+              '张',
+              trailing: _rangeMenu<CompanionPhotoRange>(
+                values: CompanionPhotoRange.values,
+                selected: _controller.photoRange,
+                label: (value) => value.label,
+                keyPrefix: 'companion-photo-range',
+                onSelected: _setPhotoRange,
+              ),
+            ),
           ),
         ),
         if (data.photos.isEmpty)
@@ -257,41 +261,58 @@ class _CompanionScreenState extends State<CompanionScreen> {
     ),
   );
 
-  Widget _rangeGroup<T extends Enum>({
-    required String title,
-    required List<T> ranges,
+  Widget _rangeMenu<T extends Enum>({
+    required List<T> values,
     required T selected,
     required String Function(T) label,
     required String keyPrefix,
     required ValueChanged<T> onSelected,
-  }) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(title, style: Theme.of(context).textTheme.titleMedium),
-      const SizedBox(height: 8),
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
+  }) => PopupMenuButton<T>(
+    key: Key('$keyPrefix-menu'),
+    tooltip: '时间范围',
+    initialValue: selected,
+    onSelected: onSelected,
+    itemBuilder: (context) => [
+      for (final value in values)
+        PopupMenuItem(
+          key: Key('$keyPrefix-${value.name}'),
+          value: value,
+          child: Text(label(value)),
+        ),
+    ],
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          for (final range in ranges)
-            ChoiceChip(
-              key: Key('$keyPrefix-${range.name}'),
-              label: Text(label(range)),
-              selected: range == selected,
-              onSelected: (_) => onSelected(range),
-            ),
+          Text(label(selected), style: Theme.of(context).textTheme.bodySmall),
+          Icon(
+            Icons.arrow_drop_down_rounded,
+            size: 18,
+            color: context.tianlai.muted,
+          ),
         ],
       ),
-    ],
+    ),
   );
 
-  Widget _sectionHeader(String title, int count, String unit) => Padding(
-    padding: const EdgeInsets.only(bottom: 10),
+  Widget _sectionHeader(
+    String title,
+    int count,
+    String unit, {
+    Widget? trailing,
+  }) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
     child: Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Expanded(
-          child: Text(title, style: Theme.of(context).textTheme.titleLarge),
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
         ),
         Text(
           '$count $unit',
@@ -299,6 +320,7 @@ class _CompanionScreenState extends State<CompanionScreen> {
             context,
           ).textTheme.bodySmall?.copyWith(color: context.tianlai.muted),
         ),
+        ?trailing,
       ],
     ),
   );
@@ -389,7 +411,7 @@ class _CompanionScreenState extends State<CompanionScreen> {
         ? '关联记录：$record'
         : hit.noteCount > 0
         ? '${hit.noteCount} 条文字补充'
-        : '没有文字补充';
+        : null;
     return Card(
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
@@ -428,13 +450,15 @@ class _CompanionScreenState extends State<CompanionScreen> {
                       dateLabel(photo.capturedAt),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      contextText,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
+                    if (contextText != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        contextText,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ],
                   ],
                 ),
               ),

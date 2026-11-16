@@ -158,7 +158,7 @@ class _RecordingScreenState extends State<RecordingScreen> {
             context: context,
             builder: (context) => AlertDialog(
               title: const Text('结束录音并返回？'),
-              content: const Text('已经落盘的原音会留在本机草稿，不会自动继续录音。'),
+              content: const Text('已落盘的原音会留在本机草稿。'),
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(context, false),
@@ -194,7 +194,7 @@ class _RecordingScreenState extends State<RecordingScreen> {
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('取消这次录音？'),
-          content: const Text('不会生成记录。原音会从草稿列表移出；已落盘文件仍留在本机。'),
+          content: const Text('不会生成记录；已落盘文件仍留在本机。'),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -276,28 +276,44 @@ class _RecordingScreenState extends State<RecordingScreen> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
               children: [
-                Text(
-                  parentId == null ? '保存目标 · 新建一条记录' : '保存目标 · 在所属卡片下继续补充',
-                  style: TextStyle(
-                    color: context.tianlai.muted,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  widget.parent?.displayTitle ??
-                      (parentId == null ? '从此刻想到的开始' : '目标已在录音开始时固定'),
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                if (savedSong != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Text(
-                      '关联歌曲 · ${savedSong.title} · ${savedSong.artist}',
-                      style: TextStyle(color: context.tianlai.muted),
+                if (parentId != null) ...[
+                  Text(
+                    '继续补充到',
+                    style: TextStyle(
+                      color: context.tianlai.muted,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                const SizedBox(height: 36),
+                  const SizedBox(height: 8),
+                  Text(
+                    widget.parent?.displayTitle ?? '这条记录',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 24),
+                ] else
+                  const SizedBox(height: 8),
+                if (savedSong != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 24),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.music_note_outlined,
+                          size: 16,
+                          color: context.tianlai.muted,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            savedSong.artist.isEmpty
+                                ? savedSong.title
+                                : '${savedSong.title} · ${savedSong.artist}',
+                            style: TextStyle(color: context.tianlai.muted),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 Center(
                   child: Text(
                     audioTime(controller.durationMs),
@@ -418,11 +434,6 @@ class _RecordingScreenState extends State<RecordingScreen> {
                     onPressed: busy ? null : _confirm,
                     icon: const Icon(Icons.check),
                     label: Text(parentId == null ? '确认用于新记录' : '确认追加到这条卡片'),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    '下一步可填写文字、选择留给小桐与 AI 权限，再正式保存。没有转写或润色时，只保存原音。',
-                    style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
                 if (_error != null || controller.message != null)

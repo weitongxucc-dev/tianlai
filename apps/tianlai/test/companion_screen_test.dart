@@ -117,7 +117,8 @@ void main() {
     expect(find.textContaining('今天写了 1 条'), findsOneWidget);
     expect(find.textContaining('《今天的事》'), findsOneWidget);
     expect(find.textContaining('相册有 1 张照片'), findsOneWidget);
-    expect(find.text('没有文字补充'), findsOneWidget);
+    // 没有补充时不再写一行空说明。
+    expect(find.text('没有文字补充'), findsNothing);
   });
 
   testWidgets('关键词可以搜到记录补充并进入现有详情', (tester) async {
@@ -182,9 +183,11 @@ void main() {
 
     expect(find.text('上个月的记录'), findsNothing);
 
-    final all = find.byKey(const Key('companion-record-range-all'));
-    await tester.ensureVisible(all);
-    await tester.tap(all);
+    final menu = find.byKey(const Key('companion-record-range-menu'));
+    await tester.ensureVisible(menu);
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('companion-record-range-all')));
     await waitFor(tester, find.text('上个月的记录'));
 
     expect(find.text('今天的记录'), findsOneWidget);
@@ -221,9 +224,11 @@ void main() {
 
     expect(find.text('2026年9月17日'), findsNothing);
 
-    final all = find.byKey(const Key('companion-photo-range-all'));
-    await tester.ensureVisible(all);
-    await tester.tap(all);
+    final menu = find.byKey(const Key('companion-photo-range-menu'));
+    await tester.ensureVisible(menu);
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('companion-photo-range-all')));
     await waitFor(tester, find.text('2026年9月17日'));
 
     await tester.enterText(find.byKey(const Key('companion-search')), '第一次笑');

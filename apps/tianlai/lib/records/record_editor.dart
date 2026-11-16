@@ -275,7 +275,7 @@ class _RecordEditorState extends State<RecordEditor> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('丢弃这份草稿？'),
-        content: const Text('只移除编辑草稿。已录原音仍可从本机原音草稿找回，已经保存的记录与修订会保留。'),
+        content: const Text('只移除编辑草稿；已录原音仍可从原音草稿找回。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -376,17 +376,20 @@ class _RecordEditorState extends State<RecordEditor> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
               children: [
-                Text(
-                  _draftError != null
-                      ? '草稿保存失败：$_draftError'
-                      : _pendingWrites > 0
-                      ? '正在保存草稿…'
-                      : _draftPersisted
-                      ? '${widget.recovered ? '已恢复草稿 · ' : ''}草稿已保存在本机'
-                      : '从此刻想到的开始',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 20),
+                if (_draftError != null ||
+                    _pendingWrites > 0 ||
+                    _draftPersisted) ...[
+                  Text(
+                    _draftError != null
+                        ? '草稿保存失败：$_draftError'
+                        : _pendingWrites > 0
+                        ? '正在保存草稿…'
+                        : '${widget.recovered ? '已恢复草稿 · ' : ''}草稿已保存在本机',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 20),
+                ] else
+                  const SizedBox(height: 8),
                 FutureBuilder<List<RecordingDraft>>(
                   future: _originals,
                   builder: (context, snapshot) => Column(
@@ -486,9 +489,12 @@ class _RecordEditorState extends State<RecordEditor> {
                     style: Theme.of(context).textTheme.headlineSmall,
                     maxLines: null,
                     decoration: const InputDecoration(
-                      hintText: '标题，可以晚点再写',
+                      hintText: '标题',
                       filled: false,
                       contentPadding: EdgeInsets.zero,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
                     ),
                   ),
                 const SizedBox(height: 12),
@@ -502,11 +508,12 @@ class _RecordEditorState extends State<RecordEditor> {
                   decoration: InputDecoration(
                     hintText: _draft.kind == DraftKind.append
                         ? '继续写下后来想到的…'
-                        : _hasAudio
-                        ? '可以补充文字，也可以只保存原音。当前未接入语音转写。'
                         : '今天，有什么想留下来？',
                     filled: false,
                     contentPadding: EdgeInsets.zero,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
                   ),
                 ),
                 const SizedBox(height: 24),
@@ -523,7 +530,9 @@ class _RecordEditorState extends State<RecordEditor> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            '${song.title} · ${song.artist}',
+                            song.artist.isEmpty
+                                ? song.title
+                                : '${song.title} · ${song.artist}',
                             style: TextStyle(color: context.tianlai.muted),
                           ),
                         ),
@@ -546,7 +555,7 @@ class _RecordEditorState extends State<RecordEditor> {
                   key: const Key('future-policy'),
                   contentPadding: EdgeInsets.zero,
                   title: const Text('留给小桐'),
-                  subtitle: const Text('未来交付意向；当前只有自己可见'),
+                  subtitle: const Text('当前只有自己可见'),
                   value: _draft.forXiaotong,
                   onChanged: (value) => _policy(forXiaotong: value),
                 ),
@@ -554,15 +563,10 @@ class _RecordEditorState extends State<RecordEditor> {
                   key: const Key('ai-policy'),
                   contentPadding: EdgeInsets.zero,
                   title: const Text('供 AI 参考'),
-                  subtitle: const Text('记录资料使用选择；本版未接入模型'),
+                  subtitle: const Text('本版未接入模型'),
                   value: _draft.allowAi,
                   onChanged: (value) => _policy(allowAi: value),
                 ),
-                if (_draft.kind == DraftKind.append)
-                  Text(
-                    '补充仍受所属卡片的私密与 AI 排除限制。',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
                 const SizedBox(height: 16),
                 Align(
                   alignment: Alignment.centerLeft,

@@ -277,6 +277,7 @@ class _TianlaiHomeState extends State<TianlaiHome> {
             repository: widget.repository,
             song: _snapshot(song),
             onShowAll: _showAll,
+            embedded: true,
           ),
         ),
       ),
@@ -328,6 +329,7 @@ class _TianlaiHomeState extends State<TianlaiHome> {
                 repository: widget.repository,
                 song: _snapshot(song),
                 onShowAll: _showAll,
+                embedded: true,
               ),
             ),
           );
@@ -386,7 +388,9 @@ class _TianlaiHomeState extends State<TianlaiHome> {
             decoration: BoxDecoration(
               color: context.tianlai.surface,
               border: Border(
-                top: BorderSide(color: context.tianlai.line.withValues(alpha: .5)),
+                top: BorderSide(
+                  color: context.tianlai.line.withValues(alpha: .5),
+                ),
               ),
             ),
             child: Column(

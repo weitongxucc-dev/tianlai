@@ -61,22 +61,16 @@ void main() {
         home: RecordDetail(repository: repository, entryId: entryId),
       ),
     );
-    await waitFor(tester, find.text('原音与转写'));
+    await waitFor(tester, find.text('今天试着说一段。'));
     await tester.pumpAndSettle();
   }
 
-  testWidgets('无原音时时间轴把原音标成当前阶段并给出下一步', (tester) async {
+  testWidgets('没有原音和 AI 产物时不占一块空说明', (tester) async {
     await seed();
     await openDetail(tester, 'entry-转写时间轴');
 
-    for (final stage in ['原音', '转写原文', '我的修正', '待确认润色', '已确认润色版']) {
-      expect(find.text(stage), findsOneWidget, reason: stage);
-    }
-    expect(find.text('还没有原音'), findsOneWidget);
-    expect(find.text('先按住录音留下原音，或直接在记录正文里写。'), findsOneWidget);
-    // 没有原音时不给转写按钮，避免点了也失败。
+    expect(find.text('原音与转写'), findsNothing);
     expect(find.text('转写原音'), findsNothing);
-    expect(find.text('先有转写原文，再逐句修正。'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -96,11 +90,10 @@ void main() {
     expect(find.text('第一句原话。'), findsOneWidget);
     expect(find.text('第二句原话！'), findsOneWidget);
     expect(find.text('润色后的第一句。'), findsOneWidget);
-    // 当前阶段是待确认润色。
+    // 当前阶段是待确认润色；确认前不显示已确认阶段。
     expect(find.text('等你确认'), findsOneWidget);
     expect(find.text('确认写入润色版'), findsOneWidget);
-    expect(find.text('已入库'), findsNothing);
-    expect(find.text('还没有确认'), findsOneWidget);
+    expect(find.text('已确认润色版'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

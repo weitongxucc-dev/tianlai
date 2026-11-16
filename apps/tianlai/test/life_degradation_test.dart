@@ -44,7 +44,7 @@ Future<void> settle(WidgetTester tester, Finder finder) async {
 /// 五种自动来源状态共用的检查：没有 0 值、没有技术异常、手动录入仍在。
 void expectManualEntryAvailable(WidgetTester tester) {
   expect(find.text('录入'), findsNWidgets(3));
-  expect(find.text('新增'), findsOneWidget);
+  expect(find.text('记录一餐'), findsOneWidget);
   expect(find.textContaining('Exception'), findsNothing);
   expect(find.textContaining('0 步'), findsNothing);
   expect(find.textContaining('0.0 kg'), findsNothing);

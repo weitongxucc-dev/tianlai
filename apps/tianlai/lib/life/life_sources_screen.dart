@@ -114,10 +114,7 @@ class _LifeSourcesScreenState extends State<LifeSourcesScreen> {
       children: [
         Text('还没有可自动读取的来源', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 6),
-        Text(
-          '蓝牙秤与饮食识别都还没有接入；步数、体重、血压可以先手动录入。',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
+        Text('步数、体重、血压可先手动录入。', style: Theme.of(context).textTheme.bodySmall),
       ],
     ),
   );

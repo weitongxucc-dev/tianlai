@@ -246,18 +246,18 @@ class _LifeScreenState extends State<LifeScreen> {
               if (_revokedMetrics(content).isNotEmpty)
                 _revokedNotice(_revokedMetrics(content)),
               const SizedBox(height: 24),
-              TianlaiSectionHeader(
-                title: '今日饮食',
-                subtitle: content.diet.isEmpty
-                    ? null
-                    : _dietSubtitle(content.diet),
-                action: TextButton.icon(
-                  onPressed: _addDiet,
-                  icon: const Icon(Icons.add_a_photo_outlined),
-                  label: const Text('新增'),
+              if (content.diet.isEmpty)
+                _dietEmptyAction()
+              else ...[
+                TianlaiSectionHeader(
+                  title: '今日饮食',
+                  subtitle: _dietSubtitle(content.diet),
+                  action: TextButton.icon(
+                    onPressed: _addDiet,
+                    icon: const Icon(Icons.add_a_photo_outlined),
+                    label: const Text('新增'),
+                  ),
                 ),
-              ),
-              if (!content.diet.isEmpty) ...[
                 const SizedBox(height: 10),
                 _dietCard(content.diet),
               ],
@@ -500,6 +500,39 @@ class _LifeScreenState extends State<LifeScreen> {
     if (diet.pending > 0) parts.add('${diet.pending} 条待确认');
     if (diet.unrecognized > 0) parts.add('${diet.unrecognized} 条未识别');
     return parts.join(' · ');
+  }
+
+  /// 没有饮食记录时只留一个动作行，不再显示空的标题和说明。
+  Widget _dietEmptyAction() {
+    final tokens = context.tianlai;
+    return Material(
+      color: tokens.surfaceRaised,
+      borderRadius: TianlaiRadii.surface,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: _addDiet,
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: TianlaiRadii.surface,
+            border: Border.all(color: tokens.line),
+          ),
+          padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+          child: Row(
+            children: [
+              Icon(Icons.restaurant_outlined, size: 20, color: tokens.muted),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  '记录一餐',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              Icon(Icons.add_rounded, size: 20, color: tokens.accentText),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _dietCard(LifeDietSummary diet) {

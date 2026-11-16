@@ -175,8 +175,8 @@ void main() {
     );
 
     await tester.pumpWidget(wrap(repository));
-    await waitFor(tester, find.text('新增'));
-    await tester.tap(find.text('新增'));
+    await waitFor(tester, find.text('记录一餐'));
+    await tester.tap(find.text('记录一餐'));
     await pumpUi(tester);
     await tester.tap(find.text('拍一张或选一张照片'));
     await pumpUi(tester);

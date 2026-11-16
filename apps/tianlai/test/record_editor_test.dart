@@ -174,7 +174,7 @@ void main() {
         tester.widget<SwitchListTile>(find.byKey(const Key('ai-policy'))).value,
         isFalse,
       );
-      expect(find.text('未来交付意向；当前只有自己可见'), findsOneWidget);
+      expect(find.text('当前只有自己可见'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
@@ -201,6 +201,7 @@ void main() {
                   artist: '测试作者',
                 ),
                 onShowAll: () {},
+                embedded: true,
               ),
             ),
           ),
@@ -209,8 +210,9 @@ void main() {
     );
     await tester.runAsync(repository.list);
     await tester.pumpAndSettle();
-    expect(find.text('歌曲记录'), findsOneWidget);
-    expect(find.text('嵌入测试歌曲 · 测试作者'), findsOneWidget);
+    // 播放器页顶部已有歌名与返回，内嵌面板不再叠 AppBar 和歌名。
+    expect(find.text('歌曲记录'), findsNothing);
+    expect(find.text('嵌入测试歌曲 · 测试作者'), findsNothing);
     expect(find.byKey(const Key('new-record')), findsNothing);
     expect(find.byKey(const Key('record-calendar')), findsNothing);
     expect(tester.takeException(), isNull);

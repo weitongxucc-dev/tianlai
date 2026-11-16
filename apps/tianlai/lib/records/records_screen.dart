@@ -21,10 +21,14 @@ class RecordsScreen extends StatefulWidget {
     required this.repository,
     this.song,
     this.onShowAll,
+    this.embedded = false,
   });
   final RecordRepository repository;
   final SongSnapshot? song;
   final VoidCallback? onShowAll;
+
+  /// 嵌在播放器分页里时不再叠一层 AppBar，只保留右上角动作。
+  final bool embedded;
   @override
   State<RecordsScreen> createState() => _RecordsScreenState();
 }
@@ -259,75 +263,69 @@ class _RecordsScreenState extends State<RecordsScreen> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      // 记录页同时作为底部标签和播放器里的歌曲记录面板存在，两条路径都不需要
-      // 自己的返回箭头；播放器里的返回会误关整个播放页。
-      automaticallyImplyLeading: false,
-      title: Text(widget.song == null ? '记录' : '歌曲记录'),
-      actions: [
-        if (widget.onShowAll != null)
-          IconButton(
-            onPressed: widget.onShowAll,
-            tooltip: '查看全部记录',
-            icon: const Icon(Icons.unfold_more_rounded),
+  List<Widget> _actions(BuildContext context) => [
+    if (widget.onShowAll != null)
+      IconButton(
+        onPressed: widget.onShowAll,
+        tooltip: '查看全部记录',
+        icon: const Icon(Icons.unfold_more_rounded),
+      ),
+    // 播放器内的歌曲记录面板保持原样，只在独立的记录页提供日期浏览。
+    if (widget.song == null)
+      IconButton(
+        key: const Key('record-calendar'),
+        onPressed: _openCalendar,
+        tooltip: '按日期浏览',
+        icon: const Icon(Icons.calendar_month_outlined),
+      ),
+    PopupMenuButton<String>(
+      onSelected: (value) => switch (value) {
+        'audio' => openRecordingDrafts(context, widget.repository),
+        'export' => _exportBackup(),
+        'import' => _importBackup(),
+        'ai-config' => Navigator.of(context).push<void>(
+          MaterialPageRoute(
+            builder: (_) => AiConfigScreen(repository: widget.repository),
           ),
-        // 播放器内的歌曲记录面板保持原样，只在独立的记录页提供日期浏览。
-        if (widget.song == null)
-          IconButton(
-            key: const Key('record-calendar'),
-            onPressed: _openCalendar,
-            tooltip: '按日期浏览',
-            icon: const Icon(Icons.calendar_month_outlined),
-          ),
-        PopupMenuButton<String>(
-          onSelected: (value) => switch (value) {
-            'audio' => openRecordingDrafts(context, widget.repository),
-            'export' => _exportBackup(),
-            'import' => _importBackup(),
-            'ai-config' => Navigator.of(context).push<void>(
-              MaterialPageRoute(
-                builder: (_) => AiConfigScreen(repository: widget.repository),
-              ),
-            ),
-            'account' => Navigator.of(context).push<void>(
-              MaterialPageRoute(
-                builder: (_) =>
-                    SyncAccountScreen(repository: widget.repository),
-              ),
-            ),
-            _ => _drafts(),
-          },
-          tooltip: '查看草稿',
-          icon: const Icon(Icons.drafts_outlined),
-          itemBuilder: (_) => const [
-            PopupMenuItem(value: 'text', child: Text('文字与确认草稿')),
-            PopupMenuItem(value: 'audio', child: Text('本机原音草稿')),
-            PopupMenuDivider(),
-            PopupMenuItem(value: 'export', child: Text('导出本机资料')),
-            PopupMenuItem(value: 'import', child: Text('恢复本机资料')),
-            PopupMenuDivider(),
-            PopupMenuItem(value: 'ai-config', child: Text('AI 配置')),
-            PopupMenuItem(value: 'account', child: Text('账号与同步')),
-          ],
         ),
-        IconButton(
-          key: const Key('new-recording'),
-          onPressed: _record,
-          tooltip: '语音记录',
-          icon: const Icon(Icons.mic_none_rounded),
-        ),
-        // 主记录页已有「新记录」FAB；播放器内的歌曲记录面板才需要顶部「+」。
-        if (widget.onShowAll != null)
-          IconButton(
-            onPressed: _create,
-            tooltip: '新建记录',
-            icon: const Icon(Icons.add_rounded),
+        'account' => Navigator.of(context).push<void>(
+          MaterialPageRoute(
+            builder: (_) => SyncAccountScreen(repository: widget.repository),
           ),
+        ),
+        _ => _drafts(),
+      },
+      tooltip: '查看草稿',
+      icon: const Icon(Icons.drafts_outlined),
+      itemBuilder: (_) => const [
+        PopupMenuItem(value: 'text', child: Text('文字与确认草稿')),
+        PopupMenuItem(value: 'audio', child: Text('本机原音草稿')),
+        PopupMenuDivider(),
+        PopupMenuItem(value: 'export', child: Text('导出本机资料')),
+        PopupMenuItem(value: 'import', child: Text('恢复本机资料')),
+        PopupMenuDivider(),
+        PopupMenuItem(value: 'ai-config', child: Text('AI 配置')),
+        PopupMenuItem(value: 'account', child: Text('账号与同步')),
       ],
     ),
-    body: SafeArea(
+    IconButton(
+      key: const Key('new-recording'),
+      onPressed: _record,
+      tooltip: '语音记录',
+      icon: const Icon(Icons.mic_none_rounded),
+    ),
+    // 主记录页已有「新记录」FAB；播放器内的歌曲记录面板才需要顶部「+」。
+    if (widget.onShowAll != null)
+      IconButton(
+        onPressed: _create,
+        tooltip: '新建记录',
+        icon: const Icon(Icons.add_rounded),
+      ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final body = SafeArea(
       child: Column(
         children: [
           Padding(
@@ -335,14 +333,17 @@ class _RecordsScreenState extends State<RecordsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (widget.song case final song?)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Text(
-                      '${song.title} · ${song.artist}',
-                      style: Theme.of(context).textTheme.bodySmall,
+                if (!widget.embedded)
+                  if (widget.song case final song?)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text(
+                        song.artist.isEmpty
+                            ? song.title
+                            : '${song.title} · ${song.artist}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                     ),
-                  ),
                 SizedBox(
                   height: 46,
                   child: TextField(
@@ -562,7 +563,9 @@ class _RecordsScreenState extends State<RecordsScreen> {
                                         const SizedBox(width: 4),
                                         Flexible(
                                           child: Text(
-                                            '${song.title} · ${song.artist}',
+                                            song.artist.isEmpty
+                                                ? song.title
+                                                : '${song.title} · ${song.artist}',
                                             style: TextStyle(
                                               color: context.tianlai.muted,
                                               fontSize: 12,
@@ -599,17 +602,46 @@ class _RecordsScreenState extends State<RecordsScreen> {
           ),
         ],
       ),
-    ),
-    // 播放器内的歌曲记录面板地方小，顶部已有「+」、空状态卡也有入口；
-    // 再叠一个 FAB 会盖住面板内容。
-    floatingActionButton: widget.onShowAll == null
-        ? FloatingActionButton.extended(
-            key: const Key('new-record'),
-            onPressed: _create,
-            tooltip: '新建记录',
-            icon: const Icon(Icons.edit_outlined),
-            label: const Text('新记录'),
-          )
-        : null,
-  );
+    );
+    if (widget.embedded) {
+      return Material(
+        type: MaterialType.transparency,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 2, 8, 0),
+              child: Row(
+                children: [
+                  const Expanded(child: SizedBox()),
+                  ..._actions(context),
+                ],
+              ),
+            ),
+            Expanded(child: body),
+          ],
+        ),
+      );
+    }
+    return Scaffold(
+      appBar: AppBar(
+        // 记录页同时作为底部标签和播放器里的歌曲记录面板存在，两条路径都不需要
+        // 自己的返回箭头；播放器里的返回会误关整个播放页。
+        automaticallyImplyLeading: false,
+        title: Text(widget.song == null ? '记录' : '歌曲记录'),
+        actions: _actions(context),
+      ),
+      body: body,
+      // 播放器内的歌曲记录面板地方小，顶部已有「+」、空状态卡也有入口；
+      // 再叠一个 FAB 会盖住面板内容。
+      floatingActionButton: widget.onShowAll == null
+          ? FloatingActionButton.extended(
+              key: const Key('new-record'),
+              onPressed: _create,
+              tooltip: '新建记录',
+              icon: const Icon(Icons.edit_outlined),
+              label: const Text('新记录'),
+            )
+          : null,
+    );
+  }
 }

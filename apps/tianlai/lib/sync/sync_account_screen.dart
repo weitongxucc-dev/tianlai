@@ -77,9 +77,9 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
       return;
     }
     final copy = describeFailureKind(classifySyncFailure(error));
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('${copy.label}：${copy.nextStep}')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('${copy.label}：${copy.nextStep}')));
   }
 
   Future<void> _retryOne(String operationId) async {
@@ -90,16 +90,14 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
       await _reload();
       if (!mounted) return;
       if (result == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('尚未登录，记录继续保留在本机。')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('尚未登录，记录继续保留在本机。')));
         return;
       }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            result.failed > 0 ? '这条仍未上传成功，本机记录完整保留。' : '这条已上传。',
-          ),
+          content: Text(result.failed > 0 ? '这条仍未上传成功，本机记录完整保留。' : '这条已上传。'),
         ),
       );
     } catch (error) {
@@ -117,9 +115,9 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
       await _reload();
       if (!mounted) return;
       if (result == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('尚未登录，记录继续保留在本机。')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('尚未登录，记录继续保留在本机。')));
         return;
       }
       ScaffoldMessenger.of(context).showSnackBar(
@@ -151,9 +149,9 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
       });
       await _reload();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请重新登录；未上传的记录仍在本机。')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('请重新登录；未上传的记录仍在本机。')));
     } catch (error) {
       _reportSyncFailure(error);
     } finally {
@@ -172,9 +170,9 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
       return;
     }
     if (password.length < 8) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('密码至少 8 位。')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('密码至少 8 位。')));
       return;
     }
     setState(() => _busy = true);
@@ -215,9 +213,9 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
       await _reload();
       if (!mounted) return;
       if (result == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('尚未登录，记录继续保留在本机。')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('尚未登录，记录继续保留在本机。')));
         return;
       }
       setState(() {
@@ -245,9 +243,7 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('退出云端账号？'),
-        content: const Text(
-          '本机全部记录、原音和照片都会完整保留，只是不再上传；未完成的同步会等下次登录后继续。',
-        ),
+        content: const Text('本机全部记录、原音和照片都会完整保留，只是不再上传；未完成的同步会等下次登录后继续。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -393,22 +389,16 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
         ),
         const SizedBox(height: 24),
         if (_cloud.project == null) ...[
-          Text('为什么不能登录？', style: Theme.of(context).textTheme.titleLarge),
+          Text('云端同步不可用', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 8),
-          const Text(
-            '当前安装未包含云端项目配置。听歌、记录和相册不受影响，所有资料照常保存在本机；需要同步时请使用带项目配置的安装版本。',
-          ),
+          const Text('当前安装未包含云端项目配置；资料仍保存在本机。'),
         ] else if (_sessionEmail == null) ...[
           Text(
             _signUpMode ? '创建云端账号' : '登录云端账号',
             style: Theme.of(context).textTheme.titleLarge,
           ),
           const SizedBox(height: 8),
-          Text(
-            _signUpMode
-                ? '首次使用时创建账号：设置一个密码，本机记录会同步到云端。'
-                : '登录你的云端账号；断网时记录照常保存在本机。',
-          ),
+          if (_signUpMode) const Text('设置密码后，本机记录会同步到云端。'),
           const SizedBox(height: 16),
           TextField(
             controller: _email,
@@ -443,14 +433,10 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
             onPressed: _busy
                 ? null
                 : () => setState(() => _signUpMode = !_signUpMode),
-            child: Text(
-              _signUpMode ? '已有账号？直接登录' : '首次使用？创建账号',
-            ),
+            child: Text(_signUpMode ? '已有账号？直接登录' : '首次使用？创建账号'),
           ),
         ] else ...[
           Text('同步', style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 8),
-          const Text('登录后会自动同步；也可以在这里手动触发。断网时记录照常保存，联网后继续上传。'),
           const SizedBox(height: 16),
           FilledButton.icon(
             onPressed: _busy ? null : _sync,
@@ -477,9 +463,7 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
             const SizedBox(height: 8),
             Row(
               children: [
-                const Expanded(
-                  child: Text('登录已失效，需要重新登录后继续上传。'),
-                ),
+                const Expanded(child: Text('登录已失效，需要重新登录后继续上传。')),
                 TextButton(
                   onPressed: _busy ? null : _relogin,
                   child: const Text('重新登录'),
