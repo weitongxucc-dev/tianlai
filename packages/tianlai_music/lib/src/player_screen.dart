@@ -224,7 +224,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                                 overflow: TextOverflow.ellipsis,
                                 textAlign: TextAlign.center,
                                 style: text.labelLarge?.copyWith(
-                                  fontSize: 15,
+                                  fontSize: 17,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
@@ -236,7 +236,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                                   overflow: TextOverflow.ellipsis,
                                   textAlign: TextAlign.center,
                                   style: text.bodySmall?.copyWith(
-                                    fontSize: 11.5,
+                                    fontSize: 12.5,
                                   ),
                                 ),
                               ],
@@ -252,11 +252,6 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                             }
                           },
                           icon: const Icon(Icons.edit_note_rounded, size: 24),
-                        ),
-                        IconButton(
-                          tooltip: '播放队列',
-                          onPressed: () => showMusicQueue(context, session),
-                          icon: const Icon(Icons.queue_music_rounded, size: 24),
                         ),
                       ],
                     ),
@@ -852,6 +847,11 @@ class _LyricsPaneState extends State<LyricsPane> {
             children: [
               TextButton.icon(
                 onPressed: widget.onImport,
+                style: widget.source == null
+                    ? null
+                    : TextButton.styleFrom(
+                        foregroundColor: scheme.onSurfaceVariant,
+                      ),
                 icon: const Icon(Icons.upload_file),
                 label: Text(widget.source == null ? '添加歌词' : '更换歌词'),
               ),
