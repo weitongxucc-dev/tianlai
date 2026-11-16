@@ -5,6 +5,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
 import '../records/record.dart';
+import 'supabase_auth.dart';
 
 enum SyncOperationStatus { pending, sending, succeeded, failed, conflict }
 
@@ -36,53 +37,107 @@ bool _containsAny(String haystack, List<String> needles) {
   return needles.any((needle) => lower.contains(needle));
 }
 
+bool _isNetworkType(String type) =>
+    type.contains('SocketException') ||
+    type.contains('HandshakeException') ||
+    type.contains('TimeoutException') ||
+    type.contains('TlsException');
+
+/// 从异常里取出服务端状态码：Supabase Auth 自带字段，REST 从
+/// `HTTP nnn` 文本里读。取不到时返回 null，交给类型与文本判定。
+int? _statusCodeOf(Object error) {
+  if (error is SupabaseAuthError) return error.statusCode;
+  final match = RegExp(r'HTTP\s+(\d{3})').firstMatch('$error');
+  return match == null ? null : int.tryParse(match.group(1)!);
+}
+
+/// 把传输层与登录层的真实异常归到四类用户可见失败。
+///
+/// 判定顺序固定，避免互相吞掉：
+/// 1. 连接类异常类型（Socket/TLS/握手/超时）一律网络不可用；
+/// 2. 缺少 access token 是登录失效；
+/// 3. 有状态码时按状态码分流（401/403 登录失效，408/504 网络，
+///    409/422 内容校验，400/404 在登录请求上是登录失效、在业务请求上
+///    是内容校验，429/5xx 服务器拒绝）；
+/// 4. 没有状态码时按文本关键词判定；
+/// 5. 剩余一律标为未知，不硬塞进四类。
 SyncFailureKind classifySyncFailure(Object? error) {
   if (error == null) return SyncFailureKind.unknown;
   final text = '$error';
   final type = error.runtimeType.toString();
-  if (type.contains('SupabaseAuthRequired') ||
-      type.contains('SupabaseAuthError') ||
-      _containsAny(text, [
-        'jwt',
-        'access token',
-        'token has expired',
-        'invalid claim',
-        '401',
-      ])) {
+
+  if (_isNetworkType(type)) return SyncFailureKind.network;
+
+  if (type.contains('SupabaseAuthRequired')) {
     return SyncFailureKind.authExpired;
   }
-  if (type.contains('SocketException') ||
-      type.contains('HandshakeException') ||
-      type.contains('TimeoutException') ||
-      _containsAny(text, [
-        'socketexception',
-        'handshakeexception',
-        'timeoutexception',
-        'failed host lookup',
-        'connection refused',
-        'connection closed',
-        'connection reset',
-        'network is unreachable',
-      ])) {
+
+  final status = _statusCodeOf(error);
+  if (status != null) {
+    if (status == 401 || status == 403) return SyncFailureKind.authExpired;
+    if (status == 408 || status == 504) return SyncFailureKind.network;
+    if (status == 409 || status == 422) return SyncFailureKind.contentInvalid;
+    if (status == 429 || status >= 500) return SyncFailureKind.serverRejected;
+    if (status >= 400) {
+      // 400/404 在登录请求上意味着凭证或刷新令牌失效；
+      // 在业务请求上意味着请求体与表结构不符。
+      return error is SupabaseAuthError
+          ? SyncFailureKind.authExpired
+          : SyncFailureKind.contentInvalid;
+    }
+  }
+
+  if (_containsAny(text, [
+    'socketexception',
+    'handshakeexception',
+    'timeoutexception',
+    'tlsexception',
+    'failed host lookup',
+    'connection refused',
+    'connection closed',
+    'connection reset',
+    'connection terminated',
+    'network is unreachable',
+  ])) {
     return SyncFailureKind.network;
   }
+
+  if (_containsAny(text, [
+    'jwt',
+    'access token',
+    'token has expired',
+    'invalid claim',
+    'refresh token',
+  ])) {
+    return SyncFailureKind.authExpired;
+  }
+
+  if (error is SupabaseAuthError) {
+    // 没有状态码的登录错误（例如登录回复缺字段）仍是登录链路问题。
+    return SyncFailureKind.authExpired;
+  }
+
   if (type.contains('SyncOperationConflict') ||
       _containsAny(text, [
-        '409',
-        'conflict',
+        'payload_sha256',
         'duplicate key',
         'invalid input syntax',
-        'payload_sha256',
         '校验',
       ])) {
     return SyncFailureKind.contentInvalid;
   }
+
   if (type.contains('FormatException')) {
-    return SyncFailureKind.contentInvalid;
-  }
-  if (type.contains('HttpException') || _containsAny(text, ['http 4', 'http 5'])) {
+    // 入队阶段已用 jsonDecode 校验过本地内容，走到这里的解析失败通常来自
+    // 服务端响应，按服务器拒绝处理，避免让用户误以为自己的记录有问题。
     return SyncFailureKind.serverRejected;
   }
+
+  if (type.contains('HttpException') ||
+      _containsAny(text, ['http 4', 'http 5'])) {
+    return SyncFailureKind.serverRejected;
+  }
+
   return SyncFailureKind.unknown;
 }
 
@@ -194,11 +249,13 @@ class SyncOperation {
   final DateTime? nextAttemptAt;
   final DateTime? lastAttemptAt;
 
-  /// 失败分类，成功或待上传时为 null。
-  SyncFailureKind? get failureKind => status == SyncOperationStatus.failed ||
-          status == SyncOperationStatus.conflict
-      ? parseFailureKind(error)
-      : null;
+  /// 失败分类：冲突一律是内容校验问题（本地与远端内容不同），
+  /// 不依赖是否写入了错误文本；成功、待上传与上传中为 null。
+  SyncFailureKind? get failureKind => switch (status) {
+    SyncOperationStatus.failed => parseFailureKind(error),
+    SyncOperationStatus.conflict => SyncFailureKind.contentInvalid,
+    _ => null,
+  };
 
   /// 可读的失败原因，已去掉分类前缀和换行。
   String? get failureMessage => parseFailureMessage(error);
