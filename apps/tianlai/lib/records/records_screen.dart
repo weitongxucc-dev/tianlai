@@ -125,7 +125,9 @@ class _RecordsScreenState extends State<RecordsScreen> {
                           ),
                           subtitle: Text(switch (draft.kind) {
                             DraftKind.create =>
-                              draft.song == null
+                              draft.scope.startsWith('share:')
+                                  ? '来自系统分享'
+                                  : draft.song == null
                                   ? '新记录'
                                   : '关联 ${draft.song!.title}',
                             DraftKind.append => '卡片补充',

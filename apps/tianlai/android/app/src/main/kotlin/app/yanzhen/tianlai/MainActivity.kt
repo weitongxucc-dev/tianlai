@@ -15,6 +15,7 @@ import java.io.File
 class MainActivity : AudioServiceActivity() {
     private val originalAudio by lazy { OriginalAudioPlayback.get(applicationContext) }
     private val attachmentBridge by lazy { AttachmentBridge(this) }
+    private val shareBridge by lazy { ShareIntentBridge(this, attachmentBridge) }
     private val backupBridge by lazy { BackupBridge(this) }
     private val aiConfigBridge by lazy { AiConfigBridge(this) }
     private val supabaseSessionBridge by lazy { SupabaseSessionBridge(this) }
@@ -33,6 +34,8 @@ class MainActivity : AudioServiceActivity() {
             }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/attachments")
             .setMethodCallHandler { call, result -> attachmentBridge.handle(call, result) }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/share")
+            .also { shareBridge.attach(it) }
         val healthChannel =
             MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/health")
         healthChannel.setMethodCallHandler { call, result -> healthBridge.handle(call, result) }
@@ -106,15 +109,20 @@ class MainActivity : AudioServiceActivity() {
         super.onCreate(savedInstanceState)
         // 冷启动：先记下权限说明请求，等 Dart 侧来取。
         healthBridge.onRationaleIntent(intent, deliverNow = false)
+        // 冷启动：系统分享意图在 Dart 启动前先进入原生队列。
+        shareBridge.onColdStart(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         healthBridge.onRationaleIntent(intent, deliverNow = true)
+        // 热启动：应用在前台或后台时继续接收分享。
+        shareBridge.onNewIntent(intent)
     }
 
     override fun onDestroy() {
+        shareBridge.dispose()
         originalAudio.activityClosed()
         super.onDestroy()
     }

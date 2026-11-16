@@ -16,6 +16,7 @@ import 'records/record_editor.dart';
 import 'records/record_repository.dart';
 import 'records/records_screen.dart';
 import 'recording/recording_controller.dart';
+import 'share/share_inbox.dart';
 import 'sync/cloud_sync.dart';
 import 'ui/app_theme.dart';
 import 'media/audio_stop_recovery.dart';
@@ -143,11 +144,68 @@ class TianlaiHome extends StatefulWidget {
 class _TianlaiHomeState extends State<TianlaiHome> {
   int _selected = 0;
   late Future<void> _musicStartup;
+  late final ShareInboxController _shareInbox;
 
   @override
   void initState() {
     super.initState();
     _musicStartup = initializeMusicPlayback();
+    _shareInbox = ShareInboxController(
+      repository: widget.repository,
+      source: const MethodChannelShareInboxSource(),
+      onDraft: _showShareDraft,
+      onFailure: _showShareFailure,
+    )..start();
+  }
+
+  @override
+  void dispose() {
+    _shareInbox.dispose();
+    super.dispose();
+  }
+
+  /// 系统分享只进入本机草稿；这里切到记录页并给出一个可继续编辑的入口。
+  void _showShareDraft(RecordDraft draft) {
+    if (!mounted) return;
+    setState(() => _selected = 1);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: const Text('已存为本地草稿，确认后才会正式保存'),
+          duration: const Duration(seconds: 8),
+          behavior: SnackBarBehavior.floating,
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+          action: SnackBarAction(
+            label: '继续编辑',
+            onPressed: () => unawaited(
+              openRecordEditor(
+                context,
+                widget.repository,
+                recoveredDraft: draft,
+              ),
+            ),
+          ),
+        ),
+      );
+    });
+  }
+
+  void _showShareFailure(String message) {
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message),
+          duration: const Duration(seconds: 8),
+          behavior: SnackBarBehavior.floating,
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+        ),
+      );
+    });
   }
 
   SongSnapshot _snapshot(SongReference song) =>

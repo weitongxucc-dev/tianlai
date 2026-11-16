@@ -413,6 +413,9 @@ class _RecordEditorState extends State<RecordEditor> {
                           leading: Icon(switch (attachment.kind) {
                             AttachmentKind.image => Icons.image_outlined,
                             AttachmentKind.video => Icons.movie_outlined,
+                            AttachmentKind.audio => Icons.audiotrack_outlined,
+                            AttachmentKind.file =>
+                              Icons.insert_drive_file_outlined,
                             AttachmentKind.link => Icons.link,
                           }),
                           title: Text(
@@ -420,11 +423,19 @@ class _RecordEditorState extends State<RecordEditor> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          subtitle: Text(
-                            attachment.kind == AttachmentKind.link
-                                ? '链接'
-                                : '${attachment.width} × ${attachment.height}',
-                          ),
+                          subtitle: Text(switch (attachment.kind) {
+                            AttachmentKind.link => '链接',
+                            AttachmentKind.image =>
+                              attachment.width > 0 && attachment.height > 0
+                                  ? '${attachment.width} × ${attachment.height}'
+                                  : '照片',
+                            AttachmentKind.video =>
+                              attachment.width > 0 && attachment.height > 0
+                                  ? '视频 · ${attachment.width} × ${attachment.height}'
+                                  : '视频',
+                            AttachmentKind.audio => '音频',
+                            AttachmentKind.file => '文件',
+                          }),
                           onTap: () async {
                             final messenger = ScaffoldMessenger.of(context);
                             try {

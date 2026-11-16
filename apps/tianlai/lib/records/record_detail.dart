@@ -1082,6 +1082,8 @@ class _AttachmentCard extends StatelessWidget {
                 children: [
                   Icon(switch (attachment.kind) {
                     AttachmentKind.video => Icons.movie_outlined,
+                    AttachmentKind.audio => Icons.audiotrack_outlined,
+                    AttachmentKind.file => Icons.insert_drive_file_outlined,
                     AttachmentKind.link => Icons.link,
                     AttachmentKind.image => Icons.image_outlined,
                   }, color: context.tianlai.muted),
