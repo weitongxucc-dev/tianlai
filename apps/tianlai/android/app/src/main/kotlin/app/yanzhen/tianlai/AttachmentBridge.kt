@@ -25,6 +25,7 @@ import java.util.concurrent.Executors
 class AttachmentBridge(private val activity: Activity) {
     private val executor = Executors.newSingleThreadExecutor()
     private var pending: MethodChannel.Result? = null
+    private var pendingMultiple: MethodChannel.Result? = null
     private var pendingKind: String? = null
 
     // 拍照：可能先等相机权限，再等相机 App 回传。
@@ -38,6 +39,14 @@ class AttachmentBridge(private val activity: Activity) {
             return true
         }
         if (requestCode != REQUEST_CODE) return false
+        val multiple = pendingMultiple
+        if (multiple != null) {
+            pendingMultiple = null
+            val kind = pendingKind
+            pendingKind = null
+            finishMultiple(multiple, kind, resultCode, data)
+            return true
+        }
         val callback = pending ?: return false
         pending = null
         val kind = pendingKind
@@ -65,9 +74,56 @@ class AttachmentBridge(private val activity: Activity) {
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "pick" -> pick(call.argument<String>("kind"), result)
+            "pickMultiple" -> pickMultiple(call.argument<String>("kind"), result)
             "capture" -> capture(result)
             "open" -> open(call, result)
             else -> result.notImplemented()
+        }
+    }
+
+    /**
+     * 多选结果逐张复制：单张失败记录数量后继续，已经复制成功的照片照常返回。
+     * 返回结构与单选的字段一致，Dart 侧再逐张走同一套原件登记。
+     */
+    private fun finishMultiple(
+        callback: MethodChannel.Result,
+        kind: String?,
+        resultCode: Int,
+        data: Intent?,
+    ) {
+        val uris = mutableListOf<Uri>()
+        if (resultCode == Activity.RESULT_OK) {
+            val clip = data?.clipData
+            if (clip != null) {
+                for (index in 0 until clip.itemCount) {
+                    clip.getItemAt(index).uri?.let(uris::add)
+                }
+            }
+            data?.data?.let(uris::add)
+        }
+        executor.execute {
+            val items = mutableListOf<Map<String, Any>>()
+            val messages = mutableListOf<String>()
+            if (kind != null) {
+                for (uri in uris.distinct()) {
+                    try {
+                        items.add(copy(uri, kind))
+                    } catch (failure: AttachmentFailure) {
+                        messages.add(failure.message ?: "附件复制失败")
+                    } catch (failure: Exception) {
+                        messages.add(failure.message ?: "附件复制失败")
+                    }
+                }
+            }
+            activity.runOnUiThread {
+                callback.success(
+                    mapOf(
+                        "items" to items,
+                        "failed" to messages.size,
+                        "messages" to messages.take(3),
+                    ),
+                )
+            }
         }
     }
 
@@ -90,7 +146,7 @@ class AttachmentBridge(private val activity: Activity) {
      * 取消或失败都会删掉半成品。返回的字段与选图完全一致，Dart 侧统一处理去重。
      */
     private fun capture(result: MethodChannel.Result) {
-        if (pending != null || cameraResult != null) {
+        if (pending != null || pendingMultiple != null || cameraResult != null) {
             result.error("busy", "上一次选择还没结束", null)
             return
         }
@@ -198,17 +254,36 @@ class AttachmentBridge(private val activity: Activity) {
             result.error("unsupported", "附件类型不支持", null)
             return
         }
-        if (pending != null) {
+        if (pending != null || pendingMultiple != null) {
             result.error("busy", "附件选择尚未结束", null)
             return
         }
         pending = result
         pendingKind = kind
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+        activity.startActivityForResult(documentIntent(kind), REQUEST_CODE)
+    }
+
+    private fun pickMultiple(kind: String?, result: MethodChannel.Result) {
+        if (kind !in listOf("image", "video")) {
+            result.error("unsupported", "附件类型不支持", null)
+            return
+        }
+        if (pending != null || pendingMultiple != null) {
+            result.error("busy", "附件选择尚未结束", null)
+            return
+        }
+        pendingMultiple = result
+        pendingKind = kind
+        activity.startActivityForResult(
+            documentIntent(kind).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true),
+            REQUEST_CODE,
+        )
+    }
+
+    private fun documentIntent(kind: String?) =
+        Intent(Intent.ACTION_OPEN_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
             .setType(if (kind == "image") "image/*" else "video/*")
-        activity.startActivityForResult(intent, REQUEST_CODE)
-    }
 
     private fun open(call: MethodCall, result: MethodChannel.Result) {
         try {
