@@ -83,7 +83,7 @@ void main() {
     await waitFor(tester, find.text('录入'));
     expect(tester.takeException(), isNull);
 
-    final authorize = find.widgetWithText(TextButton, '授权');
+    final authorize = find.text('健康数据未授权');
     await tester.ensureVisible(authorize);
     await tester.pump(const Duration(milliseconds: 50));
     expect(authorize.hitTestable(), findsOneWidget);

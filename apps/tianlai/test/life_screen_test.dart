@@ -116,11 +116,12 @@ void main() {
     useTallViewport(tester);
     await tester.pumpWidget(wrap(repository));
     await waitFor(tester, find.text('今天还没有记录'));
-    expect(find.text('还没有记录'), findsNWidgets(3));
+    // 空数值用破折号占位，不再每张卡重复一遍「还没有记录」。
+    expect(find.text('—'), findsNWidgets(3));
+    expect(find.text('录入'), findsNWidgets(3));
     expect(find.text('还没有可画的趋势'), findsOneWidget);
     expect(find.text('这 30 天还没有记录'), findsOneWidget);
-    // 自动来源未接入的说明保留在空卡片里，而不是报错。
-    expect(find.textContaining('尚未接入'), findsWidgets);
+    // 自动来源只留一个状态入口，不写长说明。
     expect(find.text('暂时无法读取'), findsNothing);
   });
 
@@ -216,12 +217,11 @@ void main() {
     useTallViewport(tester);
     final sources = _DeniedSources();
     await tester.pumpWidget(wrap(repository, sources: sources));
-    await waitFor(tester, find.text('授权'));
-    expect(find.textContaining('健康数据尚未授权'), findsWidgets);
+    await waitFor(tester, find.text('健康数据未授权'));
 
-    await tester.tap(find.text('授权'));
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(sources.requests, 1);
+    await tester.tap(find.text('健康数据未授权'));
+    await tester.pumpAndSettle();
+    expect(find.text('自动来源'), findsWidgets);
   });
 
   testWidgets('体重越界时留在面板里说明范围，合法后再写入', (tester) async {

@@ -135,30 +135,27 @@ class _CompanionScreenState extends State<CompanionScreen> {
               children: [
                 _greeting(data.greeting),
                 const SizedBox(height: 18),
-                TextField(
-                  key: const Key('companion-search'),
-                  controller: _search,
-                  textInputAction: TextInputAction.search,
-                  onChanged: _setQuery,
-                  decoration: InputDecoration(
-                    hintText: '搜索记录和照片',
-                    prefixIcon: const Icon(Icons.search),
-                    suffixIcon: _controller.hasQuery
-                        ? IconButton(
-                            key: const Key('companion-clear-search'),
-                            onPressed: _clearQuery,
-                            tooltip: '清除关键词',
-                            icon: const Icon(Icons.close),
-                          )
-                        : null,
+                SizedBox(
+                  height: 46,
+                  child: TextField(
+                    key: const Key('companion-search'),
+                    controller: _search,
+                    textInputAction: TextInputAction.search,
+                    onChanged: _setQuery,
+                    textAlignVertical: TextAlignVertical.center,
+                    decoration: InputDecoration(
+                      hintText: '找记录、找照片',
+                      prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                      suffixIcon: _controller.hasQuery
+                          ? IconButton(
+                              key: const Key('companion-clear-search'),
+                              onPressed: _clearQuery,
+                              tooltip: '清除关键词',
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                            )
+                          : null,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '本机查找，不上传；已排除 AI 的记录会标注。',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: context.tianlai.muted),
                 ),
                 const SizedBox(height: 16),
                 _rangeGroup<CompanionRecordRange>(
@@ -229,11 +226,17 @@ class _CompanionScreenState extends State<CompanionScreen> {
   }
 
   Widget _greeting(CompanionGreeting greeting) => TianlaiSurface(
-    padding: const EdgeInsets.fromLTRB(18, 18, 18, 14),
+    padding: const EdgeInsets.fromLTRB(18, 20, 18, 12),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(greeting.text, style: Theme.of(context).textTheme.bodyLarge),
+        Text(
+          greeting.text,
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+            height: 1.65,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
         if (greeting.action == CompanionGreetingAction.createRecord) ...[
           const SizedBox(height: 14),
           FilledButton.icon(

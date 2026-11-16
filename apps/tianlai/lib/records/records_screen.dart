@@ -343,38 +343,47 @@ class _RecordsScreenState extends State<RecordsScreen> {
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ),
-                TextField(
-                  key: const Key('record-search'),
-                  decoration: const InputDecoration(
-                    hintText: '搜索记录与补充',
-                    prefixIcon: Icon(Icons.search),
+                SizedBox(
+                  height: 46,
+                  child: TextField(
+                    key: const Key('record-search'),
+                    textAlignVertical: TextAlignVertical.center,
+                    decoration: const InputDecoration(
+                      hintText: '搜索记录与补充',
+                      prefixIcon: Icon(Icons.search_rounded, size: 20),
+                    ),
+                    onChanged: (value) {
+                      _search = value;
+                      _reload();
+                    },
                   ),
-                  onChanged: (value) {
-                    _search = value;
-                    _reload();
-                  },
                 ),
                 if (_dateFilter case final date?)
                   Padding(
-                    padding: const EdgeInsets.only(top: 8),
+                    padding: const EdgeInsets.only(top: 10),
                     child: Row(
                       children: [
-                        Icon(
-                          Icons.event_outlined,
-                          size: 18,
-                          color: context.tianlai.muted,
-                        ),
-                        const SizedBox(width: 6),
                         Expanded(
-                          child: Text(
-                            '只显示 ${dateLabel(date)}',
-                            style: Theme.of(context).textTheme.bodySmall,
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: InputChip(
+                              key: const Key('record-date-chip'),
+                              avatar: const Icon(
+                                Icons.event_outlined,
+                                size: 15,
+                              ),
+                              label: Text(dateLabel(date)),
+                              onDeleted: _clearDate,
+                              deleteIcon: const Icon(Icons.close, size: 15),
+                              deleteButtonTooltipMessage: '全部日期',
+                              visualDensity: VisualDensity.compact,
+                            ),
                           ),
                         ),
                         TextButton(
                           key: const Key('clear-record-date'),
                           onPressed: _clearDate,
-                          child: const Text('全部日期'),
+                          child: const Text('全部'),
                         ),
                       ],
                     ),
@@ -562,12 +571,13 @@ class _RecordsScreenState extends State<RecordsScreen> {
                                         ),
                                       ],
                                     ),
-                                  Text(
-                                    '${entry.additionCount} 条补充',
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.bodySmall,
-                                  ),
+                                  if (entry.additionCount > 0)
+                                    Text(
+                                      '${entry.additionCount} 条补充',
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.bodySmall,
+                                    ),
                                   if (!entry.allowAi)
                                     Text(
                                       '已排除 AI',

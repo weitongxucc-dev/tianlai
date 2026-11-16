@@ -37,7 +37,6 @@ class _LifeContent {
     required this.readings,
     required this.history,
     this.conflicts = const [],
-    this.canAuthorize = false,
   });
 
   final LifeDailyMetrics today;
@@ -49,7 +48,6 @@ class _LifeContent {
   final List<String> conflicts;
 
   /// 已安装 Health Connect 但还没授权，页面给出授权入口。
-  final bool canAuthorize;
 }
 
 class _LifeScreenState extends State<LifeScreen> {
@@ -120,21 +118,7 @@ class _LifeScreenState extends State<LifeScreen> {
       readings: sync.readings,
       history: await _store.history(days: 30),
       conflicts: sync.notices,
-      canAuthorize:
-          _store.canRequestSourcePermissions &&
-          sync.readings.any(
-            (reading) => reading.state == LifeSourceState.denied,
-          ),
     );
-  }
-
-  Future<void> _authorizeSources() async {
-    try {
-      await _store.requestSourcePermissions();
-      if (mounted) _refresh();
-    } catch (error) {
-      if (mounted) showFailure(context, error);
-    }
   }
 
   void _refresh() {
@@ -257,7 +241,6 @@ class _LifeScreenState extends State<LifeScreen> {
               const SizedBox(height: 12),
               _metricCards(content),
               ?_sourceNotice(content),
-              if (content.canAuthorize) _authorizeRow(),
               if (content.conflicts.isNotEmpty)
                 _conflictNotice(content.conflicts.first),
               if (_revokedMetrics(content).isNotEmpty)
@@ -274,8 +257,10 @@ class _LifeScreenState extends State<LifeScreen> {
                   label: const Text('新增'),
                 ),
               ),
-              const SizedBox(height: 10),
-              _dietCard(content.diet),
+              if (!content.diet.isEmpty) ...[
+                const SizedBox(height: 10),
+                _dietCard(content.diet),
+              ],
               const SizedBox(height: 24),
               const TianlaiSectionHeader(title: '近 30 天'),
               const SizedBox(height: 10),
@@ -288,15 +273,6 @@ class _LifeScreenState extends State<LifeScreen> {
           ),
         );
       },
-    ),
-  );
-
-  Widget _authorizeRow() => Align(
-    alignment: Alignment.centerRight,
-    child: TextButton.icon(
-      onPressed: _authorizeSources,
-      icon: const Icon(Icons.link, size: 16),
-      label: const Text('授权'),
     ),
   );
 
@@ -459,35 +435,61 @@ class _LifeScreenState extends State<LifeScreen> {
         content.today.bloodPressure != null) {
       return null;
     }
-    final messages = <String>{};
+    String? label;
     var denied = false;
+    var unavailable = false;
     var failed = false;
     for (final reading in content.readings) {
       if (reading.state == LifeSourceState.denied) denied = true;
+      if (reading.state == LifeSourceState.notConnected) unavailable = true;
       if (reading.state == LifeSourceState.failed) failed = true;
-      if (reading.sample == null) messages.add(reading.message);
     }
-    if (messages.isEmpty) return null;
-    final message = denied
-        ? '健康数据尚未授权，点「授权」打开权限；期间可以手动录入。'
-        : failed
-        ? '自动来源暂时读取失败，可以手动录入或稍后刷新。'
-        : messages.first;
+    if (denied) {
+      label = '健康数据未授权';
+    } else if (unavailable) {
+      label = content.readings.any(
+        (reading) => reading.message.contains('需要更新'),
+      )
+          ? 'Health Connect 需要更新'
+          : '未安装 Health Connect';
+    } else if (failed) {
+      label = '自动来源读取失败';
+    } else if (content.readings.any((reading) => reading.sample == null)) {
+      label = '今天还没有自动数据';
+    }
+    if (label == null) return null;
+    final tokens = context.tianlai;
     return Padding(
       padding: const EdgeInsets.only(top: 10),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            Icons.info_outline,
-            size: 14,
-            color: Theme.of(context).extension<TianlaiThemeTokens>()?.muted,
+      child: Material(
+        color: tokens.surfaceRaised,
+        borderRadius: BorderRadius.circular(12),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: _openSources,
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: tokens.line),
+            ),
+            padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+            child: Row(
+              children: [
+                Icon(Icons.monitor_heart_outlined, size: 16, color: tokens.muted),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ),
+                Icon(Icons.chevron_right_rounded, size: 18, color: tokens.muted),
+              ],
+            ),
           ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(message, style: Theme.of(context).textTheme.bodySmall),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -716,64 +718,87 @@ class _MetricCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = Theme.of(context).extension<TianlaiThemeTokens>();
-    final muted =
-        tokens?.muted ?? Theme.of(context).colorScheme.onSurfaceVariant;
-    return TianlaiSurface(
-      padding: const EdgeInsets.fromLTRB(16, 10, 10, 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+    final tokens = context.tianlai;
+    final text = Theme.of(context).textTheme;
+    final hasValue = value != null;
+    return Material(
+      color: tokens.surfaceRaised,
+      borderRadius: TianlaiRadii.surface,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onAction,
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: TianlaiRadii.surface,
+            border: Border.all(color: tokens.line),
+          ),
+          padding: const EdgeInsets.fromLTRB(16, 13, 14, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(icon, size: 18, color: muted),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  title,
-                  style: Theme.of(context).textTheme.labelLarge,
-                ),
+              Row(
+                children: [
+                  Icon(icon, size: 16, color: tokens.muted),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: text.labelMedium?.copyWith(
+                        fontSize: 12.5,
+                        color: tokens.muted,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(44, 32),
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: text.labelMedium?.copyWith(fontSize: 12),
+                    ),
+                    onPressed: onAction,
+                    child: Text(hasValue ? '修改' : '录入'),
+                  ),
+                ],
               ),
-              TextButton(
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(56, 40),
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
+              const SizedBox(height: 8),
+              if (!hasValue)
+                Text(
+                  '—',
+                  style: text.headlineSmall?.copyWith(color: tokens.muted),
+                )
+              else
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        value!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.headlineSmall?.copyWith(
+                          fontSize: 26,
+                          letterSpacing: -.5,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(unit, style: text.bodySmall?.copyWith(fontSize: 11.5)),
+                  ],
                 ),
-                onPressed: onAction,
-                child: Text(value == null ? '录入' : '修改'),
-              ),
+              if (detail != null && hasValue) ...[
+                const SizedBox(height: 5),
+                Text(
+                  detail!,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.bodySmall?.copyWith(fontSize: 11.5),
+                ),
+              ],
             ],
           ),
-          const SizedBox(height: 2),
-          if (value == null)
-            Text(
-              '还没有记录',
-              style: Theme.of(
-                context,
-              ).textTheme.titleMedium?.copyWith(color: muted),
-            )
-          else
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Flexible(
-                  child: Text(
-                    value!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                Text(unit, style: Theme.of(context).textTheme.bodySmall),
-              ],
-            ),
-          if (detail != null) ...[
-            const SizedBox(height: 4),
-            Text(detail!, style: Theme.of(context).textTheme.bodySmall),
-          ],
-        ],
+        ),
       ),
     );
   }

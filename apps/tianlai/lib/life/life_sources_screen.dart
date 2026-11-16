@@ -96,21 +96,6 @@ class _LifeSourcesScreenState extends State<LifeSourcesScreen> {
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
           children: [
             if (status == null) _noSource() else _sourceCard(status),
-            const SizedBox(height: 20),
-            TianlaiSectionHeader(title: '规则', subtitle: '自动数据只补空位，不覆盖你手动改过的值。'),
-            const SizedBox(height: 10),
-            TianlaiSurface(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('· 手动录入的当天数值优先，自动数据不会覆盖它。'),
-                  const SizedBox(height: 6),
-                  Text('· 撤销授权后不再自动读取，已有数值保留，来源改为手动。'),
-                  const SizedBox(height: 6),
-                  Text('· 读不到、没授权、没有数据都不会写 0，也不会阻塞手动录入。'),
-                ],
-              ),
-            ),
             const SizedBox(height: 12),
             TextButton.icon(
               onPressed: _openRationale,
@@ -185,15 +170,6 @@ class _LifeSourcesScreenState extends State<LifeSourcesScreen> {
               ),
             ],
           ),
-          if (status.granted.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(
-              '撤销方式：上面的按钮会打开 Health Connect 权限页，'
-              '也可以到系统设置 → 健康数据 → 本应用的权限里关闭。'
-              '撤销后不再自动读取，已经写入的数值保留，来源改为手动，历史不删除。',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
         ],
       ),
     );

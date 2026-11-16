@@ -122,17 +122,6 @@ class _AlbumScreenState extends State<AlbumScreen> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: const Text('小桐相册'),
-      actions: [
-        IconButton(
-          tooltip: '出生日期',
-          onPressed: () async {
-            await _configureAge();
-            if (mounted) _reload();
-          },
-          icon: const Icon(Icons.cake_outlined),
-        ),
-        const SizedBox(width: 4),
-      ],
     ),
     body: FutureBuilder<({AlbumAgeConfig? config, List<AlbumPhoto> photos})>(
       future: _content,

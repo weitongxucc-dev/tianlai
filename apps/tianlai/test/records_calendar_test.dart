@@ -118,7 +118,7 @@ void main() {
     await tester.tap(
       find.byKey(Key('calendar-day-${now.year}-${now.month}-10')),
     );
-    await waitFor(tester, find.text('只显示 ${dateLabel(firstDay)}'));
+    await waitFor(tester, find.byKey(const Key('record-date-chip')));
     await waitUntilGone(tester, find.text('二十号记录'));
     await tester.pumpAndSettle();
     expect(find.text('十号记录'), findsOneWidget);
@@ -129,7 +129,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('十号记录'), findsOneWidget);
     expect(find.text('二十号记录'), findsOneWidget);
-    expect(find.text('只显示 ${dateLabel(firstDay)}'), findsNothing);
+    expect(find.byKey(const Key('record-date-chip')), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

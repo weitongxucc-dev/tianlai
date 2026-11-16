@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:tianlai_music/tianlai_music.dart';
 
 import 'album/album_screen.dart';
+import 'companion/companion_screen.dart';
 import 'life/life_screen.dart';
 import 'records/record.dart';
 import 'records/record_detail.dart';
@@ -335,6 +336,7 @@ class _TianlaiHomeState extends State<TianlaiHome> {
       RecordsScreen(repository: widget.repository),
       LifeScreen(repository: widget.repository),
       AlbumScreen(repository: widget.repository),
+      CompanionScreen(repository: widget.repository),
     ];
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -363,7 +365,11 @@ class _TianlaiHomeState extends State<TianlaiHome> {
                     ),
                     NavigationRailDestination(
                       icon: Icon(Icons.photo_library_outlined),
-                      label: Text('小桐相册'),
+                      label: Text('相册'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.auto_awesome_outlined),
+                      label: Text('陪伴'),
                     ),
                   ],
                 ),
@@ -411,7 +417,12 @@ class _TianlaiHomeState extends State<TianlaiHome> {
                     NavigationDestination(
                       icon: Icon(Icons.photo_library_outlined),
                       selectedIcon: Icon(Icons.photo_library),
-                      label: '小桐相册',
+                      label: '相册',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.auto_awesome_outlined),
+                      selectedIcon: Icon(Icons.auto_awesome),
+                      label: '陪伴',
                     ),
                   ],
                 ),

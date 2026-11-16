@@ -78,12 +78,10 @@ void main() {
       ),
     );
     await tester.pumpWidget(wrap(repository, FakeHealthSources(reader)));
-    await settle(tester, find.textContaining('还没有 Health Connect'));
+    await settle(tester, find.text('未安装 Health Connect'));
 
-    expect(find.textContaining('应用商店安装'), findsWidgets);
-    expect(find.textContaining('自动来源'), findsWidgets);
+    // 页面只留状态入口；安装与授权的细节在「自动来源」页里。
     expect(find.byTooltip('自动来源'), findsOneWidget);
-    // 未安装时没有误导性的授权按钮。
     expect(find.text('授权'), findsNothing);
     expectManualEntryAvailable(tester);
   });
@@ -96,9 +94,8 @@ void main() {
       ),
     );
     await tester.pumpWidget(wrap(repository, FakeHealthSources(reader)));
-    await settle(tester, find.textContaining('需要更新'));
+    await settle(tester, find.text('Health Connect 需要更新'));
 
-    expect(find.textContaining('再回来点右上角「自动来源」或「刷新」'), findsWidgets);
     expect(find.text('授权'), findsNothing);
     expectManualEntryAvailable(tester);
   });
@@ -111,13 +108,14 @@ void main() {
       ),
     );
     await tester.pumpWidget(wrap(repository, FakeHealthSources(reader)));
-    await settle(tester, find.textContaining('健康数据尚未授权'));
-
-    expect(find.textContaining('期间可以手动录入'), findsOneWidget);
-    final authorize = find.widgetWithText(TextButton, '授权');
-    expect(authorize, findsOneWidget);
+    await settle(tester, find.text('健康数据未授权'));
     expectManualEntryAvailable(tester);
 
+    // 状态行直接进入自动来源页，再在那里发起授权。
+    await tester.tap(find.text('健康数据未授权'));
+    await tester.pumpAndSettle();
+    expect(find.text('自动来源'), findsWidgets);
+    final authorize = find.widgetWithText(FilledButton, '授权');
     await tester.ensureVisible(authorize);
     await tester.tap(authorize);
     await tester.pump(const Duration(milliseconds: 100));
@@ -133,11 +131,8 @@ void main() {
       ),
     );
     await tester.pumpWidget(wrap(repository, FakeHealthSources(reader)));
-    await settle(tester, find.textContaining('可能还没同步'));
+    await settle(tester, find.text('今天还没有自动数据'));
 
-    // 三种指标合成一行说明，不再每张卡重复。
-    expect(find.textContaining('可能还没同步'), findsOneWidget);
-    expect(find.textContaining('可以先手动补录，晚一点再点「刷新」看看'), findsOneWidget);
     // 不出现“一定会同步”这类承诺。
     expect(find.textContaining('一定会'), findsNothing);
     expect(find.textContaining('马上会'), findsNothing);
@@ -150,9 +145,8 @@ void main() {
       failure: const HealthConnectReadFailure('系统服务暂时不可用。'),
     );
     await tester.pumpWidget(wrap(repository, FakeHealthSources(reader)));
-    await settle(tester, find.textContaining('自动来源暂时读取失败'));
+    await settle(tester, find.text('自动来源读取失败'));
 
-    expect(find.textContaining('可以手动录入或稍后刷新'), findsOneWidget);
     expect(find.textContaining('SecurityException'), findsNothing);
     expect(find.textContaining('PlatformException'), findsNothing);
     expectManualEntryAvailable(tester);
