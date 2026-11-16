@@ -12,7 +12,7 @@ import 'music_session.dart';
 import 'song.dart';
 
 /// 进出播放器的统一转场：280–360ms 淡入上滑；减少动效时立即切换。
-Route<void> musicPlayerRoute(BuildContext context, WidgetBuilder builder) {
+PageRoute<void> musicPlayerRoute(BuildContext context, WidgetBuilder builder) {
   final reduce = MediaQuery.disableAnimationsOf(context);
   final duration = reduce ? Duration.zero : const Duration(milliseconds: 320);
   return PageRouteBuilder<void>(
@@ -76,6 +76,10 @@ class CoverBackdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    // 减少动效：不构建模糊光晕，直接回到纯表面，加载与切换不会闪空白。
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return ColoredBox(color: scheme.surface);
+    }
     final file = cover;
     return ColoredBox(
       color: scheme.surface,

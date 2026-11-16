@@ -28,6 +28,7 @@ class MusicScreen extends StatefulWidget {
     required this.onCreateRecord,
     required this.recordsBuilder,
     this.loadRecordLinks,
+    this.sessionOpener,
   });
 
   final Directory storageDirectory;
@@ -37,6 +38,10 @@ class MusicScreen extends StatefulWidget {
   /// 宿主提供的歌曲—记录关联来源；为空时首页不显示关联区块。
   final Future<List<SongRecordLink>> Function()? loadRecordLinks;
 
+  /// 打开音乐会话的方式；仅供测试注入加载中或失败状态。
+  final Future<MusicSession> Function(Directory storageDirectory)?
+  sessionOpener;
+
   @override
   State<MusicScreen> createState() => _MusicScreenState();
 }
@@ -44,10 +49,13 @@ class MusicScreen extends StatefulWidget {
 class _MusicScreenState extends State<MusicScreen> {
   late Future<MusicSession> _session;
 
+  Future<MusicSession> _open() =>
+      (widget.sessionOpener ?? openMusicSession)(widget.storageDirectory);
+
   @override
   void initState() {
     super.initState();
-    _session = openMusicSession(widget.storageDirectory);
+    _session = _open();
   }
 
   @override
@@ -68,7 +76,7 @@ class _MusicScreenState extends State<MusicScreen> {
                 const SizedBox(height: 12),
                 FilledButton(
                   onPressed: () => setState(() {
-                    _session = openMusicSession(widget.storageDirectory);
+                    _session = _open();
                   }),
                   child: const Text('重试'),
                 ),
