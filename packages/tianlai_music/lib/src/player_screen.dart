@@ -204,27 +204,59 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
               child: Column(
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
                     child: Row(
                       children: [
                         IconButton(
                           tooltip: '收起播放器',
                           onPressed: () => Navigator.of(context).pop(),
-                          icon: const Icon(Icons.keyboard_arrow_down),
+                          icon: const Icon(
+                            Icons.keyboard_arrow_down_rounded,
+                            size: 28,
+                          ),
                         ),
                         Expanded(
-                          child: Text(
-                            '正在播放',
-                            textAlign: TextAlign.center,
-                            style: text.labelMedium?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                            ),
+                          child: Column(
+                            children: [
+                              Text(
+                                current.reference.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: text.labelLarge?.copyWith(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              if (current.reference.artist.isNotEmpty) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  current.reference.artist,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                  style: text.bodySmall?.copyWith(
+                                    fontSize: 11.5,
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
+                        ),
+                        IconButton(
+                          tooltip: '为这首歌记一笔',
+                          onPressed: () {
+                            final captured = session.current?.reference;
+                            if (captured != null) {
+                              widget.onCreateRecord(captured);
+                            }
+                          },
+                          icon: const Icon(Icons.edit_note_rounded, size: 24),
                         ),
                         IconButton(
                           tooltip: '播放队列',
                           onPressed: () => showMusicQueue(context, session),
-                          icon: const Icon(Icons.queue_music),
+                          icon: const Icon(Icons.queue_music_rounded, size: 24),
                         ),
                       ],
                     ),
@@ -253,27 +285,35 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                                     ? scheme.onSurface
                                     : scheme.onSurfaceVariant,
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 8,
+                                  horizontal: 15,
+                                  vertical: 6,
                                 ),
+                                minimumSize: const Size(0, 36),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                               ),
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Text(const ['记录', '播放', '歌词'][index]),
-                                  const SizedBox(height: 5),
+                                  Text(
+                                    const ['记录', '播放', '歌词'][index],
+                                    style: text.labelLarge?.copyWith(
+                                      fontSize: 13.5,
+                                      fontWeight: _page == index
+                                          ? FontWeight.w600
+                                          : FontWeight.w500,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
                                   AnimatedContainer(
                                     duration:
                                         MediaQuery.disableAnimationsOf(context)
                                         ? Duration.zero
-                                        : const Duration(milliseconds: 320),
+                                        : const Duration(milliseconds: 280),
                                     curve: Curves.easeOutCubic,
                                     height: 2,
-                                    width: _page == index ? 24 : 8,
+                                    width: _page == index ? 18 : 0,
                                     decoration: BoxDecoration(
-                                      color: _page == index
-                                          ? scheme.primary
-                                          : scheme.outlineVariant,
+                                      color: scheme.primary,
                                       borderRadius: BorderRadius.circular(2),
                                     ),
                                   ),
@@ -334,44 +374,18 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                       ],
                     ),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 26),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          current.reference.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: text.headlineSmall,
+                  if (session.failure != null ||
+                      playback.error != null ||
+                      session.message != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(26, 2, 26, 0),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 64),
+                        child: SingleChildScrollView(
+                          child: MusicStatus(session: session, dark: true),
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          joinMeta([
-                            current.reference.artist,
-                            if (current.album?.isNotEmpty == true)
-                              current.album!,
-                            if (current.trackNumber != null)
-                              '第 ${current.trackNumber} 首',
-                          ]),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: text.bodySmall?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                        if (session.failure != null ||
-                            playback.error != null ||
-                            session.message != null)
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxHeight: 72),
-                            child: SingleChildScrollView(
-                              child: MusicStatus(session: session, dark: true),
-                            ),
-                          ),
-                      ],
+                      ),
                     ),
-                  ),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: SliderTheme(
@@ -481,17 +495,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                       ),
                     ],
                   ),
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: TextButton.icon(
-                      onPressed: () {
-                        final captured = session.current?.reference;
-                        if (captured != null) widget.onCreateRecord(captured);
-                      },
-                      icon: const Icon(Icons.edit_note),
-                      label: const Text('为这首歌记一笔'),
-                    ),
-                  ),
+                  const SizedBox(height: 8),
                 ],
               ),
             ),
@@ -727,6 +731,18 @@ class _LyricsPaneState extends State<LyricsPane> {
     }
   }
 
+  /// 当前句最亮，上下相邻逐级变暗；未同步歌词时保持统一的次级亮度。
+  double _lineOpacity(int index) {
+    if (_active < 0) return .72;
+    final distance = (index - _active).abs();
+    return switch (distance) {
+      0 => 1,
+      1 => .58,
+      2 => .38,
+      _ => .24,
+    };
+  }
+
   void _applyOffset(_LyricsOffsetAction action) {
     final next = switch (action) {
       _LyricsOffsetAction.advance => widget.offset - lyricsOffsetStep,
@@ -764,7 +780,7 @@ class _LyricsPaneState extends State<LyricsPane> {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     return ColoredBox(
-      color: scheme.surface,
+      color: Colors.transparent,
       child: Column(
         children: [
           Expanded(
@@ -803,20 +819,25 @@ class _LyricsPaneState extends State<LyricsPane> {
                             key: _keys[index],
                             onTap: _lyrics.synced ? () => _seekTo(index) : null,
                             child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                              child: Text(
-                                _lyrics.lines[index].text,
+                              padding: const EdgeInsets.symmetric(vertical: 13),
+                              child: AnimatedDefaultTextStyle(
+                                duration: MediaQuery.disableAnimationsOf(context)
+                                    ? Duration.zero
+                                    : const Duration(milliseconds: 260),
+                                curve: Curves.easeOut,
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
-                                  fontSize: index == _active ? 23 : 19,
+                                  fontFamily: text.bodyLarge?.fontFamily,
+                                  fontSize: index == _active ? 21 : 17,
                                   fontWeight: index == _active
                                       ? FontWeight.w600
-                                      : FontWeight.normal,
+                                      : FontWeight.w500,
                                   height: 1.5,
-                                  color: index == _active
-                                      ? scheme.onSurface
-                                      : scheme.onSurfaceVariant,
+                                  color: scheme.onSurface.withValues(
+                                    alpha: _lineOpacity(index),
+                                  ),
                                 ),
+                                child: Text(_lyrics.lines[index].text),
                               ),
                             ),
                           ),

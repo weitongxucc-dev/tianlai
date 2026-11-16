@@ -19,6 +19,7 @@ import 'recording/recording_controller.dart';
 import 'share/share_inbox.dart';
 import 'sync/cloud_sync.dart';
 import 'ui/app_theme.dart';
+import 'ui/mini_player.dart';
 import 'media/audio_stop_recovery.dart';
 
 void main() {
@@ -145,6 +146,7 @@ class _TianlaiHomeState extends State<TianlaiHome> {
   int _selected = 0;
   late Future<void> _musicStartup;
   late final ShareInboxController _shareInbox;
+  MusicSession? _musicSession;
 
   @override
   void initState() {
@@ -260,6 +262,26 @@ class _TianlaiHomeState extends State<TianlaiHome> {
     ),
   );
 
+  /// 全局迷你播放条与各处入口共用同一条播放器路由。
+  void _openPlayer() {
+    final session = _musicSession;
+    if (session == null) return;
+    Navigator.of(context).push(
+      musicPlayerRoute(
+        context,
+        (_) => MusicPlayerScreen(
+          session: session,
+          onCreateRecord: _fromSong,
+          recordsBuilder: (context, song) => RecordsScreen(
+            repository: widget.repository,
+            song: _snapshot(song),
+            onShowAll: _showAll,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final pages = [
@@ -294,6 +316,11 @@ class _TianlaiHomeState extends State<TianlaiHome> {
             storageDirectory: widget.storageDirectory,
             onCreateRecord: _fromSong,
             loadRecordLinks: _loadRecordLinks,
+            onSessionReady: (session) {
+              if (!mounted || identical(_musicSession, session)) return;
+              setState(() => _musicSession = session);
+            },
+            showPlayerBar: false,
             recordsBuilder: (context, song) => Theme(
               data: Theme.of(context),
               child: RecordsScreen(
@@ -346,33 +373,50 @@ class _TianlaiHomeState extends State<TianlaiHome> {
             ),
           );
         }
+        final session = _musicSession;
         return Scaffold(
           body: body,
-          bottomNavigationBar: NavigationBar(
-            selectedIndex: _selected,
-            onDestinationSelected: (value) => setState(() => _selected = value),
-            destinations: const [
-              NavigationDestination(
-                icon: Icon(Icons.music_note_outlined),
-                selectedIcon: Icon(Icons.music_note),
-                label: '音乐',
+          bottomNavigationBar: DecoratedBox(
+            decoration: BoxDecoration(
+              color: context.tianlai.surface,
+              border: Border(
+                top: BorderSide(color: context.tianlai.line.withValues(alpha: .5)),
               ),
-              NavigationDestination(
-                icon: Icon(Icons.notes_outlined),
-                selectedIcon: Icon(Icons.notes),
-                label: '记录',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.insights_outlined),
-                selectedIcon: Icon(Icons.insights),
-                label: '生活',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.photo_library_outlined),
-                selectedIcon: Icon(Icons.photo_library),
-                label: '小桐相册',
-              ),
-            ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (session != null && session.current != null)
+                  MiniPlayerBar(session: session, onOpen: _openPlayer),
+                NavigationBar(
+                  selectedIndex: _selected,
+                  onDestinationSelected: (value) =>
+                      setState(() => _selected = value),
+                  destinations: const [
+                    NavigationDestination(
+                      icon: Icon(Icons.music_note_outlined),
+                      selectedIcon: Icon(Icons.music_note),
+                      label: '音乐',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.notes_outlined),
+                      selectedIcon: Icon(Icons.notes),
+                      label: '记录',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.insights_outlined),
+                      selectedIcon: Icon(Icons.insights),
+                      label: '生活',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.photo_library_outlined),
+                      selectedIcon: Icon(Icons.photo_library),
+                      label: '小桐相册',
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         );
       },

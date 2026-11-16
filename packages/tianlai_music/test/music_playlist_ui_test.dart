@@ -268,7 +268,7 @@ void main() {
         '合成二',
       ]);
       expect(playback.playing, isTrue);
-      expect(find.text('为这首歌记一笔'), findsOneWidget);
+      expect(find.byTooltip('为这首歌记一笔'), findsOneWidget);
       await tester.tap(find.byTooltip('收起播放器'));
       await tester.pumpAndSettle();
 
@@ -320,7 +320,7 @@ void main() {
       expect(session.customPlaylists, isEmpty);
       expect(session.songs, hasLength(3));
       expect(find.byType(MusicPlaylistScreen), findsNothing);
-      expect(find.text('我的音乐'), findsOneWidget);
+      expect(find.text('音乐'), findsWidgets);
       for (final song in session.songs) {
         expect(
           await tester.runAsync(() => session.library.fileFor(song).exists()),

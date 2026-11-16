@@ -1,7 +1,7 @@
 name: tianlai
 description: 天籁之声 Android 本地记录与音乐
 publish_to: none
-version: 0.2.13+25
+version: 0.2.14+26
 environment:
   sdk: ^3.11.4
 dependencies:

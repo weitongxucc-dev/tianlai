@@ -25,9 +25,9 @@ const playerText = Color(0xfff5f7fc);
 const _sans = 'sans-serif';
 
 abstract final class TianlaiSpacing {
-  static const page = 24.0;
-  static const compactPage = 20.0;
-  static const section = 24.0;
+  static const page = 22.0;
+  static const compactPage = 18.0;
+  static const section = 30.0;
   static const item = 16.0;
   static const tight = 8.0;
 }
@@ -193,12 +193,12 @@ class TianlaiThemeTokens extends ThemeExtension<TianlaiThemeTokens> {
 TianlaiThemeTokens tokensFor(Brightness brightness) {
   if (brightness == Brightness.dark) {
     return const TianlaiThemeTokens(
-      surface: Color(0xff0d1014),
-      surfaceRaised: Color(0xff171b21),
-      surfaceSunken: Color(0xff090b0e),
-      ink: Color(0xffe4e7eb),
-      muted: Color(0xff98a0ab),
-      line: Color(0xff262c34),
+      surface: Color(0xff0b0d11),
+      surfaceRaised: Color(0xff161a20),
+      surfaceSunken: Color(0xff07090c),
+      ink: Color(0xffeceef2),
+      muted: Color(0xff9aa2ad),
+      line: Color(0xff242a32),
       accent: Color(0xffd93b33),
       accentSoft: Color(0xff331715),
       accentText: Color(0xffff7a6e),
@@ -238,31 +238,31 @@ TextTheme _textTheme(TianlaiThemeTokens tokens) {
   return TextTheme(
     displayLarge: TextStyle(
       fontFamily: _sans,
-      fontSize: 32,
-      height: 1.15,
-      letterSpacing: -.5,
+      fontSize: 34,
+      height: 1.12,
+      letterSpacing: -.8,
       color: tokens.ink,
-      fontWeight: FontWeight.w600,
+      fontWeight: FontWeight.w700,
     ),
     headlineLarge: TextStyle(
       fontFamily: _sans,
-      fontSize: 28,
-      height: 1.2,
-      letterSpacing: -.3,
+      fontSize: 30,
+      height: 1.18,
+      letterSpacing: -.5,
       color: tokens.ink,
-      fontWeight: FontWeight.w600,
+      fontWeight: FontWeight.w700,
     ),
     headlineSmall: TextStyle(
       fontFamily: _sans,
       fontSize: 22,
-      height: 1.3,
-      letterSpacing: -.2,
+      height: 1.25,
+      letterSpacing: -.3,
       color: tokens.ink,
-      fontWeight: FontWeight.w600,
+      fontWeight: FontWeight.w700,
     ),
     titleLarge: TextStyle(
       fontFamily: _sans,
-      fontSize: 19,
+      fontSize: 18,
       height: 1.35,
       letterSpacing: -.1,
       color: tokens.ink,
@@ -270,8 +270,8 @@ TextTheme _textTheme(TianlaiThemeTokens tokens) {
     ),
     titleMedium: TextStyle(
       fontFamily: _sans,
-      fontSize: 16,
-      height: 1.35,
+      fontSize: 15.5,
+      height: 1.4,
       letterSpacing: 0,
       color: tokens.ink,
       fontWeight: FontWeight.w600,
@@ -280,14 +280,14 @@ TextTheme _textTheme(TianlaiThemeTokens tokens) {
     bodyLarge: TextStyle(
       fontFamily: _sans,
       fontSize: 16,
-      height: 1.7,
+      height: 1.75,
       color: tokens.ink,
       fontWeight: FontWeight.w400,
     ),
     bodyMedium: TextStyle(
       fontFamily: _sans,
       fontSize: 14,
-      height: 1.62,
+      height: 1.65,
       color: tokens.ink,
       fontWeight: FontWeight.w400,
     ),
@@ -381,6 +381,7 @@ ThemeData buildTheme({Brightness brightness = Brightness.dark}) {
       centerTitle: false,
       titleSpacing: 20,
       toolbarHeight: 60,
+      titleTextStyle: text.headlineSmall,
       iconTheme: IconThemeData(color: tokens.ink),
       actionsIconTheme: IconThemeData(color: tokens.ink),
     ),
@@ -493,24 +494,29 @@ ThemeData buildTheme({Brightness brightness = Brightness.dark}) {
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: tokens.accent),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: tokens.surfaceRaised.withValues(alpha: .94),
+      backgroundColor: tokens.surface,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
-      height: 68,
-      indicatorColor: tokens.accentSoft,
+      height: 62,
+      indicatorColor: Colors.transparent,
+      labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
       labelTextStyle: WidgetStateProperty.resolveWith(
         (states) => text.labelMedium?.copyWith(
           fontSize: 11,
+          letterSpacing: .2,
+          fontWeight: states.contains(WidgetState.selected)
+              ? FontWeight.w600
+              : FontWeight.w500,
           color: states.contains(WidgetState.selected)
-              ? tokens.accentText
+              ? tokens.ink
               : tokens.muted,
         ),
       ),
       iconTheme: WidgetStateProperty.resolveWith((states) {
         return IconThemeData(
-          size: 22,
+          size: 23,
           color: states.contains(WidgetState.selected)
-              ? tokens.accentText
+              ? tokens.ink
               : tokens.muted,
         );
       }),

@@ -76,7 +76,14 @@ void main() {
       tokens.accent,
     );
     expect(theme.floatingActionButtonTheme.backgroundColor, tokens.accent);
-    expect(theme.navigationBarTheme.indicatorColor, tokens.accentSoft);
+    // 导航不再用选中色块，只靠字重与亮度区分选中项。
+    expect(theme.navigationBarTheme.indicatorColor, Colors.transparent);
+    expect(
+      theme.navigationBarTheme.iconTheme?.resolve({
+        WidgetState.selected,
+      })?.color,
+      tokens.ink,
+    );
     expect(theme.chipTheme.selectedColor, tokens.accentSoft);
     expect(
       theme.textButtonTheme.style?.foregroundColor?.resolve({}),

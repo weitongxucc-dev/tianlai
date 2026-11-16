@@ -120,7 +120,20 @@ class _AlbumScreenState extends State<AlbumScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('小桐相册')),
+    appBar: AppBar(
+      title: const Text('小桐相册'),
+      actions: [
+        IconButton(
+          tooltip: '出生日期',
+          onPressed: () async {
+            await _configureAge();
+            if (mounted) _reload();
+          },
+          icon: const Icon(Icons.cake_outlined),
+        ),
+        const SizedBox(width: 4),
+      ],
+    ),
     body: FutureBuilder<({AlbumAgeConfig? config, List<AlbumPhoto> photos})>(
       future: _content,
       builder: (context, snapshot) {
@@ -177,9 +190,9 @@ class _AlbumScreenState extends State<AlbumScreen> {
                 itemCount: group.value.length,
                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: 2,
-                  crossAxisSpacing: 12,
-                  mainAxisSpacing: 12,
-                  childAspectRatio: .82,
+                  crossAxisSpacing: 10,
+                  mainAxisSpacing: 10,
+                  childAspectRatio: 1,
                 ),
                 itemBuilder: (context, index) => _PhotoCard(
                   photo: group.value[index],
@@ -204,24 +217,32 @@ class _AlbumScreenState extends State<AlbumScreen> {
 
   Widget _unconfigured() => Center(
     child: Padding(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 72),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            Icons.photo_library_outlined,
-            color: context.tianlai.muted,
-            size: 36,
+          Container(
+            width: 104,
+            height: 104,
+            decoration: BoxDecoration(
+              color: context.tianlai.surfaceRaised,
+              borderRadius: BorderRadius.circular(30),
+            ),
+            child: Icon(
+              Icons.photo_library_outlined,
+              color: context.tianlai.muted,
+              size: 40,
+            ),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 26),
           Text('还没有相片', style: Theme.of(context).textTheme.headlineSmall),
-          const SizedBox(height: 22),
+          const SizedBox(height: 20),
           FilledButton.icon(
             onPressed: _addPhoto,
-            icon: const Icon(Icons.add_photo_alternate_outlined),
+            icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
             label: const Text('添加照片'),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           TextButton(onPressed: _configureAge, child: const Text('配置出生日期')),
         ],
       ),
@@ -230,45 +251,34 @@ class _AlbumScreenState extends State<AlbumScreen> {
 
   /// 还没配置出生日期时，照片仍可查看，只是暂时不按年龄分组。
   Widget _unsorted(List<AlbumPhoto> photos) => ListView(
-    padding: const EdgeInsets.fromLTRB(20, 12, 20, 100),
+    padding: const EdgeInsets.fromLTRB(20, 8, 20, 100),
     children: [
       Row(
         children: [
-          Icon(Icons.cake_outlined, size: 18, color: context.tianlai.accent),
-          const SizedBox(width: 8),
           Expanded(
-            child: Text(
-              '配置出生日期后按年龄分组',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
+            child: Text('待整理', style: Theme.of(context).textTheme.titleLarge),
           ),
-          TextButton(onPressed: _configureAge, child: const Text('配置')),
+          Text(
+            '${photos.length} 张',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          TextButton.icon(
+            onPressed: _configureAge,
+            icon: const Icon(Icons.cake_outlined, size: 16),
+            label: const Text('出生日期'),
+          ),
         ],
       ),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(4, 16, 4, 10),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(
-              child: Text('待整理', style: Theme.of(context).textTheme.titleLarge),
-            ),
-            Text(
-              '${photos.length} 张',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
-        ),
-      ),
+      const SizedBox(height: 8),
       GridView.builder(
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
         itemCount: photos.length,
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 2,
-          crossAxisSpacing: 12,
-          mainAxisSpacing: 12,
-          childAspectRatio: .82,
+          crossAxisSpacing: 10,
+          mainAxisSpacing: 10,
+          childAspectRatio: 1,
         ),
         itemBuilder: (context, index) => _PhotoCard(
           photo: photos[index],
@@ -280,59 +290,72 @@ class _AlbumScreenState extends State<AlbumScreen> {
 
   Widget _empty(AlbumAgeConfig config) => Center(
     child: Padding(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 72),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _sourceBanner(config),
-          const SizedBox(height: 28),
+          Container(
+            width: 104,
+            height: 104,
+            decoration: BoxDecoration(
+              color: context.tianlai.surfaceRaised,
+              borderRadius: BorderRadius.circular(30),
+            ),
+            child: Icon(
+              Icons.photo_library_outlined,
+              color: context.tianlai.muted,
+              size: 40,
+            ),
+          ),
+          const SizedBox(height: 26),
           Text('还没有相片', style: Theme.of(context).textTheme.headlineSmall),
+          const SizedBox(height: 10),
+          _sourceBanner(config),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: _addPhoto,
+            icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
+            label: const Text('添加照片'),
+          ),
         ],
       ),
     ),
   );
 
   Widget _albumHeader(AlbumAgeConfig config, int photoCount) => Padding(
-    padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('小桐相册', style: Theme.of(context).textTheme.headlineSmall),
-        const SizedBox(height: 14),
-        InkWell(
-          onTap: _configureAge,
-          borderRadius: BorderRadius.circular(8),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.cake_outlined,
-                  size: 18,
-                  color: Theme.of(context).colorScheme.secondary,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '出生日期 ${dateLabel(config.birthDate)}',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-                Text(
-                  '$photoCount 张照片',
-                  style: Theme.of(context).textTheme.labelMedium,
-                ),
-                const SizedBox(width: 4),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  size: 18,
-                  color: context.tianlai.muted,
-                ),
-              ],
+    padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
+    child: InkWell(
+      onTap: _configureAge,
+      borderRadius: BorderRadius.circular(10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          children: [
+            Icon(
+              Icons.cake_outlined,
+              size: 17,
+              color: Theme.of(context).colorScheme.secondary,
             ),
-          ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                dateLabel(config.birthDate),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+            Text(
+              '$photoCount 张',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(width: 2),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 18,
+              color: context.tianlai.muted,
+            ),
+          ],
         ),
-      ],
+      ),
     ),
   );
 
@@ -340,15 +363,13 @@ class _AlbumScreenState extends State<AlbumScreen> {
     children: [
       Icon(
         Icons.cake_outlined,
-        size: 18,
+        size: 17,
         color: Theme.of(context).colorScheme.secondary,
       ),
       const SizedBox(width: 8),
-      Expanded(
-        child: Text(
-          '年龄来源：用户配置的出生日期 ${dateLabel(config.birthDate)}',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
+      Text(
+        dateLabel(config.birthDate),
+        style: Theme.of(context).textTheme.bodySmall,
       ),
     ],
   );
@@ -363,43 +384,61 @@ class _PhotoCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final date = dateLabel(photo.capturedAt);
+    final tokens = context.tianlai;
     return Semantics(
       button: true,
       label: '照片，拍摄于 $date',
-      child: Material(
-        color: context.tianlai.surfaceRaised,
-        borderRadius: TianlaiRadii.surface,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Image.file(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: Material(
+          color: tokens.surfaceRaised,
+          child: InkWell(
+            onTap: onTap,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Image.file(
                   File(photo.media.path),
-                  width: double.infinity,
                   fit: BoxFit.cover,
                   errorBuilder: (_, _, _) => ColoredBox(
-                    color: Theme.of(context).colorScheme.surfaceContainer,
+                    color: tokens.surfaceSunken,
                     child: Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Text(
-                          '照片读取失败',
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodySmall,
+                      child: Icon(
+                        Icons.broken_image_outlined,
+                        color: tokens.muted,
+                        size: 22,
+                      ),
+                    ),
+                  ),
+                ),
+                Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(11, 22, 11, 9),
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0x00000000), Color(0xb3000000)],
+                      ),
+                    ),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        date,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: const Color(0xffe8eaee),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 9, 12, 11),
-                child: Text(date, style: Theme.of(context).textTheme.bodySmall),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

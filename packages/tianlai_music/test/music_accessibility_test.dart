@@ -199,7 +199,7 @@ void main() {
       expect(tester.takeException(), isNull, reason: 'textScale $scale');
       expect(find.text('字体歌'), findsWidgets);
       expect(
-        find.text('为这首歌记一笔').hitTestable(),
+        find.byTooltip('为这首歌记一笔').hitTestable(),
         findsOneWidget,
         reason: 'textScale $scale',
       );
@@ -297,7 +297,7 @@ void main() {
 
     expect(find.byType(ImageFiltered), findsNothing);
     expect(find.text('静态歌'), findsWidgets);
-    expect(find.text('为这首歌记一笔').hitTestable(), findsOneWidget);
+    expect(find.byTooltip('为这首歌记一笔').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

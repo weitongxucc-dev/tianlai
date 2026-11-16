@@ -8,8 +8,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tianlai_music/src/music_library.dart';
 import 'package:tianlai_music/src/music_screen.dart';
-import 'package:tianlai_music/src/music_session.dart';
-import 'package:tianlai_music/src/player_screen.dart';
 import 'package:tianlai_music/tianlai_music.dart';
 
 import 'support/fake_playback.dart';
@@ -276,7 +274,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('我的音乐'), findsOneWidget);
+      expect(find.text('音乐'), findsWidgets);
       expect(find.text('最近播放'), findsOneWidget);
       expect(find.text('留下过记录的歌'), findsOneWidget);
       expect(find.textContaining('3 条记录'), findsOneWidget);
@@ -334,11 +332,11 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('为这首歌记一笔'));
+      await tester.tap(find.byTooltip('为这首歌记一笔'));
       final firstId = captured.single.id;
       await tester.runAsync(() => session.select(1));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('为这首歌记一笔'));
+      await tester.tap(find.byTooltip('为这首歌记一笔'));
       expect(captured.length, 2);
       expect(captured.first.id, firstId);
       expect(captured.first.title, '合成测试音 · 440Hz');
@@ -389,15 +387,34 @@ void main() {
           onImport: () {},
         ),
       );
+      double sizeOf(Finder finder) => tester
+          .widget<AnimatedDefaultTextStyle>(
+            find
+                .ancestor(
+                  of: finder,
+                  matching: find.byType(AnimatedDefaultTextStyle),
+                )
+                .first,
+          )
+          .style
+          .fontSize!;
+      double lineSize(String line) => tester
+          .widget<AnimatedDefaultTextStyle>(
+            find
+                .ancestor(
+                  of: find.text(line),
+                  matching: find.byType(AnimatedDefaultTextStyle),
+                )
+                .first,
+          )
+          .style
+          .fontSize!;
       await tester.pumpWidget(lyrics(const Duration(milliseconds: 300)));
-      var first = tester.widget<Text>(find.text('第一句'));
-      expect(first.style!.fontSize, 23);
+      expect(lineSize('第一句'), 21);
       await tester.pumpWidget(lyrics(const Duration(milliseconds: 1600)));
       await tester.pumpAndSettle();
-      final second = tester.widget<Text>(find.text('第二句\n第二句译文'));
-      expect(second.style!.fontSize, 23);
-      first = tester.widget<Text>(find.text('第一句'));
-      expect(first.style!.fontSize, 19);
+      expect(sizeOf(find.textContaining('第二句译文')), 21);
+      expect(lineSize('第一句'), 17);
       await tester.tap(find.text('第二句\n第二句译文'));
       expect(sought, const Duration(milliseconds: 1500));
       await capture(tester, 'lyrics-widget');
@@ -438,7 +455,7 @@ void main() {
       expect(offset, const Duration(milliseconds: 500));
       expect(find.text('+0.5s'), findsOneWidget);
       // 正偏移下同一播放位置仍在第一句之前，不误亮。
-      expect(tester.widget<Text>(find.text('第一句')).style!.fontSize, 19);
+      expect(tester.widget<AnimatedDefaultTextStyle>(find.ancestor(of: find.text('第一句'), matching: find.byType(AnimatedDefaultTextStyle)).first).style.fontSize, 17);
 
       await choose('提前 0.5 秒');
       expect(offset, Duration.zero);
@@ -447,7 +464,7 @@ void main() {
       await choose('提前 0.5 秒');
       expect(offset, const Duration(milliseconds: -500));
       expect(find.text('-0.5s'), findsOneWidget);
-      expect(tester.widget<Text>(find.text('第一句')).style!.fontSize, 23);
+      expect(tester.widget<AnimatedDefaultTextStyle>(find.ancestor(of: find.text('第一句'), matching: find.byType(AnimatedDefaultTextStyle)).first).style.fontSize, 21);
 
       // 点歌词按 lyricTime + offset 定位：1.5s - 0.5s = 1s。
       await tester.tap(find.text('第一句'));

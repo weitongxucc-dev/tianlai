@@ -200,7 +200,30 @@ class _LifeScreenState extends State<LifeScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('生活'),
+      title: FutureBuilder<_LifeContent>(
+        future: _content,
+        builder: (context, snapshot) {
+          final day = snapshot.data?.today.day;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('生活'),
+              if (day != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    '${dateLabel(day)} ${lifeWeekdayLabel(day)}',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w400,
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
       actions: [
         IconButton(
           tooltip: '自动来源',
@@ -228,11 +251,10 @@ class _LifeScreenState extends State<LifeScreen> {
         return RefreshIndicator(
           onRefresh: _refreshAwait,
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 100),
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 100),
             children: [
-              _header(today),
               if (today.isEmpty && content.diet.isEmpty) _startHint(),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
               _metricCards(content),
               ?_sourceNotice(content),
               if (content.canAuthorize) _authorizeRow(),
@@ -266,19 +288,6 @@ class _LifeScreenState extends State<LifeScreen> {
           ),
         );
       },
-    ),
-  );
-
-  Widget _header(LifeDailyMetrics today) => Padding(
-    padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          '${dateLabel(today.day)} ${lifeWeekdayLabel(today.day)}',
-          style: Theme.of(context).textTheme.headlineSmall,
-        ),
-      ],
     ),
   );
 
