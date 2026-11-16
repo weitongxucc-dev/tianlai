@@ -56,3 +56,60 @@
 - 构建：debug APK，`flutter build apk --debug`，Flutter 3.41.6 / JDK 21；Gradle 堆降到 `-Xmx4G`（仅构建副本 `D:\tianlai-src`），产物 154.2 MB，SHA-256 `ec116881a9bcc83475da818d1d82a7b4b80927051817431717e6e3ea3b26159e`。
 - 构建前清理了两次失败构建遗留的 Gradle / Kotlin 守护进程；本机物理内存 15.8 GB，构建时约 3.5–4.6 GB 空闲。
 - 尚未安装到小米 15：设备未连接。装机后的验证顺序为：覆盖安装（`adb install -r -i com.android.vending`）→ 冷启动 → 复核 17:34 中文记录是否上云 → 五种状态走查。
+
+## 2026-11-16 小米 15 真机验证与缺陷修复（0.2.7+19 → 0.2.9+21）
+
+设备：小米 15（Android 16 / HyperOS V816，1200×2670，520dpi，系统字号 0.9）。
+
+### 已修复并验证
+
+1. **冷启动崩溃**：`HealthBridge` 用 `registerForActivityResult`，但 `MainActivity` 继承 `AudioServiceActivity`（不是 `ComponentActivity`），启动即以 `ClassCastException` 崩溃。改为权限契约 + `startActivityForResult`（0.2.7+19 起）后，冷启动正常，进程持续运行。
+2. **中文记录同步失败**：修复前队列操作 `failed`，错误为 `Invalid argument (string): Contains invalid characters.`；改用 `request.add(utf8.encode(...))` 后（`4a83023`），同一操作在真机上变为 `succeeded`（attempt_count 5，error 为空）。
+3. **ID3 标签乱码/截断**：W11 修复 UTF-16 终止符对齐后，删除 4 条旧导入记录（谁伴我闯荡、光辉岁月、你离开了南京…、和你在一起）并重新导入；18 个本地文件全部入库，标题正确，无乱码，无截断。重复导入同一批文件时报告「重复 3 首」，去重生效。
+4. **播放器内「歌曲记录」面板溢出**：真机可见 `BOTTOM OVERFLOWED BY 14` 横幅，AppBar 标题被挤成「歌...」。移除嵌入面板自身的返回箭头（释放 56dp 标题宽度），空状态卡改为「空间够居中、不够可滚动」，重装后横幅消失、「歌曲记录」完整显示。嵌入面板不再叠 FAB（与顶部「+」、卡片按钮重复并遮挡内容），由 widget 测试锁定。
+
+### 已定位、修复待验证
+
+5. **Health Connect 授权页打不开**：点「授权」提示「没能打开 Health Connect 的授权页」。logcat 定位为
+   `ActivityNotFoundException: No Activity found to handle Intent { act=androidx.activity.result.contract.action.REQUEST_PERMISSIONS }`。
+   本机 HC 是 AOSP 的 `com.android.healthconnect.controller`，其权限页只注册 `android.content.pm.action.REQUEST_PERMISSIONS`；androidx 1.1.0 契约发的动作无接收方。已改为 `activity.requestPermissions(...)` + `onRequestPermissionsResult`（平台运行时权限流程），并让原生把异常类型带回日志。0.2.9+21 已构建（SHA-256 `c02001d8d9dadd00b9d9e83a2d26d998c55100ae5aba478531b8115b15edbd38`），因手机离开未安装，待真机/模拟器验证。
+
+### 本轮测试
+
+- `flutter analyze`：无代码问题（仅临时诊断脚本的 `avoid_print`，该脚本已删除）。
+- `flutter test`：186 项全部通过（新增嵌入面板布局与独立记录页 FAB 两项）。
+
+## 2026-11-16 小米 8 真机验证（Android 10 / MIUI，0.2.10+22 → 0.2.12+24）
+
+设备：小米 8（`54fa7441`，MIUI / Android 10，SDK 29，1080×2248，440dpi）。目的：确认旧系统机型（Android 10，低于 HC 系统模块的 Android 14）能否安装与使用。
+
+### 安装与启动
+
+- MIUI 拦截普通 `adb install`（`INSTALL_FAILED_USER_RESTRICTED`）：系统弹出「USB安装提示」，需在倒计时内点「继续安装」；0.2.10 首次安装这样完成。0.2.12 覆盖安装（`adb install -r -i com.android.vending`）直接成功，versionName 0.2.12 / versionCode 24（debug，SHA-256 `ceb43d74…b3bc`，154.2 MB）。
+- 0.2.10 首次冷启动显示原始 `MissingPluginException(No implementation found for method status on channel app.yanzhen.tianlai/recording)` 错误页；强制停止后重启正常。定位为启动读取原生录音状态与通道注册的竞态。`main.dart` 改为短重试（3 × 200 ms），仍失败按「没有进行中的录音」继续，`recordings.recover` 照常收尾草稿。0.2.12 覆盖安装后冷启动、强停再启动均正常。
+
+### 已修复并验证
+
+1. **音乐导入误判格式**：MIUI 文件选择器把选中文件缓存为无扩展名文件（`cache/file_picker/…/天空之城`），0.2.10 导入报「这个格式暂不支持」。改为导入时按文件头识别格式（WAV/FLAC/OGG/M4A/AAC/MP3）、路径扩展名兜底；0.2.12 导入「天空之城」成功（「1 首全部入库」，3:35 · 本地副本），播放中媒体会话显示 `state=playing`、描述「天空之城」。单测：`imports audio whose picker name has no extension by reading its header`。
+2. **健康页「未安装」文案**：`androidx.health.connect:connect-client:1.1.0` 在 API 28–33 只检查 HC 应用是否安装，没装也返回「需要更新」，0.2.10 在小米 8 上显示「Health Connect 需要更新才能读取」。原生按版本重新映射：API 34+ 保持「需要更新」、API 28–33 为「未安装」、API 26–27 为「不支持」。0.2.12 显示「这台手机还没有 Health Connect：先到应用商店安装……」。
+3. **启动竞态**：见上节。
+
+### 功能走查（0.2.12+24）
+
+- 文字记录：新建、草稿保存、详情页正常；强停重启后记录仍在。
+- 生活：手动录入体重 62.5 kg 成功，显示「手动 · 今天 09:46」；步数、血压同样提供手动入口。
+- 录音：麦克风权限走系统对话框（「仅在使用中允许」）→ 锁定录音 16 秒 → 落盘为 1 个有序片段 → 确认用于新记录 → 保存；详情页原音可播放（片段 1 · 00:03），并自动关联当时播放的「天空之城」。
+- 小桐相册：空状态与「配置出生日期」入口正常。
+- 冷启动后两首记录（「一段原音」「Xiaomi8-verify-1116」）与曲库均保留。
+
+### 局限
+
+- 未在该设备登录云同步账号，同步队列未上传；HC 自动来源在 Android 10 无可用应用（手动录入为可用路径）；未验证外接音频设备、后台长时间播放与省电策略下的录音。
+- 小米 8 冷启动后「音乐」标签页需数秒完成播放器初始化（期间显示加载圈，记录与生活页不受影响）；未做耗时基准，仅记录该机型观感。
+
+### 本轮测试
+
+- `flutter analyze`：No issues found。
+- `flutter test`（App）：186 项通过；`packages/tianlai_music`：105 项通过（含新增无扩展名导入用例）。
+
+

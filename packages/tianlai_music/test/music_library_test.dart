@@ -50,6 +50,22 @@ void main() {
   );
 
   test(
+    'imports audio whose picker name has no extension by reading its header',
+    () async {
+      final source = await writeSyntheticWave(sourceDirectory, '无扩展名来源');
+      final picked = File('${sourceDirectory.path}/天空之城')
+        ..writeAsBytesSync(source.readAsBytesSync());
+      final result = await library.importFile(picked, probe: probe);
+      expect(result.disposition, ImportDisposition.added);
+      expect(result.song.fileName, endsWith('.wav'));
+      expect(
+        await library.fileFor(result.song).readAsBytes(),
+        await source.readAsBytes(),
+      );
+    },
+  );
+
+  test(
     'deduplicates identical bytes across names and concurrent imports, preserves different versions',
     () async {
       final first = await writeSyntheticWave(sourceDirectory, '同名');

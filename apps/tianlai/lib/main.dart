@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
@@ -43,12 +44,7 @@ class _TianlaiBootstrapState extends State<TianlaiBootstrap> {
     final repository = await RecordRepository.open(
       path.join(directory.path, 'records.sqlite'),
     );
-    final native = await AndroidRecordingDevice().status();
-    await repository.recordings.recover(
-      activeId: ['starting', 'recording', 'paused'].contains(native['state'])
-          ? native['id'] as String?
-          : null,
-    );
+    await repository.recordings.recover(activeId: await _activeRecordingId());
     // Best-effort cloud sync on launch. It needs a signed-in session and a
     // configured project; offline or not signed in simply keeps everything
     // local, and failures never block opening the app.
@@ -59,6 +55,23 @@ class _TianlaiBootstrapState extends State<TianlaiBootstrap> {
           .catchError((Object _) {}),
     );
     return (repository, directory);
+  }
+
+  /// 原生录音状态；启动时通道偶发还没注册（小米 8 首启真机复现
+  /// `MissingPluginException`），短暂重试后按「没有进行中的录音」继续。
+  /// 恢复流程会把上次未收尾的草稿标为中断，不影响打开应用。
+  Future<String?> _activeRecordingId() async {
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        final native = await AndroidRecordingDevice().status();
+        return ['starting', 'recording', 'paused'].contains(native['state'])
+            ? native['id'] as String?
+            : null;
+      } on MissingPluginException {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+    }
+    return null;
   }
 
   @override

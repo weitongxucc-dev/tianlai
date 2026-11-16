@@ -2,9 +2,11 @@ package app.yanzhen.tianlai
 
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
-import androidx.activity.ComponentActivity
+import android.util.Log
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
@@ -38,10 +40,43 @@ class HealthBridge(private val activity: Activity) {
     private var channel: MethodChannel? = null
     private var pendingRationale = false
 
-    private val permissionLauncher =
-        (activity as ComponentActivity).registerForActivityResult(
-            PermissionController.createRequestPermissionResultContract(),
-        ) { granted -> onPermissionsResult(granted) }
+    // 健康读权限在 Android 14+ 走平台的运行时权限流程。别用
+    // PermissionController.createRequestPermissionResultContract()：它发的
+    // androidx.activity.result.contract.action.REQUEST_PERMISSIONS 在本机
+    // （HyperOS）没有任何 Activity 处理，startActivityForResult 直接抛
+    // ActivityNotFoundException。平台动作 android.content.pm.action.REQUEST_PERMISSIONS
+    // 才有系统实现。
+    fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ): Boolean {
+        if (requestCode != REQUEST_PERMISSION) return false
+        val granted =
+            permissions.indices
+                .filter { grantResults.getOrNull(it) == PackageManager.PERMISSION_GRANTED }
+                .map { permissions[it] }
+                .toSet()
+        onPermissionsResult(granted)
+        return true
+    }
+
+    // Android 13 及以下 Health Connect 是独立应用，授权页由它自己提供，
+    // 仍用 androidx 契约把请求转给 com.google.android.apps.healthdata。
+    private val appPermissionContract =
+        PermissionController.createRequestPermissionResultContract()
+
+    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        if (requestCode != REQUEST_HEALTH_CONNECT) return false
+        val granted =
+            try {
+                appPermissionContract.parseResult(resultCode, data)
+            } catch (_: Exception) {
+                emptySet()
+            }
+        onPermissionsResult(granted)
+        return true
+    }
 
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
@@ -111,8 +146,11 @@ class HealthBridge(private val activity: Activity) {
     private fun availability(): String =
         when (HealthConnectClient.getSdkStatus(activity)) {
             HealthConnectClient.SDK_AVAILABLE -> "available"
-            HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> "updateRequired"
-            else -> "notInstalled"
+            // 1.1.0 在 API 28–33 只检查 HC 应用是否安装，没装就返回
+            // «需要更新»；那几代系统没有可更新的系统模块，实际是未安装。
+            HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED ->
+                if (Build.VERSION.SDK_INT >= 34) "updateRequired" else "notInstalled"
+            else -> if (Build.VERSION.SDK_INT >= 28) "notInstalled" else "unsupported"
         }
 
     private fun client(): HealthConnectClient? =
@@ -129,10 +167,22 @@ class HealthBridge(private val activity: Activity) {
         }
         permissionResult = result
         try {
-            permissionLauncher.launch(READ_PERMISSIONS)
+            if (Build.VERSION.SDK_INT >= 34) {
+                activity.requestPermissions(READ_PERMISSIONS.toTypedArray(), REQUEST_PERMISSION)
+            } else {
+                activity.startActivityForResult(
+                    appPermissionContract.createIntent(activity, READ_PERMISSIONS),
+                    REQUEST_HEALTH_CONNECT,
+                )
+            }
         } catch (failure: Exception) {
             permissionResult = null
-            result.error("permission_failed", failure.message ?: "无法打开授权页", null)
+            Log.e("HealthBridge", "打开健康授权页失败", failure)
+            result.error(
+                "permission_failed",
+                "${failure.javaClass.simpleName}: ${failure.message}",
+                null,
+            )
         }
     }
 
@@ -249,6 +299,8 @@ class HealthBridge(private val activity: Activity) {
 
     companion object {
         private const val RATIONALE_ACTION = "androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE"
+        private const val REQUEST_PERMISSION = 705
+        private const val REQUEST_HEALTH_CONNECT = 706
         private const val HEALTH_CONNECT_SETTINGS_ACTION =
             "androidx.health.ACTION_HEALTH_CONNECT_SETTINGS"
         private const val HEALTH_CONNECT_PACKAGE = "com.google.android.apps.healthdata"

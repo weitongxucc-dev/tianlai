@@ -120,6 +120,10 @@ class MainActivity : AudioServiceActivity() {
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (healthBridge.onActivityResult(requestCode, resultCode, data)) {
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
         if (!attachmentBridge.onActivityResult(requestCode, resultCode, data)) {
             backupBridge.onActivityResult(requestCode, resultCode, data)
         }
@@ -140,6 +144,7 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (healthBridge.onRequestPermissionsResult(requestCode, permissions, grantResults)) return
         if (attachmentBridge.onRequestPermissionsResult(requestCode, grantResults)) return
         if (requestCode == 602) {
             permissionResult?.success(hasMicrophone())

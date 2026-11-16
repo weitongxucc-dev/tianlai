@@ -372,23 +372,17 @@ class MusicLibrary {
     int maxBytes = maxImportBytes,
   }) => _exclusive(() async {
     _requireOpen();
-    final extension = paths.extension(source.path).toLowerCase();
-    if (!const {
-      '.mp3',
-      '.flac',
-      '.m4a',
-      '.aac',
-      '.alac',
-      '.wav',
-      '.ogg',
-      '.opus',
-    }.contains(extension)) {
+    if (!await source.exists()) {
+      throw const MusicFailure('选择的文件已不存在，请重新选择');
+    }
+    final fromPath = paths.extension(source.path).toLowerCase();
+    final extension = supportedAudioExtensions.contains(fromPath)
+        ? fromPath
+        : await detectAudioExtension(source) ?? fromPath;
+    if (!supportedAudioExtensions.contains(extension)) {
       throw const MusicFailure(
         '这个格式暂不支持，请选择 mp3、flac、m4a、wav、ogg 或 opus 等普通音乐文件',
       );
-    }
-    if (!await source.exists()) {
-      throw const MusicFailure('选择的文件已不存在，请重新选择');
     }
     final bytes = await source.length();
     if (bytes == 0) throw const MusicFailure('文件为空，未加入曲库');

@@ -4,6 +4,50 @@ import 'dart:typed_data';
 
 import 'music_library.dart';
 
+/// 本版接受的音频扩展名（含点）。
+const supportedAudioExtensions = {
+  '.mp3',
+  '.flac',
+  '.m4a',
+  '.aac',
+  '.alac',
+  '.wav',
+  '.ogg',
+  '.opus',
+};
+
+/// 按文件头识别格式；识别不出返回 null。
+///
+/// 系统文件选择器给的临时文件名不一定带扩展名（MIUI Android 10 会把
+/// 「天空之城.mp3」存成「天空之城」），只按路径判断会把正常音频当成
+/// 「格式暂不支持」。格式是内容属性，这里以文件头为准。
+Future<String?> detectAudioExtension(File file) async {
+  final handle = await file.open();
+  try {
+    final header = await handle.read(64);
+    if (header.length < 12) return null;
+    String text(int offset, int length) => ascii.decode(
+      header.sublist(offset, offset + length),
+      allowInvalid: true,
+    );
+    if (text(0, 4) == 'RIFF' && text(8, 4) == 'WAVE') return '.wav';
+    if (text(0, 4) == 'fLaC') return '.flac';
+    if (text(0, 4) == 'OggS') return '.ogg';
+    if (text(4, 4) == 'ftyp') return '.m4a';
+    // ADTS 与 MP3 帧同步都以 0xFF 0xF? 开头，先认 ADTS 的层字段再落回 MP3。
+    if (_hasAdts(header)) return '.aac';
+    if (text(0, 3) == 'ID3' ||
+        (header[0] == 0xff && header[1] & 0xe0 == 0xe0)) {
+      return '.mp3';
+    }
+    return null;
+  } on FormatException {
+    return null;
+  } finally {
+    await handle.close();
+  }
+}
+
 Future<void> validateAudioFile(File file, String extension) async {
   final size = await file.length();
   if (size < 4) throw const MusicFailure('音频文件过短或格式不完整');

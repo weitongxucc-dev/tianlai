@@ -179,4 +179,53 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+  testWidgets('播放器内的歌曲记录面板在窄小空间里不溢出，也不叠 FAB', (tester) async {
+    await tester.pumpWidget(
+      MediaQuery(
+        // 小米 15（520dpi，系统字号 0.9）上播放器页面给嵌入面板的实际尺寸。
+        data: const MediaQueryData(
+          size: Size(329, 332),
+          textScaler: TextScaler.linear(0.9),
+        ),
+        child: MaterialApp(
+          theme: buildTheme(),
+          home: Center(
+            child: SizedBox(
+              width: 329,
+              height: 332,
+              child: RecordsScreen(
+                repository: repository,
+                song: const SongSnapshot(
+                  id: 'song-embedded',
+                  title: '嵌入测试歌曲',
+                  artist: '测试作者',
+                ),
+                onShowAll: () {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.runAsync(repository.list);
+    await tester.pumpAndSettle();
+    expect(find.text('歌曲记录'), findsOneWidget);
+    expect(find.text('嵌入测试歌曲 · 测试作者'), findsOneWidget);
+    expect(find.byKey(const Key('new-record')), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+  testWidgets('独立记录页保留新记录 FAB', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: RecordsScreen(repository: repository),
+      ),
+    );
+    await tester.runAsync(repository.list);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('new-record')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }
