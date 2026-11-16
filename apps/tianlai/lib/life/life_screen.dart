@@ -658,28 +658,25 @@ class _DayTile extends StatelessWidget {
     final subtitle = summary.dietCount == 0
         ? '饮食未记录'
         : '饮食 ${summary.dietCount} 条';
+    // 日期放在标题行里，而不是固定宽度的 leading：字体放大时不会撑破行高。
     return ListTile(
       onTap: onTap,
-      leading: SizedBox(
-        width: 44,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              '${summary.day.day}',
-              style: Theme.of(context).textTheme.titleLarge,
+      title: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${summary.day.month}/${summary.day.day}',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              _metricsSummary(summary.metrics),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
             ),
-            Text(
-              '${summary.day.month}月',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
-        ),
-      ),
-      title: Text(
-        _metricsSummary(summary.metrics),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+          ),
+        ],
       ),
       subtitle: Text(subtitle),
       trailing: const Icon(Icons.chevron_right),
