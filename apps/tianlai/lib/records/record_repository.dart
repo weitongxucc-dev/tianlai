@@ -232,10 +232,55 @@ class RecordRepository extends ChangeNotifier {
         end.millisecondsSinceEpoch,
       ]);
     }
-    final rows = await _database.rawQuery('''SELECT entry.*,
+    return _selectEntries(conditions, arguments);
+  }
+
+  /// 按关键词和本地时间范围读取主记录，供陪伴页回顾使用。
+  ///
+  /// 与 [list] 共用同一套筛选规则：排除照片下补充，关键词同时匹配标题、
+  /// 正文和补充。只读；不改变记录列表本身的行为。
+  Future<List<RecordEntry>> recordsInRange({
+    String search = '',
+    DateTime? from,
+    DateTime? until,
+  }) {
+    final filters = _listFilters(search: search);
+    final conditions = filters.conditions;
+    final arguments = filters.arguments;
+    if (from != null) {
+      conditions.add('entry.created_at >= ?');
+      arguments.add(from.millisecondsSinceEpoch);
+    }
+    if (until != null) {
+      conditions.add('entry.created_at < ?');
+      arguments.add(until.millisecondsSinceEpoch);
+    }
+    return _selectEntries(conditions, arguments);
+  }
+
+  /// 最近一条主记录；没有记录时返回 null。供陪伴页问候使用。
+  Future<RecordEntry?> latest() async {
+    final filters = _listFilters(search: '');
+    final rows = await _selectEntries(
+      filters.conditions,
+      filters.arguments,
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.single;
+  }
+
+  Future<List<RecordEntry>> _selectEntries(
+    List<String> conditions,
+    List<Object?> arguments, {
+    int? limit,
+  }) async {
+    final rows = await _database.rawQuery(
+      '''SELECT entry.*,
       (SELECT count(*) FROM entries child WHERE child.parent_id = entry.id) AS addition_count
       FROM entries entry WHERE ${conditions.join(' AND ')}
-      ORDER BY entry.created_at DESC, entry.id''', arguments);
+      ORDER BY entry.created_at DESC, entry.id${limit == null ? '' : ' LIMIT $limit'}''',
+      arguments,
+    );
     return rows.map(RecordEntry.fromRow).toList();
   }
 
