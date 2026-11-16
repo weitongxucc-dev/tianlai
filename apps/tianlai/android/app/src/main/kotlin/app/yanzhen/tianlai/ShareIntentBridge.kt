@@ -174,7 +174,8 @@ class ShareIntentBridge(
             intent.getParcelableArrayListExtra(key, T::class.java) ?: emptyList()
         } else {
             @Suppress("DEPRECATION")
-            (intent.getParcelableArrayListExtra(key) as? List<T>) ?: emptyList()
+            intent.getParcelableArrayListExtra<Parcelable>(key)?.filterIsInstance<T>()
+                ?: emptyList()
         }
 
     private fun enqueue(batch: JSONObject) {
