@@ -68,18 +68,47 @@ class AlbumStore {
     if (!await File(media.path).exists()) {
       throw const RecordConflict('照片原件不存在，相册未保存。');
     }
+    final normalized = normalizeCapturedDate(capturedAt);
     final id = const Uuid().v4();
     await database.insert('album_photos', {
       'id': id,
       'media_id': mediaId,
-      'captured_at': DateTime(
-        capturedAt.year,
-        capturedAt.month,
-        capturedAt.day,
-      ).millisecondsSinceEpoch,
+      'captured_at': normalized.millisecondsSinceEpoch,
       'created_at': DateTime.now().millisecondsSinceEpoch,
     });
     return get(id);
+  }
+
+  /// 修改拍摄日期后立即按新日期重新归组；失败时不写入，原值保持不变。
+  Future<AlbumPhoto> updateCapturedDate({
+    required String photoId,
+    required DateTime capturedAt,
+  }) async {
+    final normalized = normalizeCapturedDate(capturedAt);
+    final changed = await database.update(
+      'album_photos',
+      {'captured_at': normalized.millisecondsSinceEpoch},
+      where: 'id = ?',
+      whereArgs: [photoId],
+    );
+    if (changed == 0) throw const RecordConflict('相册照片不存在。');
+    return get(photoId);
+  }
+
+  /// 校验并归一化到当天零点。
+  ///
+  /// 只接受 1900-01-01 到今天：未来日期无法对应已经发生的成长记录。
+  DateTime normalizeCapturedDate(DateTime capturedAt) {
+    final date = DateTime(capturedAt.year, capturedAt.month, capturedAt.day);
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    if (date.isAfter(today)) {
+      throw const RecordConflict('拍摄日期不能晚于今天。');
+    }
+    if (date.isBefore(DateTime(1900))) {
+      throw const RecordConflict('拍摄日期不能早于 1900 年。');
+    }
+    return date;
   }
 
   Future<AlbumPhoto> get(String id) async {

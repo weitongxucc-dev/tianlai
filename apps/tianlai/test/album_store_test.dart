@@ -170,4 +170,72 @@ void main() {
       expect((await repository.albumNotes(photo.id)).length, 2);
     },
   );
+
+  test('修改拍摄日期后按新年龄重新分组，非法日期保留原值', () async {
+    final originals = await repository.attachments.originalsDirectory.create(
+      recursive: true,
+    );
+    final imageFile = File(path.join(originals.path, 'redate.jpg'))
+      ..writeAsBytesSync([7, 8, 9]);
+    final image = await repository.attachments.registerCopied(
+      id: 'redate-image',
+      filePath: imageFile.path,
+      kind: AttachmentKind.image,
+      mime: 'image/jpeg',
+      displayName: '重新分组.jpg',
+      width: 10,
+      height: 10,
+      durationMs: 0,
+    );
+    await repository.album.configureBirthDate(DateTime(2022, 5, 1));
+    final photo = await repository.album.addPhoto(
+      mediaId: image.id,
+      capturedAt: DateTime(2024, 3, 1),
+    );
+    final config = await repository.album.ageConfig();
+    expect(repository.album.groupLabel(photo, config), '1 岁');
+
+    final updated = await repository.album.updateCapturedDate(
+      photoId: photo.id,
+      capturedAt: DateTime(2023, 3, 1),
+    );
+    expect(updated.capturedAt, DateTime(2023, 3, 1));
+    expect(repository.album.groupLabel(updated, config), '0 岁');
+
+    final today = DateTime.now();
+    final tomorrow = DateTime(
+      today.year,
+      today.month,
+      today.day,
+    ).add(const Duration(days: 1));
+    await expectLater(
+      repository.album.updateCapturedDate(
+        photoId: photo.id,
+        capturedAt: tomorrow,
+      ),
+      throwsA(
+        isA<RecordConflict>().having(
+          (error) => error.message,
+          'message',
+          contains('不能晚于今天'),
+        ),
+      ),
+    );
+    await expectLater(
+      repository.album.updateCapturedDate(
+        photoId: photo.id,
+        capturedAt: DateTime(1899, 12, 31),
+      ),
+      throwsA(
+        isA<RecordConflict>().having(
+          (error) => error.message,
+          'message',
+          contains('1900'),
+        ),
+      ),
+    );
+
+    final unchanged = await repository.album.get(photo.id);
+    expect(unchanged.capturedAt, DateTime(2023, 3, 1));
+  });
 }

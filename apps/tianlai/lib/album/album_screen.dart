@@ -12,6 +12,7 @@ import '../records/record.dart';
 import '../records/record_repository.dart';
 import '../recording/recording_screen.dart';
 import '../ui/app_theme.dart';
+import 'album_importer.dart';
 import 'album_store.dart';
 import 'album_share_store.dart';
 
@@ -76,25 +77,32 @@ class _AlbumScreenState extends State<AlbumScreen> {
     );
     if (capturedAt == null || !mounted) return;
     try {
-      final picked = await AttachmentDevice.pick(AttachmentKind.image);
-      if (picked == null || !mounted) return;
-      final media = await widget.repository.attachments.registerCopied(
-        id: picked.id,
-        filePath: picked.path,
-        kind: picked.kind,
-        mime: picked.mime,
-        displayName: picked.displayName,
-        width: picked.width,
-        height: picked.height,
-        durationMs: picked.durationMs,
-      );
-      final photo = await widget.repository.album.addPhoto(
-        mediaId: media.id,
-        capturedAt: capturedAt,
-      );
+      final selection = await AttachmentDevice.pickMany(AttachmentKind.image);
+      if (!mounted) return;
+      if (selection.items.isEmpty && selection.failed == 0) return;
+      final outcome = await AlbumImporter(
+        widget.repository.album,
+        widget.repository.attachments,
+      ).importAll(selection.items, capturedAt: capturedAt);
       if (!mounted) return;
       _reload();
-      await _openPhoto(photo);
+      final failed = selection.failed + outcome.failed;
+      if (outcome.imported == 0) {
+        showFailure(
+          context,
+          outcome.failure ?? const RecordConflict('照片没有导入，原照片没有被改动。'),
+        );
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            failed == 0
+                ? '已导入 ${outcome.imported} 张照片'
+                : '已导入 ${outcome.imported} 张，$failed 张未导入',
+          ),
+        ),
+      );
     } catch (error) {
       if (mounted) showFailure(context, error);
     }
@@ -471,6 +479,26 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
     if (result != null && mounted) _reload();
   }
 
+  Future<void> _editCapturedDate(AlbumPhoto photo) async {
+    final selected = await showDatePicker(
+      context: context,
+      initialDate: photo.capturedAt,
+      firstDate: DateTime(1900),
+      lastDate: DateTime.now(),
+      helpText: '修改拍摄日期',
+    );
+    if (selected == null || !mounted) return;
+    try {
+      await widget.repository.album.updateCapturedDate(
+        photoId: photo.id,
+        capturedAt: selected,
+      );
+      if (mounted) _reload();
+    } catch (error) {
+      if (mounted) showFailure(context, error);
+    }
+  }
+
   Future<void> _makeShare(AlbumPhoto photo) async {
     final quoteController = TextEditingController();
     final signatureController = TextEditingController();
@@ -636,11 +664,22 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
                   ),
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
-                Text(
-                  '拍摄于 ${dateLabel(content.photo.capturedAt)}',
-                  style: Theme.of(context).textTheme.bodySmall,
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '拍摄于 ${dateLabel(content.photo.capturedAt)}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                    TextButton(
+                      key: const Key('album-edit-captured-date'),
+                      onPressed: () => _editCapturedDate(content.photo),
+                      child: const Text('修改拍摄日期'),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 4),
                 FilledButton.tonalIcon(
                   key: const Key('make-quote-card'),
                   onPressed: _shareBusy
