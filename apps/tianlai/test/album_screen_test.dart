@@ -207,6 +207,44 @@ void main() {
     expect(find.text('1 岁'), findsNothing);
   });
 
+  testWidgets('相册日期贴在照片底部而不是浮在中间', (tester) async {
+    useTallViewport(tester);
+    final file = File(path.join(originals.path, 'caption.png'))
+      ..writeAsBytesSync(_png);
+    final media = await tester.runAsync(
+      () => repository.attachments.registerCopied(
+        id: 'caption',
+        filePath: file.path,
+        kind: AttachmentKind.image,
+        mime: 'image/png',
+        displayName: 'caption.png',
+        width: 1,
+        height: 1,
+        durationMs: 0,
+      ),
+    );
+    await tester.runAsync(
+      () => repository.album.addPhoto(
+        mediaId: media!.id,
+        capturedAt: DateTime(2024, 3, 1),
+      ),
+    );
+
+    await tester.pumpWidget(wrap(repository));
+    await waitFor(tester, find.text('2024年3月1日'));
+    final tile = tester.getRect(
+      find
+          .ancestor(of: find.text('2024年3月1日'), matching: find.byType(InkWell))
+          .first,
+    );
+    final band = tester.getRect(find.byKey(const Key('album-photo-caption')));
+    final caption = tester.getRect(find.text('2024年3月1日'));
+
+    expect(band.bottom, moreOrLessEquals(tile.bottom));
+    expect(band.height, lessThan(tile.height / 2));
+    expect(tile.bottom - caption.bottom, lessThan(24));
+  });
+
   testWidgets('制作金句卡关闭后输入框与控制器一起释放', (tester) async {
     useTallViewport(tester);
     final file = File(path.join(originals.path, 'quote.png'))

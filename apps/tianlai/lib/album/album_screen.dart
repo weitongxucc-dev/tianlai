@@ -396,9 +396,12 @@ class _PhotoCard extends StatelessWidget {
                     ),
                   ),
                 ),
-                Align(
-                  alignment: Alignment.bottomCenter,
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
                   child: Container(
+                    key: const Key('album-photo-caption'),
                     padding: const EdgeInsets.fromLTRB(11, 22, 11, 9),
                     decoration: const BoxDecoration(
                       gradient: LinearGradient(
@@ -407,17 +410,14 @@ class _PhotoCard extends StatelessWidget {
                         colors: [Color(0x00000000), Color(0xb3000000)],
                       ),
                     ),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        date,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: const Color(0xffe8eaee),
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                        ),
+                    child: Text(
+                      date,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: const Color(0xffe8eaee),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                   ),
