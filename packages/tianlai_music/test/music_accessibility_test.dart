@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tianlai_music/src/music_library.dart';
 import 'package:tianlai_music/src/music_screen.dart';
 import 'package:tianlai_music/src/music_session.dart';
+import 'package:tianlai_music/src/music_widgets.dart';
 import 'package:tianlai_music/src/player_screen.dart';
 import 'package:tianlai_music/src/song.dart';
 
@@ -298,6 +299,13 @@ void main() {
     expect(find.text('静态歌'), findsWidgets);
     expect(find.text('为这首歌记一笔').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  test('元信息拼接跳过空艺人，不留下前导分隔符', () {
+    expect(joinMeta(['', '0:02', '本地副本']), '0:02 · 本地副本');
+    expect(joinMeta(['正在听', '']), '正在听');
+    expect(joinMeta([null, '专辑']), '专辑');
+    expect(joinMeta(['艺人', '专辑']), '艺人 · 专辑');
   });
 
   test('暗色正文、辅助文字、冷色系统状态与红色动作满足对比度', () {

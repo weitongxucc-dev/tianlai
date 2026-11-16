@@ -65,6 +65,145 @@ void main() {
     },
   );
 
+  test(
+    'UTF-16 text keeps zero-low-byte characters instead of truncating',
+    () async {
+      // 「开」U+5F00、「一」U+4E00 的 UTF-16LE 低字节是 0x00；逐字节找 NUL 会截断。
+      for (final variant in <({String name, bool bigEndian, bool bom})>[
+        (name: 'le-bom', bigEndian: false, bom: true),
+        (name: 'le-no-bom', bigEndian: false, bom: false),
+        (name: 'be-bom', bigEndian: true, bom: true),
+        (name: 'be-no-bom', bigEndian: true, bom: false),
+      ]) {
+        final file = File('${root.path}/utf16-${variant.name}.mp3');
+        await file.writeAsBytes(
+          _id3FileWith([
+            _id3Frame('TIT2', [
+              variant.bigEndian ? 2 : 1,
+              ..._utf16(
+                '你离开了南京',
+                bigEndian: variant.bigEndian,
+                bom: variant.bom,
+              ),
+            ]),
+            _id3Frame('TPE1', [
+              variant.bigEndian ? 2 : 1,
+              ..._utf16('第一首', bigEndian: variant.bigEndian, bom: variant.bom),
+            ]),
+          ]),
+        );
+        final metadata = await readAudioMetadata(file, '.mp3');
+        expect(metadata.title, '你离开了南京', reason: variant.name);
+        expect(metadata.artist, '第一首', reason: variant.name);
+      }
+    },
+  );
+
+  test(
+    'ASCII latin1 labels are kept, high-byte latin1 is unrecognized',
+    () async {
+      final asciiFile = File('${root.path}/ascii.mp3');
+      await asciiFile.writeAsBytes(
+        _id3FileWith([
+          _id3Frame('TIT2', [0, ...ascii.encode('Hello Mix')]),
+          _id3Frame('TPE1', [0, ...ascii.encode('DJ One')]),
+        ]),
+      );
+      final asciiMetadata = await readAudioMetadata(asciiFile, '.mp3');
+      expect(asciiMetadata.title, 'Hello Mix');
+      expect(asciiMetadata.artist, 'DJ One');
+
+      // GBK「光辉岁月」= B9 E2 BB D4 CB EA D4 C2，写在 encoding 0 里。
+      final gbkFile = File('${root.path}/gbk.mp3');
+      await gbkFile.writeAsBytes(
+        _id3FileWith([
+          _id3Frame('TIT2', [
+            0,
+            0xb9,
+            0xe2,
+            0xbb,
+            0xd4,
+            0xcb,
+            0xea,
+            0xd4,
+            0xc2,
+          ]),
+        ]),
+      );
+      final gbkMetadata = await readAudioMetadata(gbkFile, '.mp3');
+      expect(gbkMetadata.title, isNull);
+      expect(gbkMetadata.artist, isNull);
+    },
+  );
+
+  test(
+    'missing TIT2 and empty text yield null instead of empty strings',
+    () async {
+      final noTitle = File('${root.path}/no-title.mp3');
+      await noTitle.writeAsBytes(
+        _id3FileWith([
+          _id3Frame('TPE1', [3, ...utf8.encode('只有歌手')]),
+        ]),
+      );
+      final noTitleMetadata = await readAudioMetadata(noTitle, '.mp3');
+      expect(noTitleMetadata.title, isNull);
+      expect(noTitleMetadata.artist, '只有歌手');
+
+      final emptyTitle = File('${root.path}/empty-title.mp3');
+      await emptyTitle.writeAsBytes(
+        _id3FileWith([
+          _id3Frame('TIT2', [3]),
+          _id3Frame('TALB', [1, 0xff, 0xfe]),
+        ]),
+      );
+      final emptyMetadata = await readAudioMetadata(emptyTitle, '.mp3');
+      expect(emptyMetadata.title, isNull);
+      expect(emptyMetadata.album, isNull);
+    },
+  );
+
+  test(
+    'undecodable tags fall back to the file name and keep artist empty',
+    () async {
+      final source = File('${root.path}/光辉岁月.mp3');
+      await source.writeAsBytes(
+        _id3FileWith([
+          // GBK 标题 + 没有 TPE1：两项都应回退，而不是显示乱码或编造艺人。
+          _id3Frame('TIT2', [
+            0,
+            0xb9,
+            0xe2,
+            0xbb,
+            0xd4,
+            0xcb,
+            0xea,
+            0xd4,
+            0xc2,
+          ]),
+        ]),
+      );
+      final library = MusicLibrary(Directory('${root.path}/persistent'));
+      await library.open();
+      final result = await library.importFile(
+        source,
+        probe: (_) async => const Duration(seconds: 5),
+      );
+      expect(result.song.reference.title, '光辉岁月');
+      expect(result.song.reference.artist, isEmpty);
+    },
+  );
+
+  test('UTF-16 BOM in a text frame is stripped even when empty', () async {
+    final file = File('${root.path}/bom-only.mp3');
+    await file.writeAsBytes(
+      _id3FileWith([
+        _id3Frame('TIT2', [1, 0xff, 0xfe]),
+      ]),
+    );
+    final metadata = await readAudioMetadata(file, '.mp3');
+    expect(metadata.title, isNull);
+  });
+
   test('reads FLAC Vorbis comments and rejects truncated metadata', () async {
     final file = File('${root.path}/标签.flac');
     await file.writeAsBytes(_flacFile());
@@ -202,6 +341,31 @@ List<int> _id3File() {
     ...List<int>.filled(417, 0),
   ];
 }
+
+/// 用给定帧构造成可解码的 MP3（ID3 头 + 一帧 128 kbps MPEG 音频）。
+List<int> _id3FileWith(List<List<int>> frames) {
+  final tag = frames.expand((frame) => frame).toList();
+  return [
+    ...ascii.encode('ID3'),
+    3,
+    0,
+    0,
+    ..._syncSafe(tag.length),
+    ...tag,
+    0xff,
+    0xfb,
+    0x90,
+    0x64,
+    ...List<int>.filled(417, 0),
+  ];
+}
+
+/// UTF-16 文本字节；BOM 只在 encoding 1/2 且请求时写入。
+List<int> _utf16(String text, {required bool bigEndian, bool bom = true}) => [
+  if (bom) ...[bigEndian ? 0xfe : 0xff, bigEndian ? 0xff : 0xfe],
+  for (final unit in text.codeUnits)
+    if (bigEndian) ...[unit >> 8, unit & 0xff] else ...[unit & 0xff, unit >> 8],
+];
 
 List<int> _id3Text(String id, String text) =>
     _id3Frame(id, [3, ...utf8.encode(text)]);

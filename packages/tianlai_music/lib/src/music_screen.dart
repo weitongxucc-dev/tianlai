@@ -312,7 +312,7 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                     Text(
                       current == null
                           ? '本地歌曲、最近播放，和那些留下过记录的旋律。'
-                          : '正在听 · ${current.reference.artist}',
+                          : joinMeta(['正在听', current.reference.artist]),
                       style: text.bodySmall,
                     ),
                     const SizedBox(height: 20),
@@ -497,12 +497,12 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 subtitle: Text(
-                                  [
+                                  joinMeta([
                                     item.song.reference.artist,
                                     '${item.noteCount} 条记录',
                                     if (item.lastAt case final at?)
                                       '最近 ${dateOnlyLabel(at)}',
-                                  ].join(' · '),
+                                  ]),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -551,7 +551,11 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                               overflow: TextOverflow.ellipsis,
                             ),
                             subtitle: Text(
-                              '${song.reference.artist} · ${formatTime(song.duration)} · 本地副本',
+                              joinMeta([
+                                song.reference.artist,
+                                formatTime(song.duration),
+                                '本地副本',
+                              ]),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -733,12 +737,13 @@ class _RecentCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: text.labelLarge,
                   ),
-                  Text(
-                    song.reference.artist,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.bodySmall,
-                  ),
+                  if (song.reference.artist.isNotEmpty)
+                    Text(
+                      song.reference.artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: text.bodySmall,
+                    ),
                 ],
               ),
             ),

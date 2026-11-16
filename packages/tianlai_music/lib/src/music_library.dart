@@ -437,12 +437,14 @@ class MusicLibrary {
         await coverTarget.writeAsBytes(cover.bytes, flush: true);
       }
       await temporary.rename(target.path);
+      // 歌名缺失回退文件名；歌手缺失保留空字符串，由界面跳过这一行，
+      // 不写「未知艺人」之类的编造值（用户可在 App 内自行补充）。
       final title = metadata.title?.trim().isNotEmpty == true
           ? metadata.title!.trim()
           : paths.basenameWithoutExtension(source.path);
       final artist = metadata.artist?.trim().isNotEmpty == true
           ? metadata.artist!.trim()
-          : '未知艺人';
+          : '';
       final song =
           existing ??
           LocalSong(
