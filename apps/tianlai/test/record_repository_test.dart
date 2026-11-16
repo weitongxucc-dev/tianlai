@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -32,6 +33,34 @@ RecordDraft draft(
   allowAi: allowAi,
   song: song,
 );
+
+Future<void> insertEntry(
+  RecordRepository repository,
+  String id,
+  DateTime createdAt, {
+  String title = '测试记录',
+  String body = '测试正文',
+  String? songId,
+  String? parentId,
+}) async {
+  await repository.database.insert('entries', {
+    'id': id,
+    'parent_id': parentId,
+    'created_at': createdAt.millisecondsSinceEpoch,
+    'occurred_at': createdAt.millisecondsSinceEpoch,
+    'updated_at': createdAt.millisecondsSinceEpoch,
+    'revision': 1,
+    'title': title,
+    'body': body,
+    'for_xiaotong': 1,
+    'allow_ai': 1,
+    'song_id': songId,
+    'song_json': songId == null
+        ? null
+        : jsonEncode({'id': songId, 'title': songId, 'artist': '测试作者'}),
+    'album_photo_id': null,
+  });
+}
 
 void main() {
   sqfliteFfiInit();
@@ -261,4 +290,133 @@ void main() {
       expect(await repository.additions('addition-one'), isEmpty);
     },
   );
+
+  test(
+    'day filter uses local midnight bounds including 23:59:59.999',
+    () async {
+      final day = DateTime(2026, 3, 5);
+      await insertEntry(repository, 'day-start', day);
+      await insertEntry(
+        repository,
+        'day-end',
+        DateTime(2026, 3, 5, 23, 59, 59, 999),
+      );
+      await insertEntry(repository, 'next-day', DateTime(2026, 3, 6));
+      await insertEntry(
+        repository,
+        'previous-day',
+        DateTime(2026, 3, 4, 23, 59, 59, 999),
+      );
+      final entries = await repository.list(date: DateTime(2026, 3, 5, 12, 30));
+      expect(entries.map((entry) => entry.id), ['day-end', 'day-start']);
+      expect(
+        (await repository.list(date: DateTime(2026, 3, 6))).single.id,
+        'next-day',
+      );
+    },
+  );
+
+  test('date filter combines with search and song filters', () async {
+    final day = DateTime(2026, 4, 8);
+    await insertEntry(
+      repository,
+      'match',
+      DateTime(2026, 4, 8, 10),
+      title: '海边散步',
+      songId: 'song-a',
+    );
+    await insertEntry(
+      repository,
+      'other-day',
+      DateTime(2026, 4, 9, 10),
+      title: '海边散步',
+      songId: 'song-a',
+    );
+    await insertEntry(
+      repository,
+      'other-song',
+      DateTime(2026, 4, 8, 11),
+      title: '海边散步',
+      songId: 'song-b',
+    );
+    await insertEntry(
+      repository,
+      'other-text',
+      DateTime(2026, 4, 8, 12),
+      title: '山里散步',
+      songId: 'song-a',
+    );
+    expect(
+      (await repository.list(
+        songId: 'song-a',
+        search: '海边',
+        date: day,
+      )).map((entry) => entry.id),
+      ['match'],
+    );
+    expect(
+      (await repository.list(search: '海边', date: day)).map((entry) => entry.id),
+      ['other-song', 'match'],
+    );
+    expect(await repository.list(search: '树林', date: day), isEmpty);
+
+    // 命中补充时仍按主记录的日期过滤，补充自身的日期不参与。
+    await insertEntry(
+      repository,
+      'parent',
+      DateTime(2026, 4, 8, 9),
+      title: '散步',
+    );
+    await insertEntry(
+      repository,
+      'child',
+      DateTime(2026, 4, 10),
+      title: '海边补充',
+      parentId: 'parent',
+    );
+    expect(
+      (await repository.list(search: '海边补充', date: day)).single.id,
+      'parent',
+    );
+    expect(
+      await repository.list(search: '海边补充', date: DateTime(2026, 4, 10)),
+      isEmpty,
+    );
+  });
+
+  test('month markers include only days with matching records', () async {
+    await insertEntry(repository, 'first', DateTime(2026, 5, 1, 8));
+    await insertEntry(
+      repository,
+      'fifteenth',
+      DateTime(2026, 5, 15, 8),
+      title: '海边',
+    );
+    await insertEntry(repository, 'fifteenth-later', DateTime(2026, 5, 15, 20));
+    await insertEntry(repository, 'next-month', DateTime(2026, 6, 1));
+    await insertEntry(
+      repository,
+      'child',
+      DateTime(2026, 5, 20),
+      parentId: 'first',
+    );
+    expect(await repository.recordedDaysInMonth(month: DateTime(2026, 5)), {
+      DateTime(2026, 5, 1),
+      DateTime(2026, 5, 15),
+    });
+    expect(
+      await repository.recordedDaysInMonth(
+        month: DateTime(2026, 5),
+        search: '海边',
+      ),
+      {DateTime(2026, 5, 15)},
+    );
+    expect(
+      await repository.recordedDaysInMonth(
+        month: DateTime(2026, 5),
+        songId: 'missing',
+      ),
+      isEmpty,
+    );
+  });
 }

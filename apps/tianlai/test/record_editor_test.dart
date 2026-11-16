@@ -212,6 +212,7 @@ void main() {
     expect(find.text('歌曲记录'), findsOneWidget);
     expect(find.text('嵌入测试歌曲 · 测试作者'), findsOneWidget);
     expect(find.byKey(const Key('new-record')), findsNothing);
+    expect(find.byKey(const Key('record-calendar')), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

@@ -10,6 +10,7 @@ import '../sync/sync_account_screen.dart';
 import '../ui/app_theme.dart';
 import '../recording/recording_screen.dart';
 import 'record.dart';
+import 'record_calendar.dart';
 import 'record_detail.dart';
 import 'record_editor.dart';
 import 'record_repository.dart';
@@ -31,6 +32,7 @@ class RecordsScreen extends StatefulWidget {
 class _RecordsScreenState extends State<RecordsScreen> {
   late Future<List<RecordEntry>> _entries;
   String _search = '';
+  DateTime? _dateFilter;
   @override
   void initState() {
     super.initState();
@@ -51,8 +53,32 @@ class _RecordsScreenState extends State<RecordsScreen> {
   }
 
   void _reload() => setState(() {
-    _entries = widget.repository.list(songId: widget.song?.id, search: _search);
+    _entries = widget.repository.list(
+      songId: widget.song?.id,
+      search: _search,
+      date: _dateFilter,
+    );
   });
+
+  void _clearDate() {
+    if (_dateFilter == null) return;
+    _dateFilter = null;
+    _reload();
+  }
+
+  Future<void> _openCalendar() async {
+    final result = await showRecordCalendar(
+      context,
+      repository: widget.repository,
+      songId: widget.song?.id,
+      search: _search,
+      initialMonth: _dateFilter ?? DateTime.now(),
+      selectedDate: _dateFilter,
+    );
+    if (result == null || !mounted) return;
+    _dateFilter = result.date;
+    _reload();
+  }
 
   Future<void> _open(RecordEntry entry) => Navigator.of(context).push(
     MaterialPageRoute(
@@ -247,6 +273,14 @@ class _RecordsScreenState extends State<RecordsScreen> {
             tooltip: '查看全部记录',
             icon: const Icon(Icons.unfold_more_rounded),
           ),
+        // 播放器内的歌曲记录面板保持原样，只在独立的记录页提供日期浏览。
+        if (widget.song == null)
+          IconButton(
+            key: const Key('record-calendar'),
+            onPressed: _openCalendar,
+            tooltip: '按日期浏览',
+            icon: const Icon(Icons.calendar_month_outlined),
+          ),
         PopupMenuButton<String>(
           onSelected: (value) => switch (value) {
             'audio' => openRecordingDrafts(context, widget.repository),
@@ -320,6 +354,31 @@ class _RecordsScreenState extends State<RecordsScreen> {
                     _reload();
                   },
                 ),
+                if (_dateFilter case final date?)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.event_outlined,
+                          size: 18,
+                          color: context.tianlai.muted,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            '只显示 ${dateLabel(date)}',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                        TextButton(
+                          key: const Key('clear-record-date'),
+                          onPressed: _clearDate,
+                          child: const Text('全部日期'),
+                        ),
+                      ],
+                    ),
+                  ),
               ],
             ),
           ),
@@ -353,7 +412,9 @@ class _RecordsScreenState extends State<RecordsScreen> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(
-                                _search.isEmpty
+                                _dateFilter != null
+                                    ? Icons.event_busy_outlined
+                                    : _search.isEmpty
                                     ? Icons.notes_outlined
                                     : Icons.search_off_outlined,
                                 color: context.tianlai.muted,
@@ -361,13 +422,29 @@ class _RecordsScreenState extends State<RecordsScreen> {
                               ),
                               const SizedBox(height: 18),
                               Text(
-                                _search.isEmpty ? '把今天，\n留在这里。' : '没有找到',
+                                _dateFilter != null
+                                    ? (_search.isEmpty ? '这一天\n还没有记录' : '没有找到')
+                                    : (_search.isEmpty
+                                          ? '把今天，\n留在这里。'
+                                          : '没有找到'),
                                 textAlign: TextAlign.center,
                                 style: Theme.of(
                                   context,
                                 ).textTheme.headlineLarge,
                               ),
-                              if (_search.isEmpty) ...[
+                              if (_dateFilter case final date?) ...[
+                                const SizedBox(height: 10),
+                                Text(
+                                  dateLabel(date),
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                                const SizedBox(height: 8),
+                                TextButton(
+                                  key: const Key('empty-clear-record-date'),
+                                  onPressed: _clearDate,
+                                  child: const Text('全部日期'),
+                                ),
+                              ] else if (_search.isEmpty) ...[
                                 const SizedBox(height: 22),
                                 FilledButton.icon(
                                   key: const Key('first-record'),
@@ -387,7 +464,10 @@ class _RecordsScreenState extends State<RecordsScreen> {
                   );
                 }
                 return ListView.separated(
-                  key: PageStorageKey('records:${widget.song?.id ?? 'all'}'),
+                  key: PageStorageKey(
+                    'records:${widget.song?.id ?? 'all'}:'
+                    '${_dateFilter?.millisecondsSinceEpoch ?? 'all'}',
+                  ),
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
                   itemCount: snapshot.data!.length,
                   separatorBuilder: (_, index) => const SizedBox(height: 12),
@@ -404,13 +484,17 @@ class _RecordsScreenState extends State<RecordsScreen> {
                             children: [
                               Row(
                                 children: [
-                                  Text(
-                                    dateLabel(entry.createdAt),
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.bodySmall,
+                                  Expanded(
+                                    child: Text(
+                                      dateLabel(entry.createdAt),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.bodySmall,
+                                    ),
                                   ),
-                                  const Spacer(),
+                                  const SizedBox(width: 8),
                                   Icon(
                                     entry.forXiaotong
                                         ? Icons.bookmark_border
@@ -419,11 +503,15 @@ class _RecordsScreenState extends State<RecordsScreen> {
                                     color: context.tianlai.muted,
                                   ),
                                   const SizedBox(width: 4),
-                                  Text(
-                                    entry.forXiaotong ? '留给小桐' : '私密',
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.bodySmall,
+                                  Flexible(
+                                    child: Text(
+                                      entry.forXiaotong ? '留给小桐' : '私密',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.bodySmall,
+                                    ),
                                   ),
                                 ],
                               ),
