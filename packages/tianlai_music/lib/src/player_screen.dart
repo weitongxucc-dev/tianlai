@@ -352,14 +352,14 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          [
+                          joinMeta([
                             current.reference.artist,
                             if (current.album?.isNotEmpty == true)
                               current.album!,
                             if (current.trackNumber != null)
                               '第 ${current.trackNumber} 首',
                             '本地文件',
-                          ].join(' · '),
+                          ]),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: text.bodySmall?.copyWith(

@@ -309,18 +309,47 @@ String _extensionForMime(String mime, Uint8List bytes) =>
     ? 'png'
     : 'jpg';
 
+/// 解析一个文本帧（首字节是编码，其后是文本与可选终止符）。
+///
+/// - encoding 0（ID3v2.3 规定 ISO-8859-1）：只接受纯 ASCII。实际文件里常见把
+///   GBK 写进 encoding 0；Dart 没有内置 GBK 解码器，本包也不为此引入依赖，
+///   因此含 >= 0x80 字节时视为「编码不可识别」返回 null，由上层回退到文件名，
+///   用户可在 App 内改歌名/歌手，而不是展示乱码。
+/// - encoding 1/2（UTF-16 带/不带 BOM）：终止符是 2 字节对齐的 `00 00`。
+///   逐字节找 `0x00` 会把低字节为 0 的汉字（如 U+4E00「一」、U+5F00「开」）
+///   截断成半个字符，所以必须按 2 字节步进扫描。
+/// - encoding 3（UTF-8）：按单字节 NUL 终止，容忍非法序列并去掉 BOM。
 String? _firstText(Uint8List bytes) {
   if (bytes.isEmpty) return null;
+  final encoding = bytes[0];
+  if (encoding == 1 || encoding == 2) {
+    final terminator = _utf16Terminator(bytes, 1);
+    final end = terminator < 0 ? bytes.length : terminator;
+    return _cleanText(_decodeText(encoding, bytes.sublist(1, end)));
+  }
   final terminator = bytes.indexOf(0, 1);
-  final value = _decodeText(
-    bytes[0],
-    bytes.sublist(1, terminator < 0 ? bytes.length : terminator),
-  );
-  return value.split('\u0000').first.trim();
+  final body = bytes.sublist(1, terminator < 0 ? bytes.length : terminator);
+  if (encoding == 0 && body.any((byte) => byte >= 0x80)) return null;
+  return _cleanText(_decodeText(encoding, body));
+}
+
+/// 去掉帧内残留的 NUL 与首尾空白；空文本按缺失处理。
+String? _cleanText(String value) {
+  final cleaned = value.split('\u0000').first.trim();
+  return cleaned.isEmpty ? null : cleaned;
 }
 
 String _decodeText(int encoding, Uint8List bytes) {
-  if (encoding == 3) return utf8.decode(bytes, allowMalformed: true);
+  if (encoding == 3) {
+    final start =
+        bytes.length >= 3 &&
+            bytes[0] == 0xef &&
+            bytes[1] == 0xbb &&
+            bytes[2] == 0xbf
+        ? 3
+        : 0;
+    return utf8.decode(bytes.sublist(start), allowMalformed: true);
+  }
   if (encoding == 1 || encoding == 2) return _decodeUtf16(bytes, encoding == 2);
   return latin1.decode(bytes, allowInvalid: true);
 }

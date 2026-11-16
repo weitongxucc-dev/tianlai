@@ -139,7 +139,9 @@ Android 焦点放弃后，录音器自身的系统中断应由宿主监听并以
 
 导入先计算原件哈希，复制到本包临时文件，flush 后对比字节数与 SHA-256，经解码器读取有效时长才登记。WAV 另外检查 RIFF 与音频块边界以拒绝截断。相同字节的不同文件名仍为同一歌曲；同名不同内容保留两个版本。缺失／损坏副本可通过重导入相同内容修复，沿用身份、歌词和关联。文件选择取消不产生歌曲；失败逐项显示，成功项保留。复制或索引写入失败不会修改选择的原件。异常退出可能留下未登记的本包副本，不自动清理未知文件；之后相同内容导入可复用身份。
 
-导入时读取副本中的常见标签：MP3 的 ID3v2.3/2.4（标题、艺人、专辑、轨号／碟号、首张封面）、FLAC 的 Vorbis Comments／METADATA_BLOCK_PICTURE、Ogg Vorbis／Opus 的基础 Vorbis Comments，以及 M4A／ALAC 的常见 `ilst` 原子。标签缺失或无法读取时，标题回退文件名、艺人回退“未知艺人”；不会根据文件名猜原唱、现场或翻唱版本。封面限制为 4 MB，写入本包 `covers/`，不修改原件；WAV、裸 AAC 没有本版可读取的统一标签路径。`SongReference` 仍只携带 id/title/artist，宿主记录接口无需改变。
+导入时读取副本中的常见标签：MP3 的 ID3v2.3/2.4（标题、艺人、专辑、轨号／碟号、首张封面）、FLAC 的 Vorbis Comments／METADATA_BLOCK_PICTURE、Ogg Vorbis／Opus 的基础 Vorbis Comments，以及 M4A／ALAC 的常见 `ilst` 原子。标签缺失或无法读取时，标题回退文件名、艺人保留空字符串（界面跳过这一行，不编造艺人名，用户可在 App 内补充）；不会根据文件名猜原唱、现场或翻唱版本。
+ID3 文本帧的编码处理（2026-11-16 修订）：encoding 0（ID3v2.3 规定 ISO-8859-1）只接受纯 ASCII；实际文件里常见把 GBK 写进 encoding 0，Dart 没有内置 GBK 解码器，本包不为此引入依赖，因此含 ≥ 0x80 字节时视为「编码不可识别」，该字段按缺失处理并回退（标题→文件名、艺人→空），不会展示乱码。encoding 1/2（UTF-16 带/不带 BOM）按 2 字节对齐扫描 `00 00` 终止符：逐字节找 `0x00` 会把低字节为 0 的汉字（如 U+4E00「一」、U+5F00「开」）截断成半个字符。encoding 3（UTF-8）容忍非法序列并去掉 BOM。
+封面限制为 4 MB，写入本包 `covers/`，不修改原件；WAV、裸 AAC 没有本版可读取的统一标签路径。`SongReference` 仍只携带 id/title/artist，宿主记录接口无需改变。
 
 导入前会做有限容器检查（WAV chunk、FLAC 元数据边界与 STREAMINFO、MP3 ID3／音频帧、M4A `ftyp`、AAC ADTS、Ogg 页面和 Opus/Vorbis 头），随后仍必须通过平台实际时长探测。容器检查和 SHA-256 只证明副本与基本结构，不能证明 MP3／AAC／FLAC／Ogg 每个音频帧都可解码；最终格式兼容仍以目标 Android 解码器为准。
 

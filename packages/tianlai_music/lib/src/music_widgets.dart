@@ -43,6 +43,13 @@ class MusicStatus extends StatelessWidget {
   }
 }
 
+/// 用「 · 」连接非空片段；缺失的艺人/专辑不会留下前导分隔符。
+String joinMeta(Iterable<String?> parts) => parts
+    .whereType<String>()
+    .map((part) => part.trim())
+    .where((part) => part.isNotEmpty)
+    .join(' · ');
+
 String formatTime(Duration value) {
   final seconds = value.inSeconds.clamp(0, 1 << 31);
   return '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
@@ -105,7 +112,9 @@ Future<void> showMusicQueue(BuildContext context, MusicSession session) =>
                                   : Colors.transparent,
                               child: ListTile(
                                 title: Text(song.reference.title),
-                                subtitle: Text(song.reference.artist),
+                                subtitle: song.reference.artist.isEmpty
+                                    ? null
+                                    : Text(song.reference.artist),
                                 selected: selected,
                                 selectedColor: scheme.onPrimaryContainer,
                                 leading: Icon(
