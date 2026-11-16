@@ -215,7 +215,64 @@ class RecordRepository extends ChangeNotifier {
     );
   }
 
-  Future<List<RecordEntry>> list({String? songId, String search = ''}) async {
+  Future<List<RecordEntry>> list({
+    String? songId,
+    String search = '',
+    DateTime? date,
+  }) async {
+    final filters = _listFilters(songId: songId, search: search);
+    final conditions = filters.conditions;
+    final arguments = filters.arguments;
+    if (date != null) {
+      final start = _localDay(date);
+      final end = DateTime(start.year, start.month, start.day + 1);
+      conditions.add('entry.created_at >= ? AND entry.created_at < ?');
+      arguments.addAll([
+        start.millisecondsSinceEpoch,
+        end.millisecondsSinceEpoch,
+      ]);
+    }
+    final rows = await _database.rawQuery('''SELECT entry.*,
+      (SELECT count(*) FROM entries child WHERE child.parent_id = entry.id) AS addition_count
+      FROM entries entry WHERE ${conditions.join(' AND ')}
+      ORDER BY entry.created_at DESC, entry.id''', arguments);
+    return rows.map(RecordEntry.fromRow).toList();
+  }
+
+  /// 返回某个月里有记录的本地日期，供月历标记使用。
+  ///
+  /// 只读取该月范围内的 [entries.created_at]，不做全库扫描；[songId] 与
+  /// [search] 和列表使用同一套条件，标记的日期与切换后的列表结果一致。
+  Future<Set<DateTime>> recordedDaysInMonth({
+    required DateTime month,
+    String? songId,
+    String search = '',
+  }) async {
+    final start = DateTime(month.year, month.month);
+    final end = DateTime(month.year, month.month + 1);
+    final filters = _listFilters(songId: songId, search: search);
+    final rows = await _database.rawQuery(
+      '''SELECT entry.created_at FROM entries entry
+      WHERE ${filters.conditions.join(' AND ')}
+        AND entry.created_at >= ? AND entry.created_at < ?
+      ORDER BY entry.created_at''',
+      [
+        ...filters.arguments,
+        start.millisecondsSinceEpoch,
+        end.millisecondsSinceEpoch,
+      ],
+    );
+    return rows.map((row) {
+      return _localDay(
+        DateTime.fromMillisecondsSinceEpoch(row['created_at'] as int),
+      );
+    }).toSet();
+  }
+
+  static ({List<String> conditions, List<Object?> arguments}) _listFilters({
+    String? songId,
+    required String search,
+  }) {
     final conditions = <String>[
       'entry.parent_id IS NULL',
       'entry.album_photo_id IS NULL',
@@ -233,11 +290,12 @@ class RecordRepository extends ChangeNotifier {
       );
       arguments.addAll([search.trim(), search.trim()]);
     }
-    final rows = await _database.rawQuery('''SELECT entry.*,
-      (SELECT count(*) FROM entries child WHERE child.parent_id = entry.id) AS addition_count
-      FROM entries entry WHERE ${conditions.join(' AND ')}
-      ORDER BY entry.created_at DESC, entry.id''', arguments);
-    return rows.map(RecordEntry.fromRow).toList();
+    return (conditions: conditions, arguments: arguments);
+  }
+
+  static DateTime _localDay(DateTime value) {
+    final local = value.toLocal();
+    return DateTime(local.year, local.month, local.day);
   }
 
   Future<RecordEntry> get(String id) async => _get(_database, id);
