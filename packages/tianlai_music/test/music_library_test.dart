@@ -146,6 +146,53 @@ void main() {
     },
   );
 
+  test('custom cover is sniffed, persisted, replaced and removed', () async {
+    final song = (await library.importFile(
+      await writeSyntheticWave(sourceDirectory, '封面歌'),
+      probe: probe,
+    )).song;
+    expect(song.coverFileName, isNull);
+
+    final jpeg = File('${sourceDirectory.path}/封面')
+      ..writeAsBytesSync([0xff, 0xd8, 0xff, ...List<int>.filled(16, 0)]);
+    final withCover = await library.updateCover(song.reference.id, jpeg);
+    expect(withCover.coverFileName, endsWith('.jpg'));
+    expect(await library.coverFileFor(withCover).exists(), isTrue);
+
+    final reopened = MusicLibrary(Directory('${root.path}/persistent'));
+    await reopened.open();
+    expect(
+      reopened.snapshot.songs.single.coverFileName,
+      withCover.coverFileName,
+    );
+
+    final webp = File('${sourceDirectory.path}/另一张')
+      ..writeAsBytesSync([
+        ...ascii.encode('RIFF'),
+        ...List<int>.filled(4, 0),
+        ...ascii.encode('WEBP'),
+        ...List<int>.filled(8, 0),
+      ]);
+    final replaced = await library.updateCover(song.reference.id, webp);
+    expect(replaced.coverFileName, endsWith('.webp'));
+    expect(await library.coverFileFor(withCover).exists(), isFalse);
+
+    final removed = await library.updateCover(song.reference.id, null);
+    expect(removed.coverFileName, isNull);
+    expect(await library.coverFileFor(replaced).exists(), isFalse);
+
+    final text = File('${sourceDirectory.path}/不是图片')
+      ..writeAsStringSync('plain text file content');
+    await expectLater(
+      library.updateCover(song.reference.id, text),
+      throwsA(isA<MusicFailure>()),
+    );
+    await expectLater(
+      library.updateCover('missing', null),
+      throwsA(isA<MusicFailure>()),
+    );
+  });
+
   test(
     'missing and corrupted managed files fail honestly; reimport repairs same identity and lyrics',
     () async {
@@ -209,22 +256,28 @@ void main() {
     },
   );
 
-  test('bad LRC does not overwrite existing synchronized lyrics', () async {
-    final song = (await library.importFile(
-      await writeSyntheticWave(sourceDirectory, '歌曲'),
-      probe: probe,
-    )).song;
-    final lyrics = await File(
-      '${sourceDirectory.path}/歌词.lrc',
-    ).writeAsString('[00:01]保留');
-    await library.importLyrics(song.reference.id, lyrics);
-    await lyrics.writeAsString('普通文字，没有时间');
-    await expectLater(
-      library.importLyrics(song.reference.id, lyrics),
-      throwsA(isA<MusicFailure>()),
-    );
-    expect(library.snapshot.songs.single.lyrics, '[00:01]保留');
-  });
+  test(
+    'plain text lyrics are accepted; empty lyrics keep the previous ones',
+    () async {
+      final song = (await library.importFile(
+        await writeSyntheticWave(sourceDirectory, '歌曲'),
+        probe: probe,
+      )).song;
+      final lyrics = await File(
+        '${sourceDirectory.path}/歌词.lrc',
+      ).writeAsString('[00:01]保留');
+      await library.importLyrics(song.reference.id, lyrics);
+      await lyrics.writeAsString('第一句\n\n第二句');
+      await library.importLyrics(song.reference.id, lyrics);
+      expect(library.snapshot.songs.single.lyrics, '第一句\n\n第二句');
+      await lyrics.writeAsString('  \n\n');
+      await expectLater(
+        library.importLyrics(song.reference.id, lyrics),
+        throwsA(isA<MusicFailure>()),
+      );
+      expect(library.snapshot.songs.single.lyrics, '第一句\n\n第二句');
+    },
+  );
 
   test(
     'broken index and path traversal are rejected without overwriting evidence',

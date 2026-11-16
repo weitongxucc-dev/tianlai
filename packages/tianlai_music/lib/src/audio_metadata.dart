@@ -16,6 +16,7 @@ class AudioMetadata {
     this.trackNumber,
     this.discNumber,
     this.cover,
+    this.lyrics,
   });
 
   final String? title;
@@ -24,6 +25,10 @@ class AudioMetadata {
   final int? trackNumber;
   final int? discNumber;
   final CoverArt? cover;
+
+  /// 文件内嵌歌词（USLT / LYRICS / ©lyr）。可能是带时间轴的 LRC，
+  /// 也可能是纯文本；由 Lyrics.parse 决定是否跟随播放。
+  final String? lyrics;
 }
 
 Future<AudioMetadata> readAudioMetadata(File file, String extension) async {
@@ -61,6 +66,7 @@ AudioMetadata _readId3(Uint8List bytes) {
   int? track;
   int? disc;
   CoverArt? cover;
+  String? lyrics;
   while (offset + 10 <= end) {
     final id = ascii.decode(
       bytes.sublist(offset, offset + 4),
@@ -87,6 +93,8 @@ AudioMetadata _readId3(Uint8List bytes) {
         disc = _leadingNumber(_firstText(body));
       case 'APIC':
         cover ??= _readApic(body);
+      case 'USLT':
+        lyrics ??= _readUslt(body);
     }
     offset = frameEnd;
   }
@@ -97,6 +105,7 @@ AudioMetadata _readId3(Uint8List bytes) {
     trackNumber: track,
     discNumber: disc,
     cover: cover,
+    lyrics: lyrics,
   );
 }
 
@@ -111,6 +120,7 @@ AudioMetadata _readFlac(Uint8List bytes) {
   int? track;
   int? disc;
   CoverArt? cover;
+  String? lyrics;
   var last = false;
   while (!last && offset + 4 <= bytes.length) {
     final header = bytes[offset];
@@ -129,6 +139,7 @@ AudioMetadata _readFlac(Uint8List bytes) {
       album ??= comments['ALBUM'];
       track ??= _leadingNumber(comments['TRACKNUMBER']);
       disc ??= _leadingNumber(comments['DISCNUMBER']);
+      lyrics ??= _cleanLyrics(comments['LYRICS'] ?? comments['UNSYNCEDLYRICS']);
     } else if ((header & 0x7f) == 6) {
       cover ??= _readPictureBlock(bytes.sublist(start, end));
     }
@@ -141,6 +152,7 @@ AudioMetadata _readFlac(Uint8List bytes) {
     trackNumber: track,
     discNumber: disc,
     cover: cover,
+    lyrics: lyrics,
   );
 }
 
@@ -157,6 +169,7 @@ AudioMetadata _readOgg(Uint8List bytes) {
     album: comments['ALBUM'],
     trackNumber: _leadingNumber(comments['TRACKNUMBER']),
     discNumber: _leadingNumber(comments['DISCNUMBER']),
+    lyrics: _cleanLyrics(comments['LYRICS'] ?? comments['UNSYNCEDLYRICS']),
   );
 }
 
@@ -190,6 +203,7 @@ AudioMetadata _readM4a(Uint8List bytes) {
       } else if (type == '©nam' ||
           type == '©ART' ||
           type == '©alb' ||
+          type == '©lyr' ||
           type == 'trkn' ||
           type == 'disk' ||
           type == 'covr') {
@@ -211,6 +225,7 @@ AudioMetadata _readM4a(Uint8List bytes) {
     trackNumber: int.tryParse(values['trkn'] ?? ''),
     discNumber: int.tryParse(values['disk'] ?? ''),
     cover: cover,
+    lyrics: _cleanLyrics(values['©lyr']),
   );
 }
 
@@ -265,6 +280,35 @@ CoverArt? _readPictureBlock(Uint8List bytes) {
   }
   final image = Uint8List.fromList(bytes.sublist(offset, offset + imageLength));
   return CoverArt(image, _extensionForMime(mime, image));
+}
+
+/// USLT 帧：编码(1) + 语言(3) + 内容描述(终止符结尾) + 歌词正文。
+/// 与 APIC 的差异只有开头少了 MIME，多出 3 字节语言。
+String? _readUslt(Uint8List bytes) {
+  if (bytes.length < 5) return null;
+  final encoding = bytes[0];
+  var offset = 4;
+  final descriptionEnd = encoding == 1 || encoding == 2
+      ? _utf16Terminator(bytes, offset)
+      : bytes.indexOf(0, offset);
+  if (descriptionEnd < 0) return null;
+  offset = encoding == 1 || encoding == 2
+      ? descriptionEnd + 2
+      : descriptionEnd + 1;
+  if (offset >= bytes.length) return null;
+  return _cleanLyrics(_decodeText(encoding, bytes.sublist(offset)));
+}
+
+/// 歌词正文统一换行、去掉首尾空白；空内容按缺失处理。
+String? _cleanLyrics(String? value) {
+  if (value == null) return null;
+  final cleaned = value
+      .replaceAll('\r\n', '\n')
+      .replaceAll('\r', '\n')
+      .split('\u0000')
+      .first
+      .trim();
+  return cleaned.isEmpty ? null : cleaned;
 }
 
 CoverArt? _readApic(Uint8List bytes) {

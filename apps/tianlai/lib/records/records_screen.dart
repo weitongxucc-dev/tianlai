@@ -237,17 +237,7 @@ class _RecordsScreenState extends State<RecordsScreen> {
       // 记录页同时作为底部标签和播放器里的歌曲记录面板存在，两条路径都不需要
       // 自己的返回箭头；播放器里的返回会误关整个播放页。
       automaticallyImplyLeading: false,
-      title: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(widget.song == null ? '记录' : '歌曲记录'),
-          if (widget.song == null)
-            Text(
-              '把今天留下来，之后再回来继续写。',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-        ],
-      ),
+      title: Text(widget.song == null ? '记录' : '歌曲记录'),
       actions: [
         if (widget.onShowAll != null)
           IconButton(
@@ -292,11 +282,13 @@ class _RecordsScreenState extends State<RecordsScreen> {
           tooltip: '语音记录',
           icon: const Icon(Icons.mic_none_rounded),
         ),
-        IconButton(
-          onPressed: _create,
-          tooltip: '新建记录',
-          icon: const Icon(Icons.add_rounded),
-        ),
+        // 主记录页已有「新记录」FAB；播放器内的歌曲记录面板才需要顶部「+」。
+        if (widget.onShowAll != null)
+          IconButton(
+            onPressed: _create,
+            tooltip: '新建记录',
+            icon: const Icon(Icons.add_rounded),
+          ),
       ],
     ),
     body: SafeArea(
@@ -340,7 +332,7 @@ class _RecordsScreenState extends State<RecordsScreen> {
                   return const Center(child: CircularProgressIndicator());
                 }
                 if (snapshot.data!.isEmpty) {
-                  // 播放器里的歌曲记录面板只有半屏高，大字号下这张空状态卡会超出
+                  // 播放器里的歌曲记录面板只有半屏高，大字号下空状态会超出
                   // 可用高度；改成空间够时居中、不够时滚动，避免裁掉按钮。
                   return LayoutBuilder(
                     builder: (context, constraints) => SingleChildScrollView(
@@ -355,50 +347,37 @@ class _RecordsScreenState extends State<RecordsScreen> {
                               : 0,
                         ),
                         child: Center(
-                          child: TianlaiSurface(
-                            padding: const EdgeInsets.all(22),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Icon(
-                                  _search.isEmpty
-                                      ? Icons.notes_outlined
-                                      : Icons.search_off_outlined,
-                                  color: context.tianlai.muted,
-                                  size: 34,
-                                ),
-                                const SizedBox(height: 24),
-                                Text(
-                                  _search.isEmpty ? '把今天，\n留在这里。' : '没有找到这段文字',
-                                  style: Theme.of(
-                                    context,
-                                  ).textTheme.headlineLarge,
-                                ),
-                                const SizedBox(height: 16),
-                                Text(
-                                  _search.isEmpty
-                                      ? '短短一句也好。以后想到什么，\n再回到这条下面继续写。'
-                                      : '试试另一组关键词，也会搜索卡片下的补充。',
-                                  style: Theme.of(context).textTheme.bodyMedium
-                                      ?.copyWith(
-                                        height: 1.7,
-                                        color: context.tianlai.muted,
-                                      ),
-                                ),
-                                const SizedBox(height: 24),
-                                if (_search.isEmpty)
-                                  FilledButton.icon(
-                                    key: const Key('first-record'),
-                                    onPressed: _create,
-                                    icon: const Icon(
-                                      Icons.edit_outlined,
-                                      size: 18,
-                                    ),
-                                    label: const Text('写下第一条'),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                _search.isEmpty
+                                    ? Icons.notes_outlined
+                                    : Icons.search_off_outlined,
+                                color: context.tianlai.muted,
+                                size: 30,
+                              ),
+                              const SizedBox(height: 18),
+                              Text(
+                                _search.isEmpty ? '把今天，\n留在这里。' : '没有找到',
+                                textAlign: TextAlign.center,
+                                style: Theme.of(
+                                  context,
+                                ).textTheme.headlineLarge,
+                              ),
+                              if (_search.isEmpty) ...[
+                                const SizedBox(height: 22),
+                                FilledButton.icon(
+                                  key: const Key('first-record'),
+                                  onPressed: _create,
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 18,
                                   ),
+                                  label: const Text('写下第一条'),
+                                ),
                               ],
-                            ),
+                            ],
                           ),
                         ),
                       ),
@@ -409,7 +388,7 @@ class _RecordsScreenState extends State<RecordsScreen> {
                   key: PageStorageKey('records:${widget.song?.id ?? 'all'}'),
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
                   itemCount: snapshot.data!.length,
-                  separatorBuilder: (_, index) => const Divider(height: 32),
+                  separatorBuilder: (_, index) => const SizedBox(height: 12),
                   itemBuilder: (context, index) {
                     final entry = snapshot.data![index];
                     return Card(
@@ -417,7 +396,7 @@ class _RecordsScreenState extends State<RecordsScreen> {
                       child: InkWell(
                         onTap: () => _open(entry),
                         child: Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 16, 14, 16),
+                          padding: const EdgeInsets.fromLTRB(18, 18, 16, 18),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [

@@ -49,10 +49,9 @@ class _TianlaiBootstrapState extends State<TianlaiBootstrap> {
     // configured project; offline or not signed in simply keeps everything
     // local, and failures never block opening the app.
     unawaited(
-      CloudSync(repository)
-          .syncNow()
-          .then<void>((_) {})
-          .catchError((Object _) {}),
+      CloudSync(
+        repository,
+      ).syncNow().then<void>((_) {}).catchError((Object _) {}),
     );
     return (repository, directory);
   }
@@ -165,7 +164,9 @@ class _TianlaiHomeState extends State<TianlaiHome> {
       final createdAt = entry.createdAt;
       counts[song.id] = (
         count: (previous?.count ?? 0) + 1,
-        lastAt: lastAt == null || createdAt.isAfter(lastAt) ? createdAt : lastAt,
+        lastAt: lastAt == null || createdAt.isAfter(lastAt)
+            ? createdAt
+            : lastAt,
       );
     }
     return [

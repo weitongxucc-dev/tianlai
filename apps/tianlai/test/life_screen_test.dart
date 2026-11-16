@@ -118,7 +118,7 @@ void main() {
     await waitFor(tester, find.text('今天还没有记录'));
     expect(find.text('还没有记录'), findsNWidgets(3));
     expect(find.text('还没有可画的趋势'), findsOneWidget);
-    expect(find.text('这 30 天还没有记录。今天先补一条试试。'), findsOneWidget);
+    expect(find.text('这 30 天还没有记录'), findsOneWidget);
     // 自动来源未接入的说明保留在空卡片里，而不是报错。
     expect(find.textContaining('尚未接入'), findsWidgets);
     expect(find.text('暂时无法读取'), findsNothing);
@@ -217,7 +217,7 @@ void main() {
     final sources = _DeniedSources();
     await tester.pumpWidget(wrap(repository, sources: sources));
     await waitFor(tester, find.text('授权'));
-    expect(find.textContaining('还没有授权读取步数'), findsWidgets);
+    expect(find.textContaining('健康数据尚未授权'), findsWidgets);
 
     await tester.tap(find.text('授权'));
     await tester.pump(const Duration(milliseconds: 100));

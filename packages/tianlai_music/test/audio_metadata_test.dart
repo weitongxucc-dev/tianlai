@@ -204,6 +204,45 @@ void main() {
     expect(metadata.title, isNull);
   });
 
+  test(
+    'reads embedded ID3 lyrics and never overwrites user-selected lyrics on repair',
+    () async {
+      final source = File('${root.path}/内嵌歌词.mp3');
+      final bytes = _id3FileWith([
+        _id3Text('TIT2', '内嵌歌词'),
+        _id3Frame('USLT', [
+          3,
+          ...ascii.encode('chi'),
+          0,
+          ...utf8.encode('[00:01]文件里的歌词'),
+        ]),
+      ]);
+      await source.writeAsBytes(bytes);
+      final metadata = await readAudioMetadata(source, '.mp3');
+      expect(metadata.lyrics, '[00:01]文件里的歌词');
+
+      final library = MusicLibrary(Directory('${root.path}/persistent'));
+      await library.open();
+      final imported = await library.importFile(
+        source,
+        probe: (_) async => const Duration(seconds: 3),
+      );
+      expect(imported.song.lyrics, '[00:01]文件里的歌词');
+
+      final lrc = await File(
+        '${root.path}/用户.lrc',
+      ).writeAsString('[00:02]用户改过');
+      await library.importLyrics(imported.song.reference.id, lrc);
+      await library.fileFor(imported.song).delete();
+      final repaired = await library.importFile(
+        source,
+        probe: (_) async => const Duration(seconds: 3),
+      );
+      expect(repaired.disposition, ImportDisposition.repaired);
+      expect(library.snapshot.songs.single.lyrics, '[00:02]用户改过');
+    },
+  );
+
   test('reads FLAC Vorbis comments and rejects truncated metadata', () async {
     final file = File('${root.path}/标签.flac');
     await file.writeAsBytes(_flacFile());
@@ -213,6 +252,7 @@ void main() {
     expect(metadata.album, '测试专辑');
     expect(metadata.trackNumber, 3);
     expect(metadata.discNumber, 2);
+    expect(metadata.lyrics, '[00:03]无损歌词');
     await validateAudioFile(file, '.flac');
     final truncated = File('${root.path}/坏.flac');
     await truncated.writeAsBytes((await file.readAsBytes()).sublist(0, 20));
@@ -385,12 +425,13 @@ List<int> _flacFile() {
   final comments = [
     ..._le32(4),
     ...utf8.encode('TEST'),
-    ..._le32(5),
+    ..._le32(6),
     ..._comment('TITLE=无损合成'),
     ..._comment('ARTIST=测试艺人'),
     ..._comment('ALBUM=测试专辑'),
     ..._comment('TRACKNUMBER=3/8'),
     ..._comment('DISCNUMBER=2/2'),
+    ..._comment('LYRICS=[00:03]无损歌词'),
   ];
   final block = [
     0x84,

@@ -137,7 +137,7 @@ void main() {
         ),
       );
       expect(find.text('还没有本地音乐'), findsOneWidget);
-      expect(find.text('选择本地音乐'), findsOneWidget);
+      expect(find.byTooltip('导入本地音乐'), findsOneWidget);
       expect(find.text('导入本地音乐'), findsOneWidget);
       expect(find.text('我记得'), findsNothing);
       await capture(tester, 'library-empty-widget');
@@ -159,11 +159,12 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.text('选择本地音乐'));
+      await tester.tap(find.byTooltip('导入本地音乐'));
       await tester.pumpAndSettle();
       expect(find.text('已取消选择，曲库保持不变'), findsOneWidget);
       expect(session.songs.length, 2);
       expect(File('${root.path}/合成测试音 · 440Hz.wav').existsSync(), isTrue);
+      await tester.pump(const Duration(seconds: 5)); // 提示自动消失
     },
   );
 
@@ -184,7 +185,7 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.text('选择本地音乐'));
+      await tester.tap(find.byTooltip('导入本地音乐'));
       await tester.pumpAndSettle();
       expect(find.textContaining('没有打开文件选择器的权限'), findsOneWidget);
       expect(session.songs, isEmpty);
@@ -218,7 +219,7 @@ void main() {
         ),
       );
       await tester.runAsync(() async {
-        await tester.tap(find.text('选择本地音乐'));
+        await tester.tap(find.byTooltip('导入本地音乐'));
         await Future<void>.delayed(const Duration(milliseconds: 10));
         // 导入标记先结束、随后才报告无路径文件；等逐条结果真正写入。
         var waited = 0;
@@ -304,7 +305,7 @@ void main() {
       await capture(tester, 'player-widget');
       await tester.drag(find.byType(PageView), const Offset(-310, 0));
       await tester.pumpAndSettle();
-      expect(find.text('选择 LRC 歌词'), findsOneWidget);
+      expect(find.text('添加歌词'), findsOneWidget);
       await tester.tap(find.text('播放').first);
       await tester.pumpAndSettle();
       await tester.drag(find.byType(PageView), const Offset(310, 0));
@@ -313,7 +314,7 @@ void main() {
       expect(find.text('全部记录'), findsOneWidget);
       await tester.tap(find.text('歌词').first);
       await tester.pumpAndSettle();
-      expect(find.text('选择 LRC 歌词'), findsOneWidget);
+      expect(find.text('添加歌词'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -469,6 +470,7 @@ void main() {
     expect(find.text('改过的歌名'), findsWidgets);
     expect(session.songs.first.reference.artist, '改过的歌手');
     expect(File('${root.path}/合成测试音 · 440Hz.wav').existsSync(), isTrue);
+    await tester.pump(const Duration(seconds: 5)); // 提示自动消失
     expect(tester.takeException(), isNull);
   });
 
@@ -500,6 +502,7 @@ void main() {
 
     expect(session.songs, hasLength(1));
     expect(source.existsSync(), isTrue);
+    await tester.pump(const Duration(seconds: 5)); // 提示自动消失
     expect(tester.takeException(), isNull);
   });
 }

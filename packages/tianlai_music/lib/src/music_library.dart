@@ -439,18 +439,28 @@ class MusicLibrary {
       final artist = metadata.artist?.trim().isNotEmpty == true
           ? metadata.artist!.trim()
           : '';
-      final song =
-          existing ??
-          LocalSong(
-            reference: SongReference(id: digest, title: title, artist: artist),
-            fileName: fileName,
-            bytes: bytes,
-            duration: duration,
-            album: metadata.album,
-            trackNumber: metadata.trackNumber,
-            discNumber: metadata.discNumber,
-            coverFileName: coverFileName,
-          );
+      // 文件内嵌歌词只在首次导入或原来没有歌词时补入，
+      // 不覆盖用户在 App 里已经选过的 LRC。
+      final embedded = metadata.lyrics;
+      final song = existing == null
+          ? LocalSong(
+              reference: SongReference(
+                id: digest,
+                title: title,
+                artist: artist,
+              ),
+              fileName: fileName,
+              bytes: bytes,
+              duration: duration,
+              lyrics: embedded,
+              album: metadata.album,
+              trackNumber: metadata.trackNumber,
+              discNumber: metadata.discNumber,
+              coverFileName: coverFileName,
+            )
+          : existing.lyrics == null && embedded != null
+          ? existing.withLyrics(embedded)
+          : existing;
       if (existing == null) {
         await _commit(
           LibrarySnapshot(
@@ -465,6 +475,21 @@ class MusicLibrary {
             position: snapshot.position,
             repeat: snapshot.repeat,
             playlists: _addToAll(snapshot.playlists, digest),
+            activePlaylistId: snapshot.activePlaylistId,
+          ),
+        );
+      } else if (song != existing) {
+        await _commit(
+          LibrarySnapshot(
+            songs: [
+              for (final value in snapshot.songs)
+                value.reference.id == digest ? song : value,
+            ],
+            queue: snapshot.queue,
+            currentIndex: snapshot.currentIndex,
+            position: snapshot.position,
+            repeat: snapshot.repeat,
+            playlists: snapshot.playlists,
             activePlaylistId: snapshot.activePlaylistId,
           ),
         );
@@ -640,6 +665,84 @@ class MusicLibrary {
     return updated;
   });
 
+  /// 更换或移除歌曲封面。只改 App 私有封面副本，不写回音频文件。
+  /// 传 null 表示移除，列表与播放页回到内置占位封面。
+  Future<LocalSong> updateCover(String songId, File? source) =>
+      _exclusive(() async {
+        _requireOpen();
+        final index = snapshot.songs.indexWhere(
+          (song) => song.reference.id == songId,
+        );
+        if (index < 0) throw const MusicFailure('这首歌已不在曲库');
+        final song = snapshot.songs[index];
+        String? coverFileName;
+        File? temporary;
+        if (source != null) {
+          if (!await source.exists()) {
+            throw const MusicFailure('选择的图片已不存在，请重新选择');
+          }
+          final bytes = await source.length();
+          if (bytes == 0) throw const MusicFailure('图片文件为空');
+          if (bytes > 8 * 1024 * 1024) {
+            throw const MusicFailure('图片超过 8 MB，请换一张较小的封面');
+          }
+          final extension = await detectImageExtension(source);
+          if (extension == null) {
+            throw const MusicFailure('请选择 JPG、PNG 或 WebP 图片');
+          }
+          final name = '${song.reference.id}$extension';
+          temporary = File(
+            paths.join(
+              _covers.path,
+              '$name.${DateTime.now().microsecondsSinceEpoch}.partial',
+            ),
+          );
+          try {
+            await source.copy(temporary.path);
+            if (await temporary.length() != bytes) {
+              throw const MusicFailure('复制封面失败，请重新选择图片');
+            }
+            final target = File(paths.join(_covers.path, name));
+            await temporary.rename(target.path);
+            coverFileName = name;
+          } on FileSystemException catch (error) {
+            throw MusicFailure(describeIoFailure(error));
+          } finally {
+            if (await temporary.exists()) await temporary.delete();
+          }
+        }
+        final previous = song.coverFileName;
+        final updated = song.withMetadata(
+          title: song.reference.title,
+          artist: song.reference.artist,
+          album: song.album,
+          trackNumber: song.trackNumber,
+          discNumber: song.discNumber,
+          coverFileName: coverFileName,
+        );
+        await _commit(
+          LibrarySnapshot(
+            songs: [...snapshot.songs]..[index] = updated,
+            queue: snapshot.queue,
+            currentIndex: snapshot.currentIndex,
+            position: snapshot.position,
+            repeat: snapshot.repeat,
+            playlists: snapshot.playlists,
+            activePlaylistId: snapshot.activePlaylistId,
+          ),
+        );
+        // 换了扩展名才会留下旧文件；同名覆盖时 target 已是最新。
+        if (previous != null && previous != coverFileName) {
+          final old = File(paths.join(_covers.path, previous));
+          try {
+            if (await old.exists()) await old.delete();
+          } on FileSystemException {
+            // 索引已指向新封面，旧文件残留不影响使用。
+          }
+        }
+        return updated;
+      });
+
   /// 只删曲库记录与 App 私有副本；用户选择的源文件不在本目录，不会被碰。
   ///
   /// 返回非空字符串表示索引已更新，但私有副本没有完全删掉。
@@ -706,7 +809,7 @@ class MusicLibrary {
 
   Future<void> importLyrics(String songId, File source) => _exclusive(() async {
     if (await source.length() > 2 * 1024 * 1024) {
-      throw const MusicFailure('歌词文件超过 2 MB，请选择较小的 LRC 文件');
+      throw const MusicFailure('歌词文件超过 2 MB，请选择较小的文件');
     }
     String text;
     try {
@@ -715,7 +818,7 @@ class MusicLibrary {
       throw const MusicFailure('歌词需要 UTF-8 编码，请转换后重新选择');
     }
     if (Lyrics.parse(text).lines.isEmpty) {
-      throw const MusicFailure('没有找到有效的 LRC 时间标签，原歌词保持不变');
+      throw const MusicFailure('歌词内容是空的，原歌词保持不变');
     }
     if (!snapshot.songs.any((song) => song.reference.id == songId)) {
       throw const MusicFailure('对应歌曲已不存在');

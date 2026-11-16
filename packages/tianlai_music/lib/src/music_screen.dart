@@ -87,7 +87,20 @@ class _MusicScreenState extends State<MusicScreen> {
       }
       final session = snapshot.data;
       if (session == null) {
-        return const Center(child: CircularProgressIndicator());
+        return Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              const SizedBox(height: 16),
+              Text('正在打开曲库', style: Theme.of(context).textTheme.bodySmall),
+            ],
+          ),
+        );
       }
       return MusicLibraryView(
         session: session,
@@ -254,6 +267,46 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
     }
   }
 
+  Future<void> _pickCover(LocalSong song) async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['jpg', 'jpeg', 'png', 'webp'],
+        withData: false,
+      );
+      if (result == null) {
+        widget.session.inform('已取消选择封面');
+        return;
+      }
+      final path = result.files.single.path;
+      if (path == null) {
+        widget.session.reportFailure('无法读取图片路径，请先保存到本机');
+        return;
+      }
+      await widget.session.updateCover(song.reference.id, File(path));
+      if (!mounted) return;
+      final error = widget.session.failure;
+      if (error != null) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error)));
+      }
+    } on PlatformException catch (error) {
+      widget.session.reportFailure('无法选择图片：${error.message ?? error.code}');
+    }
+  }
+
+  Future<void> _removeCover(LocalSong song) async {
+    await widget.session.updateCover(song.reference.id, null);
+    if (!mounted) return;
+    final error = widget.session.failure;
+    if (error != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error)));
+    }
+  }
+
   Future<void> _deleteSong(LocalSong song) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -307,14 +360,28 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
                   children: [
-                    Text('我的音乐', style: text.headlineLarge),
-                    const SizedBox(height: 4),
-                    Text(
-                      current == null
-                          ? '本地歌曲、最近播放，和那些留下过记录的旋律。'
-                          : joinMeta(['正在听', current.reference.artist]),
-                      style: text.bodySmall,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text('我的音乐', style: text.headlineLarge),
+                        ),
+                        IconButton(
+                          tooltip: '导入本地音乐',
+                          onPressed: session.busy || session.importing
+                              ? null
+                              : _import,
+                          icon: const Icon(Icons.add_rounded),
+                        ),
+                      ],
                     ),
+                    if (current != null &&
+                        current.reference.artist.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        joinMeta(['正在听', current.reference.artist]),
+                        style: text.bodySmall,
+                      ),
+                    ],
                     const SizedBox(height: 20),
                     TextField(
                       controller: _search,
@@ -326,36 +393,37 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                     ),
                     const SizedBox(height: 18),
                     if (current == null)
-                      Container(
-                        padding: const EdgeInsets.fromLTRB(20, 18, 16, 18),
-                        decoration: BoxDecoration(
-                          color: scheme.surfaceContainerHigh,
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: scheme.outlineVariant),
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(
-                              Icons.library_music_outlined,
-                              color: scheme.onSurfaceVariant,
-                              size: 28,
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('从第一首歌开始', style: text.titleMedium),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    '导入本地音乐，之后可以在播放时留下记录。',
-                                    style: text.bodySmall,
+                      Material(
+                        color: scheme.surfaceContainerHigh,
+                        borderRadius: BorderRadius.circular(20),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: session.busy || session.importing
+                              ? null
+                              : _import,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 18, 14, 18),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.library_music_outlined,
+                                  color: scheme.onSurfaceVariant,
+                                  size: 26,
+                                ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Text(
+                                    '从第一首歌开始',
+                                    style: text.titleMedium,
                                   ),
-                                ],
-                              ),
+                                ),
+                                Icon(
+                                  Icons.chevron_right_rounded,
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ],
                             ),
-                          ],
+                          ),
                         ),
                       )
                     else
@@ -410,15 +478,8 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                           ),
                         ),
                       ),
-                    const SizedBox(height: 16),
-                    FilledButton.tonalIcon(
-                      onPressed: session.busy || session.importing
-                          ? null
-                          : _import,
-                      icon: const Icon(Icons.file_upload_outlined),
-                      label: const Text('选择本地音乐'),
-                    ),
                     if (session.importing) ...[
+                      const SizedBox(height: 16),
                       const SizedBox(height: 12),
                       LinearProgressIndicator(
                         value: session.importTotal > 0
@@ -430,6 +491,101 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                     ],
                     _ImportReport(session: session),
                     MusicStatus(session: session),
+                    const SizedBox(height: 26),
+                    _SectionTitle(
+                      title: '全部歌曲',
+                      detail: '${session.songs.length} 首',
+                    ),
+                    const SizedBox(height: 12),
+                    if (songs.isEmpty)
+                      TianlaiEmptyMusicState(
+                        query: query,
+                        onImport: session.busy || session.importing
+                            ? null
+                            : _import,
+                      ),
+                    ...songs.map((song) {
+                      final playing =
+                          song.reference.id == current?.reference.id;
+                      return InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: session.busy ? null : () => _play(song),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 7),
+                          child: Row(
+                            children: [
+                              _SongCover(
+                                file: _cover(song),
+                                active: playing,
+                                size: 48,
+                              ),
+                              const SizedBox(width: 13),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      song.reference.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: text.titleMedium?.copyWith(
+                                        fontSize: 15,
+                                        fontWeight: playing
+                                            ? FontWeight.w600
+                                            : FontWeight.w500,
+                                        color: playing ? scheme.primary : null,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      joinMeta([
+                                        song.reference.artist,
+                                        formatTime(song.duration),
+                                      ]),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: text.bodySmall,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              PopupMenuButton<_SongAction>(
+                                tooltip: '歌曲操作',
+                                icon: Icon(
+                                  Icons.more_horiz_rounded,
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                                onSelected: (action) => switch (action) {
+                                  _SongAction.edit => _editSong(song),
+                                  _SongAction.cover => _pickCover(song),
+                                  _SongAction.removeCover => _removeCover(song),
+                                  _SongAction.remove => _deleteSong(song),
+                                },
+                                itemBuilder: (context) => [
+                                  const PopupMenuItem(
+                                    value: _SongAction.cover,
+                                    child: Text('更换封面'),
+                                  ),
+                                  if (song.coverFileName != null)
+                                    const PopupMenuItem(
+                                      value: _SongAction.removeCover,
+                                      child: Text('移除封面'),
+                                    ),
+                                  const PopupMenuItem(
+                                    value: _SongAction.edit,
+                                    child: Text('编辑歌曲信息'),
+                                  ),
+                                  const PopupMenuItem(
+                                    value: _SongAction.remove,
+                                    child: Text('从曲库移除'),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }),
                     if (recent.isNotEmpty) ...[
                       const SizedBox(height: 26),
                       _SectionTitle(
@@ -516,73 +672,6 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                         );
                       },
                     ),
-                    const SizedBox(height: 26),
-                    _SectionTitle(
-                      title: '全部歌曲',
-                      detail: '${session.songs.length} 首',
-                    ),
-                    const SizedBox(height: 12),
-                    if (songs.isEmpty)
-                      TianlaiEmptyMusicState(
-                        query: query,
-                        onImport: session.busy || session.importing
-                            ? null
-                            : _import,
-                      ),
-                    ...songs.map(
-                      (song) => Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: Card(
-                          child: ListTile(
-                            contentPadding: const EdgeInsets.fromLTRB(
-                              10,
-                              6,
-                              8,
-                              6,
-                            ),
-                            leading: _SongCover(
-                              file: _cover(song),
-                              active:
-                                  song.reference.id == current?.reference.id,
-                            ),
-                            title: Text(
-                              song.reference.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            subtitle: Text(
-                              joinMeta([
-                                song.reference.artist,
-                                formatTime(song.duration),
-                                '本地副本',
-                              ]),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            trailing: PopupMenuButton<_SongAction>(
-                              tooltip: '歌曲操作',
-                              onSelected: (action) => switch (action) {
-                                _SongAction.edit => _editSong(song),
-                                _SongAction.remove => _deleteSong(song),
-                              },
-                              itemBuilder: (context) => const [
-                                PopupMenuItem(
-                                  value: _SongAction.edit,
-                                  child: Text('编辑歌曲信息'),
-                                ),
-                                PopupMenuItem(
-                                  value: _SongAction.remove,
-                                  child: Text('从曲库移除'),
-                                ),
-                              ],
-                            ),
-                            selected:
-                                song.reference.id == current?.reference.id,
-                            onTap: session.busy ? null : () => _play(song),
-                          ),
-                        ),
-                      ),
-                    ),
                   ],
                 ),
               ),
@@ -668,7 +757,7 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
   }
 }
 
-enum _SongAction { edit, remove }
+enum _SongAction { edit, cover, removeCover, remove }
 
 String dateOnlyLabel(DateTime value) {
   final local = value.toLocal();
@@ -775,12 +864,6 @@ class TianlaiEmptyMusicState extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           Text(query.isEmpty ? '还没有本地音乐' : '没有匹配的歌曲', style: text.titleMedium),
-          const SizedBox(height: 8),
-          Text(
-            query.isEmpty ? '选择普通音乐文件，校验后保存在本机。' : '试试其他关键词。',
-            textAlign: TextAlign.center,
-            style: text.bodySmall,
-          ),
           if (query.isEmpty && onImport != null) ...[
             const SizedBox(height: 18),
             FilledButton.icon(
@@ -965,11 +1048,11 @@ class _RecentCover extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final fallback = ColoredBox(
-      color: active ? scheme.primary : scheme.surfaceContainerHighest,
+      color: scheme.surfaceContainerHighest,
       child: Center(
         child: Icon(
           active ? Icons.graphic_eq_rounded : Icons.music_note_rounded,
-          color: active ? scheme.onPrimary : scheme.onSurfaceVariant,
+          color: active ? scheme.primary : scheme.onSurfaceVariant,
         ),
       ),
     );
@@ -999,12 +1082,12 @@ class _SongCover extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: active ? scheme.primary : scheme.surfaceContainerHighest,
+        color: scheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(13),
       ),
       child: Icon(
         active ? Icons.graphic_eq_rounded : Icons.music_note_rounded,
-        color: active ? scheme.onPrimary : scheme.onSurfaceVariant,
+        color: active ? scheme.primary : scheme.onSurfaceVariant,
       ),
     );
     if (file == null) return fallback;

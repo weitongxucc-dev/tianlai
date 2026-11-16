@@ -33,12 +33,17 @@ class _AlbumScreenState extends State<AlbumScreen> {
     _reload();
   }
 
+  bool _hasPhotos = false;
+
+  Future<({AlbumAgeConfig? config, List<AlbumPhoto> photos})> _load() async {
+    final config = await widget.repository.album.ageConfig();
+    final photos = await widget.repository.album.list();
+    _hasPhotos = photos.isNotEmpty;
+    return (config: config, photos: photos);
+  }
+
   void _reload() {
-    _content = () async {
-      final config = await widget.repository.album.ageConfig();
-      final photos = await widget.repository.album.list();
-      return (config: config, photos: photos);
-    }();
+    _content = _load();
     if (mounted) setState(() {});
   }
 
@@ -107,16 +112,7 @@ class _AlbumScreenState extends State<AlbumScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('小桐相册'),
-      actions: [
-        IconButton(
-          tooltip: '配置年龄来源',
-          onPressed: _configureAge,
-          icon: const Icon(Icons.cake_outlined),
-        ),
-      ],
-    ),
+    appBar: AppBar(title: const Text('小桐相册')),
     body: FutureBuilder<({AlbumAgeConfig? config, List<AlbumPhoto> photos})>(
       future: _content,
       builder: (context, snapshot) {
@@ -127,7 +123,11 @@ class _AlbumScreenState extends State<AlbumScreen> {
           return const Center(child: CircularProgressIndicator());
         }
         final content = snapshot.data!;
-        if (content.config == null) return _unconfigured();
+        if (content.config == null) {
+          return content.photos.isEmpty
+              ? _unconfigured()
+              : _unsorted(content.photos);
+        }
         if (content.photos.isEmpty) {
           return _empty(content.config!);
         }
@@ -183,55 +183,103 @@ class _AlbumScreenState extends State<AlbumScreen> {
         );
       },
     ),
-    floatingActionButton: FloatingActionButton.extended(
-      key: const Key('album-add-photo'),
-      onPressed: _addPhoto,
-      icon: const Icon(Icons.add_photo_alternate_outlined),
-      label: const Text('添加照片'),
-    ),
+    // 空相册的居中按钮已经是入口，再叠 FAB 会出现两个「添加照片」。
+    floatingActionButton: _hasPhotos
+        ? FloatingActionButton.extended(
+            key: const Key('album-add-photo'),
+            onPressed: _addPhoto,
+            icon: const Icon(Icons.add_photo_alternate_outlined),
+            label: const Text('添加照片'),
+          )
+        : null,
   );
 
   Widget _unconfigured() => Center(
     child: Padding(
-      padding: const EdgeInsets.all(20),
-      child: TianlaiSurface(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(
-              Icons.photo_library_outlined,
-              color: context.tianlai.muted,
-              size: 40,
-            ),
-            const SizedBox(height: 20),
-            Text('先配置年龄来源', style: Theme.of(context).textTheme.headlineSmall),
-            const SizedBox(height: 12),
-            const Text('相册不会根据照片、文件名或设备资料猜年龄。配置出生日期后，照片才会按拍摄时年龄分组。'),
-            const SizedBox(height: 20),
-            FilledButton.icon(
-              onPressed: _configureAge,
-              icon: const Icon(Icons.cake_outlined),
-              label: const Text('配置出生日期'),
-            ),
-          ],
-        ),
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.photo_library_outlined,
+            color: context.tianlai.muted,
+            size: 36,
+          ),
+          const SizedBox(height: 18),
+          Text('还没有相片', style: Theme.of(context).textTheme.headlineSmall),
+          const SizedBox(height: 22),
+          FilledButton.icon(
+            onPressed: _addPhoto,
+            icon: const Icon(Icons.add_photo_alternate_outlined),
+            label: const Text('添加照片'),
+          ),
+          const SizedBox(height: 6),
+          TextButton(onPressed: _configureAge, child: const Text('配置出生日期')),
+        ],
       ),
     ),
   );
 
-  Widget _empty(AlbumAgeConfig config) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(20),
-      child: TianlaiSurface(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+  /// 还没配置出生日期时，照片仍可查看，只是暂时不按年龄分组。
+  Widget _unsorted(List<AlbumPhoto> photos) => ListView(
+    padding: const EdgeInsets.fromLTRB(20, 12, 20, 100),
+    children: [
+      Row(
+        children: [
+          Icon(Icons.cake_outlined, size: 18, color: context.tianlai.accent),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '配置出生日期后按年龄分组',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+          TextButton(onPressed: _configureAge, child: const Text('配置')),
+        ],
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 16, 4, 10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            _sourceBanner(config),
-            const SizedBox(height: 24),
-            const Text('还没有相片。选择一张照片并明确拍摄日期后，它会留在这里。'),
+            Expanded(
+              child: Text('待整理', style: Theme.of(context).textTheme.titleLarge),
+            ),
+            Text(
+              '${photos.length} 张',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           ],
         ),
+      ),
+      GridView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        itemCount: photos.length,
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          crossAxisSpacing: 12,
+          mainAxisSpacing: 12,
+          childAspectRatio: .82,
+        ),
+        itemBuilder: (context, index) => _PhotoCard(
+          photo: photos[index],
+          onTap: () => _openPhoto(photos[index]),
+        ),
+      ),
+    ],
+  );
+
+  Widget _empty(AlbumAgeConfig config) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _sourceBanner(config),
+          const SizedBox(height: 28),
+          Text('还没有相片', style: Theme.of(context).textTheme.headlineSmall),
+        ],
       ),
     ),
   );
@@ -242,31 +290,39 @@ class _AlbumScreenState extends State<AlbumScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text('小桐相册', style: Theme.of(context).textTheme.headlineSmall),
-        const SizedBox(height: 5),
-        Text(
-          '按她的年龄回看照片，也把想说的话留在照片下面。',
-          style: Theme.of(context).textTheme.bodyMedium,
-        ),
         const SizedBox(height: 14),
-        Row(
-          children: [
-            Icon(
-              Icons.cake_outlined,
-              size: 18,
-              color: Theme.of(context).colorScheme.secondary,
+        InkWell(
+          onTap: _configureAge,
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.cake_outlined,
+                  size: 18,
+                  color: Theme.of(context).colorScheme.secondary,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '出生日期 ${dateLabel(config.birthDate)}',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+                Text(
+                  '$photoCount 张照片',
+                  style: Theme.of(context).textTheme.labelMedium,
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: context.tianlai.muted,
+                ),
+              ],
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                '年龄来源：用户配置的出生日期 ${dateLabel(config.birthDate)}',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ),
-            Text(
-              '$photoCount 张照片',
-              style: Theme.of(context).textTheme.labelMedium,
-            ),
-          ],
+          ),
         ),
       ],
     ),
@@ -644,7 +700,7 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
                 if (content.notes.isEmpty)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 20),
-                    child: Text('可以写下一段文字，也可以直接留下语音。'),
+                    child: Text('还没有补充'),
                   ),
                 for (final note in content.notes)
                   Padding(

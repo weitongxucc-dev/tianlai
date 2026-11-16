@@ -217,7 +217,7 @@ void main() {
             publishableKey: 'publishable-audit',
           ),
           sessionStore: _MemorySessionStore(
-            _session(DateTime(2026, 11, 16, 8)),
+            _session(DateTime.now()),
           ),
         );
 
@@ -245,7 +245,7 @@ void main() {
             publishableKey: 'publishable-audit',
           ),
           sessionStore: _MemorySessionStore(
-            _session(DateTime(2026, 11, 16, 9)),
+            _session(DateTime.now()),
           ),
         );
 
@@ -273,7 +273,7 @@ void main() {
           projectUrl: 'http://127.0.0.1:$port',
           publishableKey: 'publishable-audit',
         ),
-        sessionStore: _MemorySessionStore(_session(DateTime(2026, 11, 16, 10))),
+        sessionStore: _MemorySessionStore(_session(DateTime.now())),
       );
 
       await expectLater(_launchSync(cloud), completes);

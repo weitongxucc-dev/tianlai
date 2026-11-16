@@ -150,7 +150,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
     try {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
-        allowedExtensions: const ['lrc'],
+        allowedExtensions: const ['lrc', 'txt'],
         withData: false,
       );
       if (result == null) {
@@ -213,16 +213,12 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                           icon: const Icon(Icons.keyboard_arrow_down),
                         ),
                         Expanded(
-                          child: Column(
-                            children: [
-                              Text(
-                                '正在播放',
-                                style: text.labelMedium?.copyWith(
-                                  color: scheme.onSurfaceVariant,
-                                ),
-                              ),
-                              Text('本地音乐', style: text.titleSmall),
-                            ],
+                          child: Text(
+                            '正在播放',
+                            textAlign: TextAlign.center,
+                            style: text.labelMedium?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
                           ),
                         ),
                         IconButton(
@@ -288,15 +284,6 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                       ],
                     ),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      '左滑歌词 · 右滑歌曲记录',
-                      style: text.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
                   Expanded(
                     child: PageView(
                       controller: _pages,
@@ -331,6 +318,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                           key: ValueKey(current.reference.id),
                           source: current.lyrics,
                           position: playback.position,
+                          visible: _page == 2,
                           onSeek: session.seek,
                           onImport: session.busy
                               ? null
@@ -358,7 +346,6 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                               current.album!,
                             if (current.trackNumber != null)
                               '第 ${current.trackNumber} 首',
-                            '本地文件',
                           ]),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -666,11 +653,15 @@ class LyricsPane extends StatefulWidget {
     super.key,
     required this.source,
     required this.position,
+    this.visible = true,
     required this.onSeek,
     required this.onImport,
   });
   final String? source;
   final Duration position;
+
+  /// 歌词页不在前台时不要抢滚动位置。
+  final bool visible;
   final ValueChanged<Duration> onSeek;
   final VoidCallback? onImport;
   @override
@@ -697,28 +688,32 @@ class _LyricsPaneState extends State<LyricsPane> {
   @override
   void didUpdateWidget(LyricsPane oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.source != widget.source) {
-      _parse();
-    }
-    final next = _lyrics.activeIndex(widget.position);
+    if (oldWidget.source != widget.source) _parse();
+    final next = _lyrics.synced ? _lyrics.activeIndex(widget.position) : -1;
+    final revealed = !oldWidget.visible && widget.visible;
     if (next != _active) {
       _active = next;
-      if (next >= 0) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || next >= _keys.length) return;
-          final target = _keys[next].currentContext;
-          if (target != null) {
-            Scrollable.ensureVisible(
-              target,
-              alignment: .4,
-              duration: MediaQuery.disableAnimationsOf(context)
-                  ? Duration.zero
-                  : const Duration(milliseconds: 320),
-            );
-          }
-        });
-      }
+      if (widget.visible) _reveal(next);
+    } else if (revealed && _active >= 0) {
+      // 切到歌词页或刚加入歌词时，把当前这一句带回视野。
+      _reveal(_active);
     }
+  }
+
+  void _reveal(int index) {
+    if (index < 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || index >= _keys.length) return;
+      final target = _keys[index].currentContext;
+      if (target == null) return;
+      Scrollable.ensureVisible(
+        target,
+        alignment: .4,
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 320),
+      );
+    });
   }
 
   @override
@@ -743,13 +738,7 @@ class _LyricsPaneState extends State<LyricsPane> {
                             color: scheme.onSurfaceVariant,
                           ),
                           const SizedBox(height: 14),
-                          Text('给这首歌添加歌词', style: text.titleMedium),
-                          const SizedBox(height: 8),
-                          Text(
-                            '选择本地 LRC，歌词会跟随播放时间。',
-                            textAlign: TextAlign.center,
-                            style: text.bodySmall,
-                          ),
+                          Text('还没有歌词', style: text.titleMedium),
                         ],
                       ),
                     ),
@@ -769,8 +758,9 @@ class _LyricsPaneState extends State<LyricsPane> {
                         )
                           InkWell(
                             key: _keys[index],
-                            onTap: () =>
-                                widget.onSeek(_lyrics.lines[index].time),
+                            onTap: _lyrics.synced
+                                ? () => widget.onSeek(_lyrics.lines[index].time)
+                                : null,
                             child: Padding(
                               padding: const EdgeInsets.symmetric(vertical: 12),
                               child: Text(
@@ -795,7 +785,7 @@ class _LyricsPaneState extends State<LyricsPane> {
           TextButton.icon(
             onPressed: widget.onImport,
             icon: const Icon(Icons.upload_file),
-            label: Text(widget.source == null ? '选择 LRC 歌词' : '更换 LRC 歌词'),
+            label: Text(widget.source == null ? '添加歌词' : '更换歌词'),
           ),
         ],
       ),

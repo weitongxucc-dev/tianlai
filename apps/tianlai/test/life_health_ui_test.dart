@@ -204,7 +204,7 @@ void main() {
     await waitFor(tester, find.text('8,200'));
     expect(find.textContaining('手动 · 今天'), findsWidgets);
     expect(find.textContaining('自动（Health Connect）'), findsNothing);
-    expect(find.textContaining('原来是自动写入的'), findsOneWidget);
+    expect(find.textContaining('的自动来源已断开'), findsOneWidget);
 
     // 自动来源入口仍然可以打开。
     await tester.tap(find.byTooltip('自动来源'));

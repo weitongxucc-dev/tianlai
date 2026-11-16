@@ -52,7 +52,22 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
   int importDone = 0;
   int importTotal = 0;
   List<ImportOutcome> _lastImport = const [];
-  String? message;
+  Timer? _messageTimer;
+  String? _message;
+
+  /// 成功提示只停留几秒，不长期占住播放页与曲库页的版面。
+  String? get message => _message;
+  set message(String? value) {
+    _message = value;
+    _messageTimer?.cancel();
+    if (value == null) return;
+    _messageTimer = Timer(const Duration(seconds: 4), () {
+      if (_disposed || _message != value) return;
+      _message = null;
+      notifyListeners();
+    });
+  }
+
   String? failure;
   String? _lastSaved;
   int _previousIndex = -1;
@@ -443,6 +458,12 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
     message = '歌词已保存在本机';
   });
 
+  /// 更换或移除封面；null 表示移除。
+  Future<void> updateCover(String songId, File? file) => run(() async {
+    final updated = await library.updateCover(songId, file);
+    message = updated.coverFileName == null ? '已移除封面' : '封面已保存在本机';
+  });
+
   Future<void> createPlaylist(String name) => run(() async {
     final normalized = name.trim();
     if (normalized.isEmpty || normalized.length > 80) {
@@ -497,6 +518,7 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void dispose() {
     _disposed = true;
+    _messageTimer?.cancel();
     _checkpoint?.cancel();
     _saveSoon?.cancel();
     playback.changes.removeListener(_changed);

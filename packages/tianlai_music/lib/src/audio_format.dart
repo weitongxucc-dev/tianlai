@@ -48,6 +48,34 @@ Future<String?> detectAudioExtension(File file) async {
   }
 }
 
+/// 按文件头识别封面图片格式，返回带点的扩展名；识别不出返回 null。
+/// 同样不依赖选择器给的临时文件名。
+Future<String?> detectImageExtension(File file) async {
+  final handle = await file.open();
+  try {
+    final header = await handle.read(12);
+    if (header.length < 12) return null;
+    if (header[0] == 0xff && header[1] == 0xd8 && header[2] == 0xff) {
+      return '.jpg';
+    }
+    if (header[0] == 0x89 &&
+        header[1] == 0x50 &&
+        header[2] == 0x4e &&
+        header[3] == 0x47) {
+      return '.png';
+    }
+    if (ascii.decode(header.sublist(0, 4), allowInvalid: true) == 'RIFF' &&
+        ascii.decode(header.sublist(8, 12), allowInvalid: true) == 'WEBP') {
+      return '.webp';
+    }
+    return null;
+  } on FormatException {
+    return null;
+  } finally {
+    await handle.close();
+  }
+}
+
 Future<void> validateAudioFile(File file, String extension) async {
   final size = await file.length();
   if (size < 4) throw const MusicFailure('音频文件过短或格式不完整');

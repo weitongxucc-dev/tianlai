@@ -32,10 +32,24 @@ void main() {
   );
 
   test(
-    'untimed text and invalid seconds do not masquerade as synchronized lyrics',
+    'untimed text stays visible but never masquerades as synchronized lyrics',
     () {
-      expect(Lyrics.parse('[00:99]坏时间\n[ar:艺人]\n普通文本').lines, isEmpty);
-      expect(Lyrics.parse('').activeIndex(Duration.zero), -1);
+      final plain = Lyrics.parse('\uFEFF第一句\r\n\r\n第二句\r\n');
+      expect(plain.synced, isFalse);
+      expect(plain.lines.map((line) => line.text), ['第一句', '', '第二句']);
+      expect(plain.activeIndex(const Duration(seconds: 30)), -1);
+
+      final invalid = Lyrics.parse('[00:99]坏时间\n[ar:艺人]\n普通文本');
+      expect(invalid.synced, isFalse);
+      expect(invalid.lines.length, 3);
+
+      expect(Lyrics.parse('').lines, isEmpty);
+      expect(Lyrics.parse('[00:01]一句').synced, isTrue);
     },
   );
+
+  test('plain lyrics drop the outer blank fill but keep paragraph gaps', () {
+    final lyrics = Lyrics.plain('\nA\n\nB\n\n');
+    expect(lyrics.lines.map((line) => line.text), ['A', '', 'B']);
+  });
 }
