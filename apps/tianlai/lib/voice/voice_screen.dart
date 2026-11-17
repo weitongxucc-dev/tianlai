@@ -498,6 +498,13 @@ class _VoiceScreenState extends State<VoiceScreen> {
                     '我理解合成内容必须标注为 AI 合成，不用于冒充真实发言或对外发布。',
                     setLocal,
                   ),
+                  const SizedBox(height: 8),
+                  Text(
+                    key: const Key('voice-clone-fee'),
+                    '费用：供应商按每个音色收取一次性克隆费（官方价约 9.9 元，以账单为准）；'
+                    '同一音色之后只按合成字符计费。',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                 ],
               ),
             ),
