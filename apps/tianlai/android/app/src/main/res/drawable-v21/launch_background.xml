@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@color/tianlai_background" />
+    <item android:drawable="@color/tianlai_launch" />
     <item
         android:width="96dp"
         android:height="96dp"

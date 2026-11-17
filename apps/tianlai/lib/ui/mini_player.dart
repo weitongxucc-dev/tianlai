@@ -32,18 +32,18 @@ class MiniPlayerBar extends StatelessWidget {
           : (session.playback.position.inMilliseconds / duration.inMilliseconds)
                 .clamp(0.0, 1.0);
       return Padding(
-        padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
-        child: Material(
-          color: tokens.surfaceRaised,
-          borderRadius: BorderRadius.circular(22),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onOpen,
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: tokens.line),
-              ),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+        child: DecoratedBox(
+          decoration: const BoxDecoration(
+            borderRadius: BorderRadius.all(Radius.circular(26)),
+            boxShadow: TianlaiElevation.floating,
+          ),
+          child: Material(
+            color: tokens.surfaceRaised,
+            borderRadius: BorderRadius.circular(26),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onOpen,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [

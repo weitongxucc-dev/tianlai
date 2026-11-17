@@ -2,25 +2,25 @@ import 'package:flutter/material.dart';
 
 /// Shared visual language for the Tianlai app.
 ///
-/// 2026-11-15 视觉方向：全站暗色底 + 红色强调（PRD §15.1）。
-/// 暗色为默认；浅色主题保留代码路径，用于系统强制浅色或后续明暗切换，
-/// 但不再是产品主视觉。
+/// 2026-11-17 视觉方向：浅色外壳 + 红色强调，播放器保持沉浸暗色。
+/// 对照网易云音乐：近白底、近黑文字、中性灰辅助信息、低饱和红色。
+/// 暗色 token 保留给播放器与系统强制暗色路径。
 ///
 /// 页面只读 [TianlaiThemeTokens]（`context.tianlai`），不写 raw hex，
 /// 也不要用 [Colors.white] 之类的固定前景色：语义 tokens 已按亮度各自给值。
 /// 下面的顶层常量仅保留给浅色 token 表内部使用，页面不再直接引用。
 
 // 浅色 token 表内部使用的值（页面请用 context.tianlai）。
-const ink = Color(0xff172033);
-const muted = Color(0xff6f788a);
-const blue = Color(0xff365be8);
-const paleBlue = Color(0xffeaf0ff);
-const line = Color(0xffe5e8ee);
-const appSurface = Color(0xfff6f7fa);
+const ink = Color(0xff1a1a1a);
+const muted = Color(0xff6b6b6b);
+const blue = Color(0xff3e63dd);
+const paleBlue = Color(0xffeef2ff);
+const line = Color(0xffe8e8e8);
+const appSurface = Color(0xfff7f7f7);
 const raisedSurface = Color(0xffffffff);
 const memory = Color(0xffc47768);
-const player = Color(0xff111823);
-const playerText = Color(0xfff5f7fc);
+const player = Color(0xff0b0d11);
+const playerText = Color(0xfff5f6f8);
 
 const _sans = 'sans-serif';
 
@@ -37,6 +37,20 @@ abstract final class TianlaiRadii {
   static const surface = BorderRadius.all(Radius.circular(18));
   static const control = BorderRadius.all(Radius.circular(14));
   static const small = BorderRadius.all(Radius.circular(10));
+}
+
+/// 层次靠阴影表达，不靠描边。
+///
+/// 浅色页面上 1dp 描边会让卡片和页面粘成一层；改用低扩散阴影后，卡片
+/// 才真正浮在页面上。`card` 只用于承载内容的卡片，`floating` 用于压在
+/// 页面之上的浮层（迷你播放条、底部导航、对话框）。
+abstract final class TianlaiElevation {
+  static const card = [
+    BoxShadow(color: Color(0x0D000000), blurRadius: 10, offset: Offset(0, 2)),
+  ];
+  static const floating = [
+    BoxShadow(color: Color(0x1A000000), blurRadius: 20, offset: Offset(0, 6)),
+  ];
 }
 
 abstract final class TianlaiMotion {
@@ -189,7 +203,7 @@ class TianlaiThemeTokens extends ThemeExtension<TianlaiThemeTokens> {
   }
 }
 
-/// 按亮度取语义 token。暗色为产品默认。
+/// 按亮度取语义 token。浅色是应用外壳默认，暗色只用于播放器等沉浸页面。
 TianlaiThemeTokens tokensFor(Brightness brightness) {
   if (brightness == Brightness.dark) {
     return const TianlaiThemeTokens(
@@ -213,13 +227,13 @@ TianlaiThemeTokens tokensFor(Brightness brightness) {
   return const TianlaiThemeTokens(
     surface: appSurface,
     surfaceRaised: raisedSurface,
-    surfaceSunken: Color(0xffedeff4),
+    surfaceSunken: Color(0xffefefef),
     ink: ink,
     muted: muted,
     line: line,
-    accent: Color(0xffd93b33),
-    accentSoft: Color(0xfffdecea),
-    accentText: Color(0xffb3261e),
+    accent: Color(0xffd33a31),
+    accentSoft: Color(0xfffdecec),
+    accentText: Color(0xffc62f2f),
     onAccent: Color(0xffffffff),
     memory: memory,
     signal: blue,
@@ -276,7 +290,7 @@ TextTheme _textTheme(TianlaiThemeTokens tokens) {
       color: tokens.ink,
       fontWeight: FontWeight.w600,
     ),
-    // 长文阅读优先：正文行高比浅色方案更松，暗底上不挤行。
+    // 长文阅读优先：行高保持舒展，浅色与暗色共用。
     bodyLarge: TextStyle(
       fontFamily: _sans,
       fontSize: 16,
@@ -350,8 +364,8 @@ ColorScheme _schemeFor(TianlaiThemeTokens tokens, Brightness brightness) {
   );
 }
 
-/// 应用主题。默认暗色；浅色路径保留给系统强制浅色和后续切换。
-ThemeData buildTheme({Brightness brightness = Brightness.dark}) {
+/// 应用主题。默认浅色外壳；播放器路由显式传入暗色。
+ThemeData buildTheme({Brightness brightness = Brightness.light}) {
   final tokens = tokensFor(brightness);
   final text = _textTheme(tokens);
   final scheme = _schemeFor(tokens, brightness);
@@ -494,7 +508,7 @@ ThemeData buildTheme({Brightness brightness = Brightness.dark}) {
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: tokens.accent),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: tokens.surface,
+      backgroundColor: tokens.surfaceRaised,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       height: 62,
@@ -548,6 +562,18 @@ ThemeData buildTheme({Brightness brightness = Brightness.dark}) {
       titleTextStyle: text.titleLarge,
       contentTextStyle: text.bodyMedium,
     ),
+    // 日期选择器的两个按钮默认同为强调色，一屏出现两个红；确认保留红字，
+    // 取消压到中性色，与自绘弹窗的主次关系一致。
+    datePickerTheme: DatePickerThemeData(
+      backgroundColor: tokens.surfaceRaised,
+      surfaceTintColor: Colors.transparent,
+      cancelButtonStyle: TextButton.styleFrom(
+        foregroundColor: tokens.muted,
+      ),
+      confirmButtonStyle: TextButton.styleFrom(
+        foregroundColor: tokens.accentText,
+      ),
+    ),
     popupMenuTheme: PopupMenuThemeData(
       color: tokens.surfaceRaised,
       surfaceTintColor: Colors.transparent,
@@ -599,7 +625,7 @@ class TianlaiSurface extends StatelessWidget {
       decoration: BoxDecoration(
         color: tokens.surfaceRaised,
         borderRadius: TianlaiRadii.surface,
-        border: Border.fromBorderSide(BorderSide(color: tokens.line)),
+        boxShadow: TianlaiElevation.card,
       ),
       child: child,
     );

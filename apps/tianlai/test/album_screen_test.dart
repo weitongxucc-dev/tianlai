@@ -271,8 +271,9 @@ void main() {
     await tester.pumpWidget(wrap(repository));
     await waitFor(tester, find.text('2024年3月1日'));
     await tester.tap(find.text('2024年3月1日'));
-    await waitFor(tester, find.text('制作金句卡'));
-    await tester.tap(find.text('制作金句卡'));
+    await waitFor(tester, find.byKey(const Key('make-quote-card')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('make-quote-card')));
     await pumpUi(tester);
     expect(find.text('生成 PNG'), findsOneWidget);
 

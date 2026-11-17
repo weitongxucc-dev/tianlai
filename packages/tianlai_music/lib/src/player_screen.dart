@@ -340,9 +340,30 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                             padding: const EdgeInsets.all(24),
                             child: AspectRatio(
                               aspectRatio: 1,
-                              child: VinylDisc(
-                                playing: playback.playing,
-                                cover: cover,
+                              child: Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  Positioned.fill(
+                                    child: VinylDisc(
+                                      playing: playback.playing,
+                                      cover: cover,
+                                    ),
+                                  ),
+                                  Positioned.fill(
+                                    child: IgnorePointer(
+                                      child: CustomPaint(
+                                        painter: _TonearmPainter(
+                                          arm: scheme.onSurface.withValues(
+                                            alpha: .92,
+                                          ),
+                                          joint: scheme.surface.withValues(
+                                            alpha: .7,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
@@ -434,6 +455,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                         tooltip: playback.repeat
                             ? '列表循环，点击改为顺序播放'
                             : '顺序播放，点击改为列表循环',
+                        iconSize: 27,
                         onPressed: session.busy ? null : session.setRepeat,
                         icon: Icon(
                           playback.repeat ? Icons.repeat_on : Icons.repeat,
@@ -441,39 +463,39 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                       ),
                       IconButton(
                         tooltip: '上一首',
+                        iconSize: 30,
                         onPressed: session.busy || playback.index <= 0
                             ? null
                             : () => session.select(playback.index - 1),
                         icon: const Icon(Icons.skip_previous),
                       ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        child: SizedBox(
-                          width: 68,
-                          height: 68,
-                          child: IconButton.filled(
-                            tooltip: playback.playing ? '暂停' : '播放',
-                            onPressed: session.busy ? null : session.toggle,
-                            icon: playback.loading
-                                ? SizedBox(
-                                    width: 24,
-                                    height: 24,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: scheme.onPrimary,
-                                    ),
-                                  )
-                                : Icon(
-                                    playback.playing
-                                        ? Icons.pause
-                                        : Icons.play_arrow,
-                                    size: 34,
+                      SizedBox(
+                        width: 76,
+                        height: 72,
+                        child: IconButton(
+                          tooltip: playback.playing ? '暂停' : '播放',
+                          iconSize: 46,
+                          onPressed: session.busy ? null : session.toggle,
+                          icon: playback.loading
+                              ? SizedBox(
+                                  width: 26,
+                                  height: 26,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: scheme.onSurface,
                                   ),
-                          ),
+                                )
+                              : Icon(
+                                  playback.playing
+                                      ? Icons.pause_rounded
+                                      : Icons.play_arrow_rounded,
+                                  size: 46,
+                                ),
                         ),
                       ),
                       IconButton(
                         tooltip: '下一首',
+                        iconSize: 30,
                         onPressed:
                             session.busy ||
                                 playback.index >= session.queueSongs.length - 1
@@ -483,6 +505,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                       ),
                       IconButton(
                         tooltip: '播放队列',
+                        iconSize: 27,
                         onPressed: () => showMusicQueue(context, session),
                         icon: const Icon(Icons.queue_music),
                       ),
@@ -561,10 +584,10 @@ class _VinylDiscState extends State<VinylDisc>
               children: [
                 if (widget.cover != null)
                   Padding(
-                    // 封面占圆盘主体，让封面成为唯一主视觉。
+                    // 封面占圆盘中央约一半，外圈留出黑胶与纹路。
                     padding: EdgeInsets.all(
                       math.min(constraints.maxWidth, constraints.maxHeight) *
-                          .13,
+                          .26,
                     ),
                     child: ClipOval(
                       child: Image.file(
@@ -891,4 +914,61 @@ class _LyricsPaneState extends State<LyricsPane> {
       ),
     );
   }
+}
+
+/// 唱片上方的唱臂：支点在顶部中央，臂弯向右下，唱头落到唱片外圈。
+///
+/// 只做视觉参照，不拦截手势；颜色跟随播放器主题，浅色外壳下仍用暗色顶部配色。
+class _TonearmPainter extends CustomPainter {
+  const _TonearmPainter({required this.arm, required this.joint});
+
+  final Color arm;
+  final Color joint;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = math.min(size.width, size.height);
+    final pivot = Offset(s * .5, s * .055);
+    final end = Offset(s * .70, s * .28);
+    final armPaint = Paint()
+      ..color = arm
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = math.max(2.0, s * .011)
+      ..strokeCap = StrokeCap.round;
+    final path = Path()
+      ..moveTo(pivot.dx, pivot.dy)
+      ..quadraticBezierTo(s * .53, s * .15, end.dx, end.dy);
+    canvas.drawPath(path, armPaint);
+
+    // 支点：外圈留一点底色，读得出转轴。
+    canvas.drawCircle(pivot, s * .038, Paint()..color = joint);
+    canvas.drawCircle(
+      pivot,
+      s * .038,
+      Paint()
+        ..color = arm
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(1.4, s * .005),
+    );
+    canvas.drawCircle(pivot, s * .013, Paint()..color = arm);
+
+    // 唱头沿唱臂方向落到唱片上。
+    canvas.save();
+    canvas.translate(end.dx, end.dy);
+    canvas.rotate(-.78);
+    final head = RRect.fromRectAndRadius(
+      Rect.fromCenter(
+        center: Offset(0, s * .032),
+        width: s * .05,
+        height: s * .11,
+      ),
+      Radius.circular(s * .018),
+    );
+    canvas.drawRRect(head, Paint()..color = arm);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_TonearmPainter oldDelegate) =>
+      oldDelegate.arm != arm || oldDelegate.joint != joint;
 }

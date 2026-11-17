@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="tianlai_background">#0D1014</color>
-    <color name="ic_launcher_background">#D93B33</color>
+    <color name="tianlai_background">#F7F7F7</color>
+    <color name="tianlai_launch">#D33A31</color>
+    <color name="ic_launcher_background">#D33A31</color>
 </resources>

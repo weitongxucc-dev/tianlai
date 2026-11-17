@@ -78,11 +78,16 @@ class _TianlaiBootstrapState extends State<TianlaiBootstrap> {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    builder: (context, child) =>
-        AudioStopRecoveryNotice(child: child ?? const SizedBox()),
+    builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark.copyWith(
+        statusBarColor: Colors.transparent,
+        systemNavigationBarColor: Colors.transparent,
+      ),
+      child: AudioStopRecoveryNotice(child: child ?? const SizedBox()),
+    ),
     title: '天籁之声',
     debugShowCheckedModeBanner: false,
-    // 全站暗色是产品决定（PRD §15.1），不跟随系统浅色，也不再保留浅色主题。
+    // 浅色外壳是产品主视觉；播放器路由单独使用暗色主题。
     theme: buildTheme(),
     locale: const Locale('zh', 'CN'),
     supportedLocales: const [Locale('zh', 'CN')],
@@ -270,14 +275,23 @@ class _TianlaiHomeState extends State<TianlaiHome> {
     Navigator.of(context).push(
       musicPlayerRoute(
         context,
-        (_) => MusicPlayerScreen(
-          session: session,
-          onCreateRecord: _fromSong,
-          recordsBuilder: (context, song) => RecordsScreen(
-            repository: widget.repository,
-            song: _snapshot(song),
-            onShowAll: _showAll,
-            embedded: true,
+        (_) => Theme(
+          data: buildTheme(brightness: Brightness.dark),
+          child: AnnotatedRegion<SystemUiOverlayStyle>(
+            value: SystemUiOverlayStyle.light.copyWith(
+              statusBarColor: Colors.transparent,
+              systemNavigationBarColor: Colors.transparent,
+            ),
+            child: MusicPlayerScreen(
+              session: session,
+              onCreateRecord: _fromSong,
+              recordsBuilder: (context, song) => RecordsScreen(
+                repository: widget.repository,
+                song: _snapshot(song),
+                onShowAll: _showAll,
+                embedded: true,
+              ),
+            ),
           ),
         ),
       ),
@@ -323,6 +337,7 @@ class _TianlaiHomeState extends State<TianlaiHome> {
               setState(() => _musicSession = session);
             },
             showPlayerBar: false,
+            playerTheme: buildTheme(brightness: Brightness.dark),
             recordsBuilder: (context, song) => Theme(
               data: Theme.of(context),
               child: RecordsScreen(
@@ -386,7 +401,7 @@ class _TianlaiHomeState extends State<TianlaiHome> {
           body: body,
           bottomNavigationBar: DecoratedBox(
             decoration: BoxDecoration(
-              color: context.tianlai.surface,
+              color: context.tianlai.surfaceRaised,
               border: Border(
                 top: BorderSide(
                   color: context.tianlai.line.withValues(alpha: .5),

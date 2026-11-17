@@ -320,10 +320,11 @@ class _LifeScreenState extends State<LifeScreen> {
     child: Text('今天还没有记录', style: Theme.of(context).textTheme.titleMedium),
   );
 
-  Widget _metricCards(_LifeContent content) {
-    final cards = [
-      _MetricCard(
-        icon: Icons.monitor_weight_outlined,
+  /// 今日三个指标并排在一张卡里：数值在上、名称在下，点哪一列就录哪一项。
+  /// 分开三张卡会把一屏高度耗在重复的卡片边框上，空数据时尤其明显。
+  Widget _metricCards(_LifeContent content) => _MetricsCard(
+    columns: [
+      _MetricColumn(
         title: LifeMetricKind.weight.label,
         value: content.today.weight?.value.toStringAsFixed(1),
         unit: 'kg',
@@ -334,8 +335,7 @@ class _LifeScreenState extends State<LifeScreen> {
         ),
         onAction: () => _editWeight(content.today),
       ),
-      _MetricCard(
-        icon: Icons.directions_walk_outlined,
+      _MetricColumn(
         title: LifeMetricKind.steps.label,
         value: content.today.steps == null
             ? null
@@ -348,51 +348,19 @@ class _LifeScreenState extends State<LifeScreen> {
         ),
         onAction: () => _editSteps(content.today),
       ),
-      _MetricCard(
-        icon: Icons.favorite_border,
+      _MetricColumn(
         title: LifeMetricKind.bloodPressure.label,
         value: content.today.bloodPressure?.value.valueLabel,
         unit: 'mmHg',
-        detail: content.today.bloodPressure == null
-            ? null
-            : [
-                if (content.today.bloodPressure!.value.pulse != null)
-                  '心率 ${content.today.bloodPressure!.value.pulse} 次/分',
-                _readingDetail(
-                  content.today.bloodPressure!.source,
-                  content.today.bloodPressure!.updatedAt,
-                  _stateFor(content.readings, LifeMetricKind.bloodPressure),
-                ),
-              ].join(' · '),
+        detail: _readingDetail(
+          content.today.bloodPressure?.source,
+          content.today.bloodPressure?.updatedAt,
+          _stateFor(content.readings, LifeMetricKind.bloodPressure),
+        ),
         onAction: () => _editBloodPressure(content.today),
       ),
-    ];
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth >= 700) {
-          return IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var index = 0; index < cards.length; index++) ...[
-                  if (index > 0) const SizedBox(width: 12),
-                  Expanded(child: cards[index]),
-                ],
-              ],
-            ),
-          );
-        }
-        return Column(
-          children: [
-            for (var index = 0; index < cards.length; index++) ...[
-              if (index > 0) const SizedBox(height: 12),
-              cards[index],
-            ],
-          ],
-        );
-      },
-    );
-  }
+    ],
+  );
 
   String? _readingDetail(
     LifeMetricSource? source,
@@ -732,9 +700,46 @@ class _DietThumbnail extends StatelessWidget {
   }
 }
 
-class _MetricCard extends StatelessWidget {
-  const _MetricCard({
-    required this.icon,
+/// 一张卡片承载今日三项指标。列之间用一条细线分隔，不重复卡片边框。
+class _MetricsCard extends StatelessWidget {
+  const _MetricsCard({required this.columns});
+
+  final List<Widget> columns;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tianlai;
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: tokens.surfaceRaised,
+        borderRadius: TianlaiRadii.surface,
+        border: Border.all(color: tokens.line),
+      ),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var index = 0; index < columns.length; index++) ...[
+              if (index > 0)
+                VerticalDivider(
+                  width: 1,
+                  thickness: 1,
+                  color: tokens.line,
+                  indent: 14,
+                  endIndent: 14,
+                ),
+              Expanded(child: columns[index]),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MetricColumn extends StatelessWidget {
+  const _MetricColumn({
     required this.title,
     required this.value,
     required this.unit,
@@ -742,7 +747,6 @@ class _MetricCard extends StatelessWidget {
     required this.onAction,
   });
 
-  final IconData icon;
   final String title;
   final String? value;
   final String unit;
@@ -754,83 +758,75 @@ class _MetricCard extends StatelessWidget {
     final tokens = context.tianlai;
     final text = Theme.of(context).textTheme;
     final hasValue = value != null;
-    return Material(
-      color: tokens.surfaceRaised,
-      borderRadius: TianlaiRadii.surface,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onAction,
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: TianlaiRadii.surface,
-            border: Border.all(color: tokens.line),
-          ),
-          padding: const EdgeInsets.fromLTRB(16, 13, 14, 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(icon, size: 16, color: tokens.muted),
-                  const SizedBox(width: 7),
-                  Expanded(
-                    child: Text(
-                      title,
-                      style: text.labelMedium?.copyWith(
-                        fontSize: 12.5,
-                        color: tokens.muted,
-                      ),
-                    ),
+    return InkWell(
+      onTap: onAction,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(6, 14, 6, 12),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Flexible(
+                  child: Text(
+                    hasValue ? value! : '—',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: hasValue
+                        ? text.titleLarge?.copyWith(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: -.5,
+                          )
+                        : text.titleLarge?.copyWith(color: tokens.muted),
                   ),
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(44, 32),
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      textStyle: text.labelMedium?.copyWith(fontSize: 12),
+                ),
+                if (hasValue) ...[
+                  const SizedBox(width: 3),
+                  Text(
+                    unit,
+                    style: text.bodySmall?.copyWith(
+                      fontSize: 10.5,
+                      color: tokens.muted,
                     ),
-                    onPressed: onAction,
-                    child: Text(hasValue ? '修改' : '录入'),
                   ),
                 ],
-              ),
-              const SizedBox(height: 8),
-              if (!hasValue)
-                Text(
-                  '—',
-                  style: text.headlineSmall?.copyWith(color: tokens.muted),
-                )
-              else
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        value!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: text.headlineSmall?.copyWith(
-                          fontSize: 26,
-                          letterSpacing: -.5,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    Text(unit, style: text.bodySmall?.copyWith(fontSize: 11.5)),
-                  ],
-                ),
-              if (detail != null && hasValue) ...[
-                const SizedBox(height: 5),
-                Text(
-                  detail!,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.bodySmall?.copyWith(fontSize: 11.5),
-                ),
               ],
+            ),
+            const SizedBox(height: 3),
+            Text(
+              title,
+              style: text.bodySmall?.copyWith(
+                fontSize: 12.5,
+                color: tokens.muted,
+              ),
+            ),
+            if (hasValue && detail != null) ...[
+              const SizedBox(height: 2),
+              Text(
+                detail!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: text.bodySmall?.copyWith(
+                  fontSize: 10,
+                  color: tokens.muted,
+                ),
+              ),
             ],
-          ),
+            const SizedBox(height: 3),
+            // 有数值时点按即修改，不再多一行字；空值才提示「录入」。
+            Text(
+              hasValue ? '修改' : '录入',
+              style: text.bodySmall?.copyWith(
+                fontSize: 11.5,
+                color: hasValue ? tokens.muted : tokens.accentText,
+              ),
+            ),
+          ],
         ),
       ),
     );

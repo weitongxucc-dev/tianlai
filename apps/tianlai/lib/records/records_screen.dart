@@ -9,6 +9,7 @@ import '../ai/ai_config_screen.dart';
 import '../sync/sync_account_screen.dart';
 import '../ui/app_theme.dart';
 import '../ui/dialog_actions.dart';
+import '../ui/empty_state.dart';
 import '../recording/recording_screen.dart';
 import 'record.dart';
 import 'record_calendar.dart';
@@ -407,74 +408,40 @@ class _RecordsScreenState extends State<RecordsScreen> {
                   return const Center(child: CircularProgressIndicator());
                 }
                 if (snapshot.data!.isEmpty) {
-                  // 播放器里的歌曲记录面板只有半屏高，大字号下空状态会超出
-                  // 可用高度；改成空间够时居中、不够时滚动，避免裁掉按钮。
-                  return LayoutBuilder(
-                    builder: (context, constraints) => SingleChildScrollView(
-                      padding: const EdgeInsets.all(20),
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          minHeight: constraints.maxHeight.isFinite
-                              ? (constraints.maxHeight - 40).clamp(
-                                  0,
-                                  double.infinity,
-                                )
-                              : 0,
-                        ),
-                        child: Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                _dateFilter != null
-                                    ? Icons.event_busy_outlined
-                                    : _search.isEmpty
-                                    ? Icons.notes_outlined
-                                    : Icons.search_off_outlined,
-                                color: context.tianlai.muted,
-                                size: 30,
-                              ),
-                              const SizedBox(height: 18),
-                              Text(
-                                _dateFilter != null
-                                    ? (_search.isEmpty ? '这一天\n还没有记录' : '没有找到')
-                                    : (_search.isEmpty
-                                          ? '把今天，\n留在这里。'
-                                          : '没有找到'),
-                                textAlign: TextAlign.center,
-                                style: Theme.of(
-                                  context,
-                                ).textTheme.headlineLarge,
-                              ),
-                              if (_dateFilter case final date?) ...[
-                                const SizedBox(height: 10),
-                                Text(
-                                  dateLabel(date),
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                                const SizedBox(height: 8),
-                                TextButton(
-                                  key: const Key('empty-clear-record-date'),
-                                  onPressed: _clearDate,
-                                  child: const Text('全部日期'),
-                                ),
-                              ] else if (_search.isEmpty) ...[
-                                const SizedBox(height: 22),
-                                FilledButton.icon(
-                                  key: const Key('first-record'),
-                                  onPressed: _create,
-                                  icon: const Icon(
-                                    Icons.edit_outlined,
-                                    size: 18,
-                                  ),
-                                  label: const Text('写下第一条'),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
+                  final filtered = _dateFilter != null;
+                  return EmptyState(
+                    icon: filtered
+                        ? Icons.event_busy_outlined
+                        : _search.isEmpty
+                        ? Icons.notes_outlined
+                        : Icons.search_off_outlined,
+                    title: filtered
+                        ? (_search.isEmpty ? '这一天还没有记录' : '没有找到')
+                        : (_search.isEmpty ? '把今天，留在这里。' : '没有找到'),
+                    detail: switch (_dateFilter) {
+                      final date? => Text(
+                        dateLabel(date),
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
-                    ),
+                      null => null,
+                    },
+                    action: filtered
+                        ? TextButton(
+                            key: const Key('empty-clear-record-date'),
+                            style: TextButton.styleFrom(
+                              foregroundColor: context.tianlai.muted,
+                            ),
+                            onPressed: _clearDate,
+                            child: const Text('全部日期'),
+                          )
+                        : _search.isEmpty
+                        ? FilledButton.icon(
+                            key: const Key('first-record'),
+                            onPressed: _create,
+                            icon: const Icon(Icons.edit_outlined, size: 18),
+                            label: const Text('写下第一条'),
+                          )
+                        : null,
                   );
                 }
                 return ListView.separated(

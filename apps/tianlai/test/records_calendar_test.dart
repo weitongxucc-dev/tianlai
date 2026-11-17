@@ -156,7 +156,7 @@ void main() {
     await tester.tap(
       find.byKey(Key('calendar-day-${now.year}-${now.month}-11')),
     );
-    await waitFor(tester, find.text('这一天\n还没有记录'));
+    await waitFor(tester, find.text('这一天还没有记录'));
     await tester.pumpAndSettle();
     expect(find.text('十号记录'), findsNothing);
     expect(find.byKey(const Key('first-record')), findsNothing);

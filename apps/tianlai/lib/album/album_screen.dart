@@ -13,6 +13,7 @@ import '../records/record_repository.dart';
 import '../recording/recording_screen.dart';
 import '../ui/app_theme.dart';
 import '../ui/dialog_actions.dart';
+import '../ui/empty_state.dart';
 import 'album_importer.dart';
 import 'album_store.dart';
 import 'album_share_store.dart';
@@ -203,37 +204,18 @@ class _AlbumScreenState extends State<AlbumScreen> {
         : null,
   );
 
-  Widget _unconfigured() => Center(
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(24, 0, 24, 72),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 104,
-            height: 104,
-            decoration: BoxDecoration(
-              color: context.tianlai.surfaceRaised,
-              borderRadius: BorderRadius.circular(30),
-            ),
-            child: Icon(
-              Icons.photo_library_outlined,
-              color: context.tianlai.muted,
-              size: 40,
-            ),
-          ),
-          const SizedBox(height: 26),
-          Text('还没有相片', style: Theme.of(context).textTheme.headlineSmall),
-          const SizedBox(height: 20),
-          FilledButton.icon(
-            onPressed: _addPhoto,
-            icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
-            label: const Text('添加照片'),
-          ),
-          const SizedBox(height: 4),
-          TextButton(onPressed: _configureAge, child: const Text('配置出生日期')),
-        ],
-      ),
+  Widget _unconfigured() => EmptyState(
+    icon: Icons.photo_library_outlined,
+    title: '还没有相片',
+    action: FilledButton.icon(
+      onPressed: _addPhoto,
+      icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
+      label: const Text('添加照片'),
+    ),
+    secondary: TextButton(
+      style: TextButton.styleFrom(foregroundColor: context.tianlai.muted),
+      onPressed: _configureAge,
+      child: const Text('配置出生日期'),
     ),
   );
 
@@ -276,37 +258,14 @@ class _AlbumScreenState extends State<AlbumScreen> {
     ],
   );
 
-  Widget _empty(AlbumAgeConfig config) => Center(
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(24, 0, 24, 72),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 104,
-            height: 104,
-            decoration: BoxDecoration(
-              color: context.tianlai.surfaceRaised,
-              borderRadius: BorderRadius.circular(30),
-            ),
-            child: Icon(
-              Icons.photo_library_outlined,
-              color: context.tianlai.muted,
-              size: 40,
-            ),
-          ),
-          const SizedBox(height: 26),
-          Text('还没有相片', style: Theme.of(context).textTheme.headlineSmall),
-          const SizedBox(height: 10),
-          _sourceBanner(config),
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: _addPhoto,
-            icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
-            label: const Text('添加照片'),
-          ),
-        ],
-      ),
+  Widget _empty(AlbumAgeConfig config) => EmptyState(
+    icon: Icons.photo_library_outlined,
+    title: '还没有相片',
+    detail: _sourceBanner(config),
+    action: FilledButton.icon(
+      onPressed: _addPhoto,
+      icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
+      label: const Text('添加照片'),
     ),
   );
 
@@ -550,6 +509,10 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
   bool _shareBusy = false;
   String? _shareError;
 
+  /// 顶部栏的金句卡按钮在内容加载完成后才能取到照片；
+  /// 这里只在构建时记录引用，不触发重建。
+  AlbumPhoto? _photo;
+
   @override
   void initState() {
     super.initState();
@@ -557,7 +520,7 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
   }
 
   void _reload() {
-    _content = () async {
+    final content = () async {
       final photo = await widget.repository.album.get(widget.photoId);
       return (
         photo: photo,
@@ -566,6 +529,15 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
         links: await widget.repository.album.linkedEntries(widget.photoId),
       );
     }();
+    _content = content;
+    // 顶部栏的金句卡按钮在 Scaffold 层构建，不随 body 的 FutureBuilder
+    // 重建；照片到达后单独通知一次，否则按钮会一直停在禁用态。
+    content.then(
+      (value) {
+        if (mounted) setState(() => _photo = value.photo);
+      },
+      onError: (Object _) {},
+    );
     if (mounted) setState(() {});
   }
 
@@ -647,7 +619,25 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('相片')),
+    appBar: AppBar(
+      title: const Text('相片'),
+      actions: [
+        IconButton(
+          key: const Key('make-quote-card'),
+          tooltip: '制作金句卡',
+          onPressed: _shareBusy || _photo == null
+              ? null
+              : () => _makeShare(_photo!),
+          icon: _shareBusy
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.auto_awesome_outlined),
+        ),
+      ],
+    ),
     body:
         FutureBuilder<
           ({
@@ -708,25 +698,13 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
                     ),
                     TextButton(
                       key: const Key('album-edit-captured-date'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: context.tianlai.muted,
+                      ),
                       onPressed: () => _editCapturedDate(content.photo),
                       child: const Text('修改拍摄日期'),
                     ),
                   ],
-                ),
-                const SizedBox(height: 4),
-                OutlinedButton.icon(
-                  key: const Key('make-quote-card'),
-                  onPressed: _shareBusy
-                      ? null
-                      : () => _makeShare(content.photo),
-                  icon: _shareBusy
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.auto_awesome_outlined),
-                  label: const Text('制作金句卡'),
                 ),
                 if (_shareError != null)
                   Text(

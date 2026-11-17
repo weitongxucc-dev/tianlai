@@ -12,54 +12,87 @@ double _contrast(Color a, Color b) {
 }
 
 void main() {
-  test('暗色是默认主题，浅色路径仍可构造', () {
+  test('浅色是默认外壳，暗色播放器路径仍可构造', () {
     final theme = buildTheme();
-    final light = buildTheme(brightness: Brightness.light);
+    final dark = buildTheme(brightness: Brightness.dark);
     final tokens = theme.extension<TianlaiThemeTokens>();
-    final lightTokens = light.extension<TianlaiThemeTokens>();
+    final darkTokens = dark.extension<TianlaiThemeTokens>();
 
-    expect(theme.brightness, Brightness.dark);
-    expect(light.brightness, Brightness.light);
+    expect(theme.brightness, Brightness.light);
+    expect(dark.brightness, Brightness.dark);
     expect(tokens, isNotNull);
-    expect(lightTokens, isNotNull);
-    expect(tokens!.surface, isNot(equals(lightTokens!.surface)));
+    expect(darkTokens, isNotNull);
+    expect(tokens!.surface, isNot(equals(darkTokens!.surface)));
+    // 浅色外壳上的文字必须比底深，暗色播放器反之。
+    expect(
+      tokens.ink.computeLuminance(),
+      lessThan(tokens.surface.computeLuminance()),
+    );
+    expect(
+      darkTokens.ink.computeLuminance(),
+      greaterThan(darkTokens.surface.computeLuminance()),
+    );
   });
 
-  test('暗色正文不用纯白，正文与辅助文字满足对比度', () {
-    final tokens = tokensFor(Brightness.dark);
+  test('浅色与播放器暗色的正文、辅助文字都满足对比度', () {
+    for (final brightness in Brightness.values) {
+      final tokens = tokensFor(brightness);
 
-    expect(tokens.ink, isNot(equals(Colors.white)));
-    // 正文目标 AAA；辅助说明与暗底红字至少 AA。
-    expect(_contrast(tokens.ink, tokens.surface), greaterThanOrEqualTo(7));
-    expect(_contrast(tokens.muted, tokens.surface), greaterThanOrEqualTo(4.5));
-    expect(
-      _contrast(tokens.accentText, tokens.surface),
-      greaterThanOrEqualTo(4.5),
-    );
-    // 红色填充上的前景。
-    expect(
-      _contrast(tokens.onAccent, tokens.accent),
-      greaterThanOrEqualTo(4.5),
-    );
-    // 长文阅读：正文字号不变，行高更松。
+      // 正文目标 AAA；辅助说明与红色文字至少 AA。
+      expect(
+        _contrast(tokens.ink, tokens.surface),
+        greaterThanOrEqualTo(7),
+        reason: '$brightness 正文对比度',
+      );
+      expect(
+        _contrast(tokens.muted, tokens.surface),
+        greaterThanOrEqualTo(4.5),
+        reason: '$brightness 辅助文字对比度',
+      );
+      expect(
+        _contrast(tokens.accentText, tokens.surface),
+        greaterThanOrEqualTo(4.5),
+        reason: '$brightness 红色文字对比度',
+      );
+      expect(
+        _contrast(tokens.onAccent, tokens.accent),
+        greaterThanOrEqualTo(4.5),
+        reason: '$brightness 红色填充前景对比度',
+      );
+    }
+    // 浅色正文刻意不用纯黑，长文行高保持舒展。
+    expect(tokensFor(Brightness.light).ink, isNot(equals(Colors.black)));
     final body = buildTheme().textTheme.bodyLarge;
     expect(body?.height, greaterThanOrEqualTo(1.65));
   });
 
-  test('暗色三级表面靠亮度分层，播放器比页面底更深', () {
-    final tokens = tokensFor(Brightness.dark);
+  test('三级表面按亮度分层，播放器比页面底更深', () {
+    for (final brightness in Brightness.values) {
+      final tokens = tokensFor(brightness);
+      final surface = tokens.surface.computeLuminance();
+      final sunken = tokens.surfaceSunken.computeLuminance();
+      final raised = tokens.surfaceRaised.computeLuminance();
 
+      expect(
+        (surface - sunken).abs(),
+        greaterThan(0),
+        reason: '$brightness 凹陷层应与页面底区分',
+      );
+      expect(
+        (raised - surface).abs(),
+        greaterThan(0),
+        reason: '$brightness 卡片层应与页面底区分',
+      );
+      expect(sunken, lessThan(surface));
+      expect(surface, lessThan(raised));
+      if (brightness == Brightness.dark) {
+        expect(tokens.player.computeLuminance(), lessThan(surface));
+      }
+    }
+    // 播放器背景在两个亮度下都是最深的表面。
     expect(
-      tokens.surfaceSunken.computeLuminance(),
-      lessThan(tokens.surface.computeLuminance()),
-    );
-    expect(
-      tokens.surface.computeLuminance(),
-      lessThan(tokens.surfaceRaised.computeLuminance()),
-    );
-    expect(
-      tokens.player.computeLuminance(),
-      lessThan(tokens.surface.computeLuminance()),
+      tokensFor(Brightness.light).player.computeLuminance(),
+      lessThan(tokensFor(Brightness.light).surfaceSunken.computeLuminance()),
     );
   });
 
@@ -99,7 +132,7 @@ void main() {
     expect(scheme.primaryContainer, isNot(tokens.signalSoft));
   });
 
-  test('输入、对话框与浮动提示都使用暗色表面 token', () {
+  test('输入、对话框与浮动提示都使用当前亮度的表面 token', () {
     final theme = buildTheme();
     final tokens = theme.extension<TianlaiThemeTokens>()!;
 
@@ -120,14 +153,14 @@ void main() {
         home: Builder(
           builder: (context) {
             tokens = context.tianlai;
-            return const TianlaiPage(child: Text('暗色页面'));
+            return const TianlaiPage(child: Text('浅色页面'));
           },
         ),
       ),
     );
 
-    expect(tokens.surface, tokensFor(Brightness.dark).surface);
-    expect(find.text('暗色页面'), findsOneWidget);
+    expect(tokens.surface, tokensFor(Brightness.light).surface);
+    expect(find.text('浅色页面'), findsOneWidget);
   });
 
   testWidgets('motion duration respects Android reduce animations', (
