@@ -33,6 +33,7 @@ class AiConfigDevice {
 
     final config = AiProviderConfig(
       minimaxApiKey: key('minimaxApiKey'),
+      minimaxCloneApiKey: key('minimaxCloneApiKey'),
       deepseekApiKey: key('deepseekApiKey'),
       minimaxBaseUrl: setting('minimaxBaseUrl', defaultMinimaxBaseUrl),
       deepseekBaseUrl: setting('deepseekBaseUrl', defaultDeepseekBaseUrl),
@@ -59,6 +60,7 @@ class AiConfigDevice {
   /// string clears the value, falling back to the built-in default.
   static Future<void> save({
     String? minimaxApiKey,
+    String? minimaxCloneApiKey,
     String? deepseekApiKey,
     String? minimaxBaseUrl,
     String? deepseekBaseUrl,
@@ -80,6 +82,7 @@ class AiConfigDevice {
     }
 
     putKey('minimaxApiKey', minimaxApiKey);
+    putKey('minimaxCloneApiKey', minimaxCloneApiKey);
     putKey('deepseekApiKey', deepseekApiKey);
     putSetting('minimaxBaseUrl', minimaxBaseUrl);
     putSetting('deepseekBaseUrl', deepseekBaseUrl);

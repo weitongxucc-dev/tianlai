@@ -76,15 +76,24 @@ String describeVoiceCode(
 class VoiceService {
   VoiceService({
     required this.apiKey,
+    this.cloneApiKey,
     required this.baseUrl,
     this.model = defaultTtsModel,
   });
 
   final String? apiKey;
+
+  /// 克隆专用的第二把 key；为空时沿用 [apiKey]。
+  final String? cloneApiKey;
   final String baseUrl;
   final String model;
 
   bool get configured => apiKey?.trim().isNotEmpty ?? false;
+  bool get cloneConfigured =>
+      (cloneApiKey?.trim().isNotEmpty ?? false) || configured;
+  String get _cloneKey => (cloneApiKey?.trim().isNotEmpty ?? false)
+      ? cloneApiKey!.trim()
+      : apiKey!.trim();
 
   String get _root {
     final value = baseUrl.trim();
@@ -169,7 +178,7 @@ class VoiceService {
     required String sourcePath,
     required String voiceId,
   }) async {
-    if (!configured) throw const VoiceNotConfigured();
+    if (!cloneConfigured) throw const VoiceNotConfigured();
     final file = File(sourcePath);
     if (!await file.exists()) {
       throw const VoiceFailure('克隆素材不存在，未上传。');
@@ -183,10 +192,7 @@ class VoiceService {
     try {
       final fileId = await _upload(client, file);
       final request = await client.postUrl(cloneUrl);
-      request.headers.set(
-        HttpHeaders.authorizationHeader,
-        'Bearer ${apiKey!.trim()}',
-      );
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $_cloneKey');
       request.headers.contentType = ContentType.json;
       request.write(
         jsonEncode({
@@ -224,10 +230,7 @@ class VoiceService {
     final boundary =
         'tianlai-voice-${DateTime.now().microsecondsSinceEpoch}';
     final request = await client.postUrl(uploadUrl);
-    request.headers.set(
-      HttpHeaders.authorizationHeader,
-      'Bearer ${apiKey!.trim()}',
-    );
+    request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $_cloneKey');
     request.headers.contentType = ContentType(
       'multipart',
       'form-data',

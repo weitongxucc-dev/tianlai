@@ -6,6 +6,7 @@ import 'package:path/path.dart' as path;
 import 'package:tianlai_music/tianlai_music.dart';
 
 import '../ai/ai_config_device.dart';
+import '../media/attachment_device.dart';
 import '../media/original_audio_device.dart';
 import '../records/record_repository.dart';
 import '../ui/app_theme.dart';
@@ -27,6 +28,28 @@ class _VoiceData {
   const _VoiceData({required this.cloned, required this.selection});
   final List<VoiceProfile> cloned;
   final String selection;
+}
+
+/// 底部选择表的“从文件导入”项，与取消（null）和记录条目区分。
+const _importAudioChoice = Object();
+
+class _CloneInput {
+  const _CloneInput({
+    required this.paths,
+    required this.durationMs,
+    required this.merge,
+    this.entryId,
+    this.copyPath,
+  });
+  final List<String> paths;
+  final int durationMs;
+
+  /// 记录里的多段 WAV 需要先拼成一段；导入的 mp3/m4a 直接上传。
+  final bool merge;
+  final String? entryId;
+
+  /// 导入时复制出来的副本，克隆结束即删除。
+  final String? copyPath;
 }
 
 class _VoiceScreenState extends State<VoiceScreen> {
@@ -90,10 +113,13 @@ class _VoiceScreenState extends State<VoiceScreen> {
     return '所选音色';
   }
 
-  Future<VoiceService> _service() async {
+  Future<VoiceService> _service({bool clonedVoice = false}) async {
     final config = await AiConfigDevice.read();
+    // 克隆音色只在建立它的那把 key 上可合成：实测 token plan 主 key
+    // 合成克隆音色会返回 1008（余额不足），标准音色则正常。
     return VoiceService(
-      apiKey: config.minimaxApiKey,
+      apiKey: config.effectiveTtsApiKey(clonedVoice: clonedVoice),
+      cloneApiKey: config.effectiveCloneApiKey,
       baseUrl: config.minimaxBaseUrl,
       model: config.minimaxTtsModel,
     );
@@ -165,11 +191,11 @@ class _VoiceScreenState extends State<VoiceScreen> {
       _playError = null;
     });
     try {
-      final service = await _service();
+      final profile = _cloned(data, selection);
+      final service = await _service(clonedVoice: profile != null);
       if (!service.configured) {
         throw const VoiceFailure('先在 AI 配置里填写 MiniMax key，才能合成声音。');
       }
-      final profile = _cloned(data, selection);
       final voiceId =
           profile?.providerVoiceId ?? selection.substring('standard:'.length);
       final bytes = await service.synthesize(text: text, voiceId: voiceId);
@@ -270,25 +296,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
       return;
     }
     if (!mounted) return;
-    if (sources.isEmpty) {
-      await showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('还没有可用的原音'),
-          content: const Text(
-            '克隆需要一段 10 秒到 5 分钟的真实录音。先在记录里按住说话留下原音并保存，再回来添加音色。',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('知道了'),
-            ),
-          ],
-        ),
-      );
-      return;
-    }
-    final source = await showModalBottomSheet<VoiceSource>(
+    final choice = await showModalBottomSheet<Object>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -308,44 +316,139 @@ class _VoiceScreenState extends State<VoiceScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '只列出 10 秒到 5 分钟之间的已保存记录原音。',
+                      '素材需 10 秒到 5 分钟。',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],
                 ),
               ),
-              Expanded(
-                child: ListView.separated(
-                  itemCount: sources.length,
-                  separatorBuilder: (_, _) =>
-                      Divider(height: 1, color: context.tianlai.line),
-                  itemBuilder: (context, index) {
-                    final item = sources[index];
-                    return ListTile(
-                      key: Key('voice-source-${item.entryId}'),
-                      title: Text(
-                        item.title.isEmpty ? '一段原音' : item.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(
-                        '${dateLabel(item.occurredAt)} · ${_duration(item.durationMs)}',
-                      ),
-                      trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: () => Navigator.pop(context, item),
-                    );
-                  },
-                ),
+              ListTile(
+                key: const Key('voice-import-audio'),
+                leading: const Icon(Icons.upload_file_outlined),
+                title: const Text('从文件导入音频'),
+                subtitle: const Text('mp3 / m4a / wav，或含声音的视频（自动抽出音轨）'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => Navigator.pop(context, _importAudioChoice),
               ),
+              Divider(height: 1, color: context.tianlai.line),
+              if (sources.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text('还没有已保存的记录原音。可以在记录里按住说话留下原音，或从文件导入。'),
+                )
+              else
+                Expanded(
+                  child: ListView.separated(
+                    itemCount: sources.length,
+                    separatorBuilder: (_, _) =>
+                        Divider(height: 1, color: context.tianlai.line),
+                    itemBuilder: (context, index) {
+                      final item = sources[index];
+                      return ListTile(
+                        key: Key('voice-source-${item.entryId}'),
+                        title: Text(
+                          item.title.isEmpty ? '一段原音' : item.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          '${dateLabel(item.occurredAt)} · ${_duration(item.durationMs)}',
+                        ),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: () => Navigator.pop(context, item),
+                      );
+                    },
+                  ),
+                ),
             ],
           ),
         ),
       ),
     );
-    if (source == null || !mounted) return;
+    if (choice == null || !mounted) return;
+    if (identical(choice, _importAudioChoice)) {
+      await _importAndClone(data);
+    } else {
+      await _cloneFromRecording(data, choice as VoiceSource);
+    }
+  }
+
+  Future<void> _importAndClone(_VoiceData data) async {
+    ImportedAudio? imported;
+    try {
+      imported = await AttachmentDevice.importVoiceAudio();
+    } catch (error) {
+      if (mounted) showFailure(context, error);
+      return;
+    }
+    if (imported == null || !mounted) return;
+    if (imported.durationMs > 0 &&
+        (imported.durationMs < 10000 || imported.durationMs > 300000)) {
+      await _discardImport(imported.path);
+      if (mounted) {
+        await _showVoiceError('素材需要 10 秒到 5 分钟，这段是 ${_duration(imported.durationMs)}。');
+      }
+      return;
+    }
+    final name = await _askCloneConsent();
+    if (name == null || !mounted) {
+      await _discardImport(imported.path);
+      return;
+    }
+    await _clone(
+      data,
+      name,
+      _CloneInput(
+        paths: [imported.path],
+        durationMs: imported.durationMs,
+        merge: false,
+        copyPath: imported.path,
+      ),
+    );
+  }
+
+  Future<void> _cloneFromRecording(_VoiceData data, VoiceSource source) async {
+    final List<String> paths;
+    try {
+      final drafts = await widget.repository.recordings.forEntry(
+        source.entryId,
+      );
+      paths = drafts
+          .expand((draft) => draft.segments)
+          .map((segment) => segment.path)
+          .toList();
+    } catch (error) {
+      if (mounted) showFailure(context, error);
+      return;
+    }
+    if (paths.isEmpty) {
+      if (mounted) {
+        await _showVoiceError('这条记录没有可上传的原音。');
+      }
+      return;
+    }
+    if (!mounted) return;
     final name = await _askCloneConsent();
     if (name == null || !mounted) return;
-    await _clone(data, source, name);
+    await _clone(
+      data,
+      name,
+      _CloneInput(
+        paths: paths,
+        durationMs: source.durationMs,
+        merge: true,
+        entryId: source.entryId,
+      ),
+    );
+  }
+
+  Future<void> _discardImport(String path) async {
+    try {
+      final file = File(path);
+      if (await file.exists()) await file.delete();
+    } catch (_) {
+      // 导入副本删不掉不影响原文件，也不建立音色。
+    }
   }
 
   /// 上传前逐项确认：来源授权、上传范围、合成标识。未全部勾选不建立音色。
@@ -431,29 +534,24 @@ class _VoiceScreenState extends State<VoiceScreen> {
     title: Text(text, style: const TextStyle(fontSize: 13)),
   );
 
-  Future<void> _clone(_VoiceData data, VoiceSource source, String name) async {
+  Future<void> _clone(_VoiceData data, String name, _CloneInput input) async {
     setState(() => _cloning = true);
     File? merged;
     try {
       final service = await _service();
-      if (!service.configured) {
+      if (!service.cloneConfigured) {
         throw const VoiceFailure('先在 AI 配置里填写 MiniMax key，才能建立音色。');
       }
-      final drafts = await widget.repository.recordings.forEntry(
-        source.entryId,
-      );
-      final paths = drafts
-          .expand((draft) => draft.segments)
-          .map((segment) => segment.path)
-          .toList();
-      if (paths.isEmpty) throw const VoiceFailure('这条记录没有可上传的原音。');
       final id = 'tl${DateTime.now().millisecondsSinceEpoch}';
-      merged = File(
-        path.join(widget.repository.voices.directory.path, id, 'source.wav'),
-      );
-      await mergeWavSegments(paths, merged);
+      if (input.merge) {
+        merged = File(
+          path.join(widget.repository.voices.directory.path, id, 'source.wav'),
+        );
+        await mergeWavSegments(input.paths, merged);
+      }
+      final upload = merged ?? File(input.paths.single);
       final providerId = await service.cloneVoice(
-        sourcePath: merged.path,
+        sourcePath: upload.path,
         voiceId: id,
       );
       final now = DateTime.now();
@@ -466,7 +564,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
           providerVoiceId: providerId,
           model: service.model,
           status: 'ready',
-          sourceEntryId: source.entryId,
+          sourceEntryId: input.entryId,
           createdAt: now,
           updatedAt: now,
         ),
@@ -490,6 +588,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
       } catch (_) {
         // 删除失败不影响音色状态，也不改动真实原音。
       }
+      if (input.copyPath != null) await _discardImport(input.copyPath!);
       try {
         final folder = merged?.parent;
         if (folder != null &&

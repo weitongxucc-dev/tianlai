@@ -7,7 +7,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.Cursor
 import android.graphics.BitmapFactory
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
+import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Build
 import android.os.StatFs
@@ -20,6 +24,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -60,7 +65,8 @@ class AttachmentBridge(private val activity: Activity) {
         }
         executor.execute {
             try {
-                val value = copy(uri, kind)
+                val value =
+                    if (kind == "audio-import") copyAudioImport(uri) else copy(uri, kind)
                 activity.runOnUiThread { callback.success(value) }
             } catch (failure: AttachmentFailure) {
                 activity.runOnUiThread { callback.error(failure.code, failure.message, null) }
@@ -77,6 +83,7 @@ class AttachmentBridge(private val activity: Activity) {
         when (call.method) {
             "pick" -> pick(call.argument<String>("kind"), result)
             "pickMultiple" -> pickMultiple(call.argument<String>("kind"), result)
+            "pickAudio" -> pickAudio(result)
             "capture" -> capture(result)
             "open" -> open(call, result)
             else -> result.notImplemented()
@@ -277,6 +284,167 @@ class AttachmentBridge(private val activity: Activity) {
         pendingMultiple = result
         pendingKind = kind
         launchPicker(kind, multiple = true, result)
+    }
+
+    /**
+     * 克隆素材导入：选音频，或选含声音的视频并抽出音轨。
+     * 只复制到 voice/imports，不登记为附件原件；Dart 侧用完即删。
+     */
+    private fun pickAudio(result: MethodChannel.Result) {
+        if (pending != null || pendingMultiple != null) {
+            result.error("busy", "附件选择尚未结束", null)
+            return
+        }
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("*/*")
+            .putExtra(
+                Intent.EXTRA_MIME_TYPES,
+                arrayOf("audio/mpeg", "audio/mp4", "audio/x-m4a", "audio/wav", "audio/x-wav", "video/*"),
+            )
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        pending = result
+        pendingKind = "audio-import"
+        try {
+            activity.startActivityForResult(intent, REQUEST_CODE)
+        } catch (notFound: ActivityNotFoundException) {
+            resetPending()
+            result.error("no_picker", "设备上没有可用的文件选择器", null)
+        } catch (failure: Exception) {
+            resetPending()
+            result.error("no_picker", failure.message ?: "无法打开文件选择器", null)
+        }
+    }
+
+    private fun copyAudioImport(uri: Uri): Map<String, Any> {
+        val resolver = activity.contentResolver
+        val mime = resolver.getType(uri)?.lowercase() ?: ""
+        val name = queryName(uri) ?: "音频"
+        val directory = File(activity.filesDir, "voice/imports")
+        if (!directory.mkdirs() && !directory.isDirectory) {
+            throw AttachmentFailure("storage", "无法创建导入目录")
+        }
+        val id = UUID.randomUUID().toString()
+        val target: File
+        if (mime.startsWith("audio/")) {
+            val extension = extensionFor(mime, name).lowercase()
+            if (extension !in listOf(".mp3", ".m4a", ".wav")) {
+                throw AttachmentFailure("unsupported", "只支持 mp3、m4a 或 wav 音频")
+            }
+            val copied = File(directory, "$id$extension")
+            try {
+                copyInto(uri, copied, CLONE_MAX_BYTES)
+            } catch (failure: Exception) {
+                copied.delete()
+                throw failure
+            }
+            target = copied
+        } else if (mime.startsWith("video/")) {
+            val temporary = File(activity.cacheDir, "voice-source-$id")
+            val extracted = File(directory, "$id.m4a")
+            try {
+                // 视频只作音轨来源，仍要挡住超大文件，避免把手机存储写满。
+                copyInto(uri, temporary, MAX_BYTES)
+                extractAudio(temporary, extracted)
+            } catch (failure: Exception) {
+                extracted.delete()
+                throw failure
+            } finally {
+                temporary.delete()
+            }
+            target = extracted
+        } else {
+            throw AttachmentFailure("unsupported", "请选择音频或含声音的视频文件")
+        }
+        if (!target.exists() || target.length() == 0L) {
+            target.delete()
+            throw AttachmentFailure("copy_failed", "素材导入失败")
+        }
+        if (target.length() > CLONE_MAX_BYTES) {
+            target.delete()
+            throw AttachmentFailure("storage", "克隆素材超过 20MB，请换一段更短的录音")
+        }
+        val duration = metadata(target, "audio").third
+        return mapOf(
+            "path" to target.absolutePath,
+            "mime" to (if (mime.startsWith("video/")) "audio/mp4" else mime),
+            "displayName" to name,
+            "bytes" to target.length(),
+            "durationMs" to duration,
+        )
+    }
+
+    private fun copyInto(uri: Uri, target: File, maxBytes: Long) {
+        activity.contentResolver.openInputStream(uri)?.use { input ->
+            FileOutputStream(target).use { output ->
+                val buffer = ByteArray(256 * 1024)
+                var total = 0L
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    total += read
+                    if (total > maxBytes) {
+                        throw AttachmentFailure(
+                            "storage",
+                            if (maxBytes == CLONE_MAX_BYTES) "克隆素材超过 20MB，请换一段更短的录音"
+                            else "文件超过 ${maxBytes / 1024 / 1024}MB，请换一个更小的文件",
+                        )
+                    }
+                    output.write(buffer, 0, read)
+                }
+                output.fd.sync()
+            }
+        } ?: throw AttachmentFailure("copy_failed", "无法读取所选文件")
+    }
+
+    /** 用系统 MediaExtractor/MediaMuxer 抽出第一条音轨，不重新编码。 */
+    private fun extractAudio(source: File, target: File) {
+        val extractor = MediaExtractor()
+        val muxer = MediaMuxer(target.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        try {
+            extractor.setDataSource(source.path)
+            var track = -1
+            var format: MediaFormat? = null
+            for (index in 0 until extractor.trackCount) {
+                val candidate = extractor.getTrackFormat(index)
+                val trackMime = candidate.getString(MediaFormat.KEY_MIME) ?: continue
+                if (trackMime.startsWith("audio/")) {
+                    track = index
+                    format = candidate
+                    break
+                }
+            }
+            if (track < 0 || format == null) {
+                throw AttachmentFailure("no_audio", "这个文件没有音轨，请换一个文件")
+            }
+            extractor.selectTrack(track)
+            val outputTrack = muxer.addTrack(format)
+            muxer.start()
+            val buffer = ByteBuffer.allocate(256 * 1024)
+            val info = MediaCodec.BufferInfo()
+            while (true) {
+                val size = extractor.readSampleData(buffer, 0)
+                if (size < 0) break
+                info.offset = 0
+                info.size = size
+                info.presentationTimeUs = extractor.sampleTime
+                info.flags = extractor.sampleFlags
+                muxer.writeSampleData(outputTrack, buffer, info)
+                extractor.advance()
+            }
+        } catch (failure: AttachmentFailure) {
+            throw failure
+        } catch (failure: Exception) {
+            throw AttachmentFailure("no_audio", "无法从视频中提取声音：${failure.message}")
+        } finally {
+            try {
+                muxer.stop()
+            } catch (_: Exception) {
+                // 没有写入样本时 stop 会抛错；文件仍会被上层长度检查拦下。
+            }
+            muxer.release()
+            extractor.release()
+        }
     }
 
     /**
@@ -511,6 +679,7 @@ class AttachmentBridge(private val activity: Activity) {
         private const val CAMERA_REQUEST = 705
         private const val CAMERA_PERMISSION_REQUEST = 706
         private const val MAX_BYTES = 512L * 1024L * 1024L
+        private const val CLONE_MAX_BYTES = 20L * 1024L * 1024L
         private const val SAFETY_BYTES = 4L * 1024L * 1024L
     }
 }

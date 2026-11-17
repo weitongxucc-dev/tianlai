@@ -13,6 +13,18 @@ class AttachmentSelection {
   final int failed;
 }
 
+/// 导入的克隆素材副本。原文件不动，副本由调用方用完删除。
+class ImportedAudio {
+  const ImportedAudio({
+    required this.path,
+    required this.durationMs,
+    required this.displayName,
+  });
+  final String path;
+  final int durationMs;
+  final String displayName;
+}
+
 class AttachmentDevice {
   const AttachmentDevice._();
 
@@ -38,6 +50,23 @@ class AttachmentDevice {
         for (final item in rawItems) _fromMap(item as Map<Object?, Object?>),
       ],
       failed: (value['failed'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  /// 选择 mp3/m4a/wav，或含声音的视频并在原生侧抽出音轨。
+  static Future<ImportedAudio?> importVoiceAudio() async {
+    final value = await _channel.invokeMethod<Map<Object?, Object?>>(
+      'pickAudio',
+    );
+    if (value == null) return null;
+    final path = value['path'];
+    if (path is! String || path.isEmpty) {
+      throw const FormatException('导入结果缺少文件路径');
+    }
+    return ImportedAudio(
+      path: path,
+      durationMs: (value['durationMs'] as num?)?.toInt() ?? 0,
+      displayName: value['displayName'] as String? ?? '导入音频',
     );
   }
 

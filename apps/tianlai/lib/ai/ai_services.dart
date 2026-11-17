@@ -43,6 +43,7 @@ String _withoutTrailingSlash(String value) =>
 class AiProviderConfig {
   const AiProviderConfig({
     this.minimaxApiKey,
+    this.minimaxCloneApiKey,
     this.deepseekApiKey,
     this.minimaxBaseUrl = defaultMinimaxBaseUrl,
     this.deepseekBaseUrl = defaultDeepseekBaseUrl,
@@ -56,6 +57,9 @@ class AiProviderConfig {
   });
 
   final String? minimaxApiKey;
+
+  /// 仅用于语音克隆的第二把 key：部分套餐含语音合成但不含 voice_clone。
+  final String? minimaxCloneApiKey;
   final String? deepseekApiKey;
   final String minimaxBaseUrl;
   final String deepseekBaseUrl;
@@ -81,6 +85,17 @@ class AiProviderConfig {
       '${_withoutTrailingSlash(deepseekBaseUrl)}/chat/completions';
 
   bool get minimaxConfigured => minimaxApiKey?.trim().isNotEmpty ?? false;
+  bool get minimaxCloneConfigured =>
+      minimaxCloneApiKey?.trim().isNotEmpty ?? false;
+  String? get effectiveCloneApiKey =>
+      minimaxCloneConfigured ? minimaxCloneApiKey : minimaxApiKey;
+
+  /// 合成用的 key：克隆音色只在建立它的那把 key 上可合成，
+  /// 配置了克隆 key 时优先用它；标准音色沿用主 key。
+  String? effectiveTtsApiKey({bool clonedVoice = false}) =>
+      clonedVoice && minimaxCloneConfigured
+      ? minimaxCloneApiKey
+      : minimaxApiKey;
   bool get deepseekConfigured => deepseekApiKey?.trim().isNotEmpty ?? false;
 }
 

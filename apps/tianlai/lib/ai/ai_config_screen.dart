@@ -18,6 +18,7 @@ class AiConfigScreen extends StatefulWidget {
 class _AiConfigScreenState extends State<AiConfigScreen> {
   late Future<AiProviderConfig> _config;
   late final TextEditingController _minimax;
+  late final TextEditingController _minimaxClone;
   late final TextEditingController _deepseek;
   late final TextEditingController _minimaxBaseUrl;
   late final TextEditingController _deepseekBaseUrl;
@@ -32,6 +33,7 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
   void initState() {
     super.initState();
     _minimax = TextEditingController();
+    _minimaxClone = TextEditingController();
     _deepseek = TextEditingController();
     _minimaxBaseUrl = TextEditingController();
     _deepseekBaseUrl = TextEditingController();
@@ -61,6 +63,7 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
   void dispose() {
     for (final controller in [
       _minimax,
+      _minimaxClone,
       _deepseek,
       _minimaxBaseUrl,
       _deepseekBaseUrl,
@@ -85,6 +88,7 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
     try {
       await AiConfigDevice.save(
         minimaxApiKey: _minimax.text,
+        minimaxCloneApiKey: _minimaxClone.text,
         deepseekApiKey: _deepseek.text,
         minimaxBaseUrl: _minimaxBaseUrl.text,
         deepseekBaseUrl: _deepseekBaseUrl.text,
@@ -95,6 +99,7 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
         minimaxTtsModel: _ttsModel.text,
       );
       _minimax.clear();
+      _minimaxClone.clear();
       _deepseek.clear();
       widget.repository.notifyChanged();
       _reload();
@@ -183,6 +188,14 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
                     configured: config.minimaxConfigured,
                   ),
                   _providerStatus(
+                    title: 'MiniMax · 语音克隆',
+                    icon: Icons.record_voice_over_outlined,
+                    detail: config.minimaxCloneConfigured
+                        ? '使用单独的克隆 key'
+                        : '沿用主 key；套餐不含 voice_clone 时需单独填写',
+                    configured: config.minimaxCloneConfigured,
+                  ),
+                  _providerStatus(
                     title: 'DeepSeek · 文本备用',
                     icon: Icons.subject,
                     detail: '文本润色；不上传原音',
@@ -203,6 +216,19 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
               autocorrect: false,
               decoration: const InputDecoration(
                 labelText: 'MiniMax API key',
+                prefixIcon: Icon(Icons.key_outlined),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _minimaxClone,
+              obscureText: true,
+              enableSuggestions: false,
+              autocorrect: false,
+              decoration: const InputDecoration(
+                labelText: 'MiniMax 克隆 key（可选）',
+                helperText: '套餐不含 voice_clone 时，单独填一把支持克隆的 key；'
+                    '留空则沿用上面的 MiniMax key',
                 prefixIcon: Icon(Icons.key_outlined),
               ),
             ),

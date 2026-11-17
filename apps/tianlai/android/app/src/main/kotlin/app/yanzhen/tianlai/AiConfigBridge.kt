@@ -25,6 +25,7 @@ class AiConfigBridge(context: Context) {
                 "read" -> {
                     val values = mutableMapOf<String, Any?>(
                         "minimaxApiKey" to KeystoreCrypto.decrypt(alias, preferences.getString("minimax", null)),
+                        "minimaxCloneApiKey" to KeystoreCrypto.decrypt(alias, preferences.getString("minimaxClone", null)),
                         "deepseekApiKey" to KeystoreCrypto.decrypt(alias, preferences.getString("deepseek", null)),
                     )
                     for (name in plainKeys) values[name] = preferences.getString(name, null)
@@ -34,6 +35,9 @@ class AiConfigBridge(context: Context) {
                     val editor = preferences.edit()
                     call.argument<String>("minimaxApiKey")?.trim()?.takeIf { it.isNotEmpty() }?.let {
                         editor.putString("minimax", KeystoreCrypto.encrypt(alias, it))
+                    }
+                    call.argument<String>("minimaxCloneApiKey")?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                        editor.putString("minimaxClone", KeystoreCrypto.encrypt(alias, it))
                     }
                     call.argument<String>("deepseekApiKey")?.trim()?.takeIf { it.isNotEmpty() }?.let {
                         editor.putString("deepseek", KeystoreCrypto.encrypt(alias, it))

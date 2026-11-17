@@ -3,7 +3,10 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tianlai/ai/ai_services.dart';
+import 'package:tianlai/media/attachment_device.dart';
 import 'package:path/path.dart' as path;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tianlai/records/record_repository.dart';
@@ -116,6 +119,82 @@ void main() {
     expect(header.getUint32(40, Endian.little), 20);
     expect(header.getUint32(4, Endian.little), 36 + 20);
     expect(bytes.sublist(44), List<int>.filled(20, 7));
+  });
+
+  test('clone key falls back to the main key and prefers its own', () {
+    const fallback = AiProviderConfig(minimaxApiKey: 'main');
+    expect(fallback.minimaxCloneConfigured, isFalse);
+    expect(fallback.effectiveCloneApiKey, 'main');
+    expect(fallback.effectiveTtsApiKey(clonedVoice: true), 'main');
+    const separate = AiProviderConfig(
+      minimaxApiKey: 'main',
+      minimaxCloneApiKey: 'clone',
+    );
+    expect(separate.minimaxCloneConfigured, isTrue);
+    expect(separate.effectiveCloneApiKey, 'clone');
+    // 克隆音色在建立它的 key 上合成；标准音色仍用主 key。
+    expect(separate.effectiveTtsApiKey(clonedVoice: true), 'clone');
+    expect(separate.effectiveTtsApiKey(), 'main');
+  });
+
+  test('clone upload and request use the clone key', () async {
+    final headers = <String, String>{};
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      await request.drain<void>();
+      headers[request.uri.path] =
+          request.headers.value(HttpHeaders.authorizationHeader) ?? '';
+      request.response.headers.contentType = ContentType.json;
+      if (request.uri.path.endsWith('/files/upload')) {
+        request.response.write(
+          jsonEncode({
+            'file': {'file_id': 7},
+            'base_resp': {'status_code': 0, 'status_msg': 'success'},
+          }),
+        );
+      } else {
+        request.response.write(
+          jsonEncode({
+            'voice_id': 'tl1',
+            'base_resp': {'status_code': 0, 'status_msg': 'success'},
+          }),
+        );
+      }
+      await request.response.close();
+    });
+    final source = File(path.join(temporary.path, 'clone.wav'));
+    await source.writeAsBytes(wavBytes());
+    final service = VoiceService(
+      apiKey: 'main-key',
+      cloneApiKey: 'clone-key',
+      baseUrl: 'http://127.0.0.1:${server.port}/v1',
+    );
+    expect(
+      await service.cloneVoice(sourcePath: source.path, voiceId: 'tl1'),
+      'tl1',
+    );
+    expect(headers['/v1/files/upload'], 'Bearer clone-key');
+    expect(headers['/v1/voice_clone'], 'Bearer clone-key');
+  });
+
+  test('imported audio result maps path, duration and name', () async {
+    const channel = MethodChannel('app.yanzhen.tianlai/attachments');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'pickAudio');
+      return {
+        'path': '/data/user/0/app.yanzhen.tianlai/files/voice/imports/a.m4a',
+        'durationMs': 53100,
+        'displayName': 'xiaotong.m4a',
+      };
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final imported = await AttachmentDevice.importVoiceAudio();
+    expect(imported!.durationMs, 53100);
+    expect(imported.displayName, 'xiaotong.m4a');
+    expect(imported.path, endsWith('a.m4a'));
   });
 
   test('plan failures are explained per action and in user terms', () {
