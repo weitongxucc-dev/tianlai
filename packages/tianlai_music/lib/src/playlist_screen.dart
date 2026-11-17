@@ -261,7 +261,7 @@ class _MusicPlaylistScreenState extends State<MusicPlaylistScreen> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: text.titleMedium?.copyWith(
-                                      fontSize: 15,
+                                      fontSize: 16.5,
                                       fontWeight: playing
                                           ? FontWeight.w600
                                           : FontWeight.w500,

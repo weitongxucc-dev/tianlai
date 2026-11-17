@@ -673,7 +673,7 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
       borderRadius: BorderRadius.circular(14),
       onTap: session.busy ? null : () => _play(song),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
+        padding: const EdgeInsets.symmetric(vertical: 8),
         child: Row(
           children: [
             MusicCover(file: _cover(song), active: playing, size: 54),
@@ -687,7 +687,7 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: text.titleMedium?.copyWith(
-                      fontSize: 15.5,
+                      fontSize: 16.5,
                       fontWeight: FontWeight.w500,
                       color: playing ? scheme.primary : null,
                     ),
@@ -965,7 +965,7 @@ class _PlaylistRow extends StatelessWidget {
       borderRadius: BorderRadius.circular(14),
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 7),
+        padding: const EdgeInsets.symmetric(vertical: 9),
         child: Row(
           children: [
             Container(
@@ -991,7 +991,7 @@ class _PlaylistRow extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: text.titleMedium?.copyWith(
-                      fontSize: 15.5,
+                      fontSize: 16.5,
                       fontWeight: FontWeight.w500,
                     ),
                   ),

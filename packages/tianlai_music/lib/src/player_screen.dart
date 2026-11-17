@@ -224,7 +224,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                                 overflow: TextOverflow.ellipsis,
                                 textAlign: TextAlign.center,
                                 style: text.labelLarge?.copyWith(
-                                  fontSize: 17,
+                                  fontSize: 18.5,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
@@ -235,9 +235,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   textAlign: TextAlign.center,
-                                  style: text.bodySmall?.copyWith(
-                                    fontSize: 12.5,
-                                  ),
+                                  style: text.bodySmall?.copyWith(fontSize: 13),
                                 ),
                               ],
                             ],
@@ -816,7 +814,8 @@ class _LyricsPaneState extends State<LyricsPane> {
                             child: Padding(
                               padding: const EdgeInsets.symmetric(vertical: 13),
                               child: AnimatedDefaultTextStyle(
-                                duration: MediaQuery.disableAnimationsOf(context)
+                                duration:
+                                    MediaQuery.disableAnimationsOf(context)
                                     ? Duration.zero
                                     : const Duration(milliseconds: 260),
                                 curve: Curves.easeOut,

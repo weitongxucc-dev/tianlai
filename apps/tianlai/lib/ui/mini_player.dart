@@ -9,11 +9,7 @@ import 'app_theme.dart';
 /// 仍能看见并控制播放。样式对齐主流播放器：封面 + 单行标题/歌手 +
 /// 播放键 + 队列，不再写任何说明文字。
 class MiniPlayerBar extends StatelessWidget {
-  const MiniPlayerBar({
-    super.key,
-    required this.session,
-    required this.onOpen,
-  });
+  const MiniPlayerBar({super.key, required this.session, required this.onOpen});
 
   final MusicSession session;
   final VoidCallback onOpen;
@@ -33,20 +29,19 @@ class MiniPlayerBar extends StatelessWidget {
       final duration = session.playback.duration ?? current.duration;
       final progress = duration.inMilliseconds <= 0
           ? 0.0
-          : (session.playback.position.inMilliseconds /
-                    duration.inMilliseconds)
+          : (session.playback.position.inMilliseconds / duration.inMilliseconds)
                 .clamp(0.0, 1.0);
       return Padding(
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
         child: Material(
           color: tokens.surfaceRaised,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(22),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onOpen,
             child: Container(
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(22),
                 border: Border.all(color: tokens.line),
               ),
               child: Column(
@@ -76,9 +71,7 @@ class MiniPlayerBar extends StatelessWidget {
                                 current.reference.artist,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: text.bodySmall?.copyWith(
-                                  fontSize: 11.5,
-                                ),
+                                style: text.bodySmall?.copyWith(fontSize: 11.5),
                               ),
                             ],
                           ),
@@ -141,7 +134,7 @@ class _Cover extends StatelessWidget {
       height: 46,
       decoration: BoxDecoration(
         color: tokens.surfaceSunken,
-        borderRadius: BorderRadius.circular(12),
+        shape: BoxShape.circle,
       ),
       child: Icon(
         playing ? Icons.graphic_eq_rounded : Icons.music_note_rounded,
@@ -158,6 +151,6 @@ class _Cover extends StatelessWidget {
             fit: BoxFit.cover,
             errorBuilder: (_, _, _) => fallback,
           );
-    return ClipRRect(borderRadius: BorderRadius.circular(12), child: image);
+    return ClipOval(child: image);
   }
 }
