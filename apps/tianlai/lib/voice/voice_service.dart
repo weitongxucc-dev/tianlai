@@ -104,10 +104,13 @@ class VoiceService {
   Uri get uploadUrl => Uri.parse('$_root/files/upload');
   Uri get cloneUrl => Uri.parse('$_root/voice_clone');
 
-  /// 合成一段话，返回可保存的音频字节（mp3）。
+  /// 合成一段话，返回可保存的音频字节（mp3）。[speed] 与 [pitch]
+  /// 只改变朗读方式，不改变克隆音色本身。
   Future<Uint8List> synthesize({
     required String text,
     required String voiceId,
+    double speed = 1,
+    int pitch = 0,
   }) async {
     if (!configured) throw const VoiceNotConfigured();
     final content = text.trim();
@@ -115,6 +118,8 @@ class VoiceService {
     if (content.length > 2000) {
       throw const VoiceFailure('一次最多合成 2000 字，请缩短后再试。');
     }
+    final safeSpeed = speed.clamp(0.5, 2.0).toDouble();
+    final safePitch = pitch.clamp(-12, 12).toInt();
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 20);
     try {
@@ -131,9 +136,9 @@ class VoiceService {
           'stream': false,
           'voice_setting': {
             'voice_id': voiceId,
-            'speed': 1,
+            'speed': safeSpeed,
             'vol': 1,
-            'pitch': 0,
+            'pitch': safePitch,
           },
           'audio_setting': {
             'sample_rate': 32000,

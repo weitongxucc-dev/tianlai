@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as path;
@@ -50,6 +51,37 @@ class VoiceProfile {
     createdAt: DateTime.fromMillisecondsSinceEpoch(row['created_at'] as int),
     updatedAt: DateTime.fromMillisecondsSinceEpoch(row['updated_at'] as int),
   );
+}
+
+/// 合成参数。只影响每句话怎么读，不改变克隆出来的音色本身；
+/// 音色不像只能换更干净的素材重新克隆。
+class VoiceTuning {
+  const VoiceTuning({this.speed = 1, this.pitch = 0});
+
+  /// 0.5–2.0，1 为原速。放慢一点更接近孩子说话的节奏。
+  final double speed;
+
+  /// -12 到 12 半音，0 为原音高。
+  final int pitch;
+
+  bool get adjusted => speed != 1 || pitch != 0;
+
+  factory VoiceTuning.fromJson(String value) {
+    try {
+      final decoded = jsonDecode(value);
+      if (decoded is! Map) return const VoiceTuning();
+      final speed = (decoded['speed'] as num?)?.toDouble() ?? 1;
+      final pitch = (decoded['pitch'] as num?)?.toInt() ?? 0;
+      return VoiceTuning(
+        speed: speed.clamp(0.8, 1.2),
+        pitch: pitch.clamp(-6, 6),
+      );
+    } on FormatException {
+      return const VoiceTuning();
+    }
+  }
+
+  String toJson() => jsonEncode({'speed': speed, 'pitch': pitch});
 }
 
 /// 可用来建立音色的一条真实记录。只统计已保存到记录里的原音片段，
@@ -127,6 +159,25 @@ class VoiceStore {
     await database.insert('voice_settings', {
       'key': defaultSelectionKey,
       'value': selection,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  static String _tuningKey(String selection) => 'tuning:$selection';
+
+  Future<VoiceTuning> tuning(String selection) async {
+    final rows = await database.query(
+      'voice_settings',
+      where: 'key = ?',
+      whereArgs: [_tuningKey(selection)],
+    );
+    if (rows.isEmpty) return const VoiceTuning();
+    return VoiceTuning.fromJson(rows.single['value'] as String);
+  }
+
+  Future<void> setTuning(String selection, VoiceTuning tuning) async {
+    await database.insert('voice_settings', {
+      'key': _tuningKey(selection),
+      'value': tuning.toJson(),
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 

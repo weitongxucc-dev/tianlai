@@ -33,6 +33,13 @@ class _VoiceData {
 /// 底部选择表的“从文件导入”项，与取消（null）和记录条目区分。
 const _importAudioChoice = Object();
 
+/// 试听对话框的结果：要说的文字与该音色本次使用的合成参数。
+class _TrialRequest {
+  const _TrialRequest(this.text, this.tuning);
+  final String text;
+  final VoiceTuning tuning;
+}
+
 class _CloneInput {
   const _CloneInput({
     required this.paths,
@@ -139,53 +146,141 @@ class _VoiceScreenState extends State<VoiceScreen> {
     }
   }
 
-  Future<String?> _askTrialText(String name) async {
+  Future<_TrialRequest?> _askTrialText(
+    String name,
+    VoiceTuning tuning,
+  ) async {
     final controller = TextEditingController(text: _sampleText);
-    final result = await showDialog<String>(
+    var speed = tuning.speed;
+    var pitch = tuning.pitch;
+    final result = await showDialog<_TrialRequest>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text('试听「$name」'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextField(
-              key: const Key('voice-trial-text'),
-              controller: controller,
-              minLines: 2,
-              maxLines: 4,
-              maxLength: 200,
-              decoration: const InputDecoration(hintText: '要说的话'),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setLocal) => AlertDialog(
+          title: Text('试听「$name」'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final sample in const ['今天也想和你说说话。', '我很好，别担心。', '晚安。'])
-                  ActionChip(
-                    label: Text(sample),
-                    onPressed: () => controller.text = sample,
+                TextField(
+                  key: const Key('voice-trial-text'),
+                  controller: controller,
+                  minLines: 2,
+                  maxLines: 4,
+                  maxLength: 200,
+                  decoration: const InputDecoration(hintText: '要说的话'),
+                ),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final sample in const ['今天也想和你说说话。', '我很好，别担心。', '晚安。'])
+                      ActionChip(
+                        label: Text(sample),
+                        onPressed: () => controller.text = sample,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    const SizedBox(width: 48, child: Text('语速')),
+                    Expanded(
+                      child: Slider(
+                        key: const Key('voice-trial-speed'),
+                        value: speed,
+                        min: 0.8,
+                        max: 1.2,
+                        divisions: 8,
+                        label: speed.toStringAsFixed(2),
+                        onChanged: (value) => setLocal(() => speed = value),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 44,
+                      child: Text(
+                        speed.toStringAsFixed(2),
+                        textAlign: TextAlign.end,
+                      ),
+                    ),
+                  ],
+                ),
+                Row(
+                  children: [
+                    const SizedBox(width: 48, child: Text('音调')),
+                    Expanded(
+                      child: Slider(
+                        key: const Key('voice-trial-pitch'),
+                        value: pitch.toDouble(),
+                        min: -6,
+                        max: 6,
+                        divisions: 12,
+                        label: pitch > 0 ? '+$pitch' : '$pitch',
+                        onChanged: (value) =>
+                            setLocal(() => pitch = value.round()),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 44,
+                      child: Text(
+                        pitch > 0 ? '+$pitch' : '$pitch',
+                        textAlign: TextAlign.end,
+                      ),
+                    ),
+                  ],
+                ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    key: const Key('voice-trial-reset'),
+                    onPressed: () => setLocal(() {
+                      speed = 1;
+                      pitch = 0;
+                    }),
+                    child: const Text('重置'),
                   ),
+                ),
+                Text(
+                  '只调整朗读的语速和音调，不改变克隆出来的音色；'
+                  '如果还是不像，需要换更干净的原音重新克隆。',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
               ],
+            ),
+          ),
+          actions: [
+            DialogCancelButton(onPressed: () => Navigator.pop(context)),
+            FilledButton(
+              onPressed: () {
+                final text = controller.text.trim();
+                if (text.isEmpty) return;
+                Navigator.pop(
+                  context,
+                  _TrialRequest(
+                    text,
+                    VoiceTuning(speed: speed, pitch: pitch),
+                  ),
+                );
+              },
+              child: const Text('试听'),
             ),
           ],
         ),
-        actions: [
-          DialogCancelButton(onPressed: () => Navigator.pop(context)),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: const Text('试听'),
-          ),
-        ],
       ),
     );
     controller.dispose();
-    return result == null || result.isEmpty ? null : result;
+    return result;
   }
 
   Future<void> _preview(_VoiceData data, String selection) async {
-    final text = await _askTrialText(_displayName(data, selection));
-    if (text == null || !mounted) return;
+    final tuning = await widget.repository.voices.tuning(selection);
+    final request = await _askTrialText(
+      _displayName(data, selection),
+      tuning,
+    );
+    if (request == null || !mounted) return;
+    // 先保存调节，合成失败也不丢用户的选择。
+    await widget.repository.voices.setTuning(selection, request.tuning);
     setState(() {
       _busySelection = selection;
       _playError = null;
@@ -198,7 +293,12 @@ class _VoiceScreenState extends State<VoiceScreen> {
       }
       final voiceId =
           profile?.providerVoiceId ?? selection.substring('standard:'.length);
-      final bytes = await service.synthesize(text: text, voiceId: voiceId);
+      final bytes = await service.synthesize(
+        text: request.text,
+        voiceId: voiceId,
+        speed: request.tuning.speed,
+        pitch: request.tuning.pitch,
+      );
       final file = await widget.repository.voices.previewFile(selection);
       await file.writeAsBytes(bytes, flush: true);
       await _playFile(file, selection);

@@ -231,12 +231,44 @@ void main() {
       baseUrl: 'http://127.0.0.1:${server.port}/v1',
       model: 'speech-02-hd',
     );
-    final audio = await service.synthesize(text: '你好', voiceId: 'female-shaonv');
+    final audio = await service.synthesize(
+      text: '你好',
+      voiceId: 'female-shaonv',
+      speed: 0.9,
+      pitch: 2,
+    );
     expect(audio, [10, 255, 0]);
     final payload = jsonDecode(body) as Map<String, dynamic>;
     expect(payload['model'], 'speech-02-hd');
     expect(payload['text'], '你好');
-    expect((payload['voice_setting'] as Map)['voice_id'], 'female-shaonv');
+    final voiceSetting = payload['voice_setting'] as Map;
+    expect(voiceSetting['voice_id'], 'female-shaonv');
+    expect(voiceSetting['speed'], 0.9);
+    expect(voiceSetting['pitch'], 2);
+  });
+
+  test('voice tuning persists per selection and clamps stored values', () async {
+    final repository = await RecordRepository.open(
+      path.join(temporary.path, 'records.sqlite'),
+      factory: databaseFactoryFfiNoIsolate,
+    );
+    addTearDown(repository.close);
+    expect((await repository.voices.tuning('tl1')).adjusted, isFalse);
+    await repository.voices.setTuning(
+      'tl1',
+      const VoiceTuning(speed: 0.9, pitch: 3),
+    );
+    final saved = await repository.voices.tuning('tl1');
+    expect(saved.speed, 0.9);
+    expect(saved.pitch, 3);
+    expect((await repository.voices.tuning('tl2')).speed, 1);
+    await repository.database.insert('voice_settings', {
+      'key': 'tuning:tl1',
+      'value': '{"speed": 5, "pitch": -20}',
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    final clamped = await repository.voices.tuning('tl1');
+    expect(clamped.speed, 1.2);
+    expect(clamped.pitch, -6);
   });
 
   test('synthesize reports provider status code', () async {
