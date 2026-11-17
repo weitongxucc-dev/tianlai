@@ -77,6 +77,7 @@ class VoiceService {
   VoiceService({
     required this.apiKey,
     this.cloneApiKey,
+    this.fallbackSynthesisKey,
     required this.baseUrl,
     this.model = defaultTtsModel,
   });
@@ -85,6 +86,10 @@ class VoiceService {
 
   /// 克隆专用的第二把 key；为空时沿用 [apiKey]。
   final String? cloneApiKey;
+
+  /// 合成失败（余额不足）时换用的另一把 key。同一账号的两把 key 能力会变化：
+  /// token plan 有时能合成克隆音色，按量付费 key 也可能临时没余额。
+  final String? fallbackSynthesisKey;
   final String baseUrl;
   final String model;
 
@@ -106,6 +111,9 @@ class VoiceService {
 
   /// 合成一段话，返回可保存的音频字节（mp3）。[speed] 与 [pitch]
   /// 只改变朗读方式，不改变克隆音色本身。
+  ///
+  /// 首选 key 报余额不足时，用 [fallbackSynthesisKey] 再试一次。
+  /// 1008 表示供应商没有生成音频，重试不会重复扣费。
   Future<Uint8List> synthesize({
     required String text,
     required String voiceId,
@@ -120,13 +128,46 @@ class VoiceService {
     }
     final safeSpeed = speed.clamp(0.5, 2.0).toDouble();
     final safePitch = pitch.clamp(-12, 12).toInt();
+    try {
+      return await _synthesizeWith(
+        key: apiKey!.trim(),
+        content: content,
+        voiceId: voiceId,
+        speed: safeSpeed,
+        pitch: safePitch,
+      );
+    } on VoiceFailure catch (error) {
+      final fallback = fallbackSynthesisKey?.trim();
+      if (error.code != 1008 ||
+          fallback == null ||
+          fallback.isEmpty ||
+          fallback == apiKey!.trim()) {
+        rethrow;
+      }
+      return _synthesizeWith(
+        key: fallback,
+        content: content,
+        voiceId: voiceId,
+        speed: safeSpeed,
+        pitch: safePitch,
+      );
+    }
+  }
+
+  Future<Uint8List> _synthesizeWith({
+    required String key,
+    required String content,
+    required String voiceId,
+    required double speed,
+    required int pitch,
+  }) async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 20);
     try {
       final request = await client.postUrl(ttsUrl);
       request.headers.set(
         HttpHeaders.authorizationHeader,
-        'Bearer ${apiKey!.trim()}',
+        'Bearer $key',
       );
       request.headers.contentType = ContentType.json;
       request.write(
@@ -136,9 +177,9 @@ class VoiceService {
           'stream': false,
           'voice_setting': {
             'voice_id': voiceId,
-            'speed': safeSpeed,
+            'speed': speed,
             'vol': 1,
-            'pitch': safePitch,
+            'pitch': pitch,
           },
           'audio_setting': {
             'sample_rate': 32000,

@@ -127,6 +127,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
     return VoiceService(
       apiKey: config.effectiveTtsApiKey(clonedVoice: clonedVoice),
       cloneApiKey: config.effectiveCloneApiKey,
+      fallbackSynthesisKey: clonedVoice ? config.minimaxApiKey : null,
       baseUrl: config.minimaxBaseUrl,
       model: config.minimaxTtsModel,
     );

@@ -210,6 +210,67 @@ void main() {
     expect(describeVoiceCode(1004, null), contains('鉴权'));
   });
 
+  test('synthesize retries the other key only on insufficient balance', () async {
+    final calls = <String>[];
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      await request.drain<void>();
+      final auth =
+          request.headers.value(HttpHeaders.authorizationHeader) ?? '';
+      calls.add(auth);
+      request.response.headers.contentType = ContentType.json;
+      if (auth == 'Bearer clone') {
+        request.response.write(
+          jsonEncode({
+            'base_resp': {
+              'status_code': 1008,
+              'status_msg': 'insufficient balance',
+            },
+          }),
+        );
+      } else if (auth == 'Bearer rejected') {
+        request.response.write(
+          jsonEncode({
+            'base_resp': {'status_code': 1004, 'status_msg': 'not authorized'},
+          }),
+        );
+      } else {
+        request.response.write(
+          jsonEncode({
+            'data': {'audio': '00ff'},
+            'base_resp': {'status_code': 0, 'status_msg': 'success'},
+          }),
+        );
+      }
+      await request.response.close();
+    });
+    final service = VoiceService(
+      apiKey: 'clone',
+      fallbackSynthesisKey: 'main',
+      baseUrl: 'http://127.0.0.1:${server.port}/v1',
+    );
+    expect(
+      await service.synthesize(text: '你好', voiceId: 'tl1'),
+      [0, 255],
+    );
+    expect(calls, ['Bearer clone', 'Bearer main']);
+
+    calls.clear();
+    final rejected = VoiceService(
+      apiKey: 'rejected',
+      fallbackSynthesisKey: 'main',
+      baseUrl: 'http://127.0.0.1:${server.port}/v1',
+    );
+    await expectLater(
+      rejected.synthesize(text: '你好', voiceId: 'tl1'),
+      throwsA(
+        isA<VoiceFailure>().having((error) => error.code, 'code', 1004),
+      ),
+    );
+    expect(calls, ['Bearer rejected']);
+  });
+
   test('synthesize posts MiniMax payload and decodes hex audio', () async {
     late String body;
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
