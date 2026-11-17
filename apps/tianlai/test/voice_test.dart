@@ -297,6 +297,7 @@ void main() {
       voiceId: 'female-shaonv',
       speed: 0.9,
       pitch: 2,
+      pronunciation: const {'今天': 'jin1 qian1'},
     );
     expect(audio, [10, 255, 0]);
     final payload = jsonDecode(body) as Map<String, dynamic>;
@@ -306,9 +307,20 @@ void main() {
     expect(voiceSetting['voice_id'], 'female-shaonv');
     expect(voiceSetting['speed'], 0.9);
     expect(voiceSetting['pitch'], 2);
+    expect((payload['pronunciation_dict'] as Map)['tone'], [
+      '今天/(jin1)(qian1)',
+    ]);
   });
 
-  test('voice tuning persists per selection and clamps stored values', () async {
+  test('pronunciation entries wrap syllables and keep explicit phones', () {
+    expect(pronunciationEntries(const {'今天': 'jin1  qian1'}), [
+      '今天/(jin1)(qian1)',
+    ]);
+    expect(pronunciationEntries(const {'live': '(lɪv)'}), ['live/(lɪv)']);
+    expect(pronunciationEntries(const {'': 'jin1', '好': ' '}), isEmpty);
+  });
+
+  test('voice tuning and pronunciation persist per selection', () async {
     final repository = await RecordRepository.open(
       path.join(temporary.path, 'records.sqlite'),
       factory: databaseFactoryFfiNoIsolate,
@@ -330,6 +342,12 @@ void main() {
     final clamped = await repository.voices.tuning('tl1');
     expect(clamped.speed, 1.2);
     expect(clamped.pitch, -6);
+    expect(await repository.voices.pronunciation('tl1'), isEmpty);
+    await repository.voices.setPronunciation('tl1', const {'今天': 'jin1 qian1'});
+    expect(await repository.voices.pronunciation('tl1'), {
+      '今天': 'jin1 qian1',
+    });
+    expect(await repository.voices.pronunciation('tl2'), isEmpty);
   });
 
   test('synthesize reports provider status code', () async {

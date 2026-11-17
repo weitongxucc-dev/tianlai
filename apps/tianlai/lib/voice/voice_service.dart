@@ -73,6 +73,26 @@ String describeVoiceCode(
   }
 }
 
+/// 把「原文 → 拼音」映射转成 t2a_v2 的 `pronunciation_dict.tone` 条目。
+/// 拼音按空格分词，每个音节自动加半角括号；已带括号的音标原样保留。
+/// 只影响朗读发音，合成文字仍是正确写法。
+List<String> pronunciationEntries(Map<String, String> rules) {
+  final entries = <String>[];
+  for (final entry in rules.entries) {
+    final word = entry.key.trim();
+    final tokens = entry.value
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((token) => token.isNotEmpty);
+    if (word.isEmpty || tokens.isEmpty) continue;
+    final phones = tokens
+        .map((token) => token.startsWith('(') ? token : '($token)')
+        .join();
+    entries.add('$word/$phones');
+  }
+  return entries;
+}
+
 class VoiceService {
   VoiceService({
     required this.apiKey,
@@ -119,6 +139,7 @@ class VoiceService {
     required String voiceId,
     double speed = 1,
     int pitch = 0,
+    Map<String, String> pronunciation = const {},
   }) async {
     if (!configured) throw const VoiceNotConfigured();
     final content = text.trim();
@@ -135,6 +156,7 @@ class VoiceService {
         voiceId: voiceId,
         speed: safeSpeed,
         pitch: safePitch,
+        pronunciation: pronunciation,
       );
     } on VoiceFailure catch (error) {
       final fallback = fallbackSynthesisKey?.trim();
@@ -150,6 +172,7 @@ class VoiceService {
         voiceId: voiceId,
         speed: safeSpeed,
         pitch: safePitch,
+        pronunciation: pronunciation,
       );
     }
   }
@@ -160,6 +183,7 @@ class VoiceService {
     required String voiceId,
     required double speed,
     required int pitch,
+    required Map<String, String> pronunciation,
   }) async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 20);
@@ -170,25 +194,28 @@ class VoiceService {
         'Bearer $key',
       );
       request.headers.contentType = ContentType.json;
-      request.write(
-        jsonEncode({
-          'model': model,
-          'text': content,
-          'stream': false,
-          'voice_setting': {
-            'voice_id': voiceId,
-            'speed': speed,
-            'vol': 1,
-            'pitch': pitch,
-          },
-          'audio_setting': {
-            'sample_rate': 32000,
-            'bitrate': 128000,
-            'format': 'mp3',
-            'channel': 1,
-          },
-        }),
-      );
+      final payload = <String, Object>{
+        'model': model,
+        'text': content,
+        'stream': false,
+        'voice_setting': {
+          'voice_id': voiceId,
+          'speed': speed,
+          'vol': 1,
+          'pitch': pitch,
+        },
+        'audio_setting': {
+          'sample_rate': 32000,
+          'bitrate': 128000,
+          'format': 'mp3',
+          'channel': 1,
+        },
+      };
+      final entries = pronunciationEntries(pronunciation);
+      if (entries.isNotEmpty) {
+        payload['pronunciation_dict'] = {'tone': entries};
+      }
+      request.write(jsonEncode(payload));
       final response = await request.close().timeout(
         const Duration(minutes: 2),
       );

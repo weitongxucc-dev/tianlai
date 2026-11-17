@@ -181,6 +181,41 @@ class VoiceStore {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
+  static String _pronunciationKey(String selection) =>
+      'pronunciation:$selection';
+
+  /// 该音色的发音习惯：原文 → 拼音（带声调数字）。只用于合成请求，
+  /// 不改动记录或界面上的正确写法。
+  Future<Map<String, String>> pronunciation(String selection) async {
+    final rows = await database.query(
+      'voice_settings',
+      where: 'key = ?',
+      whereArgs: [_pronunciationKey(selection)],
+    );
+    if (rows.isEmpty) return const {};
+    try {
+      final decoded = jsonDecode(rows.single['value'] as String);
+      if (decoded is! Map) return const {};
+      return {
+        for (final entry in decoded.entries)
+          if (entry.key is String && entry.value is String)
+            entry.key as String: entry.value as String,
+      };
+    } on FormatException {
+      return const {};
+    }
+  }
+
+  Future<void> setPronunciation(
+    String selection,
+    Map<String, String> rules,
+  ) async {
+    await database.insert('voice_settings', {
+      'key': _pronunciationKey(selection),
+      'value': jsonEncode(rules),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
   Future<void> save(VoiceProfile profile) async {
     await database.insert('voice_profiles', {
       'id': profile.id,

@@ -33,11 +33,12 @@ class _VoiceData {
 /// 底部选择表的“从文件导入”项，与取消（null）和记录条目区分。
 const _importAudioChoice = Object();
 
-/// 试听对话框的结果：要说的文字与该音色本次使用的合成参数。
+/// 试听对话框的结果：要说的文字、合成参数与该音色的发音习惯。
 class _TrialRequest {
-  const _TrialRequest(this.text, this.tuning);
+  const _TrialRequest(this.text, this.tuning, this.pronunciation);
   final String text;
   final VoiceTuning tuning;
+  final Map<String, String> pronunciation;
 }
 
 class _CloneInput {
@@ -150,10 +151,13 @@ class _VoiceScreenState extends State<VoiceScreen> {
   Future<_TrialRequest?> _askTrialText(
     String name,
     VoiceTuning tuning,
+    String selection,
+    Map<String, String> pronunciation,
   ) async {
     final controller = TextEditingController(text: _sampleText);
     var speed = tuning.speed;
     var pitch = tuning.pitch;
+    var rules = Map<String, String>.from(pronunciation);
     final result = await showDialog<_TrialRequest>(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -241,6 +245,27 @@ class _VoiceScreenState extends State<VoiceScreen> {
                     child: const Text('重置'),
                   ),
                 ),
+                Row(
+                  children: [
+                    const SizedBox(width: 48, child: Text('发音')),
+                    const Expanded(
+                      child: Text(
+                        '按这个孩子的习惯读音',
+                        style: TextStyle(fontSize: 13),
+                      ),
+                    ),
+                    TextButton(
+                      key: const Key('voice-pronunciation'),
+                      onPressed: () async {
+                        final edited = await _editPronunciation(rules);
+                        if (edited != null) {
+                          setLocal(() => rules = edited);
+                        }
+                      },
+                      child: Text(rules.isEmpty ? '设置' : '${rules.length} 条'),
+                    ),
+                  ],
+                ),
                 Text(
                   '只调整朗读的语速和音调，不改变克隆出来的音色；'
                   '如果还是不像，需要换更干净的原音重新克隆。',
@@ -260,6 +285,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
                   _TrialRequest(
                     text,
                     VoiceTuning(speed: speed, pitch: pitch),
+                    Map<String, String>.from(rules),
                   ),
                 );
               },
@@ -273,15 +299,137 @@ class _VoiceScreenState extends State<VoiceScreen> {
     return result;
   }
 
+  /// 编辑该音色的发音习惯。左列是原文，右列是带声调数字的拼音；
+  /// 合成时交给供应商的发音词典，界面和记录里的文字保持正确写法。
+  Future<Map<String, String>?> _editPronunciation(
+    Map<String, String> initial,
+  ) async {
+    final original = TextEditingController();
+    final pinyin = TextEditingController();
+    var rules = Map<String, String>.from(initial);
+    final result = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setLocal) {
+          void add() {
+            final word = original.text.trim();
+            final phones = pinyin.text.trim();
+            if (word.isEmpty || phones.isEmpty) return;
+            setLocal(() {
+              rules[word] = phones;
+              original.clear();
+              pinyin.clear();
+            });
+          }
+
+          return AlertDialog(
+            title: const Text('发音习惯'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '例如「今天」读成「今千」，就填 今天 / jin1 qian1。'
+                    '只影响朗读，记录和界面里的文字仍是原文。',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  for (final entry in rules.entries)
+                    ListTile(
+                      key: Key('voice-pronunciation-${entry.key}'),
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text('${entry.key} → ${entry.value}'),
+                      trailing: IconButton(
+                        key: Key('voice-pronunciation-remove-${entry.key}'),
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () =>
+                            setLocal(() => rules.remove(entry.key)),
+                      ),
+                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          key: const Key('voice-pronunciation-original'),
+                          controller: original,
+                          decoration: const InputDecoration(
+                            labelText: '原文',
+                            hintText: '今天',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          key: const Key('voice-pronunciation-pinyin'),
+                          controller: pinyin,
+                          decoration: const InputDecoration(
+                            labelText: '拼音',
+                            hintText: 'jin1 qian1',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      ActionChip(
+                        key: const Key('voice-pronunciation-example'),
+                        label: const Text('示例：今天 → jin1 qian1'),
+                        onPressed: () =>
+                            setLocal(() => rules['今天'] = 'jin1 qian1'),
+                      ),
+                      TextButton(
+                        key: const Key('voice-pronunciation-add'),
+                        onPressed: add,
+                        child: const Text('添加'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              DialogCancelButton(onPressed: () => Navigator.pop(context)),
+              FilledButton(
+                key: const Key('voice-pronunciation-save'),
+                onPressed: () => Navigator.pop(
+                  context,
+                  Map<String, String>.from(rules),
+                ),
+                child: const Text('保存'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    original.dispose();
+    pinyin.dispose();
+    return result;
+  }
+
   Future<void> _preview(_VoiceData data, String selection) async {
     final tuning = await widget.repository.voices.tuning(selection);
+    final rules = await widget.repository.voices.pronunciation(selection);
     final request = await _askTrialText(
       _displayName(data, selection),
       tuning,
+      selection,
+      rules,
     );
     if (request == null || !mounted) return;
-    // 先保存调节，合成失败也不丢用户的选择。
+    // 先保存调节与发音习惯，合成失败也不丢用户的选择。
     await widget.repository.voices.setTuning(selection, request.tuning);
+    await widget.repository.voices.setPronunciation(
+      selection,
+      request.pronunciation,
+    );
     setState(() {
       _busySelection = selection;
       _playError = null;
@@ -299,6 +447,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
         voiceId: voiceId,
         speed: request.tuning.speed,
         pitch: request.tuning.pitch,
+        pronunciation: request.pronunciation,
       );
       final file = await widget.repository.voices.previewFile(selection);
       await file.writeAsBytes(bytes, flush: true);
