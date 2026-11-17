@@ -103,14 +103,17 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
     }
   }
 
+  // 图标表达提供方身份（转写/文本），状态交给颜色与副标题文字；
+  // 不用 radio 形状——它会被读成可点选的主备切换。
   Widget _providerStatus({
     required String title,
+    required IconData icon,
     required String detail,
     required bool configured,
   }) => ListTile(
     contentPadding: EdgeInsets.zero,
     leading: Icon(
-      configured ? Icons.check_circle_outline : Icons.radio_button_unchecked,
+      icon,
       color: configured ? context.tianlai.ink : context.tianlai.muted,
     ),
     title: Text(title),
@@ -135,11 +138,13 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
                   const SizedBox(height: 8),
                   _providerStatus(
                     title: 'MiniMax · 主用',
+                    icon: Icons.graphic_eq_rounded,
                     detail: '原音转写 + 文本润色',
                     configured: config.minimaxConfigured,
                   ),
                   _providerStatus(
                     title: 'DeepSeek · 文本备用',
+                    icon: Icons.subject,
                     detail: '文本润色；不上传原音',
                     configured: config.deepseekConfigured,
                   ),

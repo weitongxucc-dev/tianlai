@@ -2,12 +2,14 @@ package app.yanzhen.tianlai
 
 import android.Manifest
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.Cursor
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.os.StatFs
 import android.provider.MediaStore
 import android.provider.OpenableColumns
@@ -260,7 +262,7 @@ class AttachmentBridge(private val activity: Activity) {
         }
         pending = result
         pendingKind = kind
-        activity.startActivityForResult(documentIntent(kind), REQUEST_CODE)
+        launchPicker(kind, multiple = false, result)
     }
 
     private fun pickMultiple(kind: String?, result: MethodChannel.Result) {
@@ -274,16 +276,53 @@ class AttachmentBridge(private val activity: Activity) {
         }
         pendingMultiple = result
         pendingKind = kind
-        activity.startActivityForResult(
-            documentIntent(kind).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true),
-            REQUEST_CODE,
-        )
+        launchPicker(kind, multiple = true, result)
     }
 
-    private fun documentIntent(kind: String?) =
-        Intent(Intent.ACTION_OPEN_DOCUMENT)
-            .addCategory(Intent.CATEGORY_OPENABLE)
-            .setType(if (kind == "image") "image/*" else "video/*")
+    /**
+     * 图片与视频交给相册类选择器，按可用性依次尝试：
+     * Android 13+ 用系统照片选择器；旧设备用相册应用的 ACTION_PICK（直接展示
+     * 相册网格，小米 8 的 DocumentsUI 切到图片页会整页退出，不能作图片入口）；
+     * 文档 UI 只作最终兜底。不用 resolveActivity 过滤——API 30+ 的包可见性会
+     * 把可用选择器误判为不可用，这里以实际启动结果为准。
+     */
+    private fun launchPicker(kind: String?, multiple: Boolean, result: MethodChannel.Result) {
+        val type = if (kind == "image") "image/*" else "video/*"
+        val candidates = mutableListOf<Intent>()
+        if (Build.VERSION.SDK_INT >= 33) {
+            candidates.add(Intent(MediaStore.ACTION_PICK_IMAGES).setType(type))
+        }
+        val collection =
+            if (kind == "image") MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            else MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        candidates.add(Intent(Intent.ACTION_PICK, collection))
+        candidates.add(
+            Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(type),
+        )
+        for (intent in candidates) {
+            if (multiple) intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            try {
+                activity.startActivityForResult(intent, REQUEST_CODE)
+                return
+            } catch (notFound: ActivityNotFoundException) {
+                continue
+            } catch (failure: Exception) {
+                resetPending()
+                result.error("no_picker", failure.message ?: "无法打开照片选择器", null)
+                return
+            }
+        }
+        resetPending()
+        result.error("no_picker", "设备上没有可用的照片选择器", null)
+    }
+
+    private fun resetPending() {
+        pending = null
+        pendingMultiple = null
+        pendingKind = null
+    }
 
     private fun open(call: MethodCall, result: MethodChannel.Result) {
         try {
@@ -467,6 +506,7 @@ class AttachmentBridge(private val activity: Activity) {
     private class AttachmentFailure(val code: String, override val message: String) : Exception(message)
 
     companion object {
+        // onActivityResult 的请求码全应用唯一（见 BackupBridge 注释）；本 bridge 使用 70x 段。
         private const val REQUEST_CODE = 704
         private const val CAMERA_REQUEST = 705
         private const val CAMERA_PERMISSION_REQUEST = 706

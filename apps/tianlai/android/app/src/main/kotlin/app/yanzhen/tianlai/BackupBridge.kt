@@ -149,8 +149,12 @@ class BackupBridge(private val activity: Activity) {
     private class BackupFailure(message: String) : Exception(message)
 
     companion object {
-        private const val IMPORT_REQUEST = 705
-        private const val EXPORT_REQUEST = 706
+        // onActivityResult 的请求码必须全应用唯一：MainActivity 把结果按码
+        // 分发给各 bridge，撞号会让先分发的 bridge 吃掉别人的结果，Dart 侧
+        // 的 await 永不返回（历史 bug：705/706 与相机、Health Connect 冲突，
+        // 金句卡保存和导出 ZIP 的转圈永不停）。本 bridge 使用 73x 段。
+        private const val IMPORT_REQUEST = 730
+        private const val EXPORT_REQUEST = 731
         private const val MAX_BYTES = 1024L * 1024L * 1024L
     }
 }

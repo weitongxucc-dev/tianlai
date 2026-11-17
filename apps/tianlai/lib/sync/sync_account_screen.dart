@@ -428,6 +428,9 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
           ),
           const SizedBox(height: 4),
           TextButton(
+            style: TextButton.styleFrom(
+              foregroundColor: context.tianlai.muted,
+            ),
             onPressed: _busy
                 ? null
                 : () => setState(() => _signUpMode = !_signUpMode),

@@ -299,8 +299,9 @@ class HealthBridge(private val activity: Activity) {
 
     companion object {
         private const val RATIONALE_ACTION = "androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE"
-        private const val REQUEST_PERMISSION = 705
-        private const val REQUEST_HEALTH_CONNECT = 706
+        // 请求码全应用唯一（见 BackupBridge 注释）；本 bridge 使用 72x 段。
+        private const val REQUEST_PERMISSION = 720
+        private const val REQUEST_HEALTH_CONNECT = 721
         private const val HEALTH_CONNECT_SETTINGS_ACTION =
             "androidx.health.ACTION_HEALTH_CONNECT_SETTINGS"
         private const val HEALTH_CONNECT_PACKAGE = "com.google.android.apps.healthdata"
