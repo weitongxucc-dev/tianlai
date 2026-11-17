@@ -428,3 +428,41 @@ APK：debug，安装在 `54fa7441`（MI 8，Android 10，1080×2248，density 44
 - 失败态（断网同步、保存失败）未在真机专门触发；平板/宽屏 NavigationRail 与系统强制暗色仍未验。
 - 恢复验证在本机做（同机同包）；跨设备恢复、加密导出仍未验。
 - 金句卡渲染效果仅目视预览（系统保存界面缩略图），未逐像素比对模板规范。
+
+## AI 配置通用化与真实服务连通（0.2.15+27 重建 6，小米 8）
+
+### 背景与实测
+
+用户提供 MiniMax（中国版 token plan）与 DeepSeek 两把 key，要求接口地址可改、按 OpenAI 兼容协议通用。
+
+在开发机上用 curl 实测（密钥不写入代码、日志或报告）：
+
+| 服务 | `/v1/models` | `/v1/chat/completions` | 语音识别 |
+| --- | --- | --- | --- |
+| MiniMax `api.minimaxi.com` | 200（M3.1-Flash、M3、M2.7/M2.5 系列） | 200；M3.1-Flash 当时持续 529，M3 与 M2.x 正常 | `/v1/audio/transcriptions` 404；`/v1/speech_to_text` 200，模型只能是 `asr-1.0` |
+| MiniMax `api.minimax.io` | 401（该 key 仅国内站有效） | — | — |
+| DeepSeek `api.deepseek.com` | 200（`deepseek-flash`、`deepseek-v4-pro`） | 200 | 不提供 |
+
+- MiniMax 的 ASR 对系统 TTS 生成的清晰中文语音识别正确（"今天天气很好，我想把这一刻记录下来。"），说明 key、端点和模型都可用；对设备上仅含音乐/环境声的两段录音返回空文本。
+- MiniMax 推理模型会把思考过程写进 `content`（如 `<think>…</think>\n\n正文`），必须剥离后才能作为润色结果。
+
+### 实现
+
+- `AiProviderConfig` 增加 `minimaxBaseUrl`、`deepseekBaseUrl`；文本端点按 OpenAI 协议派生为 `<baseUrl>/chat/completions`，转写默认 `<baseUrl>/speech_to_text`，并保留完整地址覆盖项供专有或第三方 ASR 使用。
+- 默认模型改为实测可用的 `MiniMax-M3`、`deepseek-flash`（原 `deepseek-chat`、`MiniMax-M3.1-Flash` 已不在当前可用列表或持续 529）。
+- `AiConfigDevice` 与原生 `AiConfigBridge` 增加地址、模型与转写地址的读写；凭据仍走 Keystore，非敏感设置明文存于同一偏好文件；空串表示恢复默认。
+- AI 配置页新增可折叠「接口与模型」区，默认收起，只填 key 也可用。
+- 新增 `cleanModelText`：剥离 `<think>` 块；未闭合的思考块视为截断并返回空，不会把半截思考当正文；模型只返回思考过程时报错而不是写入空润色。
+- 转写返回空文本时抛错并给出可操作说明，不再保存空原文。
+
+### 真机验证（小米 8，54fa7441）
+
+- 通过配置页录入两把 key 并保存，两行状态均变为「已配置」，SnackBar 提示安全保存；重启应用后状态保留（Keystore 解密正常）。
+- 详情页点击「转写原音」发出了真实请求；该段原音只有音乐/环境声，服务返回空文本，界面显示「失败」以及原因「转写服务没有返回文字。请确认模型支持语音识别，或改用其他 OpenAI 兼容的转写地址。」
+- 转写成功 → 修正 → 润色 → 确认四段链路仍待一段真实人声录音验证：系统外放在录音期间被抑制，无法用 TTS 自动注入人声。
+
+### 走查中发现并修复的缺陷
+
+1. `_EntryAiPanelState._reload` 与 `_RecordCalendarState._retry` 用 `setState(() => _x = future)` 箭头写法，回调返回值是 Future，debug 下触发 Flutter 断言「setState() callback argument returned a Future」，错误被 showFailure 当成转写失败原因弹出，遮住真实状态。改为块体写法。
+2. 转写/润色失败时阶段只显示「失败」，不显示原因。新增 `_failureNote`：在按钮下方显示服务返回的原因（最多三行），并去掉 `FormatException:` 这类异常类型前缀。
+3. 录音取消确认框的「返回录音」与「确认取消」同为红色。改为中性文字按钮 + 红色填充按钮。

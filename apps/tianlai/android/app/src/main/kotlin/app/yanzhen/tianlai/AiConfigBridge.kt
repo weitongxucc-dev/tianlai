@@ -8,13 +8,27 @@ class AiConfigBridge(context: Context) {
     private val preferences = context.getSharedPreferences("ai_config", Context.MODE_PRIVATE)
     private val alias = "tianlai_ai_config_key"
 
+    // 接口地址与模型名不是凭据，明文保存；凭据仍走 Keystore。
+    private val plainKeys = listOf(
+        "minimaxBaseUrl",
+        "deepseekBaseUrl",
+        "transcriptionEndpoint",
+        "transcriptionModel",
+        "minimaxPolishModel",
+        "deepseekPolishModel",
+    )
+
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         try {
             when (call.method) {
-                "read" -> result.success(mapOf(
-                    "minimaxApiKey" to KeystoreCrypto.decrypt(alias, preferences.getString("minimax", null)),
-                    "deepseekApiKey" to KeystoreCrypto.decrypt(alias, preferences.getString("deepseek", null)),
-                ))
+                "read" -> {
+                    val values = mutableMapOf<String, Any?>(
+                        "minimaxApiKey" to KeystoreCrypto.decrypt(alias, preferences.getString("minimax", null)),
+                        "deepseekApiKey" to KeystoreCrypto.decrypt(alias, preferences.getString("deepseek", null)),
+                    )
+                    for (name in plainKeys) values[name] = preferences.getString(name, null)
+                    result.success(values)
+                }
                 "save" -> {
                     val editor = preferences.edit()
                     call.argument<String>("minimaxApiKey")?.trim()?.takeIf { it.isNotEmpty() }?.let {
@@ -22,6 +36,12 @@ class AiConfigBridge(context: Context) {
                     }
                     call.argument<String>("deepseekApiKey")?.trim()?.takeIf { it.isNotEmpty() }?.let {
                         editor.putString("deepseek", KeystoreCrypto.encrypt(alias, it))
+                    }
+                    for (name in plainKeys) {
+                        val value = call.argument<String>(name) ?: continue
+                        val trimmed = value.trim()
+                        // 空串表示恢复默认，移除存储项。
+                        if (trimmed.isEmpty()) editor.remove(name) else editor.putString(name, trimmed)
                     }
                     check(editor.commit()) { "AI 配置未能保存" }
                     result.success(true)

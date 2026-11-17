@@ -75,7 +75,10 @@ class _RecordCalendarDialogState extends State<_RecordCalendarDialog> {
   }
 
   void _retry() {
-    setState(() => _marked = _loadMarks());
+    // 箭头写法会把 Future 当返回值交给 setState，debug 下触发断言。
+    setState(() {
+      _marked = _loadMarks();
+    });
   }
 
   void _select(DateTime date) {

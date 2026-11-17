@@ -19,40 +19,75 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
   late Future<AiProviderConfig> _config;
   late final TextEditingController _minimax;
   late final TextEditingController _deepseek;
+  late final TextEditingController _minimaxBaseUrl;
+  late final TextEditingController _deepseekBaseUrl;
+  late final TextEditingController _minimaxPolishModel;
+  late final TextEditingController _deepseekPolishModel;
+  late final TextEditingController _transcriptionEndpoint;
+  late final TextEditingController _transcriptionModel;
   bool _busy = false;
 
   @override
   void initState() {
     super.initState();
-    _config = AiConfigDevice.read();
     _minimax = TextEditingController();
     _deepseek = TextEditingController();
+    _minimaxBaseUrl = TextEditingController();
+    _deepseekBaseUrl = TextEditingController();
+    _minimaxPolishModel = TextEditingController();
+    _deepseekPolishModel = TextEditingController();
+    _transcriptionEndpoint = TextEditingController();
+    _transcriptionModel = TextEditingController();
+    _load();
+  }
+
+  void _load() {
+    _config = AiConfigDevice.read();
+    _config.then((config) {
+      if (!mounted) return;
+      _minimaxBaseUrl.text = config.minimaxBaseUrl;
+      _deepseekBaseUrl.text = config.deepseekBaseUrl;
+      _minimaxPolishModel.text = config.minimaxPolishModel;
+      _deepseekPolishModel.text = config.deepseekPolishModel;
+      _transcriptionEndpoint.text = config.minimaxEndpoint ?? '';
+      _transcriptionModel.text = config.minimaxTranscriptionModel;
+    });
   }
 
   @override
   void dispose() {
-    _minimax.dispose();
-    _deepseek.dispose();
+    for (final controller in [
+      _minimax,
+      _deepseek,
+      _minimaxBaseUrl,
+      _deepseekBaseUrl,
+      _minimaxPolishModel,
+      _deepseekPolishModel,
+      _transcriptionEndpoint,
+      _transcriptionModel,
+    ]) {
+      controller.dispose();
+    }
     super.dispose();
   }
 
   void _reload() {
-    if (mounted) setState(() => _config = AiConfigDevice.read());
+    if (mounted) setState(_load);
   }
 
   Future<void> _save() async {
     if (_busy) return;
-    if (_minimax.text.trim().isEmpty && _deepseek.text.trim().isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('请输入至少一个新的 API key。')));
-      return;
-    }
     setState(() => _busy = true);
     try {
       await AiConfigDevice.save(
         minimaxApiKey: _minimax.text,
         deepseekApiKey: _deepseek.text,
+        minimaxBaseUrl: _minimaxBaseUrl.text,
+        deepseekBaseUrl: _deepseekBaseUrl.text,
+        transcriptionEndpoint: _transcriptionEndpoint.text,
+        transcriptionModel: _transcriptionModel.text,
+        minimaxPolishModel: _minimaxPolishModel.text,
+        deepseekPolishModel: _deepseekPolishModel.text,
       );
       _minimax.clear();
       _deepseek.clear();
@@ -188,6 +223,65 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
                     )
                   : const Icon(Icons.lock_outline),
               label: const Text('安全保存'),
+            ),
+            const SizedBox(height: 8),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(bottom: 8),
+              shape: const Border(),
+              collapsedShape: const Border(),
+              title: Text(
+                '接口与模型',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              subtitle: const Text('默认按 OpenAI 兼容协议拼接'),
+              children: [
+                TextField(
+                  controller: _minimaxBaseUrl,
+                  keyboardType: TextInputType.url,
+                  autocorrect: false,
+                  decoration: const InputDecoration(
+                    labelText: 'MiniMax 接口地址',
+                    helperText: '留空用默认；文本请求发往 <地址>/chat/completions',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _minimaxPolishModel,
+                  autocorrect: false,
+                  decoration: const InputDecoration(labelText: 'MiniMax 润色模型'),
+                ),
+                const SizedBox(height: 20),
+                TextField(
+                  controller: _deepseekBaseUrl,
+                  keyboardType: TextInputType.url,
+                  autocorrect: false,
+                  decoration: const InputDecoration(labelText: 'DeepSeek 接口地址'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _deepseekPolishModel,
+                  autocorrect: false,
+                  decoration: const InputDecoration(labelText: 'DeepSeek 润色模型'),
+                ),
+                const SizedBox(height: 20),
+                TextField(
+                  controller: _transcriptionEndpoint,
+                  keyboardType: TextInputType.url,
+                  autocorrect: false,
+                  decoration: const InputDecoration(
+                    labelText: '转写地址（可选）',
+                    helperText: '留空用 MiniMax speech_to_text；'
+                        '接 OpenAI Whisper 等兼容服务时填完整地址',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _transcriptionModel,
+                  autocorrect: false,
+                  decoration: const InputDecoration(labelText: '转写模型'),
+                ),
+              ],
             ),
             TextButton(
               onPressed: _busy ? null : _clear,

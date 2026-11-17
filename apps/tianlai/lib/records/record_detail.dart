@@ -425,7 +425,11 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
 
   void _reload() {
     if (mounted) {
-      setState(() => _state = widget.repository.ai.get(widget.entryId));
+      // 回调必须是 void：箭头写法会把赋值结果（Future）当返回值交给
+      // setState，debug 下触发 “callback returned a Future” 断言。
+      setState(() {
+        _state = widget.repository.ai.get(widget.entryId);
+      });
       _config = AiConfigDevice.read();
       _loadAudio();
     }
@@ -464,6 +468,26 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
     'failed' => '失败',
     _ => null,
   };
+
+  /// 失败时把服务返回的原因留在按钮下方，避免只看到一个红色“失败”。
+  Widget? _failureNote(AiJob? job) {
+    if (job?.status != 'failed') return null;
+    final raw = job!.error?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    // 异常类型名对用户没有意义，只留原因。
+    final message = raw.replaceFirst(RegExp(r'^\w*Exception:\s*'), '');
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Text(
+        message,
+        maxLines: 3,
+        overflow: TextOverflow.ellipsis,
+        style: Theme.of(
+          context,
+        ).textTheme.bodySmall?.copyWith(color: context.tianlai.muted),
+      ),
+    );
+  }
 
   /// 按句子切分，让转写像歌词一样一行一句，便于逐句阅读和修正。
   List<String> _sentences(String text) {
@@ -676,16 +700,22 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
                   context,
                   original.isEmpty ? '没有识别出文字。' : original,
                 )
-              : FilledButton.icon(
-                  onPressed: _busy || !config.minimaxConfigured
-                      ? null
-                      : () => _run(() async {
-                          await (await _coordinator()).requestTranscription(
-                            widget.entryId,
-                          );
-                        }),
-                  icon: const Icon(Icons.graphic_eq_rounded, size: 18),
-                  label: const Text('转写原音'),
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: _busy || !config.minimaxConfigured
+                          ? null
+                          : () => _run(() async {
+                              await (await _coordinator()).requestTranscription(
+                                widget.entryId,
+                              );
+                            }),
+                      icon: const Icon(Icons.graphic_eq_rounded, size: 18),
+                      label: const Text('转写原音'),
+                    ),
+                    ?_failureNote(transcription),
+                  ],
                 ),
         ),
       if (showCorrection)
@@ -748,16 +778,22 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
                     ),
                   ],
                 )
-              : FilledButton.icon(
-                  onPressed: _busy || !config.deepseekConfigured
-                      ? null
-                      : () => _run(() async {
-                          await (await _coordinator()).requestPolish(
-                            widget.entryId,
-                          );
-                        }),
-                  icon: const Icon(Icons.auto_awesome, size: 17),
-                  label: const Text('请求润色'),
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: _busy || !config.deepseekConfigured
+                          ? null
+                          : () => _run(() async {
+                              await (await _coordinator()).requestPolish(
+                                widget.entryId,
+                              );
+                            }),
+                      icon: const Icon(Icons.auto_awesome, size: 17),
+                      label: const Text('请求润色'),
+                    ),
+                    ?_failureNote(polish),
+                  ],
                 ),
         ),
       if (showConfirmed)

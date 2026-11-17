@@ -25,37 +25,70 @@ class AiConfigDevice {
       return raw;
     }
 
+    String setting(String name, String fallback) {
+      final raw = map[name];
+      if (raw is! String || raw.trim().isEmpty) return fallback;
+      return raw.trim();
+    }
+
     final config = AiProviderConfig(
       minimaxApiKey: key('minimaxApiKey'),
       deepseekApiKey: key('deepseekApiKey'),
+      minimaxBaseUrl: setting('minimaxBaseUrl', defaultMinimaxBaseUrl),
+      deepseekBaseUrl: setting('deepseekBaseUrl', defaultDeepseekBaseUrl),
+      minimaxEndpoint: key('transcriptionEndpoint'),
+      minimaxTranscriptionModel: setting(
+        'transcriptionModel',
+        defaultTranscriptionModel,
+      ),
+      minimaxPolishModel: setting(
+        'minimaxPolishModel',
+        defaultMinimaxPolishModel,
+      ),
+      deepseekPolishModel: setting(
+        'deepseekPolishModel',
+        defaultDeepseekPolishModel,
+      ),
     );
     _cached = config;
     return config;
   }
 
-  /// Null leaves an existing credential unchanged. Use [clear] to remove all.
+  /// Null leaves a value unchanged. For settings (not credentials) an empty
+  /// string clears the value, falling back to the built-in default.
   static Future<void> save({
     String? minimaxApiKey,
     String? deepseekApiKey,
+    String? minimaxBaseUrl,
+    String? deepseekBaseUrl,
+    String? transcriptionEndpoint,
+    String? transcriptionModel,
+    String? minimaxPolishModel,
+    String? deepseekPolishModel,
   }) async {
     final arguments = <String, String>{};
-    if (minimaxApiKey != null && minimaxApiKey.trim().isNotEmpty) {
-      arguments['minimaxApiKey'] = minimaxApiKey.trim();
+    void putKey(String name, String? value) {
+      if (value != null && value.trim().isNotEmpty) {
+        arguments[name] = value.trim();
+      }
     }
-    if (deepseekApiKey != null && deepseekApiKey.trim().isNotEmpty) {
-      arguments['deepseekApiKey'] = deepseekApiKey.trim();
+
+    void putSetting(String name, String? value) {
+      if (value != null) arguments[name] = value.trim();
     }
+
+    putKey('minimaxApiKey', minimaxApiKey);
+    putKey('deepseekApiKey', deepseekApiKey);
+    putSetting('minimaxBaseUrl', minimaxBaseUrl);
+    putSetting('deepseekBaseUrl', deepseekBaseUrl);
+    putSetting('transcriptionEndpoint', transcriptionEndpoint);
+    putSetting('transcriptionModel', transcriptionModel);
+    putSetting('minimaxPolishModel', minimaxPolishModel);
+    putSetting('deepseekPolishModel', deepseekPolishModel);
     if (arguments.isEmpty) return;
     await _channel.invokeMethod<void>('save', arguments);
-    final current = await read();
-    _cached = AiProviderConfig(
-      minimaxApiKey: minimaxApiKey?.trim().isNotEmpty == true
-          ? minimaxApiKey!.trim()
-          : current.minimaxApiKey,
-      deepseekApiKey: deepseekApiKey?.trim().isNotEmpty == true
-          ? deepseekApiKey!.trim()
-          : current.deepseekApiKey,
-    );
+    _cached = null;
+    await read();
   }
 
   static Future<void> clear() async {

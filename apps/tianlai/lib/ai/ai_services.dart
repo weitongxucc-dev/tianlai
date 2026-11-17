@@ -7,6 +7,19 @@ import 'package:sqflite/sqflite.dart';
 import '../records/record.dart';
 import '../records/record_repository.dart';
 
+/// 推理型模型会把思考过程写进 `content`（如 MiniMax 的
+/// `<think>…</think>`）。这段内容不是润色结果，必须剥离；未闭合的
+/// 思考块说明响应被截断，同样不能当成正文。
+final _thinkBlock = RegExp(r'<think[^>]*>[\s\S]*?</think\s*>', caseSensitive: false);
+final _openThink = RegExp(r'<think[^>]*>', caseSensitive: false);
+
+String cleanModelText(String raw) {
+  var text = raw.replaceAll(_thinkBlock, '');
+  final open = _openThink.firstMatch(text);
+  if (open != null) text = text.substring(0, open.start);
+  return text.trim();
+}
+
 class AiNotConfigured implements Exception {
   const AiNotConfigured(this.provider);
   final String provider;
@@ -14,26 +27,55 @@ class AiNotConfigured implements Exception {
   String toString() => '$provider 尚未配置';
 }
 
+/// 默认地址按 OpenAI 兼容协议组织：文本走 `<baseUrl>/chat/completions`。
+/// MiniMax 的语音识别尚未提供该标准路径，默认指向它自己的
+/// `/speech_to_text`；换成其他 OpenAI 兼容 ASR 时可直接填完整转写地址。
+const defaultMinimaxBaseUrl = 'https://api.minimaxi.com/v1';
+const defaultDeepseekBaseUrl = 'https://api.deepseek.com/v1';
+const defaultTranscriptionModel = 'asr-1.0';
+const defaultMinimaxPolishModel = 'MiniMax-M3';
+const defaultDeepseekPolishModel = 'deepseek-flash';
+
+String _withoutTrailingSlash(String value) =>
+    value.endsWith('/') ? value.substring(0, value.length - 1) : value;
+
 class AiProviderConfig {
   const AiProviderConfig({
     this.minimaxApiKey,
     this.deepseekApiKey,
-    this.minimaxEndpoint = 'https://api.minimaxi.com/v1/speech_to_text',
-    this.minimaxPolishEndpoint = 'https://api.minimaxi.com/v1/chat/completions',
-    this.deepseekEndpoint = 'https://api.deepseek.com/chat/completions',
-    this.minimaxTranscriptionModel = 'asr-1.0',
-    this.minimaxPolishModel = 'MiniMax-M3.1-Flash',
-    this.deepseekPolishModel = 'deepseek-chat',
+    this.minimaxBaseUrl = defaultMinimaxBaseUrl,
+    this.deepseekBaseUrl = defaultDeepseekBaseUrl,
+    this.minimaxEndpoint,
+    this.minimaxPolishEndpoint,
+    this.deepseekEndpoint,
+    this.minimaxTranscriptionModel = defaultTranscriptionModel,
+    this.minimaxPolishModel = defaultMinimaxPolishModel,
+    this.deepseekPolishModel = defaultDeepseekPolishModel,
   });
 
   final String? minimaxApiKey;
   final String? deepseekApiKey;
-  final String minimaxEndpoint;
-  final String minimaxPolishEndpoint;
-  final String deepseekEndpoint;
+  final String minimaxBaseUrl;
+  final String deepseekBaseUrl;
+
+  /// 完整地址覆盖项：留空时按 baseUrl 派生。测试和专有端点用它。
+  final String? minimaxEndpoint;
+  final String? minimaxPolishEndpoint;
+  final String? deepseekEndpoint;
+
   final String minimaxTranscriptionModel;
   final String minimaxPolishModel;
   final String deepseekPolishModel;
+
+  String get minimaxTranscriptionUrl =>
+      minimaxEndpoint ??
+      '${_withoutTrailingSlash(minimaxBaseUrl)}/speech_to_text';
+  String get minimaxPolishUrl =>
+      minimaxPolishEndpoint ??
+      '${_withoutTrailingSlash(minimaxBaseUrl)}/chat/completions';
+  String get deepseekPolishUrl =>
+      deepseekEndpoint ??
+      '${_withoutTrailingSlash(deepseekBaseUrl)}/chat/completions';
 
   bool get minimaxConfigured => minimaxApiKey?.trim().isNotEmpty ?? false;
   bool get deepseekConfigured => deepseekApiKey?.trim().isNotEmpty ?? false;
@@ -94,23 +136,20 @@ class AiServices {
     transcription: _TranscriptionChain(
       primary: MiniMaxTranscriptionService(
         apiKey: config.minimaxApiKey,
-        endpoint: config.minimaxEndpoint,
+        endpoint: config.minimaxTranscriptionUrl,
         modelName: config.minimaxTranscriptionModel,
       ),
-      fallback: DeepSeekTranscriptionService(
-        apiKey: config.deepseekApiKey,
-        endpoint: config.deepseekEndpoint,
-      ),
+      fallback: DeepSeekTranscriptionService(apiKey: config.deepseekApiKey),
     ),
     polish: _PolishChain(
       primary: MiniMaxPolishService(
         apiKey: config.minimaxApiKey,
-        endpoint: config.minimaxPolishEndpoint,
+        endpoint: config.minimaxPolishUrl,
         modelName: config.minimaxPolishModel,
       ),
       fallback: DeepSeekPolishService(
         apiKey: config.deepseekApiKey,
-        endpoint: config.deepseekEndpoint,
+        endpoint: config.deepseekPolishUrl,
         modelName: config.deepseekPolishModel,
       ),
     ),
@@ -516,7 +555,7 @@ class MiniMaxTranscriptionService extends _HttpTranscriptionService {
   }) : super(
          providerName: 'MiniMax',
          endpoint: endpoint ?? 'https://api.minimaxi.com/v1/speech_to_text',
-         modelName: modelName ?? 'asr-1.0',
+         modelName: modelName ?? defaultTranscriptionModel,
        );
 }
 
@@ -543,7 +582,7 @@ class MiniMaxPolishService extends _HttpPolishService {
     : super(
         providerName: 'MiniMax',
         endpoint: endpoint ?? 'https://api.minimaxi.com/v1/chat/completions',
-        modelName: modelName ?? 'MiniMax-M3.1-Flash',
+        modelName: modelName ?? defaultMinimaxPolishModel,
       );
 }
 
@@ -551,8 +590,8 @@ class DeepSeekPolishService extends _HttpPolishService {
   DeepSeekPolishService({super.apiKey, String? endpoint, String? modelName})
     : super(
         providerName: 'DeepSeek',
-        endpoint: endpoint ?? 'https://api.deepseek.com/chat/completions',
-        modelName: modelName ?? 'deepseek-chat',
+        endpoint: endpoint ?? 'https://api.deepseek.com/v1/chat/completions',
+        modelName: modelName ?? defaultDeepseekPolishModel,
       );
 }
 
@@ -619,15 +658,24 @@ abstract class _HttpTranscriptionService implements AiTranscriptionService {
         }
         final decoded = jsonDecode(body);
         if (decoded is Map && decoded['text'] is String) {
-          return decoded['text'] as String;
+          final text = cleanModelText(decoded['text'] as String);
+          if (text.isEmpty) {
+            throw const FormatException(
+              '转写服务没有返回文字。请确认模型支持语音识别，或改用其他 OpenAI 兼容的转写地址。',
+            );
+          }
+          return text;
         }
         throw const FormatException('AI 转写响应缺少 text');
       }
 
       final texts = <String>[];
       for (final audioPath in audioPaths) {
-        final text = (await transcribeFile(audioPath)).trim();
+        final text = cleanModelText(await transcribeFile(audioPath));
         if (text.isNotEmpty) texts.add(text);
+      }
+      if (texts.isEmpty) {
+        throw const FormatException('转写结果为空，未保存原文。');
       }
       return texts.join('\n');
     } finally {
@@ -678,20 +726,25 @@ abstract class _HttpPolishService implements AiPolishService {
         throw HttpException('AI HTTP ${response.statusCode}: $body');
       }
       final decoded = jsonDecode(body);
+      String? raw;
       if (decoded is Map && decoded['text'] is String) {
-        return decoded['text'] as String;
-      }
-      if (decoded is Map &&
+        raw = decoded['text'] as String;
+      } else if (decoded is Map &&
           decoded['choices'] is List &&
           (decoded['choices'] as List).isNotEmpty) {
         final first = (decoded['choices'] as List).first;
         if (first is Map &&
             first['message'] is Map &&
             (first['message'] as Map)['content'] is String) {
-          return (first['message'] as Map)['content'] as String;
+          raw = (first['message'] as Map)['content'] as String;
         }
       }
-      throw const FormatException('AI 响应缺少 text');
+      if (raw == null) throw const FormatException('AI 响应缺少 text');
+      final text = cleanModelText(raw);
+      if (text.isEmpty) {
+        throw const FormatException('模型只返回了思考过程，没有给出润色正文。');
+      }
+      return text;
     } finally {
       client.close(force: true);
     }

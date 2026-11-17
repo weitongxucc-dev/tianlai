@@ -197,10 +197,13 @@ class _RecordingScreenState extends State<RecordingScreen> {
           content: const Text('不会生成记录；已落盘文件仍留在本机。'),
           actions: [
             TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: context.tianlai.muted,
+              ),
               onPressed: () => Navigator.pop(context, false),
               child: const Text('返回录音'),
             ),
-            TextButton(
+            FilledButton(
               onPressed: () => Navigator.pop(context, true),
               child: const Text('确认取消'),
             ),

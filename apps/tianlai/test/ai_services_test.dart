@@ -163,6 +163,102 @@ void main() {
     },
   );
 
+  test('baseUrl 按 OpenAI 兼容协议派生端点，显式覆盖优先', () {
+    const config = AiProviderConfig(
+      minimaxBaseUrl: 'https://api.example.com/v1/',
+      deepseekBaseUrl: 'https://api.other.com/v1',
+    );
+    expect(
+      config.minimaxPolishUrl,
+      'https://api.example.com/v1/chat/completions',
+    );
+    expect(config.minimaxTranscriptionUrl, 'https://api.example.com/v1/speech_to_text');
+    expect(
+      config.deepseekPolishUrl,
+      'https://api.other.com/v1/chat/completions',
+    );
+    const overridden = AiProviderConfig(
+      minimaxEndpoint: 'http://127.0.0.1:9/custom-transcribe',
+    );
+    expect(overridden.minimaxTranscriptionUrl, 'http://127.0.0.1:9/custom-transcribe');
+  });
+
+  test('剥离推理模型的 think 标签，只保留正文', () {
+    expect(cleanModelText('<think>先想</think>\n\n润色后的正文'), '润色后的正文');
+    expect(cleanModelText('正文\n<THINK>多段</THINK>尾部'), '正文\n尾部');
+    // 未闭合说明响应被截断，不能把半截当成正文。
+    expect(cleanModelText('<think>没写完的思考'), '');
+    expect(cleanModelText('  普通文本  '), '普通文本');
+  });
+
+  test('模型只返回思考过程时视为失败而不是空润色', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((request) async {
+      await request.drain<void>();
+      request.response
+        ..headers.contentType = ContentType.json
+        ..write(
+          jsonEncode({
+            'choices': [
+              {
+                'message': {'role': 'assistant', 'content': '<think>想了很久</think>'},
+              },
+            ],
+          }),
+        );
+      await request.response.close();
+    });
+    try {
+      final service = DeepSeekPolishService(
+        apiKey: 'test-key',
+        endpoint: 'http://${server.address.host}:${server.port}/chat',
+      );
+      await expectLater(
+        service.polish(entryId: 'entry', sourceText: '原话'),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            'message',
+            contains('思考过程'),
+          ),
+        ),
+      );
+    } finally {
+      await server.close(force: true);
+    }
+  });
+
+  test('转写结果为空时不保存空原文', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((request) async {
+      await request.drain<void>();
+      request.response
+        ..headers.contentType = ContentType.json
+        ..write(jsonEncode({'text': '', 'duration': 1.0}));
+      await request.response.close();
+    });
+    try {
+      final audio = File(path.join(temporary.path, 'silent.wav'));
+      await writeWav(audio);
+      final service = MiniMaxTranscriptionService(
+        apiKey: 'test-key',
+        endpoint: 'http://${server.address.host}:${server.port}/transcribe',
+      );
+      await expectLater(
+        service.transcribe(entryId: 'entry', audioPaths: [audio.path]),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            'message',
+            contains('没有返回文字'),
+          ),
+        ),
+      );
+    } finally {
+      await server.close(force: true);
+    }
+  });
+
   test('HTTP adapters send their configured model names', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final requests = <String>[];
