@@ -35,6 +35,7 @@ const defaultDeepseekBaseUrl = 'https://api.deepseek.com/v1';
 const defaultTranscriptionModel = 'asr-1.0';
 const defaultMinimaxPolishModel = 'MiniMax-M3';
 const defaultDeepseekPolishModel = 'deepseek-flash';
+const defaultTtsModel = 'speech-02-hd';
 
 String _withoutTrailingSlash(String value) =>
     value.endsWith('/') ? value.substring(0, value.length - 1) : value;
@@ -51,6 +52,7 @@ class AiProviderConfig {
     this.minimaxTranscriptionModel = defaultTranscriptionModel,
     this.minimaxPolishModel = defaultMinimaxPolishModel,
     this.deepseekPolishModel = defaultDeepseekPolishModel,
+    this.minimaxTtsModel = defaultTtsModel,
   });
 
   final String? minimaxApiKey;
@@ -66,6 +68,7 @@ class AiProviderConfig {
   final String minimaxTranscriptionModel;
   final String minimaxPolishModel;
   final String deepseekPolishModel;
+  final String minimaxTtsModel;
 
   String get minimaxTranscriptionUrl =>
       minimaxEndpoint ??
@@ -661,7 +664,8 @@ abstract class _HttpTranscriptionService implements AiTranscriptionService {
           final text = cleanModelText(decoded['text'] as String);
           if (text.isEmpty) {
             throw const FormatException(
-              '转写服务没有返回文字。请确认模型支持语音识别，或改用其他 OpenAI 兼容的转写地址。',
+              '没有识别到语音。可能是录音太轻、离麦克风太远或只有环境声；'
+              '靠近麦克风重录后再试，或改用其他 OpenAI 兼容的转写地址。',
             );
           }
           return text;

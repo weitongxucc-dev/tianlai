@@ -250,7 +250,7 @@ void main() {
           isA<FormatException>().having(
             (error) => error.message,
             'message',
-            contains('没有返回文字'),
+            contains('没有识别到语音'),
           ),
         ),
       );

@@ -1,0 +1,753 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:path/path.dart' as path;
+import 'package:tianlai_music/tianlai_music.dart';
+
+import '../ai/ai_config_device.dart';
+import '../media/original_audio_device.dart';
+import '../records/record_repository.dart';
+import '../ui/app_theme.dart';
+import '../ui/dialog_actions.dart';
+import 'voice_service.dart';
+import 'voice_store.dart';
+
+/// 声音管理：真实原音收藏之外，管理可用的合成音色与默认回复音色。
+/// 克隆素材只来自已保存记录里的原音，上传前必须逐项确认授权。
+class VoiceScreen extends StatefulWidget {
+  const VoiceScreen({super.key, required this.repository});
+  final RecordRepository repository;
+
+  @override
+  State<VoiceScreen> createState() => _VoiceScreenState();
+}
+
+class _VoiceData {
+  const _VoiceData({required this.cloned, required this.selection});
+  final List<VoiceProfile> cloned;
+  final String selection;
+}
+
+class _VoiceScreenState extends State<VoiceScreen> {
+  static const _sampleText = '今天也想和你说说话。';
+  late Future<_VoiceData> _data;
+  String? _busySelection;
+  bool _cloning = false;
+  String? _playing;
+  String? _playError;
+  AndroidOriginalAudioDevice? _device;
+  StreamSubscription<OriginalAudioStatus>? _subscription;
+  MusicRecordingPause? _music;
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  @override
+  void dispose() {
+    unawaited(_stopPlayback());
+    super.dispose();
+  }
+
+  void _reload() {
+    _data = _load();
+    if (mounted) setState(() {});
+  }
+
+  Future<_VoiceData> _load() async {
+    final cloned = await widget.repository.voices.cloned();
+    final stored = await widget.repository.voices.defaultSelection();
+    final selections = {
+      for (final voice in standardVoices) voice.selection,
+      for (final profile in cloned)
+        if (profile.ready) profile.id,
+    };
+    final usable = cloned.where((profile) => profile.ready);
+    return _VoiceData(
+      cloned: cloned,
+      selection: selections.contains(stored)
+          ? stored!
+          : (usable.isNotEmpty ? usable.first.id : standardVoices.first.selection),
+    );
+  }
+
+  VoiceProfile? _cloned(_VoiceData data, String selection) {
+    for (final profile in data.cloned) {
+      if (profile.id == selection) return profile;
+    }
+    return null;
+  }
+
+  String _displayName(_VoiceData data, String selection) {
+    final profile = _cloned(data, selection);
+    if (profile != null) return profile.name;
+    for (final voice in standardVoices) {
+      if (voice.selection == selection) return voice.name;
+    }
+    return '所选音色';
+  }
+
+  Future<VoiceService> _service() async {
+    final config = await AiConfigDevice.read();
+    return VoiceService(
+      apiKey: config.minimaxApiKey,
+      baseUrl: config.minimaxBaseUrl,
+      model: config.minimaxTtsModel,
+    );
+  }
+
+  Future<void> _setDefault(String selection) async {
+    try {
+      await widget.repository.voices.setDefaultSelection(selection);
+      _reload();
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('已设为默认回复音色。')));
+      }
+    } catch (error) {
+      if (mounted) showFailure(context, error);
+    }
+  }
+
+  Future<String?> _askTrialText(String name) async {
+    final controller = TextEditingController(text: _sampleText);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('试听「$name」'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              key: const Key('voice-trial-text'),
+              controller: controller,
+              minLines: 2,
+              maxLines: 4,
+              maxLength: 200,
+              decoration: const InputDecoration(hintText: '要说的话'),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final sample in const ['今天也想和你说说话。', '我很好，别担心。', '晚安。'])
+                  ActionChip(
+                    label: Text(sample),
+                    onPressed: () => controller.text = sample,
+                  ),
+              ],
+            ),
+          ],
+        ),
+        actions: [
+          DialogCancelButton(onPressed: () => Navigator.pop(context)),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('试听'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    return result == null || result.isEmpty ? null : result;
+  }
+
+  Future<void> _preview(_VoiceData data, String selection) async {
+    final text = await _askTrialText(_displayName(data, selection));
+    if (text == null || !mounted) return;
+    setState(() {
+      _busySelection = selection;
+      _playError = null;
+    });
+    try {
+      final service = await _service();
+      if (!service.configured) {
+        throw const VoiceFailure('先在 AI 配置里填写 MiniMax key，才能合成声音。');
+      }
+      final profile = _cloned(data, selection);
+      final voiceId =
+          profile?.providerVoiceId ?? selection.substring('standard:'.length);
+      final bytes = await service.synthesize(text: text, voiceId: voiceId);
+      final file = await widget.repository.voices.previewFile(selection);
+      await file.writeAsBytes(bytes, flush: true);
+      await _playFile(file, selection);
+    } on VoiceFailure catch (error) {
+      // 先结束“正在建立”状态，再展示原因；否则对话框后面的按钮一直转。
+      if (mounted) setState(() => _cloning = false);
+      if (mounted) await _showVoiceError(error.message);
+    } catch (error) {
+      if (mounted) setState(() => _cloning = false);
+      if (mounted) showFailure(context, error);
+    } finally {
+      if (mounted) setState(() => _busySelection = null);
+    }
+  }
+
+  Future<void> _playFile(File file, String selection) async {
+    await _stopPlayback();
+    final device = AndroidOriginalAudioDevice();
+    _device = device;
+    _subscription = device.states.listen(
+      (state) {
+        if (!mounted) return;
+        if (state.state == 'error') {
+          _playError = state.message ?? '声音播放失败';
+          unawaited(_stopPlayback());
+          setState(() {});
+        } else if (!state.playing &&
+            (state.state == 'completed' || state.state == 'paused')) {
+          unawaited(_stopPlayback());
+        }
+      },
+      onError: (Object error) {
+        _playError = '声音播放未确认：$error';
+        unawaited(_stopPlayback());
+        if (mounted) setState(() {});
+      },
+    );
+    try {
+      _music = await pauseMusicForRecording();
+      await device.load([file.path]);
+      await device.play();
+      if (mounted) setState(() => _playing = selection);
+    } catch (error) {
+      _playError = '试听播放失败：$error';
+      await _stopPlayback();
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _stopPlayback() async {
+    final device = _device;
+    final subscription = _subscription;
+    final music = _music;
+    _device = null;
+    _subscription = null;
+    _music = null;
+    _playing = null;
+    await subscription?.cancel();
+    try {
+      await device?.dispose();
+    } catch (_) {
+      // 释放失败不影响界面；下一次播放会重新建立会话。
+    }
+    try {
+      await music?.release();
+    } catch (_) {
+      // 音乐恢复交给播放器自身的状态机，不在这里假装成功。
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _showVoiceError(String message) => showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('没能生成声音'),
+      content: Text(message),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('知道了'),
+        ),
+      ],
+    ),
+  );
+
+  Future<void> _addVoice(_VoiceData data) async {
+    if (_cloning) return;
+    final List<VoiceSource> sources;
+    try {
+      sources = (await widget.repository.voices.sources())
+          .where((source) => source.usable)
+          .toList();
+    } catch (error) {
+      if (mounted) showFailure(context, error);
+      return;
+    }
+    if (!mounted) return;
+    if (sources.isEmpty) {
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('还没有可用的原音'),
+          content: const Text(
+            '克隆需要一段 10 秒到 5 分钟的真实录音。先在记录里按住说话留下原音并保存，再回来添加音色。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('知道了'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    final source = await showModalBottomSheet<VoiceSource>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(context).height * .6,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '选择真实原音',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '只列出 10 秒到 5 分钟之间的已保存记录原音。',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: ListView.separated(
+                  itemCount: sources.length,
+                  separatorBuilder: (_, _) =>
+                      Divider(height: 1, color: context.tianlai.line),
+                  itemBuilder: (context, index) {
+                    final item = sources[index];
+                    return ListTile(
+                      key: Key('voice-source-${item.entryId}'),
+                      title: Text(
+                        item.title.isEmpty ? '一段原音' : item.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        '${dateLabel(item.occurredAt)} · ${_duration(item.durationMs)}',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => Navigator.pop(context, item),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
+    final name = await _askCloneConsent();
+    if (name == null || !mounted) return;
+    await _clone(data, source, name);
+  }
+
+  /// 上传前逐项确认：来源授权、上传范围、合成标识。未全部勾选不建立音色。
+  Future<String?> _askCloneConsent() async {
+    final controller = TextEditingController();
+    final accepted = List<bool>.filled(3, false);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setLocal) {
+          final ready =
+              accepted.every((value) => value) &&
+              controller.text.trim().isNotEmpty;
+          return AlertDialog(
+            title: const Text('建立前确认'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    key: const Key('voice-clone-name'),
+                    controller: controller,
+                    maxLength: 20,
+                    onChanged: (_) => setLocal(() {}),
+                    decoration: const InputDecoration(
+                      labelText: '音色名称',
+                      hintText: '例如：小桐',
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  _consentCheck(
+                    accepted,
+                    0,
+                    '我确认已取得声音本人的同意；未成年人由监护人同意，且只用于本机私人陪伴。',
+                    setLocal,
+                  ),
+                  _consentCheck(
+                    accepted,
+                    1,
+                    '我理解这段原音会上传给 MiniMax 建立音色，供应商会保存处理副本。',
+                    setLocal,
+                  ),
+                  _consentCheck(
+                    accepted,
+                    2,
+                    '我理解合成内容必须标注为 AI 合成，不用于冒充真实发言或对外发布。',
+                    setLocal,
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              DialogCancelButton(onPressed: () => Navigator.pop(context)),
+              FilledButton(
+                key: const Key('voice-clone-confirm'),
+                onPressed: ready
+                    ? () => Navigator.pop(context, controller.text.trim())
+                    : null,
+                child: const Text('开始建立'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    controller.dispose();
+    return result;
+  }
+
+  Widget _consentCheck(
+    List<bool> accepted,
+    int index,
+    String text,
+    StateSetter setLocal,
+  ) => CheckboxListTile(
+    key: Key('voice-consent-$index'),
+    value: accepted[index],
+    onChanged: (value) => setLocal(() => accepted[index] = value ?? false),
+    controlAffinity: ListTileControlAffinity.leading,
+    contentPadding: EdgeInsets.zero,
+    dense: true,
+    title: Text(text, style: const TextStyle(fontSize: 13)),
+  );
+
+  Future<void> _clone(_VoiceData data, VoiceSource source, String name) async {
+    setState(() => _cloning = true);
+    File? merged;
+    try {
+      final service = await _service();
+      if (!service.configured) {
+        throw const VoiceFailure('先在 AI 配置里填写 MiniMax key，才能建立音色。');
+      }
+      final drafts = await widget.repository.recordings.forEntry(
+        source.entryId,
+      );
+      final paths = drafts
+          .expand((draft) => draft.segments)
+          .map((segment) => segment.path)
+          .toList();
+      if (paths.isEmpty) throw const VoiceFailure('这条记录没有可上传的原音。');
+      final id = 'tl${DateTime.now().millisecondsSinceEpoch}';
+      merged = File(
+        path.join(widget.repository.voices.directory.path, id, 'source.wav'),
+      );
+      await mergeWavSegments(paths, merged);
+      final providerId = await service.cloneVoice(
+        sourcePath: merged.path,
+        voiceId: id,
+      );
+      final now = DateTime.now();
+      await widget.repository.voices.save(
+        VoiceProfile(
+          id: id,
+          name: name,
+          kind: 'cloned',
+          provider: 'MiniMax',
+          providerVoiceId: providerId,
+          model: service.model,
+          status: 'ready',
+          sourceEntryId: source.entryId,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      if (!mounted) return;
+      _reload();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('音色已建立，可在上方试听并设为默认。')),
+      );
+    } on VoiceFailure catch (error) {
+      // 先结束“正在建立”状态，再展示原因；否则对话框后面的按钮一直转。
+      if (mounted) setState(() => _cloning = false);
+      if (mounted) await _showVoiceError(error.message);
+    } catch (error) {
+      if (mounted) setState(() => _cloning = false);
+      if (mounted) showFailure(context, error);
+    } finally {
+      // 上传副本只为这一次请求存在；真实原音仍保留在记录里。
+      try {
+        if (merged != null && await merged.exists()) await merged.delete();
+      } catch (_) {
+        // 删除失败不影响音色状态，也不改动真实原音。
+      }
+      try {
+        final folder = merged?.parent;
+        if (folder != null &&
+            await folder.exists() &&
+            await folder.list().isEmpty) {
+          await folder.delete();
+        }
+      } catch (_) {
+        // 空目录残留不影响音色管理。
+      }
+      if (mounted) setState(() => _cloning = false);
+    }
+  }
+
+  Future<void> _delete(VoiceProfile profile) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('删除「${profile.name}」？'),
+        content: const Text(
+          '会删除本机的音色引用和试听文件；真实原音与记录不受影响。供应商侧的处理记录可能仍保留。',
+        ),
+        actions: [
+          DialogCancelButton(onPressed: () => Navigator.pop(context, false)),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await _stopPlayback();
+    try {
+      await widget.repository.voices.remove(profile.id);
+      _reload();
+    } catch (error) {
+      if (mounted) showFailure(context, error);
+    }
+  }
+
+  String _duration(int milliseconds) {
+    final seconds = (milliseconds / 1000).round();
+    if (seconds < 60) return '$seconds 秒';
+    return '${seconds ~/ 60} 分 ${seconds % 60} 秒';
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('声音管理')),
+    body: FutureBuilder<_VoiceData>(
+      future: _data,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return LoadFailure(error: snapshot.error!, onRetry: _reload);
+        }
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        return _view(snapshot.data!);
+      },
+    ),
+  );
+
+  Widget _view(_VoiceData data) {
+    final theme = Theme.of(context);
+    final tokens = context.tianlai;
+    final cloned = data.cloned;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
+      children: [
+        TianlaiSurface(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('熟悉的声音', style: theme.textTheme.titleLarge),
+              const SizedBox(height: 8),
+              Text(
+                '合成音色只用于本人私人陪伴。生成的声音在列表和导出中标注「AI 合成」，不会冒充真实发言；播放时音乐暂停。',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: tokens.muted,
+                  height: 1.62,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+        Row(
+          children: [
+            Expanded(
+              child: Text('默认回复音色', style: theme.textTheme.titleLarge),
+            ),
+            if (_busySelection != null || _cloning)
+              const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        for (final voice in standardVoices)
+          _voiceTile(
+            data: data,
+            selection: voice.selection,
+            name: voice.name,
+            detail: '${voice.description} · MiniMax 标准音色',
+            ready: true,
+            cloned: false,
+          ),
+        for (final profile in cloned)
+          _voiceTile(
+            data: data,
+            selection: profile.id,
+            name: profile.name,
+            detail: profile.ready
+                ? '我的音色 · MiniMax · ${profile.providerVoiceId}'
+                : profile.status == 'processing'
+                ? '正在处理 · MiniMax'
+                : '已失效 · ${profile.error ?? '供应商未返回原因'}',
+            ready: profile.ready,
+            cloned: true,
+            profile: profile,
+          ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          key: const Key('voice-add-clone'),
+          onPressed: _cloning ? null : () => _addVoice(data),
+          icon: const Icon(Icons.record_voice_over_outlined),
+          label: Text(_cloning ? '正在建立音色…' : '添加我的音色'),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          '从已保存的真实原音建立，素材需 10 秒到 5 分钟；上传前逐项确认授权。',
+          style: theme.textTheme.bodySmall,
+        ),
+        if (_playError != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 16),
+            child: Text(
+              _playError!,
+              key: const Key('voice-play-error'),
+              style: TextStyle(color: theme.colorScheme.error),
+            ),
+          ),
+        const SizedBox(height: 24),
+        Text(
+          '供应商音色不是永久资产：换套餐、欠费或供应商调整后可能失效。'
+          '删除音色不会删除真实原音；已生成的声音需要单独删除。',
+          style: theme.textTheme.bodySmall,
+        ),
+      ],
+    );
+  }
+
+  Widget _voiceTile({
+    required _VoiceData data,
+    required String selection,
+    required String name,
+    required String detail,
+    required bool ready,
+    required bool cloned,
+    VoiceProfile? profile,
+  }) {
+    final selected = data.selection == selection;
+    final busy = _busySelection == selection;
+    final playing = _playing == selection;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: TianlaiSurface(
+        padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+        child: Row(
+          children: [
+            Icon(
+              cloned ? Icons.record_voice_over_outlined : Icons.graphic_eq,
+              size: 20,
+              color: ready
+                  ? (selected ? context.tianlai.accentText : context.tianlai.ink)
+                  : context.tianlai.muted,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                      ),
+                      if (selected) ...[
+                        const SizedBox(width: 6),
+                        Text(
+                          '默认',
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: context.tianlai.accentText,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    busy
+                        ? '正在合成试听…'
+                        : playing
+                        ? '正在播放 · AI 合成'
+                        : detail,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: context.tianlai.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (busy)
+              const Padding(
+                padding: EdgeInsets.all(8),
+                child: SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              )
+            else
+              IconButton(
+                key: Key('voice-preview-$selection'),
+                tooltip: ready ? '试听合成声音' : '音色不可用',
+                onPressed: ready ? () => _preview(data, selection) : null,
+                icon: Icon(playing ? Icons.stop_rounded : Icons.play_arrow),
+              ),
+            IconButton(
+              key: Key('voice-default-$selection'),
+              tooltip: selected ? '当前默认音色' : '设为默认音色',
+              onPressed: selected ? null : () => _setDefault(selection),
+              icon: Icon(
+                selected ? Icons.check_circle : Icons.radio_button_unchecked,
+                color: selected ? context.tianlai.accentText : null,
+              ),
+            ),
+            if (profile != null)
+              IconButton(
+                key: Key('voice-delete-${profile.id}'),
+                tooltip: '删除音色',
+                onPressed: () => _delete(profile),
+                icon: const Icon(Icons.delete_outline),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}

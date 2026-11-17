@@ -399,7 +399,10 @@ void main() {
     );
     store = LifeStore.of(repository);
 
-    expect(await repository.database.getVersion(), 11);
+    expect(
+      await repository.database.getVersion(),
+      RecordRepository.schemaVersion,
+    );
     final entries = await store.dietFor(DateTime(2026, 11, 16));
     expect(entries.length, 2);
     final manual = entries.firstWhere((entry) => entry.id == 'v10-manual');

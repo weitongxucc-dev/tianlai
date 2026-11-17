@@ -9,6 +9,7 @@ import '../records/record_detail.dart';
 import '../records/record_editor.dart';
 import '../records/record_repository.dart';
 import '../ui/app_theme.dart';
+import '../voice/voice_screen.dart';
 import 'companion_controller.dart';
 
 class CompanionScreen extends StatefulWidget {
@@ -103,9 +104,28 @@ class _CompanionScreenState extends State<CompanionScreen> {
     if (mounted) _reload();
   }
 
+  Future<void> _openVoices() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => VoiceScreen(repository: widget.repository),
+      ),
+    );
+    if (mounted) _reload();
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('陪伴')),
+    appBar: AppBar(
+      title: const Text('陪伴'),
+      actions: [
+        IconButton(
+          key: const Key('companion-voices'),
+          onPressed: _openVoices,
+          tooltip: '声音管理',
+          icon: const Icon(Icons.record_voice_over_outlined),
+        ),
+      ],
+    ),
     body: SafeArea(
       child: FutureBuilder<CompanionData>(
         future: _content,

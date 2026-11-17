@@ -101,7 +101,10 @@ void main() {
     );
     store = LifeStore.of(repository);
 
-    expect(await repository.database.getVersion(), 11);
+    expect(
+      await repository.database.getVersion(),
+      RecordRepository.schemaVersion,
+    );
     final entries = await repository.list();
     expect(entries.single.body, '升级前的记录');
     final tables = await repository.database.query(
@@ -170,7 +173,10 @@ void main() {
     );
     store = LifeStore.of(repository);
 
-    expect(await repository.database.getVersion(), 11);
+    expect(
+      await repository.database.getVersion(),
+      RecordRepository.schemaVersion,
+    );
     expect((await repository.list()).single.body, '第一版的记录');
     final result = await store.saveSteps(DateTime(2026, 11, 15), 1200);
     expect(result.written, isTrue);

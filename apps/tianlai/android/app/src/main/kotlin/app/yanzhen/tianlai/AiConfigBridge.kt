@@ -16,6 +16,7 @@ class AiConfigBridge(context: Context) {
         "transcriptionModel",
         "minimaxPolishModel",
         "deepseekPolishModel",
+        "ttsModel",
     )
 
     fun handle(call: MethodCall, result: MethodChannel.Result) {

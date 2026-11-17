@@ -25,6 +25,7 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
   late final TextEditingController _deepseekPolishModel;
   late final TextEditingController _transcriptionEndpoint;
   late final TextEditingController _transcriptionModel;
+  late final TextEditingController _ttsModel;
   bool _busy = false;
 
   @override
@@ -38,6 +39,7 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
     _deepseekPolishModel = TextEditingController();
     _transcriptionEndpoint = TextEditingController();
     _transcriptionModel = TextEditingController();
+    _ttsModel = TextEditingController();
     _load();
   }
 
@@ -51,6 +53,7 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
       _deepseekPolishModel.text = config.deepseekPolishModel;
       _transcriptionEndpoint.text = config.minimaxEndpoint ?? '';
       _transcriptionModel.text = config.minimaxTranscriptionModel;
+      _ttsModel.text = config.minimaxTtsModel;
     });
   }
 
@@ -65,6 +68,7 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
       _deepseekPolishModel,
       _transcriptionEndpoint,
       _transcriptionModel,
+      _ttsModel,
     ]) {
       controller.dispose();
     }
@@ -88,6 +92,7 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
         transcriptionModel: _transcriptionModel.text,
         minimaxPolishModel: _minimaxPolishModel.text,
         deepseekPolishModel: _deepseekPolishModel.text,
+        minimaxTtsModel: _ttsModel.text,
       );
       _minimax.clear();
       _deepseek.clear();
@@ -280,6 +285,15 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
                   controller: _transcriptionModel,
                   autocorrect: false,
                   decoration: const InputDecoration(labelText: '转写模型'),
+                ),
+                const SizedBox(height: 20),
+                TextField(
+                  controller: _ttsModel,
+                  autocorrect: false,
+                  decoration: const InputDecoration(
+                    labelText: '语音合成模型',
+                    helperText: '默认 speech-02-hd；语音克隆需套餐支持 voice_clone',
+                  ),
                 ),
               ],
             ),

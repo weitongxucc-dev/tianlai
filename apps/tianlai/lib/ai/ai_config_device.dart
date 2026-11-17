@@ -49,6 +49,7 @@ class AiConfigDevice {
         'deepseekPolishModel',
         defaultDeepseekPolishModel,
       ),
+      minimaxTtsModel: setting('ttsModel', defaultTtsModel),
     );
     _cached = config;
     return config;
@@ -65,6 +66,7 @@ class AiConfigDevice {
     String? transcriptionModel,
     String? minimaxPolishModel,
     String? deepseekPolishModel,
+    String? minimaxTtsModel,
   }) async {
     final arguments = <String, String>{};
     void putKey(String name, String? value) {
@@ -85,6 +87,7 @@ class AiConfigDevice {
     putSetting('transcriptionModel', transcriptionModel);
     putSetting('minimaxPolishModel', minimaxPolishModel);
     putSetting('deepseekPolishModel', deepseekPolishModel);
+    putSetting('ttsModel', minimaxTtsModel);
     if (arguments.isEmpty) return;
     await _channel.invokeMethod<void>('save', arguments);
     _cached = null;

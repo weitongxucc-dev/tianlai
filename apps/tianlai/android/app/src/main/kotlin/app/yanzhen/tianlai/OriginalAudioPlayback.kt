@@ -40,9 +40,14 @@ internal class OriginalAudioPlayback(private val context: Context) {
         try {
             if (action == "load") {
                 check(loadResult == null) { "上一段原音尚在准备" }
-                val allowed = File(context.filesDir, "recordings").canonicalPath + File.separator
+                // 真实原音在 recordings；合成试听在 voice。两处之外一律不接受。
+                val allowed = listOf("recordings", "voice").map {
+                    File(context.filesDir, it).canonicalPath + File.separator
+                }
                 val files = requestedPaths?.map { File(it).canonicalFile } ?: error("缺少原音片段")
-                check(files.isNotEmpty() && files.all { it.path.startsWith(allowed) && it.isFile }) { "原音文件无效或缺失" }
+                check(files.isNotEmpty() && files.all { file ->
+                    allowed.any { file.path.startsWith(it) } && file.isFile
+                }) { "原音文件无效或缺失" }
                 if (owner == id && paths == files && prepared && state in listOf("ready", "paused")) {
                     result.success(snapshot())
                     return

@@ -12,6 +12,7 @@ import '../ai/ai_services.dart';
 import '../life/life_store.dart';
 import '../sync/local_sync.dart';
 import '../sync/sync_queue.dart';
+import '../voice/voice_store.dart';
 import 'record.dart';
 
 class RecordRepository extends ChangeNotifier {
@@ -24,6 +25,10 @@ class RecordRepository extends ChangeNotifier {
     ai = AiStore(_database);
     sync = LocalSyncStore(_database);
     syncQueue = LocalSyncQueue(sync);
+    voices = VoiceStore(
+      _database,
+      Directory(paths.join(paths.dirname(_database.path), 'voice')),
+    );
   }
 
   final Database _database;
@@ -33,6 +38,7 @@ class RecordRepository extends ChangeNotifier {
   late final AiStore ai;
   late final LocalSyncStore sync;
   late final LocalSyncQueue syncQueue;
+  late final VoiceStore voices;
 
   Database get database => _database;
 
@@ -61,7 +67,7 @@ class RecordRepository extends ChangeNotifier {
   }
 
   /// 当前数据库结构版本；迁移入口与升级测试都以这一处为准。
-  static const schemaVersion = 11;
+  static const schemaVersion = 12;
 
   static Future<RecordRepository> open(
     String path, {
@@ -114,6 +120,7 @@ class RecordRepository extends ChangeNotifier {
           await _createAiSchema(database);
           await LocalSyncStore.createSchema(database);
           await LifeStore.createSchema(database);
+          await VoiceStore.createSchema(database);
         },
         onUpgrade: (database, oldVersion, newVersion) async {
           if (oldVersion < 2) {
@@ -130,6 +137,7 @@ class RecordRepository extends ChangeNotifier {
             await LocalSyncStore.createSchema(database);
             // 从 v1 直接升级时这条分支会提前返回，因此在这里补齐生活模块表。
             await LifeStore.createSchema(database);
+            await VoiceStore.createSchema(database);
             return;
           }
           if (oldVersion < 3) {
@@ -202,6 +210,10 @@ class RecordRepository extends ChangeNotifier {
             // 饮食识别状态改为 unrecognized/pending/confirmed，并新增饮食修订表；
             // 旧的 manual 值同义迁移为 unrecognized，条目与照片引用不变。
             await LifeStore.migrateToV11(database);
+          }
+          if (oldVersion < 12) {
+            // 熟悉的声音：新增音色表与默认音色设置，只加表，不改动已有数据。
+            await VoiceStore.createSchema(database);
           }
         },
       ),
