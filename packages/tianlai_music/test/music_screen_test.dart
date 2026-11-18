@@ -1,11 +1,13 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:cross_file/cross_file.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:tianlai_music/src/music_library.dart';
 import 'package:tianlai_music/src/music_screen.dart';
 import 'package:tianlai_music/tianlai_music.dart';
@@ -33,7 +35,7 @@ void main() {
     await session.open();
     captured.clear();
     picker = ControlledPicker();
-    FilePicker.platform = picker;
+    FilePickerPlatform.instance = picker;
   });
   tearDown(() async {
     session.dispose();
@@ -199,14 +201,13 @@ void main() {
       await tester.runAsync(() async {
         source = await writeSyntheticWave(root, '系统选择的合成音');
       });
-      picker.result = FilePickerResult([
-        PlatformFile(
-          path: source.path,
+      picker.result = [
+        FakePlatformFile(
+          filePath: source.path,
           name: '系统选择的合成音.wav',
-          size: source.lengthSync(),
         ),
-        PlatformFile(name: '云端尚未下载.mp3', size: 100),
-      ]);
+        FakePlatformFile(name: '云端尚未下载.mp3'),
+      ];
       await tester.pumpWidget(
         wrap(
           MusicLibraryView(
@@ -585,26 +586,83 @@ void main() {
   });
 }
 
-class ControlledPicker extends FilePicker {
+/// 可控制返回值与异常的系统文件选择器替身，代替真实平台实现。
+final class ControlledPicker extends FilePickerPlatform
+    with MockPlatformInterfaceMixin {
   PlatformException? failure;
-  FilePickerResult? result;
+  List<PlatformFile>? result;
+  PlatformFile? singleResult;
 
   @override
-  Future<FilePickerResult?> pickFiles({
+  Future<List<PlatformFile>> pickFiles({
     String? dialogTitle,
     String? initialDirectory,
     FileType type = FileType.any,
     List<String>? allowedExtensions,
     Function(FilePickerStatus)? onFileLoading,
-    bool allowCompression = false,
     int compressionQuality = 0,
-    bool allowMultiple = false,
-    bool withData = false,
-    bool withReadStream = false,
-    bool lockParentWindow = false,
-    bool readSequential = false,
+    AndroidOptions androidOptions = const AndroidOptions(),
+    DarwinOptions darwinOptions = const DarwinOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
   }) async {
     if (failure != null) throw failure!;
-    return result;
+    return result ?? const [];
   }
+
+  @override
+  Future<PlatformFile?> pickFile({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    int compressionQuality = 0,
+    AndroidOptions androidOptions = const AndroidOptions(),
+    DarwinOptions darwinOptions = const DarwinOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async {
+    if (failure != null) throw failure!;
+    return singleResult;
+  }
+}
+
+/// 平台文件的最小替身：只有 name 与可选的本地路径有意义。
+final class FakePlatformFile extends PlatformFile {
+  FakePlatformFile({required this.name, this.filePath});
+
+  @override
+  final String name;
+  final String? filePath;
+
+  @override
+  Uri get uri => filePath == null
+      ? Uri.parse('content://pending/${Uri.encodeComponent(name)}')
+      : Uri.file(filePath!);
+
+  @override
+  XFile get xFile => XFile(uri.toString());
+
+  @override
+  int? lengthSync() => filePath == null ? null : File(filePath!).lengthSync();
+
+  @override
+  Future<int?> length() async =>
+      filePath == null ? null : File(filePath!).length();
+
+  File get _local {
+    final path = filePath;
+    if (path == null) throw const FileSystemException('文件尚未保存到本机');
+    return File(path);
+  }
+
+  @override
+  Future<Uint8List> readAsBytes() => _local.readAsBytes();
+
+  @override
+  Stream<Uint8List> readAsByteStream() =>
+      _local.openRead().map(Uint8List.fromList);
 }

@@ -202,7 +202,7 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
 
   Future<void> _import() async {
     try {
-      final result = await FilePicker.platform.pickFiles(
+      final picked = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: const [
           'mp3',
@@ -214,18 +214,16 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
           'ogg',
           'opus',
         ],
-        allowMultiple: true,
-        withData: false,
       );
-      if (result == null) {
+      if (picked.isEmpty) {
         widget.session.inform('已取消选择，曲库保持不变');
         return;
       }
-      final files = result.files
+      final files = picked
           .where((file) => file.path != null)
           .map((file) => File(file.path!))
           .toList();
-      final unavailable = result.files
+      final unavailable = picked
           .where((file) => file.path == null)
           .map((file) => file.name)
           .toList();
@@ -397,16 +395,15 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
 
   Future<void> _pickCover(LocalSong song) async {
     try {
-      final result = await FilePicker.platform.pickFiles(
+      final picked = await FilePicker.pickFile(
         type: FileType.custom,
         allowedExtensions: const ['jpg', 'jpeg', 'png', 'webp'],
-        withData: false,
       );
-      if (result == null) {
+      if (picked == null) {
         widget.session.inform('已取消选择封面');
         return;
       }
-      final path = result.files.single.path;
+      final path = picked.path;
       if (path == null) {
         widget.session.reportFailure('无法读取图片路径，请先保存到本机');
         return;

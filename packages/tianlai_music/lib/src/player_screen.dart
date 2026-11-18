@@ -148,16 +148,15 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
 
   Future<void> _lyrics(String songId) async {
     try {
-      final result = await FilePicker.platform.pickFiles(
+      final picked = await FilePicker.pickFile(
         type: FileType.custom,
         allowedExtensions: const ['lrc', 'txt'],
-        withData: false,
       );
-      if (result == null) {
+      if (picked == null) {
         widget.session.inform('已取消选择歌词');
         return;
       }
-      final path = result.files.single.path;
+      final path = picked.path;
       if (path == null) {
         widget.session.reportFailure('无法读取歌词路径，请先保存到本机');
         return;
