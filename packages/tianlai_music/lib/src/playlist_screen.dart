@@ -26,10 +26,11 @@ class MusicPlaylistScreen extends StatefulWidget {
 }
 
 class _MusicPlaylistScreenState extends State<MusicPlaylistScreen> {
+  bool _queue = false;
   @override
   void initState() {
     super.initState();
-    // 打开详情时再核对一次副本，外部删除的文件不会继续留在列表里。
+    // 整理已退出曲库的索引引用，保留等待重新定位的歌曲。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(widget.session.healPlaylist(widget.playlistId));
     });
@@ -56,12 +57,14 @@ class _MusicPlaylistScreenState extends State<MusicPlaylistScreen> {
       play: true,
       startIndex: startIndex,
     );
-    if (!mounted) return;
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
     if (session.failure != null) {
       _showFailure(session);
       return;
     }
-    widget.onOpenPlayer();
+    if (session.playback.error == null && session.current != null) {
+      widget.onOpenPlayer();
+    }
   }
 
   Future<void> _remove(MusicSession session, LocalSong song) async {
@@ -137,6 +140,7 @@ class _MusicPlaylistScreenState extends State<MusicPlaylistScreen> {
           body: Center(child: Text('歌单已不存在', style: text.bodyMedium)),
         );
       }
+      final queue = session.queueSongs;
       final entries = <({LocalSong song, String id})>[
         for (final id in playlist.songIds)
           if (session.songs.where((song) => song.reference.id == id).firstOrNull
@@ -179,142 +183,184 @@ class _MusicPlaylistScreenState extends State<MusicPlaylistScreen> {
         ),
         body: Column(
           children: [
-            Expanded(
-              child: entries.isEmpty
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.queue_music_rounded,
-                              size: 40,
-                              color: scheme.onSurfaceVariant,
+            Wrap(
+              spacing: 8,
+              children: [
+                ChoiceChip(
+                  label: Text('歌单曲目 (${entries.length})'),
+                  selected: !_queue,
+                  onSelected: (_) => setState(() => _queue = false),
+                ),
+                ChoiceChip(
+                  label: Text('播放队列 (${queue.length})'),
+                  selected: _queue,
+                  onSelected: (_) => setState(() => _queue = true),
+                ),
+              ],
+            ),
+            if (_queue)
+              Expanded(
+                child: queue.isEmpty
+                    ? const Center(child: Text('播放队列为空'))
+                    : ListView.builder(
+                        itemCount: queue.length,
+                        itemBuilder: (context, i) {
+                          final song = queue[i];
+                          return ListTile(
+                            selected: session.playback.index == i,
+                            title: Text(song.reference.title),
+                            subtitle: Text(song.reference.artist),
+                            onTap: session.busy
+                                ? null
+                                : () => session.select(i, play: true),
+                            trailing: IconButton(
+                              tooltip: '移出队列',
+                              onPressed: session.busy
+                                  ? null
+                                  : () => session.removeFromQueue(i),
+                              icon: const Icon(Icons.remove_circle_outline),
                             ),
-                            const SizedBox(height: 14),
-                            Text('歌单还是空的', style: text.titleMedium),
-                          ],
-                        ),
+                          );
+                        },
                       ),
-                    )
-                  : Column(
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-                          child: Row(
+              )
+            else
+              Expanded(
+                child: entries.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              Expanded(
-                                child: Text(
-                                  '${entries.length} 首',
-                                  style: text.bodyMedium?.copyWith(
-                                    color: scheme.onSurfaceVariant,
-                                  ),
-                                ),
+                              Icon(
+                                Icons.queue_music_rounded,
+                                size: 40,
+                                color: scheme.onSurfaceVariant,
                               ),
-                              FilledButton.icon(
-                                onPressed: session.busy
-                                    ? null
-                                    : () => _play(session, 0),
-                                icon: const Icon(Icons.play_arrow_rounded),
-                                label: const Text('播放'),
-                              ),
+                              const SizedBox(height: 14),
+                              Text('歌单还是空的', style: text.titleMedium),
                             ],
                           ),
                         ),
-                        Expanded(
-                          child: ReorderableListView.builder(
-                            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                            itemCount: entries.length,
-                            buildDefaultDragHandles: false,
-                            onReorder: (oldIndex, newIndex) {
-                              if (!session.busy &&
-                                  entries.length == playlist.songIds.length) {
-                                unawaited(
-                                  session.reorderPlaylist(
-                                    playlist.id,
-                                    oldIndex,
-                                    newIndex,
-                                  ),
-                                );
-                              }
-                            },
-                            itemBuilder: (context, index) {
-                              final entry = entries[index];
-                              final song = entry.song;
-                              final playing =
-                                  session.activePlaylistId == playlist.id &&
-                                  session.current?.reference.id ==
-                                      song.reference.id;
-                              return Material(
-                                key: ValueKey('${playlist.id}-${entry.id}'),
-                                color: Colors.transparent,
-                                child: ListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  leading: MusicCover(
-                                    file: _cover(session, song),
-                                    active: playing,
-                                    size: 46,
-                                  ),
-                                  title: Text(
-                                    song.reference.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: text.titleMedium?.copyWith(
-                                      fontSize: 16.5,
-                                      fontWeight: playing
-                                          ? FontWeight.w600
-                                          : FontWeight.w500,
-                                      color: playing ? scheme.primary : null,
+                      )
+                    : Column(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${entries.length} 首',
+                                    style: text.bodyMedium?.copyWith(
+                                      color: scheme.onSurfaceVariant,
                                     ),
                                   ),
-                                  subtitle: Text(
-                                    joinMeta([
-                                      song.reference.artist,
-                                      formatTime(song.duration),
-                                    ]),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: text.bodySmall,
-                                  ),
-                                  trailing: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      IconButton(
-                                        tooltip: '移出歌单',
-                                        onPressed: session.busy
-                                            ? null
-                                            : () => _remove(session, song),
-                                        icon: const Icon(
-                                          Icons.remove_circle_outline_rounded,
-                                        ),
+                                ),
+                                FilledButton.icon(
+                                  onPressed: session.busy
+                                      ? null
+                                      : () => _play(session, 0),
+                                  icon: const Icon(Icons.play_arrow_rounded),
+                                  label: const Text('播放'),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Expanded(
+                            child: ReorderableListView.builder(
+                              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                              itemCount: entries.length,
+                              buildDefaultDragHandles: false,
+                              onReorder: (oldIndex, newIndex) {
+                                if (!session.busy &&
+                                    entries.length == playlist.songIds.length) {
+                                  unawaited(
+                                    session.reorderPlaylist(
+                                      playlist.id,
+                                      oldIndex,
+                                      newIndex,
+                                    ),
+                                  );
+                                }
+                              },
+                              itemBuilder: (context, index) {
+                                final entry = entries[index];
+                                final song = entry.song;
+                                final playing =
+                                    session.activePlaylistId == playlist.id &&
+                                    session.current?.reference.id ==
+                                        song.reference.id;
+                                return Material(
+                                  key: ValueKey('${playlist.id}-${entry.id}'),
+                                  color: Colors.transparent,
+                                  child: ListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    leading: MusicCover(
+                                      file: _cover(session, song),
+                                      active: playing,
+                                      size: 46,
+                                    ),
+                                    title: Text(
+                                      song.reference.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: text.titleMedium?.copyWith(
+                                        fontSize: 16.5,
+                                        fontWeight: playing
+                                            ? FontWeight.w600
+                                            : FontWeight.w500,
+                                        color: playing ? scheme.primary : null,
                                       ),
-                                      Semantics(
-                                        label: '拖动调整顺序',
-                                        child: ReorderableDragStartListener(
-                                          index: index,
-                                          child: Padding(
-                                            padding: const EdgeInsets.all(12),
-                                            child: Icon(
-                                              Icons.drag_handle_rounded,
-                                              color: scheme.onSurfaceVariant,
+                                    ),
+                                    subtitle: Text(
+                                      joinMeta([
+                                        song.reference.artist,
+                                        formatTime(song.duration),
+                                      ]),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: text.bodySmall,
+                                    ),
+                                    trailing: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        IconButton(
+                                          tooltip: '移出歌单',
+                                          onPressed: session.busy
+                                              ? null
+                                              : () => _remove(session, song),
+                                          icon: const Icon(
+                                            Icons.remove_circle_outline_rounded,
+                                          ),
+                                        ),
+                                        Semantics(
+                                          label: '拖动调整顺序',
+                                          child: ReorderableDragStartListener(
+                                            index: index,
+                                            child: Padding(
+                                              padding: const EdgeInsets.all(12),
+                                              child: Icon(
+                                                Icons.drag_handle_rounded,
+                                                color: scheme.onSurfaceVariant,
+                                              ),
                                             ),
                                           ),
                                         ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
+                                    onTap: session.busy
+                                        ? null
+                                        : () => _play(session, index),
                                   ),
-                                  onTap: session.busy
-                                      ? null
-                                      : () => _play(session, index),
-                                ),
-                              );
-                            },
+                                );
+                              },
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-            ),
+                        ],
+                      ),
+              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
               child: MusicStatus(session: session),

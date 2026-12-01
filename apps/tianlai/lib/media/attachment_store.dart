@@ -187,8 +187,16 @@ class AttachmentStore {
       'SELECT COALESCE(MAX(ordinal), -1) AS last_ordinal FROM entry_media WHERE entry_id = ?',
       [draft.entryId],
     );
+    final linked = await transaction.query(
+      'entry_media',
+      columns: ['media_id'],
+      where: 'entry_id = ? AND media_id IS NOT NULL',
+      whereArgs: [draft.entryId],
+    );
+    final existingIds = {for (final row in linked) row['media_id'] as String};
     var ordinal = (rows.single['last_ordinal'] as int) + 1;
     for (final id in draft.attachmentIds) {
+      if (!existingIds.add(id)) continue;
       await transaction.insert('entry_media', {
         'entry_id': draft.entryId,
         'recording_id': null,

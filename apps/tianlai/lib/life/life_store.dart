@@ -196,53 +196,60 @@ class LifeStore {
     DateTime day,
     double? kg, {
     LifeMetricSource source = LifeMetricSource.manual,
-  }) async {
+  }) => database.transaction(
+    (transaction) => _saveWeight(transaction, day, kg, source),
+  );
+
+  Future<LifeMetricWriteResult> _saveWeight(
+    DatabaseExecutor transaction,
+    DateTime day,
+    double? kg,
+    LifeMetricSource source,
+  ) async {
     final dayKey = lifeDayKey(day);
     final value = kg == null ? null : LifeRules.weight(kg);
     final now = DateTime.now();
-    return database.transaction((transaction) async {
-      final current =
-          await _readDay(transaction, dayKey) ??
-          LifeDailyMetrics(day: lifeDay(day));
-      final previous = current.weight;
-      if (source.isAutomatic && (previous?.manualEdited ?? false)) {
-        return LifeMetricWriteResult(
-          metrics: current,
-          written: false,
-          notice: _manualNotice(LifeMetricKind.weight),
-        );
-      }
-      final manualEdited = source == LifeMetricSource.manual && value != null;
-      final unchanged =
-          previous != null &&
-          value != null &&
-          previous.value == value &&
-          previous.source == source &&
-          previous.manualEdited == manualEdited;
-      if (unchanged || (previous == null && value == null)) {
-        return LifeMetricWriteResult(metrics: current, written: false);
-      }
-      await _writeDay(transaction, dayKey, {
-        'weight_kg': value,
-        'weight_source': value == null ? null : source.name,
-        'weight_updated_at': value == null ? null : now.millisecondsSinceEpoch,
-        'weight_manual_edited': manualEdited ? 1 : 0,
-      }, now);
-      await _recordRevision(
-        transaction,
-        day: dayKey,
-        metric: LifeMetricKind.weight,
-        previous: previous?.source,
-        oldValue: previous == null ? null : lifeWeightLabel(previous.value),
-        newValue: value == null ? '已清除' : lifeWeightLabel(value),
-        source: source,
-        now: now,
-      );
+    final current =
+        await _readDay(transaction, dayKey) ??
+        LifeDailyMetrics(day: lifeDay(day));
+    final previous = current.weight;
+    if (source.isAutomatic && (previous?.manualEdited ?? false)) {
       return LifeMetricWriteResult(
-        metrics: (await _readDay(transaction, dayKey)) ?? current,
-        written: true,
+        metrics: current,
+        written: false,
+        notice: _manualNotice(LifeMetricKind.weight),
       );
-    });
+    }
+    final manualEdited = source == LifeMetricSource.manual && value != null;
+    final unchanged =
+        previous != null &&
+        value != null &&
+        previous.value == value &&
+        previous.source == source &&
+        previous.manualEdited == manualEdited;
+    if (unchanged || (previous == null && value == null)) {
+      return LifeMetricWriteResult(metrics: current, written: false);
+    }
+    await _writeDay(transaction, dayKey, {
+      'weight_kg': value,
+      'weight_source': value == null ? null : source.name,
+      'weight_updated_at': value == null ? null : now.millisecondsSinceEpoch,
+      'weight_manual_edited': manualEdited ? 1 : 0,
+    }, now);
+    await _recordRevision(
+      transaction,
+      day: dayKey,
+      metric: LifeMetricKind.weight,
+      previous: previous?.source,
+      oldValue: previous == null ? null : lifeWeightLabel(previous.value),
+      newValue: value == null ? '已清除' : lifeWeightLabel(value),
+      source: source,
+      now: now,
+    );
+    return LifeMetricWriteResult(
+      metrics: (await _readDay(transaction, dayKey)) ?? current,
+      written: true,
+    );
   }
 
   /// 写入当天步数。`null` 表示清除当天步数。
@@ -250,53 +257,60 @@ class LifeStore {
     DateTime day,
     int? steps, {
     LifeMetricSource source = LifeMetricSource.manual,
-  }) async {
+  }) => database.transaction(
+    (transaction) => _saveSteps(transaction, day, steps, source),
+  );
+
+  Future<LifeMetricWriteResult> _saveSteps(
+    DatabaseExecutor transaction,
+    DateTime day,
+    int? steps,
+    LifeMetricSource source,
+  ) async {
     final dayKey = lifeDayKey(day);
     final value = steps == null ? null : LifeRules.steps(steps);
     final now = DateTime.now();
-    return database.transaction((transaction) async {
-      final current =
-          await _readDay(transaction, dayKey) ??
-          LifeDailyMetrics(day: lifeDay(day));
-      final previous = current.steps;
-      if (source.isAutomatic && (previous?.manualEdited ?? false)) {
-        return LifeMetricWriteResult(
-          metrics: current,
-          written: false,
-          notice: _manualNotice(LifeMetricKind.steps),
-        );
-      }
-      final manualEdited = source == LifeMetricSource.manual && value != null;
-      final unchanged =
-          previous != null &&
-          value != null &&
-          previous.value == value &&
-          previous.source == source &&
-          previous.manualEdited == manualEdited;
-      if (unchanged || (previous == null && value == null)) {
-        return LifeMetricWriteResult(metrics: current, written: false);
-      }
-      await _writeDay(transaction, dayKey, {
-        'steps': value,
-        'steps_source': value == null ? null : source.name,
-        'steps_updated_at': value == null ? null : now.millisecondsSinceEpoch,
-        'steps_manual_edited': manualEdited ? 1 : 0,
-      }, now);
-      await _recordRevision(
-        transaction,
-        day: dayKey,
-        metric: LifeMetricKind.steps,
-        previous: previous?.source,
-        oldValue: previous == null ? null : lifeStepsLabel(previous.value),
-        newValue: value == null ? '已清除' : lifeStepsLabel(value),
-        source: source,
-        now: now,
-      );
+    final current =
+        await _readDay(transaction, dayKey) ??
+        LifeDailyMetrics(day: lifeDay(day));
+    final previous = current.steps;
+    if (source.isAutomatic && (previous?.manualEdited ?? false)) {
       return LifeMetricWriteResult(
-        metrics: (await _readDay(transaction, dayKey)) ?? current,
-        written: true,
+        metrics: current,
+        written: false,
+        notice: _manualNotice(LifeMetricKind.steps),
       );
-    });
+    }
+    final manualEdited = source == LifeMetricSource.manual && value != null;
+    final unchanged =
+        previous != null &&
+        value != null &&
+        previous.value == value &&
+        previous.source == source &&
+        previous.manualEdited == manualEdited;
+    if (unchanged || (previous == null && value == null)) {
+      return LifeMetricWriteResult(metrics: current, written: false);
+    }
+    await _writeDay(transaction, dayKey, {
+      'steps': value,
+      'steps_source': value == null ? null : source.name,
+      'steps_updated_at': value == null ? null : now.millisecondsSinceEpoch,
+      'steps_manual_edited': manualEdited ? 1 : 0,
+    }, now);
+    await _recordRevision(
+      transaction,
+      day: dayKey,
+      metric: LifeMetricKind.steps,
+      previous: previous?.source,
+      oldValue: previous == null ? null : lifeStepsLabel(previous.value),
+      newValue: value == null ? '已清除' : lifeStepsLabel(value),
+      source: source,
+      now: now,
+    );
+    return LifeMetricWriteResult(
+      metrics: (await _readDay(transaction, dayKey)) ?? current,
+      written: true,
+    );
   }
 
   /// 写入当天血压。三个参数都为 null 表示清除；心率可选。
@@ -306,7 +320,25 @@ class LifeStore {
     int? diastolic,
     int? pulse,
     LifeMetricSource source = LifeMetricSource.manual,
-  }) async {
+  }) => database.transaction(
+    (transaction) => _saveBloodPressure(
+      transaction,
+      day,
+      systolic,
+      diastolic,
+      pulse,
+      source,
+    ),
+  );
+
+  Future<LifeMetricWriteResult> _saveBloodPressure(
+    DatabaseExecutor transaction,
+    DateTime day,
+    int? systolic,
+    int? diastolic,
+    int? pulse,
+    LifeMetricSource source,
+  ) async {
     final dayKey = lifeDayKey(day);
     final clearing = systolic == null && diastolic == null && pulse == null;
     if (!clearing && (systolic == null || diastolic == null)) {
@@ -324,54 +356,95 @@ class LifeStore {
             pulse: pulse,
           );
     final now = DateTime.now();
-    return database.transaction((transaction) async {
-      final current =
-          await _readDay(transaction, dayKey) ??
-          LifeDailyMetrics(day: lifeDay(day));
-      final previous = current.bloodPressure;
-      if (source.isAutomatic && (previous?.manualEdited ?? false)) {
-        return LifeMetricWriteResult(
-          metrics: current,
-          written: false,
-          notice: _manualNotice(LifeMetricKind.bloodPressure),
-        );
-      }
-      final manualEdited = source == LifeMetricSource.manual && value != null;
-      final unchanged =
-          previous != null &&
-          value != null &&
-          previous.value == value &&
-          previous.source == source &&
-          previous.manualEdited == manualEdited;
-      if (unchanged || (previous == null && value == null)) {
-        return LifeMetricWriteResult(metrics: current, written: false);
-      }
-      await _writeDay(transaction, dayKey, {
-        'systolic': value?.systolic,
-        'diastolic': value?.diastolic,
-        'pulse': value?.pulse,
-        'blood_pressure_source': value == null ? null : source.name,
-        'blood_pressure_updated_at': value == null
-            ? null
-            : now.millisecondsSinceEpoch,
-        'blood_pressure_manual_edited': manualEdited ? 1 : 0,
-      }, now);
-      await _recordRevision(
-        transaction,
-        day: dayKey,
-        metric: LifeMetricKind.bloodPressure,
-        previous: previous?.source,
-        oldValue: previous?.value.label,
-        newValue: value == null ? '已清除' : value.label,
-        source: source,
-        now: now,
-      );
+    final current =
+        await _readDay(transaction, dayKey) ??
+        LifeDailyMetrics(day: lifeDay(day));
+    final previous = current.bloodPressure;
+    if (source.isAutomatic && (previous?.manualEdited ?? false)) {
       return LifeMetricWriteResult(
-        metrics: (await _readDay(transaction, dayKey)) ?? current,
-        written: true,
+        metrics: current,
+        written: false,
+        notice: _manualNotice(LifeMetricKind.bloodPressure),
       );
-    });
+    }
+    final manualEdited = source == LifeMetricSource.manual && value != null;
+    final unchanged =
+        previous != null &&
+        value != null &&
+        previous.value == value &&
+        previous.source == source &&
+        previous.manualEdited == manualEdited;
+    if (unchanged || (previous == null && value == null)) {
+      return LifeMetricWriteResult(metrics: current, written: false);
+    }
+    await _writeDay(transaction, dayKey, {
+      'systolic': value?.systolic,
+      'diastolic': value?.diastolic,
+      'pulse': value?.pulse,
+      'blood_pressure_source': value == null ? null : source.name,
+      'blood_pressure_updated_at': value == null
+          ? null
+          : now.millisecondsSinceEpoch,
+      'blood_pressure_manual_edited': manualEdited ? 1 : 0,
+    }, now);
+    await _recordRevision(
+      transaction,
+      day: dayKey,
+      metric: LifeMetricKind.bloodPressure,
+      previous: previous?.source,
+      oldValue: previous?.value.label,
+      newValue: value == null ? '已清除' : value.label,
+      source: source,
+      now: now,
+    );
+    return LifeMetricWriteResult(
+      metrics: (await _readDay(transaction, dayKey)) ?? current,
+      written: true,
+    );
   }
+
+  /// 一次性保存录入页改过的指标和新增的饮食简记。
+  /// 未改动的字段保留数据库当时的值和来源，血压表单只编辑收缩压和舒张压。
+  Future<void> saveDailyEntry({
+    required LifeDailyMetrics initial,
+    required double? weight,
+    required int? steps,
+    required LifeBloodPressure? pressure,
+    required String meal,
+    required DateTime eatenAt,
+  }) => database.transaction((transaction) async {
+    const source = LifeMetricSource.manual;
+    final day = initial.day;
+    if (weight != initial.weight?.value) {
+      await _saveWeight(transaction, day, weight, source);
+    }
+    if (steps != initial.steps?.value) {
+      await _saveSteps(transaction, day, steps, source);
+    }
+    final previousPressure = initial.bloodPressure?.value;
+    if (pressure?.systolic != previousPressure?.systolic ||
+        pressure?.diastolic != previousPressure?.diastolic) {
+      final current = pressure == null
+          ? null
+          : await _readDay(transaction, lifeDayKey(day));
+      await _saveBloodPressure(
+        transaction,
+        day,
+        pressure?.systolic,
+        pressure?.diastolic,
+        current?.bloodPressure?.value.pulse,
+        source,
+      );
+    }
+    if (meal.trim().isNotEmpty) {
+      await _insertDiet(
+        transaction,
+        eatenAt: eatenAt,
+        name: meal,
+        source: source,
+      );
+    }
+  });
 
   /// 写入一句当天备注。备注是短文本，不进入数值修订记录。
   Future<LifeDailyMetrics> saveNote(DateTime day, String note) async {
@@ -530,6 +603,31 @@ class LifeStore {
     DietRecognitionStatus? status,
     LifeMetricSource source = LifeMetricSource.manual,
   }) async {
+    final id = await _insertDiet(
+      database,
+      eatenAt: eatenAt,
+      name: name,
+      portion: portion,
+      calories: calories,
+      meal: meal,
+      mediaId: mediaId,
+      status: status,
+      source: source,
+    );
+    return getDiet(id);
+  }
+
+  Future<String> _insertDiet(
+    DatabaseExecutor executor, {
+    required DateTime eatenAt,
+    required String name,
+    String portion = '',
+    int? calories,
+    DietMeal? meal,
+    String? mediaId,
+    DietRecognitionStatus? status,
+    required LifeMetricSource source,
+  }) async {
     final trimmedName = name.trim();
     if (trimmedName.isEmpty && mediaId == null) {
       throw const RecordConflict('先写一个菜名，或者放一张照片。');
@@ -545,7 +643,7 @@ class LifeStore {
     }
     final now = DateTime.now();
     final id = const Uuid().v4();
-    await database.insert('life_diet_entries', {
+    await executor.insert('life_diet_entries', {
       'id': id,
       'day': lifeDayKey(eatenAt),
       'eaten_at': eatenAt.millisecondsSinceEpoch,
@@ -559,7 +657,7 @@ class LifeStore {
       'created_at': now.millisecondsSinceEpoch,
       'updated_at': now.millisecondsSinceEpoch,
     });
-    return getDiet(id);
+    return id;
   }
 
   /// 修改一条饮食记录；每个变化的字段都写一行修订（时间、旧值、新值）。

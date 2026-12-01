@@ -1,14 +1,14 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
-
 import '../records/record_repository.dart';
 import '../ui/app_theme.dart';
 import 'health_connect.dart';
 import 'life_day_screen.dart';
 import 'life_health_rationale_screen.dart';
 import 'life_editors.dart';
+import 'life_entry_screen.dart';
+import 'life_metric_matrix.dart';
 import 'life_models.dart';
 import 'life_sources.dart';
 import 'life_sources_screen.dart';
@@ -46,8 +46,6 @@ class _LifeContent {
 
   /// 自动数据因为当天已有手动值而被跳过的说明。
   final List<String> conflicts;
-
-  /// 已安装 Health Connect 但还没授权，页面给出授权入口。
 }
 
 class _LifeScreenState extends State<LifeScreen> {
@@ -57,6 +55,7 @@ class _LifeScreenState extends State<LifeScreen> {
     sources: _sources,
   );
   late Future<_LifeContent> _content;
+  bool _stepsTrend = false;
   HealthRationaleRequests? _rationale;
   StreamSubscription<void>? _rationaleSubscription;
 
@@ -111,12 +110,15 @@ class _LifeScreenState extends State<LifeScreen> {
     final today = lifeDay(DateTime.now());
     // 先按「手动优先」规则同步自动来源，再读回当天数值。
     final sync = await _store.syncAutomatic(today);
-    final metrics = await _store.day(today);
+    final history = await _store.history(endDay: today);
+    final latest = history.lastOrNull;
     return _LifeContent(
-      today: metrics ?? LifeDailyMetrics(day: today),
+      today: latest?.day == today
+          ? latest!.metrics
+          : LifeDailyMetrics(day: today),
       diet: await _store.dietSummary(today),
       readings: sync.readings,
-      history: await _store.history(days: 30),
+      history: history,
       conflicts: sync.notices,
     );
   }
@@ -181,9 +183,24 @@ class _LifeScreenState extends State<LifeScreen> {
     if (mounted) _refresh();
   }
 
+  Future<void> _inputPage(_LifeContent content) async {
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => LifeEntryScreen(
+          store: _store,
+          initial: content.today,
+          readings: content.readings,
+          onOpenSources: _openSources,
+        ),
+      ),
+    );
+    if (saved == true && mounted) _refresh();
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
+      toolbarHeight: MediaQuery.textScalerOf(context).scale(24) > 31 ? 96 : 64,
       title: FutureBuilder<_LifeContent>(
         future: _content,
         builder: (context, snapshot) {
@@ -198,10 +215,7 @@ class _LifeScreenState extends State<LifeScreen> {
                   padding: const EdgeInsets.only(top: 2),
                   child: Text(
                     '${dateLabel(day)} ${lifeWeekdayLabel(day)}',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w400,
-                    ),
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ),
             ],
@@ -209,6 +223,16 @@ class _LifeScreenState extends State<LifeScreen> {
         },
       ),
       actions: [
+        FutureBuilder<_LifeContent>(
+          future: _content,
+          builder: (context, snapshot) => IconButton(
+            tooltip: '指标录入',
+            onPressed: snapshot.data == null
+                ? null
+                : () => _inputPage(snapshot.data!),
+            icon: const Icon(Icons.add),
+          ),
+        ),
         IconButton(
           tooltip: '自动来源',
           onPressed: _openSources,
@@ -235,36 +259,68 @@ class _LifeScreenState extends State<LifeScreen> {
         return RefreshIndicator(
           onRefresh: _refreshAwait,
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 100),
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(24, 4, 24, 100),
             children: [
-              if (today.isEmpty && content.diet.isEmpty) _startHint(),
-              const SizedBox(height: 12),
-              _metricCards(content),
+              _todayOverview(content),
+              const SizedBox(height: 24),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                children: [
+                  Text('今日指标', style: Theme.of(context).textTheme.titleLarge),
+                  TextButton(
+                    onPressed: _openSources,
+                    style: TextButton.styleFrom(
+                      foregroundColor: context.tianlai.signal,
+                    ),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: TianlaiRadii.control,
+                        color: context.tianlai.signalSoft,
+                      ),
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        child: Text('手动 / 同步'),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              LifeMetricMatrix(
+                today: today,
+                diet: content.diet,
+                history: content.history,
+                readings: content.readings,
+                onEditSteps: () => _editSteps(today),
+                onEditWeight: () => _editWeight(today),
+                onEditPressure: () => _editBloodPressure(today),
+                onAddDiet: _addDiet,
+              ),
               ?_sourceNotice(content),
               if (content.conflicts.isNotEmpty)
                 _conflictNotice(content.conflicts.first),
               if (_revokedMetrics(content).isNotEmpty)
                 _revokedNotice(_revokedMetrics(content)),
-              const SizedBox(height: 24),
-              if (content.diet.isEmpty)
-                _dietEmptyAction()
-              else ...[
-                TianlaiSectionHeader(
-                  title: '今日饮食',
-                  subtitle: _dietSubtitle(content.diet),
-                  action: TextButton.icon(
-                    onPressed: _addDiet,
-                    icon: const Icon(Icons.add_a_photo_outlined),
-                    label: const Text('新增'),
+              if (content.diet.hasUnconfirmed)
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: TextButton(
+                    onPressed: () => _openDay(today.day),
+                    child: const Text('去确认'),
                   ),
                 ),
-                const SizedBox(height: 10),
-                _dietCard(content.diet),
-              ],
               const SizedBox(height: 24),
-              const TianlaiSectionHeader(title: '近 30 天'),
-              const SizedBox(height: 10),
-              LifeTrend(days: content.history, endDay: today.day),
+              LifeTrend(
+                days: content.history,
+                endDay: today.day,
+                steps: _stepsTrend,
+                onMetricChanged: (steps) => setState(() => _stepsTrend = steps),
+              ),
               const SizedBox(height: 24),
               const TianlaiSectionHeader(title: '按日'),
               const SizedBox(height: 10),
@@ -315,60 +371,72 @@ class _LifeScreenState extends State<LifeScreen> {
     ),
   );
 
-  Widget _startHint() => Padding(
-    padding: const EdgeInsets.only(top: 14),
-    child: Text('今天还没有记录', style: Theme.of(context).textTheme.titleMedium),
-  );
-
-  /// 今日三个指标并排在一张卡里：数值在上、名称在下，点哪一列就录哪一项。
-  /// 分开三张卡会把一屏高度耗在重复的卡片边框上，空数据时尤其明显。
-  Widget _metricCards(_LifeContent content) => _MetricsCard(
-    columns: [
-      _MetricColumn(
-        title: LifeMetricKind.weight.label,
-        value: content.today.weight?.value.toStringAsFixed(1),
-        unit: 'kg',
-        detail: _readingDetail(
-          content.today.weight?.source,
-          content.today.weight?.updatedAt,
-          _stateFor(content.readings, LifeMetricKind.weight),
+  Widget _todayOverview(_LifeContent content) {
+    final steps = content.today.steps?.value;
+    final tokens = context.tianlai;
+    final text = Theme.of(context).textTheme;
+    final summary = [
+      if (steps != null) '步数达成 ${(steps * 100 / lifeStepGoal).round()}%',
+      if (!content.diet.isEmpty) '饮食 ${content.diet.counted} 条已计入',
+    ];
+    final caption = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          '今日节律',
+          style: text.labelLarge?.copyWith(color: tokens.accentText),
         ),
-        onAction: () => _editWeight(content.today),
+        if (summary.isNotEmpty)
+          Text(summary.join(' · '), style: text.bodyMedium)
+        else
+          Text(
+            content.today.isEmpty
+                ? '今天还没有记录'
+                : '已记录${[if (content.today.weight != null) '体重', if (content.today.bloodPressure != null) '血压', if (!content.today.hasNumbers) '备注'].join('、')}',
+            style: text.bodyMedium,
+          ),
+      ],
+    );
+    final entry = FilledButton(
+      onPressed: () => _inputPage(content),
+      child: const Text('记今日'),
+    );
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AspectRatio(
+            aspectRatio: 16 / 9,
+            child: Image.asset(
+              'assets/editorial/balance.webp',
+              fit: BoxFit.cover,
+              excludeFromSemantics: true,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: LayoutBuilder(
+              builder: (context, box) =>
+                  box.maxWidth >= 260 &&
+                      MediaQuery.textScalerOf(context).scale(16) <= 21
+                  ? Row(
+                      children: [
+                        Expanded(child: caption),
+                        const SizedBox(width: 12),
+                        entry,
+                      ],
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [caption, const SizedBox(height: 8), entry],
+                    ),
+            ),
+          ),
+        ],
       ),
-      _MetricColumn(
-        title: LifeMetricKind.steps.label,
-        value: content.today.steps == null
-            ? null
-            : lifeStepsDigits(content.today.steps!.value),
-        unit: '步',
-        detail: _readingDetail(
-          content.today.steps?.source,
-          content.today.steps?.updatedAt,
-          _stateFor(content.readings, LifeMetricKind.steps),
-        ),
-        onAction: () => _editSteps(content.today),
-      ),
-      _MetricColumn(
-        title: LifeMetricKind.bloodPressure.label,
-        value: content.today.bloodPressure?.value.valueLabel,
-        unit: 'mmHg',
-        detail: _readingDetail(
-          content.today.bloodPressure?.source,
-          content.today.bloodPressure?.updatedAt,
-          _stateFor(content.readings, LifeMetricKind.bloodPressure),
-        ),
-        onAction: () => _editBloodPressure(content.today),
-      ),
-    ],
-  );
-
-  String? _readingDetail(
-    LifeMetricSource? source,
-    DateTime? at,
-    LifeSourceState? state,
-  ) {
-    if (source == null || at == null) return null;
-    return '${lifeDisplaySource(source, state).label} · ${lifeTimeLabel(at)}';
+    );
   }
 
   LifeSourceState? _stateFor(
@@ -415,9 +483,8 @@ class _LifeScreenState extends State<LifeScreen> {
     if (denied) {
       label = '健康数据未授权';
     } else if (unavailable) {
-      label = content.readings.any(
-        (reading) => reading.message.contains('需要更新'),
-      )
+      label =
+          content.readings.any((reading) => reading.message.contains('需要更新'))
           ? 'Health Connect 需要更新'
           : '未安装 Health Connect';
     } else if (failed) {
@@ -443,133 +510,31 @@ class _LifeScreenState extends State<LifeScreen> {
             padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
             child: Row(
               children: [
-                Icon(Icons.monitor_heart_outlined, size: 16, color: tokens.muted),
+                Icon(
+                  Icons.monitor_heart_outlined,
+                  size: 16,
+                  color: tokens.muted,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     label,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      fontSize: 12.5,
-                    ),
+                    style: Theme.of(
+                      context,
+                    ).textTheme.bodySmall?.copyWith(fontSize: 12.5),
                   ),
                 ),
-                Icon(Icons.chevron_right_rounded, size: 18, color: tokens.muted),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: tokens.muted,
+                ),
               ],
             ),
           ),
         ),
       ),
     );
-  }
-
-  String _dietSubtitle(LifeDietSummary diet) {
-    if (diet.isEmpty) return '今天还没有记录饮食';
-    final parts = <String>['${diet.counted} 条已计入'];
-    if (diet.pending > 0) parts.add('${diet.pending} 条待确认');
-    if (diet.unrecognized > 0) parts.add('${diet.unrecognized} 条未识别');
-    return parts.join(' · ');
-  }
-
-  /// 没有饮食记录时只留一个动作行，不再显示空的标题和说明。
-  Widget _dietEmptyAction() {
-    final tokens = context.tianlai;
-    return Material(
-      color: tokens.surfaceRaised,
-      borderRadius: TianlaiRadii.surface,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: _addDiet,
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: TianlaiRadii.surface,
-            border: Border.all(color: tokens.line),
-          ),
-          padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
-          child: Row(
-            children: [
-              Icon(Icons.restaurant_outlined, size: 20, color: tokens.muted),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  '记录一餐',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-              Icon(Icons.add_rounded, size: 20, color: tokens.accentText),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _dietCard(LifeDietSummary diet) {
-    final latest = diet.latest;
-    return TianlaiSurface(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (latest == null)
-            Text(
-              '还没有饮食记录',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(context).textTheme.bodySmall?.color,
-              ),
-            )
-          else
-            Row(
-              children: [
-                _DietThumbnail(entry: latest),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        latest.label,
-                        style: Theme.of(context).textTheme.titleMedium,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        latest.detailLabel,
-                        style: Theme.of(context).textTheme.bodySmall,
-                        maxLines: 2,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          if (diet.hasUnconfirmed) ...[
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    _unconfirmedLabel(diet),
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-                TextButton(
-                  onPressed: () => _openDay(lifeDay(DateTime.now())),
-                  child: const Text('去确认'),
-                ),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  String _unconfirmedLabel(LifeDietSummary diet) {
-    final parts = <String>[
-      if (diet.pending > 0) '${diet.pending} 条待确认',
-      if (diet.unrecognized > 0) '${diet.unrecognized} 条未识别',
-    ];
-    return parts.join(' · ');
   }
 
   List<Widget> _dayList(List<LifeDaySummary> history) {
@@ -611,7 +576,7 @@ String _metricsSummary(LifeDailyMetrics metrics) {
       '血压 ${metrics.bloodPressure!.value.valueLabel}',
   ];
   if (parts.isEmpty) {
-    return metrics.note.trim().isEmpty ? '只有一条备注' : '备注：${metrics.note}';
+    return metrics.note.trim().isEmpty ? '身体指标未记录' : '备注：${metrics.note}';
   }
   return parts.join(' · ');
 }
@@ -649,186 +614,6 @@ class _DayTile extends StatelessWidget {
       ),
       subtitle: Text(subtitle),
       trailing: const Icon(Icons.chevron_right),
-    );
-  }
-}
-
-class _DietThumbnail extends StatelessWidget {
-  const _DietThumbnail({required this.entry});
-
-  final LifeDietEntry entry;
-
-  static const double _size = 56;
-
-  @override
-  Widget build(BuildContext context) {
-    final path = entry.media?.path;
-    if (path == null) {
-      return Container(
-        width: _size,
-        height: _size,
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surfaceContainerHighest,
-          borderRadius: TianlaiRadii.small,
-        ),
-        child: Icon(
-          Icons.restaurant_outlined,
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
-        ),
-      );
-    }
-    return ClipRRect(
-      borderRadius: TianlaiRadii.small,
-      child: Image.file(
-        File(path),
-        width: _size,
-        height: _size,
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => Container(
-          width: _size,
-          height: _size,
-          alignment: Alignment.center,
-          color: Theme.of(context).colorScheme.surfaceContainerHighest,
-          child: Text(
-            '照片\n读取失败',
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 一张卡片承载今日三项指标。列之间用一条细线分隔，不重复卡片边框。
-class _MetricsCard extends StatelessWidget {
-  const _MetricsCard({required this.columns});
-
-  final List<Widget> columns;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tianlai;
-    return Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: tokens.surfaceRaised,
-        borderRadius: TianlaiRadii.surface,
-        border: Border.all(color: tokens.line),
-      ),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (var index = 0; index < columns.length; index++) ...[
-              if (index > 0)
-                VerticalDivider(
-                  width: 1,
-                  thickness: 1,
-                  color: tokens.line,
-                  indent: 14,
-                  endIndent: 14,
-                ),
-              Expanded(child: columns[index]),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _MetricColumn extends StatelessWidget {
-  const _MetricColumn({
-    required this.title,
-    required this.value,
-    required this.unit,
-    required this.detail,
-    required this.onAction,
-  });
-
-  final String title;
-  final String? value;
-  final String unit;
-  final String? detail;
-  final VoidCallback onAction;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tianlai;
-    final text = Theme.of(context).textTheme;
-    final hasValue = value != null;
-    return InkWell(
-      onTap: onAction,
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(6, 14, 6, 12),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Flexible(
-                  child: Text(
-                    hasValue ? value! : '—',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: hasValue
-                        ? text.titleLarge?.copyWith(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: -.5,
-                          )
-                        : text.titleLarge?.copyWith(color: tokens.muted),
-                  ),
-                ),
-                if (hasValue) ...[
-                  const SizedBox(width: 3),
-                  Text(
-                    unit,
-                    style: text.bodySmall?.copyWith(
-                      fontSize: 10.5,
-                      color: tokens.muted,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-            const SizedBox(height: 3),
-            Text(
-              title,
-              style: text.bodySmall?.copyWith(
-                fontSize: 12.5,
-                color: tokens.muted,
-              ),
-            ),
-            if (hasValue && detail != null) ...[
-              const SizedBox(height: 2),
-              Text(
-                detail!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: text.bodySmall?.copyWith(
-                  fontSize: 10,
-                  color: tokens.muted,
-                ),
-              ),
-            ],
-            const SizedBox(height: 3),
-            // 有数值时点按即修改，不再多一行字；空值才提示「录入」。
-            Text(
-              hasValue ? '修改' : '录入',
-              style: text.bodySmall?.copyWith(
-                fontSize: 11.5,
-                color: hasValue ? tokens.muted : tokens.accentText,
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

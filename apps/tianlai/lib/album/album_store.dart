@@ -19,10 +19,12 @@ class AlbumPhoto {
     required this.media,
     required this.capturedAt,
     required this.createdAt,
+    this.caption,
   });
 
   final String id;
   final MediaAttachment media;
+  final String? caption;
   final DateTime capturedAt;
   final DateTime createdAt;
 }
@@ -141,6 +143,9 @@ class AlbumStore {
   Future<List<AlbumPhoto>> list() async {
     final rows = await database.rawQuery(
       '''SELECT photo.id AS photo_id, photo.captured_at, photo.created_at,
+      (SELECT coalesce(nullif(trim(note.title), ''), trim(note.body)) FROM entries note
+        WHERE note.album_photo_id = photo.id AND (trim(note.title) <> '' OR trim(note.body) <> '')
+        ORDER BY note.created_at DESC, note.id LIMIT 1) AS caption,
       original.* FROM album_photos photo
       JOIN media_originals original ON original.id = photo.media_id
       ORDER BY photo.captured_at DESC, photo.id''',
@@ -256,12 +261,14 @@ class AlbumStore {
 
   String groupLabel(AlbumPhoto photo, AlbumAgeConfig? config) {
     final age = ageAt(photo.capturedAt, config);
-    return age == null ? '未配置出生日期' : '$age 岁';
+    if (config == null) return '未配置出生日期';
+    return age == null ? '出生前' : '$age 岁';
   }
 
   AlbumPhoto _fromRow(Map<String, Object?> row) => AlbumPhoto(
     id: row['photo_id'] as String,
     media: MediaAttachment.fromRow(row),
+    caption: row['caption'] as String?,
     capturedAt: DateTime.fromMillisecondsSinceEpoch(row['captured_at'] as int),
     createdAt: DateTime.fromMillisecondsSinceEpoch(row['created_at'] as int),
   );

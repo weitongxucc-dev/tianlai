@@ -96,6 +96,54 @@ void main() {
     },
   );
 
+  test('纯链接编辑可保存空正文，重试和重开保留既有与新增附件', () async {
+    final first = await repository.attachments.addLink(
+      'https://example.test/first',
+    );
+    final second = await repository.attachments.addLink(
+      'https://example.test/second',
+    );
+    final create = RecordDraft(
+      id: 'create-links',
+      scope: 'links',
+      kind: DraftKind.create,
+      entryId: 'links',
+      targetId: null,
+      baseRevision: null,
+      occurredAt: DateTime(2026, 11, 29),
+      attachmentIds: [first.id],
+    );
+    final entry = await repository.save(create);
+    expect(entry.displayTitle, '链接');
+    expect((await repository.list()).single.mediaDetail, first.sourceUri);
+    RecordDraft edit(int revision, List<String> ids) => RecordDraft(
+      id: 'edit-$revision',
+      scope: 'links',
+      kind: DraftKind.edit,
+      entryId: entry.id,
+      targetId: entry.id,
+      baseRevision: revision,
+      occurredAt: entry.occurredAt,
+      attachmentIds: ids,
+    );
+    await repository.save(edit(1, []));
+    final pending = edit(2, [second.id]);
+    await repository.saveDraft(pending);
+    await repository.close();
+    repository = await RecordRepository.open(
+      path.join(temporary.path, 'records.sqlite'),
+      factory: databaseFactoryFfiNoIsolate,
+    );
+    final recovered = (await repository.readDraft('links'))!;
+    await repository.save(recovered);
+    await repository.save(recovered);
+    expect((await repository.attachments.forEntry(entry.id)).map((a) => a.id), [
+      first.id,
+      second.id,
+    ]);
+    expect((await repository.history(entry.id)).length, 3);
+  });
+
   test('missing copied original keeps the draft and refuses success', () async {
     final originalDirectory = await repository.attachments.originalsDirectory
         .create(recursive: true);
@@ -121,6 +169,11 @@ void main() {
     await expectLater(repository.save(draft), throwsA(isA<RecordConflict>()));
     expect(await repository.readDraft(draft.scope), isNotNull);
     expect(await repository.list(), isEmpty);
+    await copied.writeAsBytes([1, 2, 3]);
+    final saved = await repository.save(draft);
+    await copied.delete();
+    expect((await repository.save(draft)).id, saved.id);
+    expect(await repository.history(saved.id), hasLength(1));
   });
 
   test(
@@ -183,4 +236,48 @@ void main() {
       );
     },
   );
+
+  test('纯照片摘要显示照片类型，重启后保留原图关联与校验值', () async {
+    final bytes = List<int>.generate(32, (index) => index + 1);
+    final originals = await repository.attachments.originalsDirectory.create(
+      recursive: true,
+    );
+    final source = File(path.join(originals.path, 'photo-id.jpg'));
+    await source.writeAsBytes(bytes);
+    final photo = await repository.attachments.registerCopied(
+      id: 'photo-id',
+      filePath: source.path,
+      kind: AttachmentKind.image,
+      mime: 'image/jpeg',
+      displayName: '合成照片.jpg',
+      width: 3,
+      height: 2,
+      durationMs: 0,
+    );
+    final record = await repository.save(
+      RecordDraft(
+        id: 'photo-operation',
+        scope: 'photo-scope',
+        kind: DraftKind.create,
+        entryId: 'photo-entry',
+        targetId: null,
+        baseRevision: null,
+        occurredAt: DateTime(2026, 11, 29),
+        attachmentIds: [photo.id],
+      ),
+    );
+    expect(record.displayTitle, '照片');
+    expect(record.mediaDetail, '合成照片.jpg');
+    await repository.close();
+    repository = await RecordRepository.open(
+      path.join(temporary.path, 'records.sqlite'),
+      factory: databaseFactoryFfiNoIsolate,
+    );
+    final restored = (await repository.list()).single;
+    expect(restored.primaryKind, 'image');
+    expect(
+      (await repository.attachments.forEntry(restored.id)).single.sha256,
+      sha256.convert(bytes).toString(),
+    );
+  });
 }

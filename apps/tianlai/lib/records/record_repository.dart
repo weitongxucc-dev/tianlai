@@ -8,6 +8,9 @@ import 'package:path/path.dart' as paths;
 import '../media/attachment_store.dart';
 import '../media/recording_store.dart';
 import '../album/album_store.dart';
+import '../album/album_stories.dart';
+import '../companion/companion_memory.dart';
+import '../companion/conversation.dart';
 import '../ai/ai_services.dart';
 import '../life/life_store.dart';
 import '../sync/local_sync.dart';
@@ -55,19 +58,14 @@ class RecordRepository extends ChangeNotifier {
   }) async {
     final resolved = config ?? SupabaseSyncConfig.fromEnvironment();
     if (resolved == null) return null;
-    final bound = await sync.boundOwner();
-    if (bound == null) {
-      await sync.bindOwner(resolved.ownerId);
-    } else if (bound != resolved.ownerId) {
-      throw SyncOwnerMismatch(bound, resolved.ownerId);
-    }
+    await sync.bindOwner(resolved.ownerId);
     return syncQueue.runOnce(
       transport: SupabaseSyncTransport(resolved, client: client),
     );
   }
 
   /// 当前数据库结构版本；迁移入口与升级测试都以这一处为准。
-  static const schemaVersion = 12;
+  static const schemaVersion = 13;
 
   static Future<RecordRepository> open(
     String path, {
@@ -121,6 +119,9 @@ class RecordRepository extends ChangeNotifier {
           await LocalSyncStore.createSchema(database);
           await LifeStore.createSchema(database);
           await VoiceStore.createSchema(database);
+          await AlbumStories.createSchema(database);
+          await CompanionMemoryStore.createSchema(database);
+          await Conversation.createSchema(database);
         },
         onUpgrade: (database, oldVersion, newVersion) async {
           if (oldVersion < 2) {
@@ -138,6 +139,9 @@ class RecordRepository extends ChangeNotifier {
             // 从 v1 直接升级时这条分支会提前返回，因此在这里补齐生活模块表。
             await LifeStore.createSchema(database);
             await VoiceStore.createSchema(database);
+            await AlbumStories.createSchema(database);
+            await CompanionMemoryStore.createSchema(database);
+            await Conversation.createSchema(database);
             return;
           }
           if (oldVersion < 3) {
@@ -215,6 +219,12 @@ class RecordRepository extends ChangeNotifier {
             // 熟悉的声音：新增音色表与默认音色设置，只加表，不改动已有数据。
             await VoiceStore.createSchema(database);
           }
+          if (oldVersion < 13) {
+            await AlbumStories.createSchema(database);
+            await CompanionMemoryStore.createSchema(database);
+            await Conversation.createSchema(database);
+            await LocalSyncStore.createInbox(database);
+          }
         },
       ),
     );
@@ -231,10 +241,17 @@ class RecordRepository extends ChangeNotifier {
     String? songId,
     String search = '',
     DateTime? date,
+    String category = '全部',
   }) async {
     final filters = _listFilters(songId: songId, search: search);
     final conditions = filters.conditions;
     final arguments = filters.arguments;
+    if (category == '有原音')
+      conditions.add(
+        'EXISTS(SELECT 1 FROM entry_media audio WHERE audio.entry_id=entry.id AND audio.recording_id IS NOT NULL)',
+      );
+    if (category == '留给小桐') conditions.add('entry.for_xiaotong=1');
+    if (category == '关联歌曲') conditions.add('entry.song_json IS NOT NULL');
     if (date != null) {
       final start = _localDay(date);
       final end = DateTime(start.year, start.month, start.day + 1);
@@ -285,14 +302,23 @@ class RecordRepository extends ChangeNotifier {
     List<String> conditions,
     List<Object?> arguments, {
     int? limit,
+    DatabaseExecutor? executor,
+    String order = 'entry.created_at DESC, entry.id',
   }) async {
-    final rows = await _database.rawQuery(
-      '''SELECT entry.*,
-      (SELECT count(*) FROM entries child WHERE child.parent_id = entry.id) AS addition_count
-      FROM entries entry WHERE ${conditions.join(' AND ')}
-      ORDER BY entry.created_at DESC, entry.id${limit == null ? '' : ' LIMIT $limit'}''',
-      arguments,
-    );
+    final rows = await (executor ?? _database).rawQuery('''SELECT entry.*,
+        (SELECT count(*) FROM entries child WHERE child.parent_id = entry.id) AS addition_count,
+        CASE WHEN media.recording_id IS NOT NULL THEN 'recording' ELSE original.kind END AS primary_kind,
+        original.display_name AS primary_name,
+        CASE WHEN media.recording_id IS NULL THEN original.duration_ms ELSE
+          (SELECT SUM(segment.duration_ms) FROM recording_segments rs
+           JOIN media_originals segment ON segment.id = rs.media_id
+           WHERE rs.draft_id = media.recording_id) END AS primary_duration_ms
+      FROM entries entry
+      LEFT JOIN entry_media media ON media.entry_id = entry.id AND media.ordinal =
+        (SELECT MIN(first.ordinal) FROM entry_media first WHERE first.entry_id = entry.id)
+      LEFT JOIN media_originals original ON original.id = media.media_id
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY $order${limit == null ? '' : ' LIMIT $limit'}''', arguments);
     return rows.map(RecordEntry.fromRow).toList();
   }
 
@@ -358,34 +384,26 @@ class RecordRepository extends ChangeNotifier {
   Future<RecordEntry> get(String id) async => _get(_database, id);
 
   Future<RecordEntry> _get(DatabaseExecutor database, String id) async {
-    final rows = await database.query(
-      'entries',
-      where: 'id = ?',
-      whereArgs: [id],
+    final rows = await _selectEntries(
+      ['entry.id = ?'],
+      [id],
+      executor: database,
     );
     if (rows.isEmpty) throw const RecordConflict('这条记录不存在，请返回列表重新打开。');
-    return RecordEntry.fromRow(rows.single);
+    return rows.single;
   }
 
-  Future<List<RecordEntry>> additions(String parentId) async {
-    final rows = await _database.query(
-      'entries',
-      where: 'parent_id = ?',
-      whereArgs: [parentId],
-      orderBy: 'created_at, id',
-    );
-    return rows.map(RecordEntry.fromRow).toList();
-  }
+  Future<List<RecordEntry>> additions(String parentId) => _selectEntries(
+    ['entry.parent_id = ?'],
+    [parentId],
+    order: 'entry.created_at, entry.id',
+  );
 
-  Future<List<RecordEntry>> albumNotes(String photoId) async {
-    final rows = await _database.query(
-      'entries',
-      where: 'album_photo_id = ?',
-      whereArgs: [photoId],
-      orderBy: 'created_at, id',
-    );
-    return rows.map(RecordEntry.fromRow).toList();
-  }
+  Future<List<RecordEntry>> albumNotes(String photoId) => _selectEntries(
+    ['entry.album_photo_id = ?'],
+    [photoId],
+    order: 'entry.created_at, entry.id',
+  );
 
   Future<List<RecordRevision>> history(String entryId) async {
     final rows = await _database.query(
@@ -445,32 +463,71 @@ class RecordRepository extends ChangeNotifier {
   }
 
   Future<RecordEntry> save(RecordDraft draft) async {
+    final payload = jsonEncode(draft.toJson());
+    final receipt = await _savedOperation(_database, draft.id, payload);
+    if (receipt != null) return receipt;
     if (draft.body.trim().isEmpty &&
         draft.recordingIds.isEmpty &&
         draft.attachmentIds.isEmpty &&
         (draft.kind != DraftKind.edit ||
-            (await recordings.forEntry(draft.entryId)).isEmpty)) {
+            ((await recordings.forEntry(draft.entryId)).isEmpty &&
+                (await attachments.forEntry(draft.entryId)).isEmpty))) {
       throw const RecordConflict('先写下一点内容或留下一段原音，再保存。');
     }
-    final payload = jsonEncode(draft.toJson());
     await recordings.validateReady(draft);
     await attachments.validateReady(draft);
-    final result = await _database.transaction((transaction) async {
-      final receipts = await transaction.query(
-        'operations',
-        where: 'id = ?',
-        whereArgs: [draft.id],
-      );
-      if (receipts.isNotEmpty) {
-        if (receipts.single['payload'] != payload) {
-          throw const RecordConflict('这次操作已经保存，但重试内容发生变化。请重新打开记录后编辑。');
-        }
-        return _get(transaction, receipts.single['entry_id'] as String);
-      }
-      final now = DateTime.now().millisecondsSinceEpoch;
-      final nextRevision = draft.kind == DraftKind.edit
-          ? draft.baseRevision! + 1
-          : 1;
+    final result = await _database.transaction(
+      (txn) => _writeRecord(
+        txn,
+        draft,
+        payload,
+        DateTime.now().millisecondsSinceEpoch,
+        local: true,
+      ),
+    );
+    notifyListeners();
+    return result;
+  }
+
+  Future<RecordEntry?> _savedOperation(
+    DatabaseExecutor txn,
+    String id,
+    String payload,
+  ) async {
+    final receipts = await txn.query(
+      'operations',
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    if (receipts.isEmpty) return null;
+    if (receipts.single['payload'] != payload) {
+      throw const RecordConflict('这次操作已经保存，但重试内容发生变化。请重新打开记录后编辑。');
+    }
+    return _get(txn, receipts.single['entry_id'] as String);
+  }
+
+  /// Replay only text operations whose referenced parents are present. The
+  /// inbox retains the complete envelope for unresolved media and conflicts.
+  Future<RecordEntry> applyRemoteText(
+    DatabaseExecutor txn,
+    RecordDraft draft,
+    String payload,
+    int timestamp,
+  ) => _writeRecord(txn, draft, payload, timestamp, local: false);
+
+  Future<RecordEntry> _writeRecord(
+    DatabaseExecutor transaction,
+    RecordDraft draft,
+    String payload,
+    int now, {
+    required bool local,
+  }) async {
+    final saved = await _savedOperation(transaction, draft.id, payload);
+    if (saved != null) return saved;
+    final nextRevision = draft.kind == DraftKind.edit
+        ? draft.baseRevision! + 1
+        : 1;
+    if (local) {
       await LocalSyncStore.registerOn(
         transaction,
         operationId: draft.id,
@@ -481,60 +538,62 @@ class RecordRepository extends ChangeNotifier {
         baseRevision: draft.baseRevision,
         localRevision: nextRevision,
       );
-      final values = <String, Object?>{
-        'title': draft.title.trim(),
-        'body': draft.body,
-        'occurred_at': draft.occurredAt.millisecondsSinceEpoch,
-        'updated_at': now,
-        'revision': nextRevision,
-        'for_xiaotong': draft.forXiaotong ? 1 : 0,
-        'allow_ai': draft.allowAi ? 1 : 0,
-      };
-      if (draft.kind == DraftKind.edit) {
-        final affected = await transaction.update(
-          'entries',
-          values,
-          where: 'id = ? AND revision = ?',
-          whereArgs: [draft.entryId, draft.baseRevision],
-        );
-        if (affected != 1) {
-          throw const RecordConflict('记录已有新的修订。你的草稿已保留，请返回详情核对后再编辑。');
-        }
-      } else {
-        if (draft.kind == DraftKind.append) {
-          final parent = await _get(transaction, draft.targetId!);
-          if (parent.parentId != null) {
-            throw const RecordConflict('补充必须保存在主卡片下。');
-          }
-        }
-        await transaction.insert('entries', {
-          ...values,
-          'id': draft.entryId,
-          'parent_id': draft.kind == DraftKind.append ? draft.targetId : null,
-          'created_at': now,
-          'song_id': draft.song?.id,
-          'song_json': draft.song == null
-              ? null
-              : jsonEncode(draft.song!.toJson()),
-          'album_photo_id': draft.albumPhotoId,
-        });
+    }
+    final values = <String, Object?>{
+      'title': draft.title.trim(),
+      'body': draft.body,
+      'occurred_at': draft.occurredAt.millisecondsSinceEpoch,
+      'updated_at': now,
+      'revision': nextRevision,
+      'for_xiaotong': draft.forXiaotong ? 1 : 0,
+      'allow_ai': draft.allowAi ? 1 : 0,
+    };
+    if (draft.kind == DraftKind.edit) {
+      final affected = await transaction.update(
+        'entries',
+        values,
+        where: 'id = ? AND revision = ?',
+        whereArgs: [draft.entryId, draft.baseRevision],
+      );
+      if (affected != 1) {
+        throw const RecordConflict('记录已有新的修订。你的草稿已保留，请返回详情核对后再编辑。');
       }
-      await transaction.insert('revisions', {
-        'entry_id': draft.entryId,
-        'number': nextRevision,
-        'title': values['title'],
-        'body': values['body'],
-        'saved_at': now,
-        'for_xiaotong': values['for_xiaotong'],
-        'allow_ai': values['allow_ai'],
-        'occurred_at': values['occurred_at'],
+    } else {
+      if (draft.kind == DraftKind.append) {
+        final parent = await _get(transaction, draft.targetId!);
+        if (parent.parentId != null) {
+          throw const RecordConflict('补充必须保存在主卡片下。');
+        }
+      }
+      await transaction.insert('entries', {
+        ...values,
+        'id': draft.entryId,
+        'parent_id': draft.kind == DraftKind.append ? draft.targetId : null,
+        'created_at': now,
+        'song_id': draft.song?.id,
+        'song_json': draft.song == null
+            ? null
+            : jsonEncode(draft.song!.toJson()),
+        'album_photo_id': draft.albumPhotoId,
       });
-      await transaction.insert('operations', {
-        'id': draft.id,
-        'payload': payload,
-        'entry_id': draft.entryId,
-        'revision': nextRevision,
-      });
+    }
+    await transaction.insert('revisions', {
+      'entry_id': draft.entryId,
+      'number': nextRevision,
+      'title': values['title'],
+      'body': values['body'],
+      'saved_at': now,
+      'for_xiaotong': values['for_xiaotong'],
+      'allow_ai': values['allow_ai'],
+      'occurred_at': values['occurred_at'],
+    });
+    await transaction.insert('operations', {
+      'id': draft.id,
+      'payload': payload,
+      'entry_id': draft.entryId,
+      'revision': nextRevision,
+    });
+    if (local) {
       await recordings.attach(transaction, draft);
       await attachments.attach(transaction, draft);
       for (final recordingId in draft.recordingIds) {
@@ -566,10 +625,17 @@ class RecordRepository extends ChangeNotifier {
         where: 'id = ?',
         whereArgs: [draft.id],
       );
-      return _get(transaction, draft.entryId);
-    });
-    notifyListeners();
-    return result;
+    }
+    return _get(transaction, draft.entryId);
+  }
+
+  Future<List<RecordEntry>> readerEntries() async {
+    final rows = await database.rawQuery(
+      '''SELECT e.* FROM entries e LEFT JOIN entries parent ON parent.id=e.parent_id
+      WHERE e.for_xiaotong=1 AND (e.parent_id IS NULL OR parent.for_xiaotong=1)
+      ORDER BY e.occurred_at DESC, e.id''',
+    );
+    return rows.map(RecordEntry.fromRow).toList();
   }
 
   Future<bool> effectiveFutureVisibility(String entryId) async {

@@ -15,6 +15,14 @@ import java.io.FileOutputStream
 
 class AlbumShareBridge {
     fun handle(call: MethodCall, result: MethodChannel.Result) {
+        if (call.method == "bookPdf") {
+            try {
+                GrowthBookPdf.write(File(requireNotNull(call.argument<String>("outputPath"))),
+                    requireNotNull(call.argument<String>("title")), requireNotNull(call.argument<List<Map<String, String>>>("pages")))
+                result.success(null)
+            } catch (failure: Exception) { result.error("book_pdf", failure.message, null) }
+            return
+        }
         if (call.method != "render") {
             result.notImplemented()
             return
@@ -31,7 +39,7 @@ class AlbumShareBridge {
                 ?: error("照片原件无法解码")
             output.parentFile?.mkdirs()
             try {
-                render(sourceBitmap, output, quote, signature, date, template, ratio)
+                render(sourceBitmap, output, quote, signature, date, template, ratio, call.argument<Boolean>("waveform") == true)
             } finally {
                 sourceBitmap.recycle()
             }
@@ -49,6 +57,7 @@ class AlbumShareBridge {
         date: String?,
         template: String,
         ratio: String,
+        waveform: Boolean,
     ) {
         val (width, height) = when (ratio) {
             "square" -> 2048 to 2048
@@ -59,32 +68,49 @@ class AlbumShareBridge {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val background = when (template) {
-            "dark" -> Color.rgb(20, 22, 27)
-            "filmPaper" -> Color.rgb(237, 226, 204)
+            "dark" -> Color.rgb(18, 17, 16)
+            "filmPaper" -> Color.rgb(250, 249, 246)
             else -> Color.WHITE
         }
         canvas.drawColor(background)
+        val ink = Paint(Paint.ANTI_ALIAS_FLAG)
         val imageRect = when (template) {
-            "filmPaper" -> RectF(90f, 90f, 1446f, 1120f)
-            else -> RectF(0f, 0f, width.toFloat(), 1160f)
+            "vinyl" -> {
+                val radius = width * .31f
+                val cx = width * .65f
+                ink.color = Color.rgb(28, 27, 26)
+                canvas.drawCircle(cx, 600f, radius, ink)
+                ink.style = Paint.Style.STROKE
+                ink.color = Color.rgb(58, 55, 52)
+                for (ring in 1..18) canvas.drawCircle(cx, 600f, radius * ring / 19f, ink)
+                ink.style = Paint.Style.FILL
+                RectF(84f, 120f, width * .71f, 1080f)
+            }
+            "filmPaper" -> RectF(108f, 120f, width - 108f, 1070f)
+            "dark" -> RectF(125f, 100f, width - 125f, 1160f)
+            else -> RectF(68f, 68f, width - 68f, 1160f)
         }
         drawCrop(canvas, source, imageRect)
-        if (template == "filmPaper") {
-            val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 8f
-                color = Color.rgb(45, 40, 34)
-            }
-            canvas.drawRect(imageRect, border)
-        }
         if (template == "dark") {
-            canvas.drawRect(0f, 0f, width.toFloat(), 1160f, Paint().apply { color = 0x44000000 })
+            ink.color = Color.rgb(226, 222, 213)
+            for (y in 100..1100 step 96) for (x in listOf(40f, width-78f)) {
+                canvas.drawRoundRect(x, y.toFloat(), x+38f, y+45f, 7f, 7f, ink)
+            }
         }
-        val textColor = if (template == "dark") Color.WHITE else Color.rgb(35, 35, 35)
+        if (waveform) {
+            ink.color = Color.rgb(168, 50, 34)
+            ink.strokeWidth = 8f
+            ink.strokeCap = Paint.Cap.ROUND
+            for ((i, h) in listOf(12f,27f,16f,35f,24f,14f,20f).withIndex()) {
+                val x = width - 212f + i*17f
+                canvas.drawLine(x,height-100f-h,x,height-100f+h,ink)
+            }
+        }
+        val textColor = if (template == "dark") Color.WHITE else Color.rgb(20,20,19)
         val quotePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = textColor
             textSize = 72f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            typeface = Typeface.create("serif", Typeface.BOLD)
         }
         val bodyTop = if (template == "filmPaper") 1240f else 1300f
         drawWrapped(

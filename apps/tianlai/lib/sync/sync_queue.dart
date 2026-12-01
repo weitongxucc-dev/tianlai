@@ -8,10 +8,19 @@ abstract interface class SyncTransport {
 }
 
 class SyncQueueResult {
-  const SyncQueueResult({required this.sent, required this.failed});
+  const SyncQueueResult({
+    required this.sent,
+    required this.failed,
+    this.received = 0,
+    this.waiting = 0,
+    this.conflicts = 0,
+  });
 
   final int sent;
   final int failed;
+  final int received;
+  final int waiting;
+  final int conflicts;
 }
 
 class LocalSyncQueue {
@@ -150,10 +159,7 @@ class SupabaseSyncTransport implements SyncTransport {
         HttpHeaders.authorizationHeader,
         'Bearer ${config.accessToken ?? config.publishableKey}',
       )
-      ..set(
-        HttpHeaders.contentTypeHeader,
-        'application/json; charset=utf-8',
-      )
+      ..set(HttpHeaders.contentTypeHeader, 'application/json; charset=utf-8')
       ..set('Prefer', 'resolution=merge-duplicates,return=minimal');
     // Write UTF-8 bytes directly: HttpClientRequest.write falls back to
     // latin1 whenever the request has no charset, which rejects Chinese text.

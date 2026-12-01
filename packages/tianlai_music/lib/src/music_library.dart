@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as paths;
 
 import 'lyrics.dart';
+import 'listening_history.dart';
 import 'audio_metadata.dart';
 import 'audio_format.dart';
 import 'song.dart';
@@ -203,15 +204,19 @@ class LibrarySnapshot {
                 ),
               )
               .toList()
-        : [MusicPlaylist(id: 'all', name: '全部歌曲', songIds: queue)];
-    final playlists = parsedPlaylists.any((playlist) => playlist.id == 'all')
-        ? parsedPlaylists
-        : [
-            MusicPlaylist(id: 'all', name: '全部歌曲', songIds: queue),
-            ...parsedPlaylists,
-          ];
+        : <MusicPlaylist>[];
+    final all = parsedPlaylists
+        .where((playlist) => playlist.id == 'all')
+        .firstOrNull;
+    // 旧索引可能只把当前队列写进了“全部歌曲”，恢复缺少的曲库条目。
+    final allIds = {...?all?.songIds, ...ids};
+    final playlists = [
+      MusicPlaylist(id: 'all', name: all?.name ?? '全部歌曲', songIds: allIds),
+      ...parsedPlaylists.where((playlist) => playlist.id != 'all'),
+    ];
     final playlistIds = playlists.map((playlist) => playlist.id).toSet();
-    if (playlistIds.length != playlists.length) {
+    if (parsedPlaylists.map((playlist) => playlist.id).toSet().length !=
+        parsedPlaylists.length) {
       throw const FormatException('歌单数据无效');
     }
     final savedActivePlaylistId = version == 2
@@ -238,6 +243,18 @@ class MusicLibrary {
     : directory = Directory(paths.join(storageDirectory.path, 'tianlai_music'));
 
   final Directory directory;
+  late final _listening = ListeningHistory(
+    File(paths.join(directory.path, 'listening.json')),
+  );
+
+  Duration? listenedThisWeek(DateTime now) => _listening.thisWeek(now);
+  String? get listeningFailure => _listening.failure;
+
+  void addListening(DateTime at, Duration duration) =>
+      _listening.add(at, duration);
+
+  Future<void> saveListening() => _exclusive(_listening.save);
+
   LibrarySnapshot snapshot = LibrarySnapshot(
     songs: [],
     queue: [],
@@ -246,6 +263,7 @@ class MusicLibrary {
   Future<void> _pending = Future.value();
   bool _opened = false;
   List<RecentPlay> _recent = const [];
+  final Set<String> _failedAudioVerification = {};
 
   /// 最近播放单独存放，损坏时不阻塞曲库；原因留给界面说明。
   String? recentFailure;
@@ -269,6 +287,22 @@ class MusicLibrary {
       File(paths.join(directory.path, 'audio', song.fileName));
   File coverFileFor(LocalSong song) =>
       File(paths.join(directory.path, 'covers', song.coverFileName!));
+
+  /// Completes after queued transport checkpoints and recent-play writes.
+  Future<void> get pendingWrites => _pending;
+
+  Future<T> withArchiveAccess<T>(
+    Future<T> Function() work, {
+    required bool reload,
+  }) => _exclusive(() async {
+    final result = await work();
+    if (reload && await _index.exists()) {
+      snapshot = LibrarySnapshot.fromJson(
+        jsonDecode(await _index.readAsString()) as Map<String, dynamic>,
+      );
+    }
+    return result;
+  });
 
   Future<T> _exclusive<T>(Future<T> Function() work) {
     final result = _pending.then((_) => work());
@@ -300,9 +334,10 @@ class MusicLibrary {
       }
     }
     _opened = true;
-    // 歌单里指向已丢失副本的条目在打开时清理，避免留下打不开的行。
+    // 清理已退出曲库的索引引用，保留可以重新定位的歌曲位置。
     await _healPlaylistsLocked();
     await _loadRecent();
+    await _listening.open();
   });
 
   Future<void> _loadRecent() async {
@@ -433,33 +468,17 @@ class MusicLibrary {
         .where((song) => song.reference.id == digest)
         .firstOrNull;
     if (existing != null && await _matches(fileFor(existing), digest, bytes)) {
+      _failedAudioVerification.remove(digest);
       return ImportResult(existing, ImportDisposition.duplicate);
     }
-    final fileName = existing?.fileName ?? '$digest$extension';
-    final target = File(paths.join(directory.path, 'audio', fileName));
-    final temporary = File(
-      paths.join(
-        directory.path,
-        'audio',
-        '$digest.${DateTime.now().microsecondsSinceEpoch}.partial$extension',
-      ),
-    );
-    try {
-      await source.copy(temporary.path);
-      final handle = await temporary.open(mode: FileMode.append);
-      try {
-        await handle.flush();
-      } finally {
-        await handle.close();
-      }
-      if (!await _matches(temporary, digest, bytes)) {
-        throw const MusicFailure('复制校验失败，原文件可能已变化，请重新导入');
-      }
-      await validateAudioFile(temporary, extension);
-      final duration = await probe(temporary);
-      if (duration <= Duration.zero) {
-        throw const MusicFailure('无法读取有效时长，文件损坏或编码不受支持');
-      }
+    final target = existing == null
+        ? File(paths.join(directory.path, 'audio', '$digest$extension'))
+        : fileFor(existing);
+    return _withVerifiedAudioCopy(source, target, digest, bytes, probe, (
+      temporary,
+      duration,
+      extension,
+    ) async {
       final metadata = await readAudioMetadata(temporary, extension);
       String? coverFileName;
       if (metadata.cover != null) {
@@ -469,6 +488,7 @@ class MusicLibrary {
         await coverTarget.writeAsBytes(cover.bytes, flush: true);
       }
       await temporary.rename(target.path);
+      _failedAudioVerification.remove(digest);
       // 歌名缺失回退文件名；歌手缺失保留空字符串，由界面跳过这一行，
       // 不写「未知艺人」之类的编造值（用户可在 App 内自行补充）。
       final title = metadata.title?.trim().isNotEmpty == true
@@ -487,7 +507,7 @@ class MusicLibrary {
                 title: title,
                 artist: artist,
               ),
-              fileName: fileName,
+              fileName: paths.basename(target.path),
               bytes: bytes,
               duration: duration,
               lyrics: embedded,
@@ -536,12 +556,93 @@ class MusicLibrary {
         song,
         existing == null ? ImportDisposition.added : ImportDisposition.repaired,
       );
+    });
+  });
+
+  /// 只修复指定曲目的私有音频副本，原有索引及关联关系继续使用同一个身份。
+  Future<bool> relocateFile(String songId, File source, AudioProbe probe) =>
+      _exclusive(() async {
+        _requireOpen();
+        final song = snapshot.songs
+            .where((song) => song.reference.id == songId)
+            .firstOrNull;
+        if (song == null) throw const MusicFailure('这首歌已不在曲库');
+        if (!await _matches(source, songId, song.bytes)) {
+          throw const MusicFailure('所选文件与这首歌的原文件不一致，请重新选择原文件');
+        }
+        final target = fileFor(song);
+        if (await _matches(target, songId, song.bytes)) {
+          _failedAudioVerification.remove(songId);
+          return false;
+        }
+        await _withVerifiedAudioCopy(
+          source,
+          target,
+          songId,
+          song.bytes,
+          probe,
+          (temporary, _, _) async {
+            await temporary.rename(target.path);
+          },
+        );
+        _failedAudioVerification.remove(songId);
+        return true;
+      });
+
+  /// 扫描缺失或大小异常的副本，也列出播放时发现的同大小损坏。
+  /// 逐次播放仍使用完整哈希校验，打开来源页无需读取整个曲库的音频内容。
+  Future<List<LocalSong>> songsNeedingRelocation() => _exclusive(() async {
+    final affected = <LocalSong>[];
+    for (final song in snapshot.songs) {
+      final info = await fileFor(song).stat();
+      if (info.type != FileSystemEntityType.file ||
+          info.size != song.bytes ||
+          _failedAudioVerification.contains(song.reference.id)) {
+        affected.add(song);
+      }
+    }
+    return affected;
+  });
+
+  Future<T> _withVerifiedAudioCopy<T>(
+    File source,
+    File target,
+    String digest,
+    int bytes,
+    AudioProbe probe,
+    Future<T> Function(File temporary, Duration duration, String extension)
+    install,
+  ) async {
+    final extension = paths.extension(target.path);
+    final temporary = File(
+      paths.join(
+        target.parent.path,
+        '$digest.${DateTime.now().microsecondsSinceEpoch}.partial$extension',
+      ),
+    );
+    try {
+      await source.copy(temporary.path);
+      final handle = await temporary.open(mode: FileMode.append);
+      try {
+        await handle.flush();
+      } finally {
+        await handle.close();
+      }
+      if (!await _matches(temporary, digest, bytes)) {
+        throw const MusicFailure('复制校验失败，所选文件可能已变化，请重新选择');
+      }
+      await validateAudioFile(temporary, extension);
+      final duration = await probe(temporary);
+      if (duration <= Duration.zero) {
+        throw const MusicFailure('无法读取有效时长，文件损坏或编码不受支持');
+      }
+      return await install(temporary, duration, extension);
     } on FileSystemException catch (error) {
       throw MusicFailure(describeIoFailure(error));
     } finally {
       if (await temporary.exists()) await temporary.delete();
     }
-  });
+  }
 
   Future<bool> _matches(File file, String digest, int bytes) async =>
       await file.exists() &&
@@ -549,12 +650,16 @@ class MusicLibrary {
       (await sha256.bind(file.openRead()).first).toString() == digest;
 
   Future<void> verify(LocalSong song) async {
+    final id = song.reference.id;
     if (!await fileFor(song).exists()) {
-      throw const MusicFailure('歌曲文件已缺失，请重新导入原文件修复');
+      _failedAudioVerification.add(id);
+      throw const MusicFailure('歌曲文件已缺失，请到音乐来源与导入重新定位原文件');
     }
-    if (!await _matches(fileFor(song), song.reference.id, song.bytes)) {
-      throw const MusicFailure('歌曲副本校验失败，请重新导入原文件修复');
+    if (!await _matches(fileFor(song), id, song.bytes)) {
+      _failedAudioVerification.add(id);
+      throw const MusicFailure('歌曲副本校验失败，请到音乐来源与导入重新定位原文件');
     }
+    _failedAudioVerification.remove(id);
   }
 
   Future<void> saveTransport({
@@ -764,7 +869,7 @@ class MusicLibrary {
     return updated;
   });
 
-  /// 清掉歌单里已不在曲库或本机副本已丢失的歌曲；返回是否发生修改。
+  /// 清理已经退出曲库的索引引用，保留等待重新定位的歌曲位置。
   Future<bool> healPlaylists({String? playlistId}) => _exclusive(() async {
     _requireOpen();
     return _healPlaylistsLocked(playlistId: playlistId);
@@ -778,21 +883,7 @@ class MusicLibrary {
           playlist,
     ];
     if (targets.isEmpty) return false;
-    final songsById = {
-      for (final song in snapshot.songs) song.reference.id: song,
-    };
-    final available = <String, bool>{};
-    for (final id in targets.expand((playlist) => playlist.songIds).toSet()) {
-      final song = songsById[id];
-      if (song == null) {
-        available[id] = false;
-        continue;
-      }
-      final file = fileFor(song);
-      // 存在性之外再核对字节数，截断或替换过的副本也视为失效；
-      // 同尺寸内容损坏仍由播放前的内容哈希校验发现。
-      available[id] = await file.exists() && await file.length() == song.bytes;
-    }
+    final songIds = snapshot.songs.map((song) => song.reference.id).toSet();
     var changed = false;
     final updated = <MusicPlaylist>[];
     for (final playlist in snapshot.playlists) {
@@ -801,10 +892,7 @@ class MusicLibrary {
         updated.add(playlist);
         continue;
       }
-      final ids = [
-        for (final id in playlist.songIds)
-          if (available[id] == true) id,
-      ];
+      final ids = playlist.songIds.where(songIds.contains).toList();
       if (ids.length == playlist.songIds.length) {
         updated.add(playlist);
       } else {
@@ -1102,14 +1190,10 @@ class MusicLibrary {
       throw const MusicFailure('对应歌曲已不存在');
     }
     await _commit(
-      LibrarySnapshot(
+      snapshot.copyWith(
         songs: snapshot.songs.map(
           (song) => song.reference.id == songId ? song.withLyrics(text) : song,
         ),
-        queue: snapshot.queue,
-        currentIndex: snapshot.currentIndex,
-        position: snapshot.position,
-        repeat: snapshot.repeat,
       ),
     );
   });

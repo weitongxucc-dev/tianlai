@@ -21,6 +21,7 @@ import 'share/share_inbox.dart';
 import 'sync/cloud_sync.dart';
 import 'ui/app_theme.dart';
 import 'ui/mini_player.dart';
+import 'ui/acoustic_icon.dart';
 import 'media/audio_stop_recovery.dart';
 
 void main() {
@@ -141,9 +142,11 @@ class TianlaiHome extends StatefulWidget {
     super.key,
     required this.repository,
     required this.storageDirectory,
+    this.initializePlayback = initializeMusicPlayback,
   });
   final RecordRepository repository;
   final Directory storageDirectory;
+  final Future<void> Function() initializePlayback;
   @override
   State<TianlaiHome> createState() => _TianlaiHomeState();
 }
@@ -157,7 +160,9 @@ class _TianlaiHomeState extends State<TianlaiHome> {
   @override
   void initState() {
     super.initState();
-    _musicStartup = initializeMusicPlayback();
+    _musicStartup = widget.initializePlayback();
+    // Initialization can fail before the music route first subscribes.
+    _musicStartup.ignore();
     _shareInbox = ShareInboxController(
       repository: widget.repository,
       source: const MethodChannelShareInboxSource(),
@@ -298,62 +303,72 @@ class _TianlaiHomeState extends State<TianlaiHome> {
     );
   }
 
+  /// 音乐是跨内容页面的独立动作。没有正在播放的歌曲时进入音乐首页，
+  /// 播放中直接打开完整播放器，避免把播放器状态伪装成第五个栏目。
+  void _openMusic() {
+    if (_musicSession?.playback.playing == true) {
+      _openPlayer();
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => Scaffold(body: _musicHome())),
+    );
+  }
+
+  Widget _musicHome() => StatefulBuilder(
+    builder: (context, updateRoute) => FutureBuilder<void>(
+      future: _musicStartup,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        if (snapshot.hasError) {
+          return Scaffold(
+            appBar: AppBar(title: const Text('音乐')),
+            body: LoadFailure(
+              error: snapshot.error!,
+              onRetry: () {
+                final startup = widget.initializePlayback();
+                updateRoute(() {
+                  _musicStartup = startup;
+                });
+              },
+            ),
+          );
+        }
+        return MusicScreen(
+          storageDirectory: widget.storageDirectory,
+          onCreateRecord: _fromSong,
+          loadRecordLinks: _loadRecordLinks,
+          onSessionReady: (session) {
+            if (!mounted || identical(_musicSession, session)) return;
+            setState(() => _musicSession = session);
+          },
+          showPlayerBar: false,
+          playerTheme: buildTheme(brightness: Brightness.dark),
+          recordsBuilder: (context, song) => Theme(
+            data: Theme.of(context),
+            child: RecordsScreen(
+              repository: widget.repository,
+              song: _snapshot(song),
+              onShowAll: _showAll,
+              embedded: true,
+            ),
+          ),
+        );
+      },
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final pages = [
-      FutureBuilder<void>(
-        future: _musicStartup,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return Scaffold(
-              appBar: AppBar(title: const Text('音乐')),
-              body: Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text('音乐暂时无法启动，请重新打开应用后重试。记录仍可使用。'),
-                      const SizedBox(height: 16),
-                      FilledButton(
-                        onPressed: () => setState(() => _selected = 1),
-                        child: const Text('打开记录'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          }
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          return MusicScreen(
-            storageDirectory: widget.storageDirectory,
-            onCreateRecord: _fromSong,
-            loadRecordLinks: _loadRecordLinks,
-            onSessionReady: (session) {
-              if (!mounted || identical(_musicSession, session)) return;
-              setState(() => _musicSession = session);
-            },
-            showPlayerBar: false,
-            playerTheme: buildTheme(brightness: Brightness.dark),
-            recordsBuilder: (context, song) => Theme(
-              data: Theme.of(context),
-              child: RecordsScreen(
-                repository: widget.repository,
-                song: _snapshot(song),
-                onShowAll: _showAll,
-                embedded: true,
-              ),
-            ),
-          );
-        },
-      ),
-      RecordsScreen(repository: widget.repository),
-      LifeScreen(repository: widget.repository),
-      AlbumScreen(repository: widget.repository),
       CompanionScreen(repository: widget.repository),
+      RecordsScreen(repository: widget.repository),
+      AlbumScreen(repository: widget.repository),
+      LifeScreen(repository: widget.repository),
     ];
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -363,30 +378,37 @@ class _TianlaiHomeState extends State<TianlaiHome> {
             body: Row(
               children: [
                 NavigationRail(
+                  leading: Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: _MusicAction(
+                      session: _musicSession,
+                      onOpen: _openMusic,
+                    ),
+                  ),
                   selectedIndex: _selected,
                   onDestinationSelected: (value) =>
                       setState(() => _selected = value),
                   labelType: NavigationRailLabelType.all,
                   destinations: const [
                     NavigationRailDestination(
-                      icon: Icon(Icons.music_note_outlined),
-                      label: Text('音乐'),
+                      icon: Icon(Icons.auto_awesome_outlined),
+                      selectedIcon: Icon(Icons.auto_awesome),
+                      label: Text('陪伴'),
                     ),
                     NavigationRailDestination(
                       icon: Icon(Icons.notes_outlined),
+                      selectedIcon: Icon(Icons.notes),
                       label: Text('记录'),
                     ),
                     NavigationRailDestination(
-                      icon: Icon(Icons.insights_outlined),
-                      label: Text('生活'),
-                    ),
-                    NavigationRailDestination(
                       icon: Icon(Icons.photo_library_outlined),
+                      selectedIcon: Icon(Icons.photo_library),
                       label: Text('相册'),
                     ),
                     NavigationRailDestination(
-                      icon: Icon(Icons.auto_awesome_outlined),
-                      label: Text('陪伴'),
+                      icon: Icon(Icons.insights_outlined),
+                      selectedIcon: Icon(Icons.insights),
+                      label: Text('生活'),
                     ),
                   ],
                 ),
@@ -396,7 +418,6 @@ class _TianlaiHomeState extends State<TianlaiHome> {
             ),
           );
         }
-        final session = _musicSession;
         return Scaffold(
           body: body,
           bottomNavigationBar: DecoratedBox(
@@ -411,45 +432,148 @@ class _TianlaiHomeState extends State<TianlaiHome> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (session != null && session.current != null)
-                  MiniPlayerBar(session: session, onOpen: _openPlayer),
-                NavigationBar(
-                  selectedIndex: _selected,
-                  onDestinationSelected: (value) =>
-                      setState(() => _selected = value),
-                  destinations: const [
-                    NavigationDestination(
-                      icon: Icon(Icons.music_note_outlined),
-                      selectedIcon: Icon(Icons.music_note),
-                      label: '音乐',
-                    ),
-                    NavigationDestination(
-                      icon: Icon(Icons.notes_outlined),
-                      selectedIcon: Icon(Icons.notes),
-                      label: '记录',
-                    ),
-                    NavigationDestination(
-                      icon: Icon(Icons.insights_outlined),
-                      selectedIcon: Icon(Icons.insights),
-                      label: '生活',
-                    ),
-                    NavigationDestination(
-                      icon: Icon(Icons.photo_library_outlined),
-                      selectedIcon: Icon(Icons.photo_library),
-                      label: '相册',
-                    ),
-                    NavigationDestination(
-                      icon: Icon(Icons.auto_awesome_outlined),
-                      selectedIcon: Icon(Icons.auto_awesome),
-                      label: '陪伴',
-                    ),
-                  ],
+                if (_musicSession != null)
+                  MiniPlayerBar(session: _musicSession!, onOpen: _openPlayer),
+                _ContentsBar(
+                  musicAction: _MusicAction(
+                    session: _musicSession,
+                    onOpen: _openMusic,
+                  ),
+                  selected: _selected,
+                  onSelected: (value) => setState(() => _selected = value),
                 ),
               ],
             ),
           ),
         );
       },
+    );
+  }
+}
+
+class _MusicAction extends StatelessWidget {
+  const _MusicAction({required this.session, required this.onOpen});
+  final MusicSession? session;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: Listenable.merge([session]),
+    builder: (context, _) {
+      final title = session?.playback.playing == true
+          ? session?.current?.reference.title
+          : null;
+      final tokens = context.tianlai;
+      return FloatingActionButton(
+        heroTag: 'music-action',
+        shape: const CircleBorder(),
+        backgroundColor: tokens.ink,
+        foregroundColor: tokens.surface,
+        tooltip: title == null ? '音乐' : '正在播放：$title',
+        onPressed: onOpen,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AcousticIcon(AcousticGlyph.music, color: tokens.surface),
+            if (title != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 3),
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.labelSmall?.copyWith(color: tokens.surface),
+                ),
+              ),
+          ],
+        ),
+      );
+    },
+  );
+}
+
+class _ContentsBar extends StatelessWidget {
+  const _ContentsBar({
+    required this.selected,
+    required this.onSelected,
+    required this.musicAction,
+  });
+
+  final Widget musicAction;
+
+  final int selected;
+  final ValueChanged<int> onSelected;
+
+  static const _items = ['陪伴', '记录', '相册', '生活'];
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tianlai;
+    final text = Theme.of(context).textTheme;
+    return SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 64),
+        child: Row(
+          children: [
+            for (var index = 0; index < _items.length; index++) ...[
+              if (index == 2)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: musicAction,
+                ),
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  selected: index == selected,
+                  label: _items[index],
+                  child: InkWell(
+                    onTap: () => onSelected(index),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 58),
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AcousticIcon(
+                              const [
+                                AcousticGlyph.companion,
+                                AcousticGlyph.record,
+                                AcousticGlyph.album,
+                                AcousticGlyph.life,
+                              ][index],
+                              color: index == selected
+                                  ? tokens.accentText
+                                  : tokens.ink,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              _items[index],
+                              style: text.labelLarge?.copyWith(
+                                fontSize: 12.5,
+                                letterSpacing: 1.2,
+                                fontWeight: index == selected
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                                color: index == selected
+                                    ? tokens.ink
+                                    : tokens.muted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

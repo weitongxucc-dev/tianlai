@@ -95,6 +95,105 @@ void main() {
   );
 
   test(
+    'relocation rejects same-name and other indexed files before touching either song',
+    () async {
+      final original = await writeSyntheticWave(sourceDirectory, '同名合成音');
+      final target = (await library.importFile(original, probe: probe)).song;
+      final elsewhere = await Directory('${root.path}/另一个来源').create();
+      final impostor = await writeSyntheticWave(
+        elsewhere,
+        '同名合成音',
+        frequency: 880,
+      );
+      final other = (await library.importFile(impostor, probe: probe)).song;
+      final third = await writeSyntheticWave(
+        elsewhere,
+        '全新合成音',
+        frequency: 990,
+      );
+      final playlist = await library.createPlaylist('原歌单');
+      await library.addSongToPlaylist(playlist.id, target.reference.id);
+      await library.activatePlaylist(playlist.id);
+      await library.saveTransport(
+        queue: [target.reference.id],
+        currentIndex: 0,
+        position: const Duration(milliseconds: 500),
+        repeat: true,
+      );
+      final edited = await library.updateMetadata(
+        target.reference.id,
+        title: '用户改过的歌名',
+      );
+      final lyric = await File(
+        '${root.path}/原创歌词.lrc',
+      ).writeAsString('[00:01.00]合成歌词');
+      await library.importLyrics(target.reference.id, lyric);
+      final indexFile = File('${library.directory.path}/library.json');
+      final index = await indexFile.readAsString();
+      final originalBytes = await original.readAsBytes();
+      final impostorBytes = await impostor.readAsBytes();
+      final destination = library.fileFor(target);
+      await destination.writeAsBytes(impostorBytes);
+      await library.fileFor(other).delete();
+      await expectLater(library.verify(target), throwsA(isA<MusicFailure>()));
+      expect(await library.songsNeedingRelocation(), [
+        library.snapshot.songs.first,
+        other,
+      ]);
+
+      for (final wrong in [impostor, third]) {
+        await expectLater(
+          library.relocateFile(target.reference.id, wrong, (_) async {
+            fail('选错文件应在解码之前拒绝');
+          }),
+          throwsA(
+            isA<MusicFailure>().having(
+              (error) => error.message,
+              'message',
+              contains('不一致'),
+            ),
+          ),
+        );
+        expect(await indexFile.readAsString(), index);
+        expect(await destination.readAsBytes(), impostorBytes);
+        expect(await library.fileFor(other).exists(), isFalse);
+      }
+      final renamed = await original.copy('${elsewhere.path}/改名且无扩展名');
+      await expectLater(
+        library.relocateFile(
+          target.reference.id,
+          renamed,
+          (_) async => Duration.zero,
+        ),
+        throwsA(isA<MusicFailure>()),
+      );
+      expect(await destination.readAsBytes(), impostorBytes);
+      expect(await destination.parent.list().length, 1);
+
+      expect(
+        await library.relocateFile(target.reference.id, renamed, probe),
+        isTrue,
+      );
+      expect(
+        await library.relocateFile(target.reference.id, renamed, probe),
+        isFalse,
+      );
+      expect(await indexFile.readAsString(), index);
+      expect(await destination.readAsBytes(), originalBytes);
+      expect(await original.readAsBytes(), originalBytes);
+      expect(await renamed.readAsBytes(), originalBytes);
+      expect(await impostor.readAsBytes(), impostorBytes);
+      expect(
+        library.snapshot.songs.first.reference.title,
+        edited.reference.title,
+      );
+      expect(library.snapshot.songs.first.lyrics, contains('合成歌词'));
+      expect(library.snapshot.activePlaylistId, playlist.id);
+      expect(await library.songsNeedingRelocation(), [other]);
+    },
+  );
+
+  test(
     'truncated WAV and empty file never register, never modify the original',
     () async {
       final source = await writeSyntheticWave(sourceDirectory, '被截断');

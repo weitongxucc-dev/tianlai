@@ -332,8 +332,8 @@ void main() {
               'lyrics': '[00:01]旧歌词',
             },
           ],
-          'queue': [id],
-          'currentIndex': 0,
+          'queue': [],
+          'currentIndex': -1,
           'positionMs': 0,
           'repeat': false,
         }),
@@ -342,6 +342,8 @@ void main() {
       await library.open();
       expect(library.snapshot.playlists.single.id, 'all');
       expect(library.snapshot.playlists.single.songIds, [id]);
+      expect(library.snapshot.queue, isEmpty);
+      expect(library.snapshot.currentIndex, -1);
       expect(library.snapshot.songs.single.lyrics, '[00:01]旧歌词');
     },
   );

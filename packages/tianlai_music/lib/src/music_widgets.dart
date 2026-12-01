@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import 'music_session.dart';
+import 'song.dart';
 
 /// 歌曲列表统一的方形封面；缺失或解码失败时回到中性占位。
 class MusicCover extends StatelessWidget {
@@ -25,7 +26,7 @@ class MusicCover extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(13),
+        borderRadius: BorderRadius.circular(2),
       ),
       child: Icon(
         active ? Icons.graphic_eq_rounded : Icons.music_note_rounded,
@@ -34,7 +35,7 @@ class MusicCover extends StatelessWidget {
     );
     if (file == null) return fallback;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(13),
+      borderRadius: BorderRadius.circular(2),
       child: Image.file(
         file!,
         width: size,
@@ -94,6 +95,27 @@ String joinMeta(Iterable<String?> parts) => parts
     .where((part) => part.isNotEmpty)
     .join(' · ');
 
+typedef MusicProgress = ({Duration? position, Duration duration});
+
+MusicProgress musicProgress(MusicSession session, LocalSong song) {
+  final playback = session.playback;
+  final measuredDuration = playback.duration;
+  final duration =
+      measuredDuration != null &&
+          measuredDuration > Duration.zero &&
+          !playback.loading &&
+          playback.error == null
+      ? measuredDuration
+      : song.duration;
+  final position = playback.position;
+  return (
+    position: playback.loading || playback.error != null || position.isNegative
+        ? null
+        : (position > duration ? duration : position),
+    duration: duration,
+  );
+}
+
 String formatTime(Duration value) {
   final seconds = value.inSeconds.clamp(0, 1 << 31);
   return '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
@@ -110,99 +132,102 @@ Future<void> showMusicQueue(
       height: MediaQuery.sizeOf(context).height * .65,
       child: AnimatedBuilder(
         animation: session,
-        builder: (context, _) => Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 12, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '播放队列 · ${session.queueSongs.length} 首',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  if (session.queueSongs.isNotEmpty)
-                    TextButton(
-                      onPressed: session.busy ? null : session.clearQueue,
-                      child: const Text('清空'),
-                    ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: session.queueSongs.isEmpty
-                  ? Center(
+        builder: (context, _) {
+          final songs = session.queueSongs;
+          return Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 12, 8),
+                child: Row(
+                  children: [
+                    Expanded(
                       child: Text(
-                        '队列为空',
-                        style: Theme.of(context).textTheme.bodyMedium,
+                        '播放队列 · ${songs.length} 首',
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                    )
-                  : ReorderableListView.builder(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      itemCount: session.queueSongs.length,
-                      onReorder: (oldIndex, newIndex) {
-                        if (!session.busy) {
-                          session.reorderQueue(oldIndex, newIndex);
-                        }
-                      },
-                      buildDefaultDragHandles: false,
-                      itemBuilder: (context, index) {
-                        final song = session.queueSongs[index];
-                        final selected = session.playback.index == index;
-                        final scheme = Theme.of(context).colorScheme;
-                        return Material(
-                          key: ValueKey(song.reference.id),
-                          color: Colors.transparent,
-                          child: ListTile(
-                            title: Text(
-                              song.reference.artist.isEmpty
-                                  ? song.reference.title
-                                  : '${song.reference.title} · ${song.reference.artist}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            selected: selected,
-                            selectedColor: scheme.onPrimaryContainer,
-                            leading: Icon(
-                              selected ? Icons.graphic_eq : Icons.music_note,
-                            ),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  tooltip: '从队列移除',
-                                  onPressed: session.busy
-                                      ? null
-                                      : () => session.removeFromQueue(index),
-                                  icon: const Icon(Icons.close_rounded),
-                                ),
-                                ReorderableDragStartListener(
-                                  index: index,
-                                  child: const Padding(
-                                    padding: EdgeInsets.all(12),
-                                    child: Icon(Icons.drag_handle_rounded),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            onTap: session.busy
-                                ? null
-                                : () => session.select(index, play: true),
-                          ),
-                        );
-                      },
                     ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: MusicStatus(session: session),
-            ),
-          ],
-        ),
+                    if (songs.isNotEmpty)
+                      TextButton(
+                        onPressed: session.busy ? null : session.clearQueue,
+                        child: const Text('清空'),
+                      ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: songs.isEmpty
+                    ? Center(
+                        child: Text(
+                          '队列为空',
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                      )
+                    : ReorderableListView.builder(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        itemCount: songs.length,
+                        onReorder: (oldIndex, newIndex) {
+                          if (!session.busy) {
+                            session.reorderQueue(oldIndex, newIndex);
+                          }
+                        },
+                        buildDefaultDragHandles: false,
+                        itemBuilder: (context, index) {
+                          final song = songs[index];
+                          final selected = session.playback.index == index;
+                          final scheme = Theme.of(context).colorScheme;
+                          return Material(
+                            key: ValueKey(song.reference.id),
+                            color: Colors.transparent,
+                            child: ListTile(
+                              title: Text(
+                                song.reference.artist.isEmpty
+                                    ? song.reference.title
+                                    : '${song.reference.title} · ${song.reference.artist}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              selected: selected,
+                              selectedColor: scheme.onPrimaryContainer,
+                              leading: Icon(
+                                selected ? Icons.graphic_eq : Icons.music_note,
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    tooltip: '从队列移除',
+                                    onPressed: session.busy
+                                        ? null
+                                        : () => session.removeFromQueue(index),
+                                    icon: const Icon(Icons.close_rounded),
+                                  ),
+                                  ReorderableDragStartListener(
+                                    index: index,
+                                    child: const Padding(
+                                      padding: EdgeInsets.all(12),
+                                      child: Icon(Icons.drag_handle_rounded),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              onTap: session.busy
+                                  ? null
+                                  : () => session.select(index, play: true),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: MusicStatus(session: session),
+              ),
+            ],
+          );
+        },
       ),
     ),
   ),

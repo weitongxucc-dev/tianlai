@@ -55,20 +55,26 @@ void main() {
     if (await temporary.exists()) await temporary.delete(recursive: true);
   });
 
-  test('schema version 12 creates voice tables without touching entries', () async {
-    final repository = await RecordRepository.open(
-      path.join(temporary.path, 'records.sqlite'),
-      factory: databaseFactoryFfiNoIsolate,
-    );
-    addTearDown(repository.close);
-    expect(RecordRepository.schemaVersion, 12);
-    final tables = await repository.database.rawQuery(
-      "SELECT name FROM sqlite_master WHERE type = 'table'",
-    );
-    final names = tables.map((row) => row['name']).toSet();
-    expect(names, containsAll(['voice_profiles', 'voice_settings']));
-    expect(await repository.voices.cloned(), isEmpty);
-  });
+  test(
+    'current schema includes voice tables without touching entries',
+    () async {
+      final repository = await RecordRepository.open(
+        path.join(temporary.path, 'records.sqlite'),
+        factory: databaseFactoryFfiNoIsolate,
+      );
+      addTearDown(repository.close);
+      expect(
+        await repository.database.getVersion(),
+        RecordRepository.schemaVersion,
+      );
+      final tables = await repository.database.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type = 'table'",
+      );
+      final names = tables.map((row) => row['name']).toSet();
+      expect(names, containsAll(['voice_profiles', 'voice_settings']));
+      expect(await repository.voices.cloned(), isEmpty);
+    },
+  );
 
   test('voice store keeps default selection and removes local audio', () async {
     final repository = await RecordRepository.open(
@@ -137,47 +143,18 @@ void main() {
     expect(separate.effectiveTtsApiKey(), 'main');
   });
 
-  test('clone upload and request use the clone key', () async {
-    final headers = <String, String>{};
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    addTearDown(() => server.close(force: true));
-    server.listen((request) async {
-      await request.drain<void>();
-      headers[request.uri.path] =
-          request.headers.value(HttpHeaders.authorizationHeader) ?? '';
-      request.response.headers.contentType = ContentType.json;
-      if (request.uri.path.endsWith('/files/upload')) {
-        request.response.write(
-          jsonEncode({
-            'file': {'file_id': 7},
-            'base_resp': {'status_code': 0, 'status_msg': 'success'},
-          }),
-        );
-      } else {
-        request.response.write(
-          jsonEncode({
-            'voice_id': 'tl1',
-            'base_resp': {'status_code': 0, 'status_msg': 'success'},
-          }),
-        );
-      }
-      await request.response.close();
-    });
-    final source = File(path.join(temporary.path, 'clone.wav'));
-    await source.writeAsBytes(wavBytes());
+  test('nonstandard voice IDs cannot reach a synthesis endpoint', () async {
     final service = VoiceService(
-      apiKey: 'main-key',
-      cloneApiKey: 'clone-key',
-      baseUrl: 'http://127.0.0.1:${server.port}/v1',
+      apiKey: 'synthetic',
+      baseUrl: 'http://127.0.0.1:1',
     );
-    expect(
-      await service.cloneVoice(sourcePath: source.path, voiceId: 'tl1'),
-      'tl1',
+    await expectLater(
+      service.synthesize(text: '测试', voiceId: 'legacy-clone'),
+      throwsA(
+        isA<VoiceFailure>().having((v) => v.message, 'message', contains('预置')),
+      ),
     );
-    expect(headers['/v1/files/upload'], 'Bearer clone-key');
-    expect(headers['/v1/voice_clone'], 'Bearer clone-key');
   });
-
   test('imported audio result maps path, duration and name', () async {
     const channel = MethodChannel('app.yanzhen.tianlai/attachments');
     final messenger =
@@ -205,71 +182,80 @@ void main() {
     );
     expect(clone, contains('语音克隆'));
     expect(clone, contains('按量付费'));
-    final synthesis = describeVoiceCode(2061, 'not support model, speech-02-hd');
+    final synthesis = describeVoiceCode(
+      2061,
+      'not support model, speech-02-hd',
+    );
     expect(synthesis, contains('语音合成模型'));
     expect(describeVoiceCode(1004, null), contains('鉴权'));
   });
 
-  test('synthesize retries the other key only on insufficient balance', () async {
-    final calls = <String>[];
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    addTearDown(() => server.close(force: true));
-    server.listen((request) async {
-      await request.drain<void>();
-      final auth =
-          request.headers.value(HttpHeaders.authorizationHeader) ?? '';
-      calls.add(auth);
-      request.response.headers.contentType = ContentType.json;
-      if (auth == 'Bearer clone') {
-        request.response.write(
-          jsonEncode({
-            'base_resp': {
-              'status_code': 1008,
-              'status_msg': 'insufficient balance',
-            },
-          }),
-        );
-      } else if (auth == 'Bearer rejected') {
-        request.response.write(
-          jsonEncode({
-            'base_resp': {'status_code': 1004, 'status_msg': 'not authorized'},
-          }),
-        );
-      } else {
-        request.response.write(
-          jsonEncode({
-            'data': {'audio': '00ff'},
-            'base_resp': {'status_code': 0, 'status_msg': 'success'},
-          }),
-        );
-      }
-      await request.response.close();
-    });
-    final service = VoiceService(
-      apiKey: 'clone',
-      fallbackSynthesisKey: 'main',
-      baseUrl: 'http://127.0.0.1:${server.port}/v1',
-    );
-    expect(
-      await service.synthesize(text: '你好', voiceId: 'tl1'),
-      [0, 255],
-    );
-    expect(calls, ['Bearer clone', 'Bearer main']);
+  test(
+    'synthesize retries the other key only on insufficient balance',
+    () async {
+      final calls = <String>[];
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) async {
+        await request.drain<void>();
+        final auth =
+            request.headers.value(HttpHeaders.authorizationHeader) ?? '';
+        calls.add(auth);
+        request.response.headers.contentType = ContentType.json;
+        if (auth == 'Bearer clone') {
+          request.response.write(
+            jsonEncode({
+              'base_resp': {
+                'status_code': 1008,
+                'status_msg': 'insufficient balance',
+              },
+            }),
+          );
+        } else if (auth == 'Bearer rejected') {
+          request.response.write(
+            jsonEncode({
+              'base_resp': {
+                'status_code': 1004,
+                'status_msg': 'not authorized',
+              },
+            }),
+          );
+        } else {
+          request.response.write(
+            jsonEncode({
+              'data': {'audio': '00ff'},
+              'base_resp': {'status_code': 0, 'status_msg': 'success'},
+            }),
+          );
+        }
+        await request.response.close();
+      });
+      final service = VoiceService(
+        apiKey: 'clone',
+        fallbackSynthesisKey: 'main',
+        baseUrl: 'http://127.0.0.1:${server.port}/v1',
+      );
+      expect(await service.synthesize(text: '你好', voiceId: 'female-shaonv'), [
+        0,
+        255,
+      ]);
+      expect(calls, ['Bearer clone', 'Bearer main']);
 
-    calls.clear();
-    final rejected = VoiceService(
-      apiKey: 'rejected',
-      fallbackSynthesisKey: 'main',
-      baseUrl: 'http://127.0.0.1:${server.port}/v1',
-    );
-    await expectLater(
-      rejected.synthesize(text: '你好', voiceId: 'tl1'),
-      throwsA(
-        isA<VoiceFailure>().having((error) => error.code, 'code', 1004),
-      ),
-    );
-    expect(calls, ['Bearer rejected']);
-  });
+      calls.clear();
+      final rejected = VoiceService(
+        apiKey: 'rejected',
+        fallbackSynthesisKey: 'main',
+        baseUrl: 'http://127.0.0.1:${server.port}/v1',
+      );
+      await expectLater(
+        rejected.synthesize(text: '你好', voiceId: 'female-shaonv'),
+        throwsA(
+          isA<VoiceFailure>().having((error) => error.code, 'code', 1004),
+        ),
+      );
+      expect(calls, ['Bearer rejected']);
+    },
+  );
 
   test('synthesize posts MiniMax payload and decodes hex audio', () async {
     late String body;
@@ -344,9 +330,7 @@ void main() {
     expect(clamped.pitch, -6);
     expect(await repository.voices.pronunciation('tl1'), isEmpty);
     await repository.voices.setPronunciation('tl1', const {'今天': 'jin1 qian1'});
-    expect(await repository.voices.pronunciation('tl1'), {
-      '今天': 'jin1 qian1',
-    });
+    expect(await repository.voices.pronunciation('tl1'), {'今天': 'jin1 qian1'});
     expect(await repository.voices.pronunciation('tl2'), isEmpty);
   });
 
@@ -373,9 +357,7 @@ void main() {
     );
     await expectLater(
       service.synthesize(text: '你好', voiceId: 'female-shaonv'),
-      throwsA(
-        isA<VoiceFailure>().having((error) => error.code, 'code', 1008),
-      ),
+      throwsA(isA<VoiceFailure>().having((error) => error.code, 'code', 1008)),
     );
   });
 
@@ -397,7 +379,10 @@ void main() {
     final repository = opened!;
     addTearDown(repository.close);
     await tester.pumpWidget(
-      MaterialApp(theme: buildTheme(), home: VoiceScreen(repository: repository)),
+      MaterialApp(
+        theme: buildTheme(),
+        home: VoiceScreen(repository: repository),
+      ),
     );
     await tester.pump();
     await tester.runAsync(
@@ -406,7 +391,8 @@ void main() {
     await tester.pump();
     expect(find.text('声音管理'), findsOneWidget);
     expect(find.text('少女'), findsOneWidget);
-    expect(find.text('添加我的音色'), findsOneWidget);
+    expect(find.text('添加我的音色'), findsNothing);
+    expect(find.text('真实原音'),findsOneWidget);
     await tester.tap(
       find.byKey(const Key('voice-default-standard:female-tianmei')),
     );

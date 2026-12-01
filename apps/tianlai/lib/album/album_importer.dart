@@ -29,6 +29,7 @@ class AlbumImporter {
   Future<AlbumImportOutcome> importAll(
     List<MediaAttachment> picked, {
     required DateTime capturedAt,
+    Map<String, DateTime> dates = const {},
   }) async {
     var imported = 0;
     var failed = 0;
@@ -45,7 +46,10 @@ class AlbumImporter {
           height: item.height,
           durationMs: item.durationMs,
         );
-        await album.addPhoto(mediaId: media.id, capturedAt: capturedAt);
+        await album.addPhoto(
+          mediaId: media.id,
+          capturedAt: dates[item.id] ?? capturedAt,
+        );
         imported++;
       } catch (error) {
         failed++;

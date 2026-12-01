@@ -24,10 +24,12 @@ class LocalSong {
     this.discNumber,
     this.coverFileName,
     this.lyricsOffset = Duration.zero,
+    this.preserveReference = false,
   });
 
   final SongReference reference;
   final String fileName;
+  final bool preserveReference;
   final int bytes;
   final Duration duration;
   final String? lyrics;
@@ -44,6 +46,7 @@ class LocalSong {
     reference: reference,
     fileName: fileName,
     bytes: bytes,
+    preserveReference: preserveReference,
     duration: duration,
     lyrics: value,
     album: album,
@@ -57,6 +60,7 @@ class LocalSong {
     reference: reference,
     fileName: fileName,
     bytes: bytes,
+    preserveReference: preserveReference,
     duration: duration,
     lyrics: lyrics,
     album: album,
@@ -77,6 +81,7 @@ class LocalSong {
     reference: SongReference(id: reference.id, title: title, artist: artist),
     fileName: fileName,
     bytes: bytes,
+    preserveReference: preserveReference,
     duration: duration,
     lyrics: lyrics,
     album: album,
@@ -91,6 +96,7 @@ class LocalSong {
     'title': reference.title,
     'artist': reference.artist,
     'fileName': fileName,
+    if (preserveReference) 'preserveReference': true,
     'bytes': bytes,
     'durationMs': duration.inMilliseconds,
     'lyrics': lyrics,
@@ -137,6 +143,7 @@ class LocalSong {
       ),
       fileName: fileName,
       bytes: bytes,
+      preserveReference: json['preserveReference'] == true,
       duration: Duration(milliseconds: durationMs),
       lyrics: json['lyrics'] as String?,
       album: json['album'] as String?,

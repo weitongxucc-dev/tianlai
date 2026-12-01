@@ -80,11 +80,17 @@ class _PublicRecordingPause implements MusicRecordingPause {
   }
 }
 
-Future<void> initializeMusicPlayback() => _initialization ??= _initialize();
+Future<void> initializeMusicPlayback() => _initialization ??= _initialize()
+    .catchError((Object error, StackTrace stack) {
+      _initialization = null;
+      Error.throwWithStackTrace(error, stack);
+    });
 
 Future<void> _initialize() async {
-  _handler = await AudioService.init<MusicAudioHandler>(
-    builder: MusicAudioHandler.new,
+  // Acquire the retryable session before registering the one-shot audio service.
+  final focus = await SessionMusicAudioFocus.create();
+  _handler ??= await AudioService.init<MusicAudioHandler>(
+    builder: () => MusicAudioHandler(audioFocus: Future.value(focus)),
     config: const AudioServiceConfig(
       androidNotificationChannelId: 'tianlai.music.playback',
       androidNotificationChannelName: '天籁音乐播放',
@@ -145,7 +151,10 @@ class MusicAudioHandler extends BaseAudioHandler
     _subscriptions.add(_player.positionStream.listen((_) => notifyListeners()));
     _subscriptions.add(
       _player.currentIndexStream.listen((value) {
-        if (value != null && value != _index) {
+        if (value != null &&
+            value >= 0 &&
+            value < _tracks.length &&
+            value != _index) {
           _intentChanged();
           _index = value;
         }
@@ -167,6 +176,8 @@ class MusicAudioHandler extends BaseAudioHandler
   Future<void> Function(LocalSong)? _verify;
   int _index = -1;
   bool _repeat = false;
+  bool _seeking = false;
+  bool get seeking => _seeking;
   String? _error;
   Future<void> _commands = Future<void>.value();
   int _intentVersion = 0;
@@ -350,7 +361,7 @@ class MusicAudioHandler extends BaseAudioHandler
       return;
     }
     if (_player.processingState == ProcessingState.completed) {
-      await _player.seek(Duration.zero, index: _index);
+      await _seekPlayer(Duration.zero, _index);
       if (!_canPlay(version, releasing, allowInterrupted)) {
         await _releaseFocus();
         return;
@@ -370,9 +381,9 @@ class MusicAudioHandler extends BaseAudioHandler
   @override
   int get index => _index;
   @override
-  Duration get position => _player.position;
+  Duration get position => _index < 0 ? Duration.zero : _player.position;
   @override
-  Duration? get duration => _player.duration;
+  Duration? get duration => _index < 0 ? null : _player.duration;
   @override
   bool get playing =>
       _player.playing && _player.processingState != ProcessingState.completed;
@@ -412,6 +423,7 @@ class MusicAudioHandler extends BaseAudioHandler
       _index = index;
       _verify = verify;
       _repeat = repeat;
+      _error = null;
       queue.add(_tracks.map(_media).toList());
       if (tracks.isNotEmpty) {
         await _player.setAudioSources(
@@ -420,8 +432,10 @@ class MusicAudioHandler extends BaseAudioHandler
           initialPosition: position,
           preload: false,
         );
-        await _player.seek(position, index: index);
+        await _seekPlayer(position, index);
         _index = index;
+      } else {
+        await _player.clearAudioSources();
       }
       await _player.setLoopMode(repeat ? LoopMode.all : LoopMode.off);
       _publish();
@@ -435,7 +449,10 @@ class MusicAudioHandler extends BaseAudioHandler
       final wasEmpty = _tracks.isEmpty;
       await _player.addAudioSources(tracks.map(_source).toList());
       _tracks.addAll(tracks);
-      if (wasEmpty && _tracks.isNotEmpty) _index = 0;
+      if (wasEmpty && _tracks.isNotEmpty) {
+        _index = 0;
+        await _seekPlayer(Duration.zero, _index);
+      }
       queue.add(_tracks.map(_media).toList());
       _publish();
     });
@@ -493,18 +510,29 @@ class MusicAudioHandler extends BaseAudioHandler
   @override
   Future<void> pause() => _control(_pausePlayer);
 
+  Future<void> _seekPlayer(Duration position, int index) async {
+    _seeking = true;
+    notifyListeners();
+    try {
+      await _player.seek(position, index: index);
+    } finally {
+      _seeking = false;
+      notifyListeners();
+    }
+  }
+
   @override
   Future<void> seek(Duration position) => _control(() async {
     if (_index < 0) return;
     await _verify!(_tracks[_index].song);
-    await _player.seek(position, index: _index);
+    await _seekPlayer(position, _index);
   });
 
   @override
   Future<void> select(int index) => _control(() async {
     if (index < 0 || index >= _tracks.length) return;
     await _verify!(_tracks[index].song);
-    await _player.seek(Duration.zero, index: index);
+    await _seekPlayer(Duration.zero, index);
     _index = index;
   });
 

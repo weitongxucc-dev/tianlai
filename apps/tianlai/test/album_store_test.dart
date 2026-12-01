@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tianlai/media/attachment_store.dart';
+import 'package:tianlai/album/album_stories.dart';
 import 'package:tianlai/records/record.dart';
 import 'package:tianlai/records/record_repository.dart';
 
@@ -73,12 +74,55 @@ void main() {
         mediaId: image.id,
         capturedAt: DateTime(2024, 3, 1),
       );
+      final secondFile = File(path.join(originals.path, 'later.jpg'))
+        ..writeAsBytesSync([2, 3, 4]);
+      final secondImage = await repository.attachments.registerCopied(
+        id: 'later-image',
+        filePath: secondFile.path,
+        kind: AttachmentKind.image,
+        mime: 'image/jpeg',
+        displayName: 'later.jpg',
+        width: 80,
+        height: 100,
+        durationMs: 0,
+      );
+      final other = await repository.album.addPhoto(
+        mediaId: secondImage.id,
+        capturedAt: DateTime(2025, 3, 1),
+      );
+      final stories = AlbumStories(repository.database);
+      await stories.save(
+        title: '两年',
+        pages: [
+          (photoId: photo.id, caption: '第一年'),
+          (photoId: other.id, caption: '第二年'),
+        ],
+      );
+      final story = (await stories.list()).single;
+      await stories.save(
+        original: story,
+        title: '年表',
+        pages: story.pages.reversed.toList(),
+      );
+      final edited = (await stories.list()).single;
+      expect(edited.pages.first, (photoId: other.id, caption: '第二年'));
+      await expectLater(
+        stories.dissolve(story),
+        throwsA(isA<RecordConflict>()),
+      );
+      await stories.dissolve(edited);
+      expect(await stories.list(), isEmpty);
+      expect((await repository.album.list()).map((p) => p.id), [
+        other.id,
+        photo.id,
+      ]);
+      expect(await imageFile.exists(), isTrue);
       expect(repository.album.ageAt(photo.capturedAt, null), isNull);
       await repository.album.configureBirthDate(DateTime(2022, 5, 1));
       final config = await repository.album.ageConfig();
       expect(repository.album.ageAt(photo.capturedAt, config), 1);
       expect(repository.album.groupLabel(photo, config), '1 岁');
-      expect((await repository.album.list()).single.media.id, image.id);
+      expect((await repository.album.get(photo.id)).media.id, image.id);
     },
   );
 

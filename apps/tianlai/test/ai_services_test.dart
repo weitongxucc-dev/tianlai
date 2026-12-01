@@ -119,6 +119,21 @@ void main() {
       final pending = await coordinator.requestPolish('ai-entry');
       expect(pending!.pendingPolish, '确认后的润色');
       expect(pending.confirmedPolish, isNull);
+      final revised = await coordinator.saveCorrection('ai-entry', '更新修正');
+      expect(revised!.pendingPolish, isNull);
+      await expectLater(
+        coordinator.confirmPolish('ai-entry'),
+        throwsA(isA<RecordConflict>()),
+      );
+      await expectLater(
+        repository.ai.saveText(
+          'ai-entry',
+          pending: '较旧的响应',
+          expectedSource: '用户修正原文',
+        ),
+        throwsA(isA<RecordConflict>()),
+      );
+      await coordinator.requestPolish('ai-entry');
       final confirmed = await coordinator.confirmPolish('ai-entry');
       expect(confirmed!.confirmedPolish, '确认后的润色');
       expect(confirmed.pendingPolish, isNull);
@@ -172,7 +187,10 @@ void main() {
       config.minimaxPolishUrl,
       'https://api.example.com/v1/chat/completions',
     );
-    expect(config.minimaxTranscriptionUrl, 'https://api.example.com/v1/speech_to_text');
+    expect(
+      config.minimaxTranscriptionUrl,
+      'https://api.example.com/v1/speech_to_text',
+    );
     expect(
       config.deepseekPolishUrl,
       'https://api.other.com/v1/chat/completions',
@@ -180,7 +198,10 @@ void main() {
     const overridden = AiProviderConfig(
       minimaxEndpoint: 'http://127.0.0.1:9/custom-transcribe',
     );
-    expect(overridden.minimaxTranscriptionUrl, 'http://127.0.0.1:9/custom-transcribe');
+    expect(
+      overridden.minimaxTranscriptionUrl,
+      'http://127.0.0.1:9/custom-transcribe',
+    );
   });
 
   test('剥离推理模型的 think 标签，只保留正文', () {
@@ -201,7 +222,10 @@ void main() {
           jsonEncode({
             'choices': [
               {
-                'message': {'role': 'assistant', 'content': '<think>想了很久</think>'},
+                'message': {
+                  'role': 'assistant',
+                  'content': '<think>想了很久</think>',
+                },
               },
             ],
           }),

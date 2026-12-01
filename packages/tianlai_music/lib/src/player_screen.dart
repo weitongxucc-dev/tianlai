@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:tianlai_ui/tianlai_ui.dart';
 
 import 'lyrics.dart';
 import 'music_widgets.dart';
@@ -138,7 +139,7 @@ class MusicPlayerScreen extends StatefulWidget {
 class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
   final PageController _pages = PageController(initialPage: 1);
   int _page = 1;
-  double? _drag;
+  ({String songId, double value})? _drag;
 
   @override
   void dispose() {
@@ -178,23 +179,56 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
             ? null
             : session.library.coverFileFor(current);
         if (current == null) {
-          return Stack(
-            children: [
-              Positioned.fill(child: CoverBackdrop(cover: cover)),
-              const Center(child: Text('请先导入音乐')),
-            ],
+          _drag = null;
+          return SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                IconButton(
+                  tooltip: '收起播放器',
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  icon: const TianlaiIcon(TianlaiGlyph.collapse, size: 24),
+                ),
+                Expanded(
+                  child: Center(
+                    child: Text(session.songs.isEmpty ? '请先导入音乐' : '播放队列为空'),
+                  ),
+                ),
+              ],
+            ),
           );
         }
         final playback = session.playback;
-        final duration = playback.duration ?? current.duration;
-        final maximum = duration.inMilliseconds.toDouble().clamp(
+        final songId = current.reference.id;
+        final timeline = musicProgress(session, current);
+        final maximum = math.max(
           1.0,
-          double.maxFinite,
+          timeline.duration.inMilliseconds.toDouble(),
         );
-        final progress = (_drag ?? playback.position.inMilliseconds.toDouble())
-            .clamp(0.0, maximum)
-            .toDouble();
+        if (_drag?.songId != songId || timeline.position == null) _drag = null;
+        final progress =
+            (_drag?.value ?? timeline.position?.inMilliseconds.toDouble())
+                ?.clamp(0.0, maximum)
+                .toDouble();
+        final progressLabel = progress == null
+            ? '—'
+            : formatTime(Duration(milliseconds: progress.toInt()));
+        final queueLength = session.queueSongs.length;
+        final previous = playback.index > 0
+            ? playback.index - 1
+            : (playback.repeat && queueLength > 1 ? queueLength - 1 : null);
+        final next = playback.index < queueLength - 1
+            ? playback.index + 1
+            : (playback.repeat && queueLength > 1 ? 0 : null);
         final scheme = Theme.of(context).colorScheme;
+        final unplayedTrackColor = Color.lerp(
+          scheme.surface,
+          scheme.onSurfaceVariant,
+          .8,
+        )!;
+        final unplayedTickColor = progress == null
+            ? scheme.outlineVariant
+            : unplayedTrackColor;
         final text = Theme.of(context).textTheme;
         return Stack(
           children: [
@@ -208,10 +242,10 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                       children: [
                         IconButton(
                           tooltip: '收起播放器',
-                          onPressed: () => Navigator.of(context).pop(),
-                          icon: const Icon(
-                            Icons.keyboard_arrow_down_rounded,
-                            size: 28,
+                          onPressed: () => Navigator.of(context).maybePop(),
+                          icon: const TianlaiIcon(
+                            TianlaiGlyph.collapse,
+                            size: 24,
                           ),
                         ),
                         Expanded(
@@ -227,10 +261,14 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
-                              if (current.reference.artist.isNotEmpty) ...[
+                              if (joinMeta([
+                                    current.reference.artist,
+                                    current.album,
+                                  ])
+                                  case final detail when detail.isNotEmpty) ...[
                                 const SizedBox(height: 2),
                                 Text(
-                                  current.reference.artist,
+                                  detail,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   textAlign: TextAlign.center,
@@ -248,7 +286,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                               widget.onCreateRecord(captured);
                             }
                           },
-                          icon: const Icon(Icons.edit_note_rounded, size: 24),
+                          icon: const TianlaiIcon(TianlaiGlyph.pen, size: 24),
                         ),
                       ],
                     ),
@@ -264,14 +302,17 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                             selected: _page == index,
                             label: '${const ['记录', '播放', '歌词'][index]}页',
                             child: TextButton(
-                              onPressed: () => _pages.animateToPage(
-                                index,
-                                duration:
-                                    MediaQuery.disableAnimationsOf(context)
-                                    ? Duration.zero
-                                    : const Duration(milliseconds: 320),
-                                curve: Curves.easeOutCubic,
-                              ),
+                              onPressed: () {
+                                if (MediaQuery.disableAnimationsOf(context)) {
+                                  _pages.jumpToPage(index);
+                                } else {
+                                  _pages.animateToPage(
+                                    index,
+                                    duration: const Duration(milliseconds: 320),
+                                    curve: Curves.easeOutCubic,
+                                  );
+                                }
+                              },
                               style: TextButton.styleFrom(
                                 foregroundColor: _page == index
                                     ? scheme.onSurface
@@ -280,7 +321,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                                   horizontal: 15,
                                   vertical: 6,
                                 ),
-                                minimumSize: const Size(0, 36),
+                                minimumSize: const Size(48, 48),
                                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                               ),
                               child: Column(
@@ -323,14 +364,11 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                       children: [
                         Padding(
                           padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-                          child: ClipRRect(
+                          child: KeyedSubtree(
                             key: ValueKey(current.reference.id),
-                            borderRadius: BorderRadius.circular(24),
-                            child: Builder(
-                              builder: (context) => widget.recordsBuilder(
-                                context,
-                                current.reference,
-                              ),
+                            child: widget.recordsBuilder(
+                              context,
+                              current.reference,
                             ),
                           ),
                         ),
@@ -350,13 +388,23 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                                   ),
                                   Positioned.fill(
                                     child: IgnorePointer(
-                                      child: CustomPaint(
-                                        painter: _TonearmPainter(
-                                          arm: scheme.onSurface.withValues(
-                                            alpha: .92,
-                                          ),
-                                          joint: scheme.surface.withValues(
-                                            alpha: .7,
+                                      child: AnimatedRotation(
+                                        turns: playback.playing ? 0 : -.055,
+                                        alignment: const Alignment(0, -.89),
+                                        duration:
+                                            MediaQuery.disableAnimationsOf(
+                                              context,
+                                            )
+                                            ? Duration.zero
+                                            : const Duration(milliseconds: 320),
+                                        child: CustomPaint(
+                                          painter: _TonearmPainter(
+                                            arm: scheme.onSurface.withValues(
+                                              alpha: .92,
+                                            ),
+                                            joint: scheme.surface.withValues(
+                                              alpha: .7,
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -391,7 +439,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                       playback.error != null ||
                       session.message != null)
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(26, 2, 26, 0),
+                      padding: const EdgeInsets.fromLTRB(26, 2, 26, 8),
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxHeight: 64),
                         child: SingleChildScrollView(
@@ -401,49 +449,88 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                     ),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: SliderTheme(
-                      data: SliderTheme.of(context).copyWith(
-                        activeTrackColor: scheme.primary,
-                        thumbColor: scheme.primary,
-                        overlayColor: scheme.primary.withValues(alpha: .16),
-                        inactiveTrackColor: scheme.surfaceContainerHighest
-                            .withValues(alpha: .7),
-                        trackHeight: 3,
-                        thumbShape: const RoundSliderThumbShape(
-                          enabledThumbRadius: 6,
+                    child: Column(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: List.generate(
+                              13,
+                              (index) => Container(
+                                width: 1,
+                                height: index % 3 == 0 ? 6 : 3,
+                                color:
+                                    progress != null &&
+                                        index > 0 &&
+                                        index / 12 <= progress / maximum
+                                    ? scheme.primary
+                                    : unplayedTickColor,
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
-                      child: Slider(
-                        label: formatTime(
-                          Duration(milliseconds: progress.toInt()),
+                        SliderTheme(
+                          data: SliderTheme.of(context).copyWith(
+                            activeTrackColor: scheme.primary,
+                            thumbColor: scheme.primary,
+                            overlayColor: scheme.primary.withValues(alpha: .16),
+                            inactiveTrackColor: unplayedTrackColor,
+                            trackHeight: 3,
+                            thumbShape: const RoundSliderThumbShape(
+                              enabledThumbRadius: 6,
+                            ),
+                          ),
+                          child: Semantics(
+                            label: '播放进度',
+                            child: Slider(
+                              key: ValueKey(songId),
+                              label: progressLabel,
+                              semanticFormatterCallback: (value) =>
+                                  progress == null
+                                  ? '进度不可用'
+                                  : formatTime(
+                                      Duration(milliseconds: value.toInt()),
+                                    ),
+                              max: maximum,
+                              value: progress ?? 0,
+                              onChanged: session.busy || progress == null
+                                  ? null
+                                  : (value) => setState(
+                                      () => _drag = (
+                                        songId: songId,
+                                        value: value,
+                                      ),
+                                    ),
+                              onChangeEnd: (value) async {
+                                try {
+                                  if (session.current?.reference.id == songId) {
+                                    await session.seek(
+                                      Duration(milliseconds: value.round()),
+                                    );
+                                  }
+                                } finally {
+                                  if (mounted && _drag?.songId == songId) {
+                                    setState(() => _drag = null);
+                                  }
+                                }
+                              },
+                            ),
+                          ),
                         ),
-                        semanticFormatterCallback: (value) =>
-                            formatTime(Duration(milliseconds: value.toInt())),
-                        min: 0,
-                        max: maximum,
-                        value: progress,
-                        onChanged: session.busy
-                            ? null
-                            : (value) => setState(() => _drag = value),
-                        onChangeEnd: (value) async {
-                          await session.seek(
-                            Duration(milliseconds: value.toInt()),
-                          );
-                          if (mounted) setState(() => _drag = null);
-                        },
-                      ),
+                      ],
                     ),
                   ),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 28),
                     child: Row(
                       children: [
+                        Text(progressLabel, style: text.labelSmall),
+                        const Spacer(),
                         Text(
-                          formatTime(Duration(milliseconds: progress.toInt())),
+                          formatTime(timeline.duration),
                           style: text.labelSmall,
                         ),
-                        const Spacer(),
-                        Text(formatTime(duration), style: text.labelSmall),
                       ],
                     ),
                   ),
@@ -463,9 +550,9 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                       IconButton(
                         tooltip: '上一首',
                         iconSize: 30,
-                        onPressed: session.busy || playback.index <= 0
+                        onPressed: session.busy || previous == null
                             ? null
-                            : () => session.select(playback.index - 1),
+                            : () => session.select(previous),
                         icon: const Icon(Icons.skip_previous),
                       ),
                       SizedBox(
@@ -484,22 +571,21 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                                     color: scheme.onSurface,
                                   ),
                                 )
-                              : Icon(
+                              : TianlaiIcon(
                                   playback.playing
-                                      ? Icons.pause_rounded
-                                      : Icons.play_arrow_rounded,
+                                      ? TianlaiGlyph.pause
+                                      : TianlaiGlyph.playStamped,
                                   size: 46,
+                                  carveColor: scheme.surface,
                                 ),
                         ),
                       ),
                       IconButton(
                         tooltip: '下一首',
                         iconSize: 30,
-                        onPressed:
-                            session.busy ||
-                                playback.index >= session.queueSongs.length - 1
+                        onPressed: session.busy || next == null
                             ? null
-                            : () => session.select(playback.index + 1),
+                            : () => session.select(next),
                         icon: const Icon(Icons.skip_next),
                       ),
                       IconButton(

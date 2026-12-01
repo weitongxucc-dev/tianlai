@@ -21,6 +21,7 @@ class FakeShareRenderer implements AlbumShareRenderer {
     required String? date,
     required AlbumShareTemplate template,
     required AlbumShareRatio ratio,
+    bool waveform = false,
   }) async {
     calls.add((template: template, ratio: ratio));
     await File(
@@ -94,7 +95,7 @@ void main() {
           expect(result.ratio, ratio);
         }
       }
-      expect(renderer.calls.length, 9);
+      expect(renderer.calls.length, 12);
       expect(
         renderer.calls.map((call) => call.ratio).toSet(),
         AlbumShareRatio.values.toSet(),

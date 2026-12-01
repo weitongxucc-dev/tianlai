@@ -68,6 +68,31 @@ void main() {
   );
 
   test(
+    'clear removes the native sources and appends start a fresh queue',
+    () async {
+      await handler.load(
+        [track('old-one', '原来第一首'), track('old-two', '原来第二首')],
+        1,
+        const Duration(seconds: 1),
+        true,
+        (_) async {},
+      );
+      await handler.load([], -1, Duration.zero, true, (_) async {});
+      expect(handler.queue.value, isEmpty);
+      expect(handler.index, -1);
+      expect(handler.mediaItem.value, isNull);
+      expect(handler.position, Duration.zero);
+      expect(handler.duration, isNull);
+      await handler.append([track('new', '新队列歌曲')]);
+      expect(handler.queue.value.single.id, 'new');
+      expect(handler.mediaItem.value?.id, 'new');
+      expect(handler.index, 0);
+      expect(handler.position, Duration.zero);
+      expect(handler.playing, isFalse);
+    },
+  );
+
+  test(
     'real handler checks missing file before attempting native decoding',
     () async {
       await handler.load(

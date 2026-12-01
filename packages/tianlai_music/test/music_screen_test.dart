@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:tianlai_music/src/music_library.dart';
 import 'package:tianlai_music/src/music_screen.dart';
+import 'package:tianlai_music/src/player_screen.dart' show VinylDisc;
 import 'package:tianlai_music/tianlai_music.dart';
 
 import 'support/fake_playback.dart';
@@ -60,9 +61,9 @@ void main() {
   );
   Widget wrap(Widget child) => MaterialApp(
     theme: ThemeData(fontFamily: 'EvidenceChinese'),
-    home: Scaffold(
-      body: RepaintBoundary(key: boundaryKey, child: child),
-    ),
+    builder: (context, child) =>
+        RepaintBoundary(key: boundaryKey, child: child!),
+    home: Scaffold(body: child),
   );
 
   Future<void> size(WidgetTester tester) async {
@@ -76,9 +77,11 @@ void main() {
           'MaterialIcons',
         )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
         final bytes = await File(
-          '/System/Library/Fonts/STHeiti Light.ttc',
+          Platform.isWindows
+              ? '${Platform.environment['SystemRoot']}/Fonts/NotoSansSC-VF.ttf'
+              : '/System/Library/Fonts/STHeiti Light.ttc',
         ).readAsBytes();
-        for (final family in ['EvidenceChinese', 'Roboto']) {
+        for (final family in ['EvidenceChinese', 'Roboto', 'monospace']) {
           await (FontLoader(
             family,
           )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
@@ -202,10 +205,7 @@ void main() {
         source = await writeSyntheticWave(root, '系统选择的合成音');
       });
       picker.result = [
-        FakePlatformFile(
-          filePath: source.path,
-          name: '系统选择的合成音.wav',
-        ),
+        FakePlatformFile(filePath: source.path, name: '系统选择的合成音.wav'),
         FakePlatformFile(name: '云端尚未下载.mp3'),
       ];
       await tester.pumpWidget(
@@ -254,7 +254,9 @@ void main() {
       await importSamples(tester);
       await tester.runAsync(() async {
         await session.select(0, play: true);
+        await session.library.pendingWrites;
       });
+      session.clearImportReport();
       final played = session.songs.first.reference.id;
       await tester.pumpWidget(
         wrap(
@@ -276,7 +278,26 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('音乐'), findsWidgets);
+      expect(find.text('50%'), findsOneWidget);
+      expect(find.text('1 / 2 首曲目'), findsOneWidget);
+      final libraryScroll = find
+          .descendant(
+            of: find.byType(ListView).first,
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.text('最近播放'),
+        200,
+        scrollable: libraryScroll,
+      );
       expect(find.text('最近播放'), findsOneWidget);
+      // 当前唱片与最近播放把关联区推到首屏以下；页面本来就可以滚。
+      await tester.scrollUntilVisible(
+        find.text('留下过记录的歌'),
+        200,
+        scrollable: libraryScroll,
+      );
       expect(find.text('留下过记录的歌'), findsOneWidget);
       expect(find.textContaining('3 条记录'), findsOneWidget);
       // 曲库里不存在的关联歌曲不显示，避免死链。
@@ -456,7 +477,20 @@ void main() {
       expect(offset, const Duration(milliseconds: 500));
       expect(find.text('+0.5s'), findsOneWidget);
       // 正偏移下同一播放位置仍在第一句之前，不误亮。
-      expect(tester.widget<AnimatedDefaultTextStyle>(find.ancestor(of: find.text('第一句'), matching: find.byType(AnimatedDefaultTextStyle)).first).style.fontSize, 17);
+      expect(
+        tester
+            .widget<AnimatedDefaultTextStyle>(
+              find
+                  .ancestor(
+                    of: find.text('第一句'),
+                    matching: find.byType(AnimatedDefaultTextStyle),
+                  )
+                  .first,
+            )
+            .style
+            .fontSize,
+        17,
+      );
 
       await choose('提前 0.5 秒');
       expect(offset, Duration.zero);
@@ -465,7 +499,20 @@ void main() {
       await choose('提前 0.5 秒');
       expect(offset, const Duration(milliseconds: -500));
       expect(find.text('-0.5s'), findsOneWidget);
-      expect(tester.widget<AnimatedDefaultTextStyle>(find.ancestor(of: find.text('第一句'), matching: find.byType(AnimatedDefaultTextStyle)).first).style.fontSize, 21);
+      expect(
+        tester
+            .widget<AnimatedDefaultTextStyle>(
+              find
+                  .ancestor(
+                    of: find.text('第一句'),
+                    matching: find.byType(AnimatedDefaultTextStyle),
+                  )
+                  .first,
+            )
+            .style
+            .fontSize,
+        21,
+      );
 
       // 点歌词按 lyricTime + offset 定位：1.5s - 0.5s = 1s。
       await tester.tap(find.text('第一句'));
@@ -552,6 +599,169 @@ void main() {
     await tester.pump(const Duration(seconds: 5)); // 提示自动消失
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('source relocation binds the picker to a missing song', (
+    tester,
+  ) async {
+    await size(tester);
+    await importSamples(tester);
+    final target = session.songs.first;
+    final other = session.songs.last;
+    final targetCopy = session.library.fileFor(target);
+    final otherCopy = session.library.fileFor(other);
+    final original = File('${root.path}/${target.reference.title}.wav');
+    final otherSource = File('${root.path}/${other.reference.title}.wav');
+    await tester.runAsync(targetCopy.delete);
+    await tester.pumpWidget(
+      wrap(
+        MusicLibraryView(
+          session: session,
+          onCreateRecord: captured.add,
+          recordsBuilder: records,
+        ),
+      ),
+    );
+    await tester.tap(find.byTooltip('音乐来源与导入'));
+    await settleIo(tester);
+    expect(find.text('需要处理 (1)'), findsOneWidget);
+    final relocate = find.text('重新定位文件');
+    await tester.ensureVisible(relocate);
+    picker.singleResult = FakePlatformFile(
+      name: '选错的合成音',
+      filePath: otherSource.path,
+    );
+    await tester.tap(relocate);
+    await settleIo(tester);
+    expect(find.textContaining('与这首歌的原文件不一致'), findsOneWidget);
+    await capture(tester, 'source-relocation-mismatch');
+    expect(targetCopy.existsSync(), isFalse);
+    expect(otherCopy.readAsBytesSync(), otherSource.readAsBytesSync());
+    expect(session.songs, [target, other]);
+
+    picker.singleResult = FakePlatformFile(
+      name: '这首歌的原件',
+      filePath: original.path,
+    );
+    await tester.ensureVisible(relocate);
+    await tester.tap(relocate);
+    await settleIo(tester);
+    expect(find.text('需要处理 (0)'), findsOneWidget);
+    expect(find.textContaining('已恢复'), findsOneWidget);
+    expect(targetCopy.readAsBytesSync(), original.readAsBytesSync());
+    expect(session.songs, [target, other]);
+  });
+
+  testWidgets(
+    'week metrics distinguish unavailable, measured and confirmed zero values',
+    (tester) async {
+      await size(tester);
+      await importSamples(tester);
+      var associationFails = true;
+      var loadCount = 0;
+      await tester.pumpWidget(
+        wrap(
+          MusicLibraryView(
+            session: session,
+            onCreateRecord: captured.add,
+            recordsBuilder: records,
+            loadRecordLinks: () async {
+              loadCount++;
+              if (associationFails) throw StateError('测试关联读取失败');
+              return [];
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('暂无实测时长'), findsOneWidget);
+      expect(find.text('无法读取关联数据'), findsOneWidget);
+      expect(find.text('0%'), findsNothing);
+      final today = DateTime.now();
+      session.library.addListening(
+        DateTime(today.year, today.month, today.day, 12),
+        const Duration(minutes: 7),
+      );
+      associationFails = false;
+      await tester.tap(find.byTooltip('播放').first);
+      await settleIo(tester);
+      expect(find.text('正在播放'), findsOneWidget);
+      expect(find.text('0:00 / 0:02'), findsOneWidget);
+      await tester.tap(find.text('正在播放'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byTooltip('收起播放器'));
+      await tester.pumpAndSettle();
+      expect(loadCount, 2);
+      expect(find.text('7 分钟'), findsOneWidget);
+      expect(find.text('0%'), findsOneWidget);
+      expect(find.text('0 / 2 首曲目'), findsOneWidget);
+      await capture(tester, 'music-weekly-measured');
+    },
+  );
+
+  testWidgets(
+    'player timeline uses real position, disables seeking when loading, and returns after clearing queue',
+    (tester) async {
+      await size(tester);
+      await importSamples(tester);
+      await tester.pumpWidget(
+        wrap(
+          MusicLibraryView(
+            session: session,
+            onCreateRecord: captured.add,
+            recordsBuilder: records,
+            playerTheme: ThemeData(
+              brightness: Brightness.dark,
+              fontFamily: 'EvidenceChinese',
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text(session.songs.first.reference.title).last);
+      await tester.pumpAndSettle();
+      final timeline = find.byType(Slider);
+      expect(timeline, findsOneWidget);
+      playback.position = const Duration(milliseconds: 1250);
+      playback.notifyListeners();
+      await tester.pump();
+      expect(tester.widget<Slider>(timeline).value, 1250);
+      expect(find.text('0:01'), findsOneWidget);
+      expect(find.text('0:02'), findsOneWidget);
+      await capture(tester, 'player-actual-timeline');
+
+      playback.loading = true;
+      playback.notifyListeners();
+      await tester.pump();
+      expect(tester.widget<Slider>(timeline).onChanged, isNull);
+      expect(find.text('—'), findsOneWidget);
+      playback.loading = false;
+      playback.notifyListeners();
+      await tester.pump();
+      final bar = tester.getRect(timeline);
+      await tester.tapAt(Offset(bar.left + bar.width * .8, bar.center.dy));
+      await settleIo(tester);
+      expect(playback.position.inMilliseconds, greaterThan(1400));
+      expect(find.byType(VinylDisc), findsOneWidget);
+
+      await tester.tap(find.byTooltip('播放队列'));
+      await tester.pumpAndSettle();
+      expect(find.text('播放队列 · 2 首'), findsOneWidget);
+      await tester.tap(find.text('清空'));
+      await settleIo(tester);
+      expect(find.text('队列为空'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('播放队列为空'), findsOneWidget);
+      await tester.tap(find.byTooltip('收起播放器'));
+      await tester.pumpAndSettle();
+      expect(find.text('音乐'), findsOneWidget);
+      await tester.tap(find.text(session.songs.last.reference.title));
+      await settleIo(tester);
+      expect(find.byType(Slider), findsOneWidget);
+      expect(session.current, session.songs.last);
+      expect(session.queueSongs, session.songs);
+    },
+  );
 
   testWidgets('removing a song explains it keeps the original file', (
     tester,

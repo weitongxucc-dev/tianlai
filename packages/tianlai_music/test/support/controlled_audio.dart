@@ -43,6 +43,7 @@ class ControlledNativeAudio {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   final channels = <MethodChannel>[];
   final calls = <String>[];
+  final seekRequests = <({int? index, Duration? position})>[];
   String? playerId;
   int currentIndex = 0;
   bool rejectPause = false;
@@ -102,16 +103,26 @@ class ControlledNativeAudio {
         _play?.complete({});
         _play = null;
       case 'seek':
-        currentIndex = (call.arguments as Map)['index'] as int? ?? currentIndex;
-        await emitPosition();
+        final arguments = call.arguments as Map;
+        final index = arguments['index'] as int?;
+        final microseconds = arguments['position'] as int?;
+        final position = microseconds == null
+            ? null
+            : Duration(microseconds: microseconds);
+        currentIndex = index ?? currentIndex;
+        seekRequests.add((index: index, position: position));
+        await emitPosition(position: position ?? Duration.zero);
     }
     return <String, Object?>{};
   }
 
-  Future<void> emitPosition({int processingState = 3}) => _emit('events', {
+  Future<void> emitPosition({
+    int processingState = 3,
+    Duration position = Duration.zero,
+  }) => _emit('events', {
     'processingState': processingState,
     'updateTime': DateTime.now().millisecondsSinceEpoch,
-    'updatePosition': 0,
+    'updatePosition': position.inMicroseconds,
     'bufferedPosition': 0,
     'duration': const Duration(seconds: 30).inMicroseconds,
     'currentIndex': currentIndex,

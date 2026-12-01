@@ -46,7 +46,16 @@ void expectManualEntryAvailable(WidgetTester tester) {
   expect(find.text('录入'), findsNWidgets(3));
   expect(find.text('记录一餐'), findsOneWidget);
   expect(find.textContaining('Exception'), findsNothing);
-  expect(find.textContaining('0 步'), findsNothing);
+  expect(find.text('0 步'), findsNothing);
+  final stepsCard = find.byKey(const ValueKey('life-metric-steps'));
+  expect(
+    find.descendant(of: stepsCard, matching: find.text('0')),
+    findsNothing,
+  );
+  expect(
+    find.descendant(of: stepsCard, matching: find.text('—')),
+    findsOneWidget,
+  );
   expect(find.textContaining('0.0 kg'), findsNothing);
   expect(find.textContaining('0/0'), findsNothing);
   expect(tester.takeException(), isNull);
@@ -162,8 +171,12 @@ void main() {
     await tester.pumpWidget(wrap(repository, FakeHealthSources(reader)));
     await settle(tester, find.text('录入'));
 
-    await tester.ensureVisible(find.text('录入').first);
-    await tester.tap(find.text('录入').first);
+    final weightEntry = find.descendant(
+      of: find.byKey(const ValueKey('life-metric-weight')),
+      matching: find.text('录入'),
+    );
+    await tester.ensureVisible(weightEntry);
+    await tester.tap(weightEntry);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const Key('life-weight-input')), findsOneWidget);

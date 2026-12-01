@@ -96,35 +96,38 @@ void main() {
     );
   });
 
-  test('红色是唯一强调色，信号蓝只留在系统状态', () {
+  test('印泥红只做状态与确认，主操作是墨色填充', () {
     final theme = buildTheme();
     final tokens = theme.extension<TianlaiThemeTokens>()!;
     final scheme = theme.colorScheme;
 
+    // 强调色仍然是同一枚印泥：播放指针、当前日期、破坏性确认。
     expect(scheme.primary, tokens.accent);
     expect(scheme.onPrimary, tokens.onAccent);
     expect(scheme.primaryContainer, tokens.accentSoft);
+    // 主操作不再铺整块红：墨色填充，红色退回“盖章”的位置。
     expect(
       theme.filledButtonTheme.style?.backgroundColor?.resolve({}),
-      tokens.accent,
-    );
-    expect(theme.floatingActionButtonTheme.backgroundColor, tokens.accent);
-    // 导航不再用选中色块，只靠字重与亮度区分选中项。
-    expect(theme.navigationBarTheme.indicatorColor, Colors.transparent);
-    expect(
-      theme.navigationBarTheme.iconTheme?.resolve({
-        WidgetState.selected,
-      })?.color,
       tokens.ink,
     );
-    expect(theme.chipTheme.selectedColor, tokens.accentSoft);
+    expect(
+      theme.filledButtonTheme.style?.foregroundColor?.resolve({}),
+      tokens.surface,
+    );
+    expect(theme.floatingActionButtonTheme.backgroundColor, tokens.ink);
+    // 导航不再用选中色块，只靠字重与亮度区分选中项。
+    expect(theme.navigationBarTheme.indicatorColor, Colors.transparent);
+    expect(theme.chipTheme.selectedColor, tokens.ink);
+    expect(theme.chipTheme.side, isA<BorderSide>());
+    expect(theme.chipTheme.side, BorderSide.none);
     expect(
       theme.textButtonTheme.style?.foregroundColor?.resolve({}),
-      tokens.accentText,
+      tokens.ink,
     );
+    // 输入聚焦用墨色下划线，不再用红框。
     expect(
       theme.inputDecorationTheme.focusedBorder?.borderSide.color,
-      tokens.accent,
+      tokens.ink,
     );
     // 蓝色退役：不再是 primary，也不占选中底。
     expect(tokens.signal, isNot(tokens.accent));
@@ -137,12 +140,15 @@ void main() {
     final tokens = theme.extension<TianlaiThemeTokens>()!;
 
     expect(theme.scaffoldBackgroundColor, tokens.surface);
-    expect(theme.inputDecorationTheme.fillColor, tokens.surfaceRaised);
+    // 输入是纸上一行字：无填充、下划线，不再铺白块。
+    expect(theme.inputDecorationTheme.filled, isFalse);
     expect(theme.dialogTheme.backgroundColor, tokens.surfaceRaised);
     expect(theme.bottomSheetTheme.backgroundColor, tokens.surfaceRaised);
-    expect(theme.snackBarTheme.backgroundColor, tokens.surfaceRaised);
-    expect(theme.snackBarTheme.contentTextStyle?.color, tokens.ink);
+    // 浮动提示是盖在纸上的墨块，正文用纸色。
+    expect(theme.snackBarTheme.backgroundColor, tokens.ink);
+    expect(theme.snackBarTheme.contentTextStyle?.color, tokens.surface);
     expect(theme.cardTheme.color, tokens.surfaceRaised);
+    expect(theme.cardTheme.elevation, 0);
   });
 
   testWidgets('页面通过 context.tianlai 读到当前亮度 token', (tester) async {

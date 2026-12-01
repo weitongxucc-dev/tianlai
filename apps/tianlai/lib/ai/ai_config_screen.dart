@@ -188,14 +188,6 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
                     configured: config.minimaxConfigured,
                   ),
                   _providerStatus(
-                    title: 'MiniMax · 语音克隆',
-                    icon: Icons.record_voice_over_outlined,
-                    detail: config.minimaxCloneConfigured
-                        ? '使用单独的克隆 key'
-                        : '沿用主 key；套餐不含 voice_clone 时需单独填写',
-                    configured: config.minimaxCloneConfigured,
-                  ),
-                  _providerStatus(
                     title: 'DeepSeek · 文本备用',
                     icon: Icons.subject,
                     detail: '文本润色；不上传原音',
@@ -216,19 +208,6 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
               autocorrect: false,
               decoration: const InputDecoration(
                 labelText: 'MiniMax API key',
-                prefixIcon: Icon(Icons.key_outlined),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _minimaxClone,
-              obscureText: true,
-              enableSuggestions: false,
-              autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: 'MiniMax 克隆 key（可选）',
-                helperText: '套餐不含 voice_clone 时，单独填一把支持克隆的 key；'
-                    '留空则沿用上面的 MiniMax key',
                 prefixIcon: Icon(Icons.key_outlined),
               ),
             ),
@@ -302,7 +281,8 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
                   autocorrect: false,
                   decoration: const InputDecoration(
                     labelText: '转写地址（可选）',
-                    helperText: '留空用 MiniMax speech_to_text；'
+                    helperText:
+                        '留空用 MiniMax speech_to_text；'
                         '接 OpenAI Whisper 等兼容服务时填完整地址',
                   ),
                 ),
@@ -318,7 +298,7 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
                   autocorrect: false,
                   decoration: const InputDecoration(
                     labelText: '语音合成模型',
-                    helperText: '默认 speech-02-hd；语音克隆需套餐支持 voice_clone',
+                    helperText: '默认 speech-02-hd',
                   ),
                 ),
               ],

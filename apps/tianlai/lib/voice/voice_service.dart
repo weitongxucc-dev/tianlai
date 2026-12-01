@@ -30,7 +30,7 @@ const standardVoices = <StandardVoice>[
 class VoiceNotConfigured implements Exception {
   const VoiceNotConfigured();
   @override
-  String toString() => 'MiniMax 尚未配置，无法合成或克隆声音';
+  String toString() => 'MiniMax 尚未配置，无法合成朗读';
 }
 
 /// 语音服务的可读失败。带上供应商状态码，界面能区分“套餐不支持”
@@ -96,16 +96,12 @@ List<String> pronunciationEntries(Map<String, String> rules) {
 class VoiceService {
   VoiceService({
     required this.apiKey,
-    this.cloneApiKey,
     this.fallbackSynthesisKey,
     required this.baseUrl,
     this.model = defaultTtsModel,
   });
 
   final String? apiKey;
-
-  /// 克隆专用的第二把 key；为空时沿用 [apiKey]。
-  final String? cloneApiKey;
 
   /// 合成失败（余额不足）时换用的另一把 key。同一账号的两把 key 能力会变化：
   /// token plan 有时能合成克隆音色，按量付费 key 也可能临时没余额。
@@ -114,20 +110,12 @@ class VoiceService {
   final String model;
 
   bool get configured => apiKey?.trim().isNotEmpty ?? false;
-  bool get cloneConfigured =>
-      (cloneApiKey?.trim().isNotEmpty ?? false) || configured;
-  String get _cloneKey => (cloneApiKey?.trim().isNotEmpty ?? false)
-      ? cloneApiKey!.trim()
-      : apiKey!.trim();
-
   String get _root {
     final value = baseUrl.trim();
     return value.endsWith('/') ? value.substring(0, value.length - 1) : value;
   }
 
   Uri get ttsUrl => Uri.parse('$_root/t2a_v2');
-  Uri get uploadUrl => Uri.parse('$_root/files/upload');
-  Uri get cloneUrl => Uri.parse('$_root/voice_clone');
 
   /// 合成一段话，返回可保存的音频字节（mp3）。[speed] 与 [pitch]
   /// 只改变朗读方式，不改变克隆音色本身。
@@ -141,6 +129,8 @@ class VoiceService {
     int pitch = 0,
     Map<String, String> pronunciation = const {},
   }) async {
+    if (!standardVoices.any((v) => v.id == voiceId))
+      throw const VoiceFailure('仅可使用预置 AI 朗读音色。');
     if (!configured) throw const VoiceNotConfigured();
     final content = text.trim();
     if (content.isEmpty) throw const VoiceFailure('没有可合成的文字。');
@@ -189,10 +179,7 @@ class VoiceService {
       ..connectionTimeout = const Duration(seconds: 20);
     try {
       final request = await client.postUrl(ttsUrl);
-      request.headers.set(
-        HttpHeaders.authorizationHeader,
-        'Bearer $key',
-      );
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $key');
       request.headers.contentType = ContentType.json;
       final payload = <String, Object>{
         'model': model,
@@ -243,104 +230,6 @@ class VoiceService {
     } finally {
       client.close(force: true);
     }
-  }
-
-  /// 上传素材并建立克隆音色，返回供应商音色 ID。
-  /// 调用方负责确认授权与素材时长；这里只做请求和可读错误。
-  Future<String> cloneVoice({
-    required String sourcePath,
-    required String voiceId,
-  }) async {
-    if (!cloneConfigured) throw const VoiceNotConfigured();
-    final file = File(sourcePath);
-    if (!await file.exists()) {
-      throw const VoiceFailure('克隆素材不存在，未上传。');
-    }
-    final size = await file.length();
-    if (size > 20 * 1024 * 1024) {
-      throw const VoiceFailure('克隆素材超过 20MB，请换一段更短的录音。');
-    }
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 20);
-    try {
-      final fileId = await _upload(client, file);
-      final request = await client.postUrl(cloneUrl);
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $_cloneKey');
-      request.headers.contentType = ContentType.json;
-      request.write(
-        jsonEncode({
-          'file_id': fileId,
-          'voice_id': voiceId,
-          'need_noise_reduction': true,
-          'need_volume_normalization': true,
-        }),
-      );
-      final response = await request.close().timeout(
-        const Duration(minutes: 3),
-      );
-      final body = await response.transform(utf8.decoder).join();
-      final decoded = _decodeJson(body);
-      final code = _statusCode(decoded);
-      if (response.statusCode < 200 ||
-          response.statusCode >= 300 ||
-          (code != null && code != 0)) {
-        throw VoiceFailure(
-          describeVoiceCode(code, _statusMessage(decoded), cloning: true),
-          code: code,
-        );
-      }
-      final returned = decoded is Map ? decoded['voice_id'] : null;
-      if (returned is String && returned.trim().isNotEmpty) return returned;
-      return voiceId;
-    } on SocketException catch (error) {
-      throw VoiceFailure('网络不可用，音色没有建立：${error.message}');
-    } finally {
-      client.close(force: true);
-    }
-  }
-
-  Future<Object?> _upload(HttpClient client, File file) async {
-    final boundary =
-        'tianlai-voice-${DateTime.now().microsecondsSinceEpoch}';
-    final request = await client.postUrl(uploadUrl);
-    request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $_cloneKey');
-    request.headers.contentType = ContentType(
-      'multipart',
-      'form-data',
-      parameters: {'boundary': boundary},
-    );
-    request.add(
-      utf8.encode(
-        '--$boundary\r\nContent-Disposition: form-data; name="purpose"\r\n\r\nvoice_clone\r\n',
-      ),
-    );
-    request.add(
-      utf8.encode(
-        '--$boundary\r\nContent-Disposition: form-data; name="file"; '
-        'filename="${file.uri.pathSegments.last}"\r\n'
-        'Content-Type: audio/wav\r\n\r\n',
-      ),
-    );
-    request.add(await file.readAsBytes());
-    request.add(utf8.encode('\r\n--$boundary--\r\n'));
-    final response = await request.close().timeout(
-      const Duration(minutes: 2),
-    );
-    final body = await response.transform(utf8.decoder).join();
-    final decoded = _decodeJson(body);
-    final code = _statusCode(decoded);
-    if (response.statusCode < 200 ||
-        response.statusCode >= 300 ||
-        (code != null && code != 0)) {
-      throw VoiceFailure(
-        describeVoiceCode(code, _statusMessage(decoded), cloning: true),
-        code: code,
-      );
-    }
-    final upload = decoded is Map ? decoded['file'] : null;
-    final id = upload is Map ? upload['file_id'] : null;
-    if (id == null) throw const VoiceFailure('素材上传成功但没有返回文件标识。');
-    return id;
   }
 }
 
@@ -412,16 +301,12 @@ Future<File> mergeWavSegments(List<String> paths, File target) async {
   final merged = BytesBuilder();
   final mergedHeader = Uint8List.fromList(header);
   final mergedData = pcm.toBytes();
-  ByteData.sublistView(mergedHeader).setUint32(
-    4,
-    36 + mergedData.length,
-    Endian.little,
-  );
-  ByteData.sublistView(mergedHeader).setUint32(
-    40,
-    mergedData.length,
-    Endian.little,
-  );
+  ByteData.sublistView(
+    mergedHeader,
+  ).setUint32(4, 36 + mergedData.length, Endian.little);
+  ByteData.sublistView(
+    mergedHeader,
+  ).setUint32(40, mergedData.length, Endian.little);
   merged.add(mergedHeader);
   merged.add(mergedData);
   await target.parent.create(recursive: true);

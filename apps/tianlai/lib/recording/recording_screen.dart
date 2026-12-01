@@ -1,4 +1,9 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+
+import '../ai/ai_config_device.dart';
+import '../ai/ai_services.dart';
 
 import '../media/original_audio_player.dart';
 import '../media/recording_store.dart';
@@ -19,15 +24,404 @@ Future<RecordEntry?> openRecording(
   ScaffoldMessenger.of(context).removeCurrentSnackBar();
   return Navigator.of(context).push<RecordEntry>(
     MaterialPageRoute(
-      builder: (_) => RecordingScreen(
-        repository: repository,
-        parent: parent,
-        song: song,
-        albumPhotoId: albumPhotoId ?? parent?.albumPhotoId,
-        recovered: recovered,
-      ),
+      builder: (_) => recovered == null
+          ? RecordingScreen(
+              repository: repository,
+              parent: parent,
+              song: song,
+              albumPhotoId: albumPhotoId ?? parent?.albumPhotoId,
+            )
+          : RecordingDraftReview(repository: repository, draft: recovered),
     ),
   );
+}
+
+class _DraftTextState {
+  const _DraftTextState({
+    this.original,
+    this.pending,
+    this.transcriptionStatus,
+    this.transcriptionError,
+    this.polishStatus,
+    this.polishError,
+  });
+
+  final String? original;
+  final String? pending;
+  final String? transcriptionStatus;
+  final String? transcriptionError;
+  final String? polishStatus;
+  final String? polishError;
+}
+
+class RecordingDraftReview extends StatefulWidget {
+  const RecordingDraftReview({
+    super.key,
+    required this.repository,
+    required this.draft,
+  });
+
+  final RecordRepository repository;
+  final RecordingDraft draft;
+
+  @override
+  State<RecordingDraftReview> createState() => _RecordingDraftReviewState();
+}
+
+class _RecordingDraftReviewState extends State<RecordingDraftReview> {
+  late final RecordingDraft _draft;
+  late Future<_DraftTextState> _text;
+  late Future<AiProviderConfig> _config;
+  bool _saving = false;
+  Object? _saveError;
+
+  String get _entryId => _draft.record.entryId;
+
+  @override
+  void initState() {
+    super.initState();
+    _draft = widget.draft;
+    _text = _loadText();
+    _config = AiConfigDevice.read();
+    widget.repository.addListener(_reload);
+  }
+
+  @override
+  void dispose() {
+    widget.repository.removeListener(_reload);
+    super.dispose();
+  }
+
+  void _reload() {
+    if (!mounted) return;
+    setState(() {
+      _text = _loadText();
+      _config = AiConfigDevice.read();
+    });
+  }
+
+  Future<_DraftTextState> _loadText() async {
+    final rows = await widget.repository.database.query(
+      'recording_drafts',
+      columns: ['record_json'],
+      where: 'id = ?',
+      whereArgs: [_draft.id],
+    );
+    final raw = rows.isEmpty
+        ? const <String, dynamic>{}
+        : jsonDecode(rows.single['record_json'] as String)
+              as Map<String, dynamic>;
+    String? value(String key) => _textOrNull(raw[key] as String?);
+    var result = _DraftTextState(
+      original: value('originalText') ?? value('transcription'),
+      pending: value('pendingPolish'),
+      transcriptionStatus: raw['transcriptionStatus'] as String?,
+      transcriptionError: raw['transcriptionError'] as String?,
+      polishStatus: raw['polishStatus'] as String?,
+      polishError: raw['polishError'] as String?,
+    );
+    if (result.original == null && result.pending == null) {
+      final state = await widget.repository.ai.get(_entryId);
+      final transcription = state?.jobs
+          .where((job) => job.kind == 'transcription')
+          .firstOrNull;
+      final polish = state?.jobs
+          .where((job) => job.kind == 'polish')
+          .firstOrNull;
+      if (state != null) {
+        result = _DraftTextState(
+          original:
+              _textOrNull(state.originalText) ??
+              _textOrNull(_draft.record.body),
+          pending: _textOrNull(state.pendingPolish),
+          transcriptionStatus: transcription?.status,
+          transcriptionError: transcription?.error,
+          polishStatus: polish?.status,
+          polishError: polish?.error,
+        );
+      }
+    }
+    return result.original == null && result.pending == null
+        ? _DraftTextState(
+            original: _textOrNull(_draft.record.body),
+            transcriptionStatus: result.transcriptionStatus,
+            transcriptionError: result.transcriptionError,
+            polishStatus: result.polishStatus,
+            polishError: result.polishError,
+          )
+        : result;
+  }
+
+  String? _textOrNull(String? value) {
+    final text = value?.trim();
+    return text == null || text.isEmpty ? null : text;
+  }
+
+  String? _jobMessage(String? status, String? error) {
+    return switch (status) {
+      'not_configured' => '模型未配置',
+      'failed' => '处理失败${error == null ? '' : '：${_cleanError(error)}'}',
+      'running' => '处理中',
+      'waiting' => '等待处理',
+      _ => null,
+    };
+  }
+
+  String _cleanError(String error) =>
+      error.replaceFirst(RegExp(r'^\w*Exception:\s*'), '');
+
+  Future<void> _save(String body) async {
+    if (_saving || body.trim().isEmpty || _draft.segments.isEmpty) return;
+    setState(() {
+      _saving = true;
+      _saveError = null;
+    });
+    try {
+      final record = _draft.record.withContent(
+        title: _draft.record.title,
+        body: body.trim(),
+        forXiaotong: _draft.record.forXiaotong,
+        allowAi: _draft.record.allowAi,
+        occurredAt: _draft.record.occurredAt,
+      );
+      await widget.repository.recordings.validateReady(record);
+      final saved = await widget.repository.save(record);
+      if (mounted) Navigator.of(context).pop(saved);
+    } catch (error) {
+      if (mounted) setState(() => _saveError = error);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<AiProviderConfig>(
+    future: _config,
+    builder: (context, configSnapshot) => FutureBuilder<_DraftTextState>(
+      future: _text,
+      builder: (context, textSnapshot) {
+        final config = configSnapshot.data ?? const AiProviderConfig();
+        final textState = textSnapshot.data;
+        final revoked = !_draft.record.allowAi;
+        final original = revoked ? null : textState?.original;
+        final pending = revoked ? null : textState?.pending;
+        final originalMessage = _jobMessage(
+          textState?.transcriptionStatus,
+          textState?.transcriptionError,
+        );
+        final polishMessage = _jobMessage(
+          textState?.polishStatus,
+          textState?.polishError,
+        );
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('录音草稿与润色对照'),
+            actions: [
+              IconButton(
+                tooltip: '返回并保留原音',
+                onPressed: _saving ? null : () => Navigator.maybePop(context),
+                icon: const Icon(Icons.close),
+              ),
+            ],
+          ),
+          body: SafeArea(
+            child: Column(
+              children: [
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                    children: [
+                      _draftHeader(context),
+                      OriginalAudioPlayer(recording: _draft),
+                      const SizedBox(height: 8),
+                      _stage(
+                        context,
+                        title: '转写原文',
+                        child: original == null
+                            ? _statusText(
+                                context,
+                                originalMessage ?? '还没有可确认的原始转写。',
+                                error:
+                                    textState?.transcriptionStatus == 'failed',
+                              )
+                            : SelectableText(original),
+                      ),
+                      const SizedBox(height: 12),
+                      _stage(
+                        context,
+                        title: 'AI 润色建议 · 待确认',
+                        accent: pending != null,
+                        child: pending == null
+                            ? _statusText(
+                                context,
+                                polishMessage ??
+                                    (config.deepseekConfigured ||
+                                            config.minimaxConfigured
+                                        ? '还没有待确认润色。'
+                                        : '模型未配置，未发起润色请求。'),
+                                error: textState?.polishStatus == 'failed',
+                              )
+                            : Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  SelectableText(pending),
+                                  if (polishMessage != null) ...[
+                                    const SizedBox(height: 10),
+                                    _statusText(
+                                      context,
+                                      polishMessage,
+                                      error:
+                                          textState?.polishStatus == 'failed',
+                                    ),
+                                  ],
+                                ],
+                              ),
+                      ),
+                      if (revoked) ...[
+                        const SizedBox(height: 12),
+                        _statusText(
+                          context,
+                          'AI 参考权限已撤回，原有转写与润色不显示，也不会保存。原音仍保留在本机。',
+                          icon: Icons.visibility_off_outlined,
+                        ),
+                      ],
+                      if (_saveError != null) ...[
+                        const SizedBox(height: 12),
+                        _statusText(context, '保存失败：$_saveError', error: true),
+                      ],
+                    ],
+                  ),
+                ),
+                _actions(
+                  context,
+                  original: original,
+                  pending: pending,
+                  revoked: revoked,
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
+
+  Widget _draftHeader(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        _draft.record.kind == DraftKind.append ? '卡片语音补充' : '新记录原音',
+        style: Theme.of(context).textTheme.titleLarge,
+      ),
+      const SizedBox(height: 4),
+      Text(
+        '${dateLabel(_draft.record.occurredAt, time: true)} · ${audioTime(_draft.durationMs)} · 原音已保存在本机',
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+      if (_draft.message != null) ...[
+        const SizedBox(height: 8),
+        _statusText(context, _draft.message!),
+      ],
+      const SizedBox(height: 16),
+    ],
+  );
+
+  Widget _stage(
+    BuildContext context, {
+    required String title,
+    required Widget child,
+    bool accent = false,
+  }) {
+    final tokens = context.tianlai;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: tokens.surfaceRaised,
+        border: Border.all(color: accent ? tokens.accent : tokens.line),
+        borderRadius: TianlaiRadii.small,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: Theme.of(context).textTheme.labelLarge),
+          const SizedBox(height: 10),
+          child,
+        ],
+      ),
+    );
+  }
+
+  Widget _statusText(
+    BuildContext context,
+    String text, {
+    bool error = false,
+    IconData? icon,
+  }) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Icon(
+        icon ?? (error ? Icons.error_outline : Icons.info_outline),
+        size: 18,
+        color: error
+            ? Theme.of(context).colorScheme.error
+            : context.tianlai.muted,
+      ),
+      const SizedBox(width: 8),
+      Expanded(
+        child: Text(text, style: Theme.of(context).textTheme.bodyMedium),
+      ),
+    ],
+  );
+
+  Widget _actions(
+    BuildContext context, {
+    required String? original,
+    required String? pending,
+    required bool revoked,
+  }) {
+    final canSaveOriginal = !_saving && !revoked && original != null;
+    final canSavePending = canSaveOriginal && pending != null;
+    return Material(
+      color: context.tianlai.surfaceRaised,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final stacked =
+                  box.maxWidth < 300 ||
+                  MediaQuery.textScalerOf(context).scale(16) > 21;
+              final originalButton = OutlinedButton(
+                onPressed: canSaveOriginal ? () => _save(original) : null,
+                child: const Text('仅保存原文'),
+              );
+              final polishedButton = FilledButton(
+                onPressed: canSavePending ? () => _save(pending) : null,
+                child: const Text('采用润色并保存'),
+              );
+              return stacked
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        originalButton,
+                        const SizedBox(height: 8),
+                        polishedButton,
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        Expanded(child: originalButton),
+                        const SizedBox(width: 12),
+                        Expanded(child: polishedButton),
+                      ],
+                    );
+            },
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class RecordingScreen extends StatefulWidget {

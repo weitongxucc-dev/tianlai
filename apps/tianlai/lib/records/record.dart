@@ -35,6 +35,9 @@ class RecordEntry {
     required this.song,
     this.albumPhotoId,
     this.additionCount = 0,
+    this.primaryKind,
+    this.primaryName,
+    this.primaryDurationMs = 0,
   });
 
   final String id;
@@ -51,11 +54,33 @@ class RecordEntry {
   final String? albumPhotoId;
   final int additionCount;
 
+  final String? primaryKind;
+  final String? primaryName;
+  final int primaryDurationMs;
+
+  String? get mediaLabel => switch (primaryKind) {
+    'recording' => '一段原音',
+    'image' => '照片',
+    'video' => '视频',
+    'audio' => '音频',
+    'link' => '链接',
+    'file' => '文件',
+    _ => null,
+  };
+
+  String? get mediaDetail {
+    if (primaryDurationMs > 0) {
+      final seconds = Duration(milliseconds: primaryDurationMs).inSeconds;
+      return '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+    }
+    return primaryName;
+  }
+
   String get displayTitle => title.isNotEmpty
       ? title
       : body.trim().isNotEmpty
-      ? body.split('\n').first
-      : '一段原音';
+      ? body.trim().split('\n').first
+      : mediaLabel ?? '记录';
 
   factory RecordEntry.fromRow(Map<String, Object?> row) => RecordEntry(
     id: row['id'] as String,
@@ -75,6 +100,9 @@ class RecordEntry {
           ),
     albumPhotoId: row['album_photo_id'] as String?,
     additionCount: row['addition_count'] as int? ?? 0,
+    primaryKind: row['primary_kind'] as String?,
+    primaryName: row['primary_name'] as String?,
+    primaryDurationMs: row['primary_duration_ms'] as int? ?? 0,
   );
 }
 

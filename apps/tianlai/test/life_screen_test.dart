@@ -229,7 +229,11 @@ void main() {
     await tester.pumpWidget(wrap(repository));
     await waitFor(tester, find.text('录入'));
 
-    await tester.tap(find.text('录入').first);
+    final weightEntry = find.descendant(
+      of: find.byKey(const ValueKey('life-metric-weight')),
+      matching: find.text('录入'),
+    );
+    await tester.tap(weightEntry);
     await pumpUi(tester);
     expect(find.byKey(const Key('life-weight-input')), findsOneWidget);
 
@@ -242,7 +246,13 @@ void main() {
     await tester.tap(find.text('保存'));
     await waitUntilGone(tester, find.byKey(const Key('life-weight-input')));
     await waitFor(tester, find.text('修改'));
-    expect(find.text('68.4'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('life-metric-weight')),
+        matching: find.text('68.4'),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('读取失败时显示重试而不是空白页', (tester) async {

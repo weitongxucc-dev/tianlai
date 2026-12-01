@@ -158,7 +158,7 @@ void main() {
     expect(find.byType(RecordDetail), findsOneWidget);
   });
 
-  testWidgets('记录时间范围 chip 会过滤结果', (tester) async {
+  testWidgets('记录时间范围菜单会过滤结果', (tester) async {
     useTallViewport(tester);
     await seed(tester, () async {
       await insertRecord(

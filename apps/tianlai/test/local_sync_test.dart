@@ -46,6 +46,17 @@ void main() {
         localRevision: 1,
       );
       expect(retry.operationId, first.operationId);
+      await expectLater(
+        repository.sync.register(
+          operationId: 'sync-create-1',
+          entityType: 'entry',
+          entityId: 'entry-1',
+          kind: 'create',
+          payload: '{"body":"first"}',
+          localRevision: 2,
+        ),
+        throwsA(isA<SyncOperationConflict>()),
+      );
       expect(
         () => repository.sync.register(
           operationId: 'sync-create-1',

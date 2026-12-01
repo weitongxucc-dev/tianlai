@@ -196,6 +196,11 @@ void main() {
     expect(playlist.songIds, [session.songs.first.reference.id]);
 
     await tester.pump();
+    // 歌单区把曲目推到了首屏以下；列表本来就可滚动，先滚到目标行再点。
+    await tester.drag(find.byType(ListView).last,const Offset(0,-380));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byTooltip('歌曲操作').at(1));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('歌曲操作').at(1));
     await tester.pumpAndSettle();
     await tester.tap(find.text('加入歌单'));
@@ -382,6 +387,8 @@ void main() {
     await tester.pumpWidget(wrap(library()));
     await tester.pump();
 
+    await tester.drag(find.byType(ListView).last,const Offset(0,-360));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('歌曲操作').first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('加入歌单'));

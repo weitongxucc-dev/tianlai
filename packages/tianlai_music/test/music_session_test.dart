@@ -28,6 +28,7 @@ void main() {
   tearDown(() async {
     session.dispose();
     playback.dispose();
+    await session.library.pendingWrites;
     await root.delete(recursive: true);
   });
 
@@ -197,6 +198,28 @@ void main() {
     },
   );
 
+  test(
+    'import into the library leaves a custom playback queue intact',
+    () async {
+      await session.importFiles([await writeSyntheticWave(root, '歌单歌曲')]);
+      final song = session.songs.single;
+      final playlist = (await session.createPlaylist('私人歌单'))!;
+      await session.addSongToPlaylist(playlist.id, song.reference.id);
+      await session.selectPlaylist(playlist.id, play: true);
+      await session.seek(const Duration(seconds: 1));
+
+      await session.importFiles([
+        await writeSyntheticWave(root, '只进入曲库', frequency: 880),
+      ]);
+      expect(session.songs, hasLength(2));
+      expect(session.activePlaylistId, playlist.id);
+      expect(session.queueSongs, [song]);
+      expect(playback.tracks.single.song, song);
+      expect(playback.playing, isTrue);
+      expect(playback.position, const Duration(seconds: 1));
+    },
+  );
+
   test('import reports per-file outcomes and determinate progress', () async {
     final existing = await writeSyntheticWave(root, '进度歌');
     final missing = File('${root.path}/不存在.wav');
@@ -236,6 +259,29 @@ void main() {
       expect(session.songs.map((song) => song.reference.title), ['保留下一首']);
       expect(session.message, contains('已从曲库移除'));
       expect(await first.exists(), isTrue);
+    },
+  );
+
+  test(
+    'session checkpoints measured playback, without counting a seek',
+    () async {
+      await session.importFiles([await writeSyntheticWave(root, '可统计的播放')]);
+      await session.toggle();
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      playback.position = const Duration(milliseconds: 20);
+      playback.notifyListeners();
+      final now = DateTime.now();
+      final measured = session.library.listenedThisWeek(now);
+      expect(measured, isNotNull);
+      expect(measured, lessThanOrEqualTo(const Duration(milliseconds: 20)));
+      await session.seek(const Duration(milliseconds: 1200));
+      await session.toggle();
+      await session.library.pendingWrites;
+      expect(session.library.listenedThisWeek(now), measured);
+
+      final reopened = MusicLibrary(Directory('${root.path}/persistent'));
+      await reopened.open();
+      expect(reopened.listenedThisWeek(now), measured);
     },
   );
 

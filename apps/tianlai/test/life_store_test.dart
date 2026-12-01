@@ -7,6 +7,7 @@ import 'package:tianlai/life/life_models.dart';
 import 'package:tianlai/life/life_sources.dart';
 import 'package:tianlai/life/life_store.dart';
 import 'package:tianlai/media/attachment_store.dart';
+import 'package:tianlai/media/recording_store.dart';
 import 'package:tianlai/records/record.dart';
 import 'package:tianlai/records/record_repository.dart';
 
@@ -78,6 +79,8 @@ void main() {
             title TEXT NOT NULL, body TEXT NOT NULL, saved_at INTEGER NOT NULL,
             for_xiaotong INTEGER NOT NULL, allow_ai INTEGER NOT NULL,
             occurred_at INTEGER NOT NULL, PRIMARY KEY(entry_id, number))''');
+          // Version 9 already supported recording segments and attachments.
+          await RecordingStore.createSchema(database);
           await database.insert('entries', {
             'id': 'legacy-entry',
             'parent_id': null,
@@ -181,6 +184,44 @@ void main() {
     final result = await store.saveSteps(DateTime(2026, 11, 15), 1200);
     expect(result.written, isTrue);
     expect((await store.day(DateTime(2026, 11, 15)))!.steps!.value, 1200);
+  });
+
+  test('今日录入整笔回滚，重试保留表单打开后同步的未修改字段', () async {
+    final day = DateTime(2026, 11, 29, 18);
+    await store.saveSteps(day, 5000, source: LifeMetricSource.healthConnect);
+    final initial = (await store.day(day))!;
+    await store.saveSteps(day, 6000, source: LifeMetricSource.healthConnect);
+    await store.saveBloodPressure(day, systolic: 116, diastolic: 74, pulse: 68);
+    await repository.database.execute('''CREATE TRIGGER fail_daily_meal
+      BEFORE INSERT ON life_diet_entries
+      BEGIN SELECT RAISE(ABORT, 'test meal failure'); END''');
+    Future<void> save() => store.saveDailyEntry(
+      initial: initial,
+      weight: 68.4,
+      steps: 5000,
+      pressure: const LifeBloodPressure(systolic: 118, diastolic: 76),
+      meal: '  番茄炒蛋  ',
+      eatenAt: day,
+    );
+    await expectLater(save(), throwsA(isA<DatabaseException>()));
+    final rolledBack = (await store.day(day))!;
+    expect(rolledBack.weight, isNull);
+    expect(rolledBack.bloodPressure?.value.valueLabel, '116/74');
+    expect(
+      await store.revisions(day: day, metric: LifeMetricKind.weight),
+      isEmpty,
+    );
+    expect(await store.dietFor(day), isEmpty);
+
+    await repository.database.execute('DROP TRIGGER fail_daily_meal');
+    await save();
+    final written = (await store.day(day))!;
+    expect(written.steps?.value, 6000);
+    expect(written.steps?.source, LifeMetricSource.healthConnect);
+    expect(written.weight?.value, 68.4);
+    expect(written.bloodPressure?.value.valueLabel, '118/76');
+    expect(written.bloodPressure?.value.pulse, 68);
+    expect((await store.dietFor(day)).single.name, '番茄炒蛋');
   });
 
   test('同一天只保留一条数值，修改保留旧值与来源', () async {

@@ -1,0 +1,125 @@
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:path/path.dart' as path;
+import '../records/record_repository.dart';
+import '../ui/app_theme.dart';
+import '../ui/dialog_actions.dart';
+import 'backup_device.dart';
+import 'local_backup.dart';
+
+Future<void> exportArchive(
+  BuildContext context,
+  RecordRepository repository,
+) async {
+  try {
+    var includeMemories = false;
+    var includeVoices = false;
+    var includeSongs = false;
+    final proceed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('导出本机资料'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CheckboxListTile(
+                title: const Text('包含原曲文件'),
+                subtitle: const Text('歌曲资料与歌单始终导出'),
+                value: includeSongs,
+                onChanged: (v) => update(() => includeSongs = v ?? false),
+              ),
+              CheckboxListTile(
+                title: const Text('包含音色与试听文件'),
+                value: includeVoices,
+                onChanged: (v) => update(() => includeVoices = v ?? false),
+              ),
+              CheckboxListTile(
+                title: const Text('包含陪伴记忆与会话'),
+                value: includeMemories,
+                onChanged: (v) => update(() => includeMemories = v ?? false),
+              ),
+            ],
+          ),
+          actions: [
+            DialogCancelButton(onPressed: () => Navigator.pop(dialog)),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('导出'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (proceed != true || !context.mounted) return;
+    final stamp = DateTime.now().toUtc().toIso8601String().replaceAll(':', '-');
+    final target = File(
+      path.join(
+        repository.supportDirectory.path,
+        'exports',
+        'tianlai-$stamp.zip',
+      ),
+    );
+    final result = await LocalBackupStore(repository).exportTo(
+      target,
+      includeMemories: includeMemories,
+      includeVoices: includeVoices,
+      includeSongs: includeSongs,
+    );
+    final saved = await BackupDevice.saveExport(
+      result.file.path,
+      path.basename(result.file.path),
+    );
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          saved
+              ? '已导出本机资料（${result.bytes} 字节）'
+              : '已生成本机导出包：${result.file.path}',
+        ),
+        duration: const Duration(seconds: 8),
+      ),
+    );
+  } catch (error) {
+    if (context.mounted) showFailure(context, error);
+  }
+}
+
+Future<void> restoreArchive(
+  BuildContext context,
+  RecordRepository repository,
+) async {
+  try {
+    final selected = await BackupDevice.pickImport();
+    if (selected == null || !context.mounted) return;
+    final backup = LocalBackupStore(repository);
+    final summary = await backup.previewImport(File(selected));
+    if (!context.mounted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('恢复本机资料？'),
+        content: Text(summary),
+        actions: [
+          DialogCancelButton(onPressed: () => Navigator.pop(context, false)),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('确认恢复'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    final result = await backup.importFrom(File(selected));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(result.skipped ? '这份导出包已经恢复过，未重复建卡。' : '本机资料已恢复。'),
+        duration: const Duration(seconds: 6),
+      ),
+    );
+  } catch (error) {
+    if (context.mounted) showFailure(context, error);
+  }
+}

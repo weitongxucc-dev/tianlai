@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../records/record_repository.dart';
+import '../records/record.dart';
 import '../ui/app_theme.dart';
 import '../ui/dialog_actions.dart';
 import 'cloud_sync.dart';
@@ -33,6 +35,7 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
   int _lastFailed = 0;
   bool _hasLastRun = false;
   List<SyncOperationView> _queue = const [];
+  List<Map<String, Object?>> _conflicts = [];
   String _queueSummary = '';
 
   @override
@@ -55,9 +58,18 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
     final session = await _cloud.storedSession();
     final pending = await _cloud.pendingCount();
     final queue = await _cloud.recentOperations();
+    final conflicts = session == null
+        ? <Map<String, Object?>>[]
+        : await widget.repository.database.query(
+            'sync_inbox',
+            where: 'owner_id = ? AND state = ?',
+            whereArgs: [session.ownerId, 'conflict'],
+            orderBy: 'server_cursor',
+          );
     if (!mounted) return;
     setState(() {
       _loaded = true;
+      _conflicts = conflicts;
       _sessionEmail = session?.email.trim().isNotEmpty == true
           ? session!.email
           : null;
@@ -66,6 +78,52 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
       _queue = queue.map(describeSyncOperation).toList();
       _queueSummary = describeQueueSummary(queue);
     });
+  }
+
+  Future<void> _compare(Map<String, Object?> item) async {
+    try {
+      final envelope =
+          jsonDecode(item['envelope'] as String) as Map<String, dynamic>;
+      final remote = RecordDraft.fromJson(
+        jsonDecode(envelope['payload'] as String) as Map<String, dynamic>,
+      );
+      final current = await widget.repository.get(remote.entryId);
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('核对冲突版本'),
+          content: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '本机 · 第 ${current.revision} 版',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                if (current.title.isNotEmpty) Text(current.title),
+                SelectableText(current.body),
+                const Divider(),
+                Text(
+                  '远端 · 第 ${envelope['local_revision']} 版',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                if (remote.title.isNotEmpty) Text(remote.title),
+                SelectableText(remote.body),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('返回'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (mounted) showFailure(context, e);
+    }
   }
 
   /// 同步失败一律用分类文案反馈，不把异常原文或堆栈抛到界面。
@@ -227,9 +285,10 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            result.failed > 0
-                ? '本次同步 ${result.sent} 条成功，${result.failed} 条稍后自动重试。'
-                : '本次同步 ${result.sent} 条成功。',
+            '上传 ${result.sent} 条，收到 ${result.received} 条。'
+            '${result.failed > 0 ? '上传失败 ${result.failed} 条。' : ''}'
+            '${result.waiting > 0 ? '${result.waiting} 条等待关联资料。' : ''}'
+            '${result.conflicts > 0 ? '${result.conflicts} 条与本机版本冲突，已保留双方内容。' : ''}',
           ),
         ),
       );
@@ -428,9 +487,7 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
           ),
           const SizedBox(height: 4),
           TextButton(
-            style: TextButton.styleFrom(
-              foregroundColor: context.tianlai.muted,
-            ),
+            style: TextButton.styleFrom(foregroundColor: context.tianlai.muted),
             onPressed: _busy
                 ? null
                 : () => setState(() => _signUpMode = !_signUpMode),
@@ -449,6 +506,12 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
           const SizedBox(height: 4),
           Text(_queueSummary, style: const TextStyle(color: muted)),
           const SizedBox(height: 8),
+          for (final item in _conflicts)
+            ListTile(
+              leading: const Icon(Icons.merge_type),
+              title: const Text('核对冲突版本'),
+              onTap: () => _compare(item),
+            ),
           for (final item in _queue) _queueRow(item),
           if (_queue.any((item) => item.stage == SyncStage.failed)) ...[
             const SizedBox(height: 8),

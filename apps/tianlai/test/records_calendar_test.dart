@@ -80,6 +80,55 @@ void main() {
     await tester.pump();
   }
 
+  testWidgets('无标题多段正文只显示一次，大字号把日期移到正文上方', (tester) async {
+    await insertEntry(
+      repository,
+      'untitled',
+      DateTime(2026, 11, 12, 9),
+      title: '',
+    );
+    await repository.database.update(
+      'entries',
+      {'body': '第一段\n第二段'},
+      where: 'id = ?',
+      whereArgs: ['untitled'],
+    );
+    for (final scale in [1.0, 1.3, 2.0]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          home: RecordsScreen(repository: repository),
+        ),
+      );
+      final body = find.text('第一段\n第二段');
+      await waitFor(tester, body);
+      expect(find.text('第一段'), findsNothing);
+      final date = scale == 1
+          ? find.text('09:00')
+          : find.textContaining(' · 09:00');
+      expect(date, findsOneWidget);
+      if (scale == 1) {
+        expect(
+          tester.getTopLeft(date).dx,
+          lessThan(tester.getTopLeft(body).dx),
+        );
+      } else {
+        expect(
+          tester.getBottomLeft(date).dy,
+          lessThanOrEqualTo(tester.getTopLeft(body).dy),
+        );
+      }
+      expect(tester.takeException(), isNull);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('月历标出有记录的日期，选日后过滤并可用全部日期清除', (tester) async {
     final now = DateTime.now();
     final firstDay = DateTime(now.year, now.month, 10, 9);

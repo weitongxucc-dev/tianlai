@@ -2,13 +2,11 @@ import 'package:flutter/material.dart';
 
 import 'app_theme.dart';
 
-/// 页面级空状态：一个安静的图标、一句标题、可选一句说明和一个主动作。
+/// 页面级空状态：一页空白纸，左上角起排。
 ///
-/// 图标不套白底方块或抬升卡片。空状态里没有可点的东西，容器一旦长得像
-/// 按钮或卡片，用户会去点它；Material 的空状态指引同样要求配图「看起来
-/// 不可交互」。需要二级说明时只保留一句，不写操作指导。
-///
-/// 整体可滚动：系统字体放大到 200% 时按钮仍能到达，不会被居中布局挤出屏幕。
+/// 旧版是居中大图标 + 标题 + 说明，任何模板应用都长那样。现在只用一行
+/// 宋体标题、一句说明、一条细线和最多一个动作，位置靠左，像书的扉页。
+/// 图标只在标题前留一个小号字形，不做主视觉，也不套容器。
 class EmptyState extends StatelessWidget {
   const EmptyState({
     super.key,
@@ -34,48 +32,50 @@ class EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
+    final tokens = context.tianlai;
     return LayoutBuilder(
       builder: (context, constraints) => SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(32, 24, 32, 56),
+        padding: const EdgeInsets.fromLTRB(
+          TianlaiSpacing.page,
+          40,
+          TianlaiSpacing.page,
+          56,
+        ),
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            minHeight: (constraints.maxHeight - 80).clamp(0, double.infinity),
+            minHeight: (constraints.maxHeight - 96).clamp(0, double.infinity),
           ),
-          child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: 40, color: context.tianlai.muted),
-                const SizedBox(height: 18),
-                Text(
-                  title,
-                  textAlign: TextAlign.center,
-                  style: text.titleLarge,
-                ),
-                if (message != null) ...[
-                  const SizedBox(height: 8),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 300),
-                    child: Text(
-                      message!,
-                      textAlign: TextAlign.center,
-                      style: text.bodyMedium?.copyWith(
-                        color: context.tianlai.muted,
-                      ),
-                    ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(icon, size: 15, color: tokens.muted),
+                  const SizedBox(width: 8),
+                  Text('空白页', style: text.labelSmall),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Container(height: 1, color: tokens.line),
+              const SizedBox(height: 22),
+              Text(title, style: text.headlineSmall),
+              if (message != null) ...[
+                const SizedBox(height: 10),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 320),
+                  child: Text(
+                    message!,
+                    style: text.bodyMedium?.copyWith(color: tokens.muted),
                   ),
-                ],
-                if (detail != null) ...[
-                  const SizedBox(height: 12),
-                  detail!,
-                ],
-                if (action != null) ...[const SizedBox(height: 24), action!],
-                if (secondary != null) ...[
-                  const SizedBox(height: 4),
-                  secondary!,
-                ],
+                ),
               ],
-            ),
+              if (detail != null) ...[const SizedBox(height: 14), detail!],
+              if (action != null) ...[const SizedBox(height: 22), action!],
+              if (secondary != null) ...[
+                const SizedBox(height: 4),
+                secondary!,
+              ],
+            ],
           ),
         ),
       ),

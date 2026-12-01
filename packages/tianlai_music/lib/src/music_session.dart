@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as paths;
 
+import 'listening_history.dart';
 import 'music_library.dart';
 import 'playback.dart';
 import 'song.dart';
@@ -36,13 +37,50 @@ Future<MusicSession> openMusicSession(Directory storageDirectory) {
   }();
 }
 
+Future<T> withMusicArchiveAccess<T>(
+  Directory directory,
+  Future<T> Function() work, {
+  bool restore = false,
+}) async {
+  final session = _opening == null ? null : await _opening;
+  if (session == null ||
+      !paths.equals(session.library.directory.parent.path, directory.path)) {
+    return work();
+  }
+  if (session.busy || session.importing) {
+    throw const MusicFailure('曲库正在写入，请在当前操作结束后重试。');
+  }
+  session.busy = true;
+  try {
+    final result = await session.library.withArchiveAccess(
+      work,
+      reload: restore,
+    );
+    if (restore &&
+        session._queue.join(',') != session.library.snapshot.queue.join(',')) {
+      session._queue = session.library.snapshot.queue.toList();
+      session._playbackDirty = true;
+    }
+    return result;
+  } finally {
+    session.busy = false;
+    session._announceArchiveChange();
+  }
+}
+
 class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
   MusicSession(this.library, this.playback, {AudioProbe? probe})
     : probe = probe ?? probeAudio;
 
+  void _announceArchiveChange() {
+    if (!_disposed) notifyListeners();
+  }
+
   final MusicLibrary library;
   final PlaybackPort playback;
   final AudioProbe probe;
+  final _listeningMeter = ListeningMeter();
+  bool _seeking = false;
   List<String> _queue = [];
   Timer? _checkpoint;
   Timer? _saveSoon;
@@ -170,8 +208,27 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
     if (!_disposed) notifyListeners();
   }
 
+  void _sampleListening() {
+    final at = DateTime.now();
+    final handler = playback;
+    final duration = _listeningMeter.sample(
+      at: at,
+      songId: current?.reference.id,
+      position: playback.position,
+      advancing: playback.playing,
+      valid:
+          !_playbackDirty &&
+          !_seeking &&
+          !(handler is MusicAudioHandler && handler.seeking) &&
+          !playback.loading &&
+          playback.error == null,
+    );
+    library.addListening(at, duration);
+  }
+
   void _changed() {
     if (_disposed) return;
+    _sampleListening();
     // 开始播放时才记入最近播放；单纯切歌不播放不算听过。
     if (playback.playing &&
         (playback.index != _previousIndex || !_previousPlaying)) {
@@ -191,8 +248,19 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
+  Future<void> _saveListening() async {
+    final previousFailure = library.listeningFailure;
+    await library.saveListening();
+    if (!_disposed && previousFailure != library.listeningFailure) {
+      notifyListeners();
+    }
+  }
+
   Future<void> checkpoint() async {
-    if (!ready || _disposed || importing || _playbackDirty) return;
+    if (!ready || _disposed) return;
+    _sampleListening();
+    unawaited(_saveListening());
+    if (importing || _playbackDirty) return;
     final queue = _queue.toList();
     final index = playback.index;
     final position = playback.position;
@@ -267,11 +335,15 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
           case ImportDisposition.added:
             added++;
             outcomes.add(ImportOutcome.ok(name, result.song));
-            _queue = library.snapshot.queue.toList();
-            if (!_playbackDirty) {
-              await playback.append([
-                PlaybackTrack(result.song, library.fileFor(result.song)),
-              ]);
+            final nextQueue = library.snapshot.queue;
+            if (nextQueue.contains(result.song.reference.id) &&
+                !_queue.contains(result.song.reference.id)) {
+              _queue = [..._queue, result.song.reference.id];
+              if (!_playbackDirty) {
+                await playback.append([
+                  PlaybackTrack(result.song, library.fileFor(result.song)),
+                ]);
+              }
             }
           case ImportDisposition.duplicate:
             duplicate++;
@@ -437,11 +509,19 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
       playback.repeat,
       library.verify,
     );
+    _playbackDirty = false;
     await checkpoint();
   });
 
   Future<void> seek(Duration position) => run(() async {
-    await playback.seek(position);
+    _sampleListening();
+    _seeking = true;
+    _sampleListening();
+    try {
+      await playback.seek(position);
+    } finally {
+      _seeking = false;
+    }
     await checkpoint();
   });
 
@@ -517,7 +597,7 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
         await library.reorderPlaylist(playlistId, oldIndex, newIndex);
       });
 
-  /// 打开歌单详情时清理已丢失副本的条目；后台整理，不占住播放按钮。
+  /// 整理已退出曲库的歌单引用，等待重定位的歌曲继续留在歌单里。
   Future<void> healPlaylist(String id) async {
     try {
       final changed = await library.healPlaylists(playlistId: id);
@@ -540,12 +620,19 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
     bool play = false,
     int startIndex = 0,
   }) => run(() async {
-    await library.activatePlaylist(id);
-    final playlist = library.playlists.firstWhere((value) => value.id == id);
-    _queue = playlist.songIds.toList();
-    final index = _queue.isEmpty
+    final playlist = library.playlistById(id);
+    if (playlist == null) throw const MusicFailure('歌单不存在');
+    final index = playlist.songIds.isEmpty
         ? -1
-        : startIndex.clamp(0, _queue.length - 1).toInt();
+        : startIndex.clamp(0, playlist.songIds.length - 1);
+    if (play && index >= 0) {
+      final songId = playlist.songIds[index];
+      await library.verify(
+        songs.firstWhere((song) => song.reference.id == songId),
+      );
+    }
+    await library.activatePlaylist(id);
+    _queue = library.snapshot.queue.toList();
     await playback.load(
       queueSongs
           .map((song) => PlaybackTrack(song, library.fileFor(song)))
@@ -555,6 +642,7 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
       library.snapshot.repeat,
       library.verify,
     );
+    _playbackDirty = false;
     if (play && index >= 0) await playback.play();
     await checkpoint();
   });

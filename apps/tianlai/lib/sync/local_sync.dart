@@ -13,7 +13,13 @@ enum SyncMediaState { pending, uploading, ready, failed, deleted }
 
 /// 同步失败的分类。判定只依赖异常类型名和可读文本，不保存堆栈，
 /// 界面据此选择中文文案和可执行的下一步。
-enum SyncFailureKind { network, authExpired, serverRejected, contentInvalid, unknown }
+enum SyncFailureKind {
+  network,
+  authExpired,
+  serverRejected,
+  contentInvalid,
+  unknown,
+}
 
 /// 入队前的输入校验失败。脏数据在这里被挡住，不会写入 sync_operations。
 class SyncInputRejected implements Exception {
@@ -197,9 +203,7 @@ void validateSyncInput({
     throw const SyncInputRejected('同步内容为空，未入队。');
   }
   if (bytes.length > maxOperationPayloadBytes) {
-    throw const SyncInputRejected(
-      '同步内容超过 $maxOperationPayloadBytes 字节上限，未入队。',
-    );
+    throw const SyncInputRejected('同步内容超过 $maxOperationPayloadBytes 字节上限，未入队。');
   }
   Object? decoded;
   try {
@@ -378,7 +382,12 @@ class LocalSyncStore {
 
   final Database database;
 
+  static Future<void> createInbox(DatabaseExecutor db) => db.execute(
+    '''CREATE TABLE IF NOT EXISTS sync_inbox (server_cursor INTEGER PRIMARY KEY, owner_id TEXT NOT NULL, operation_id TEXT NOT NULL UNIQUE, envelope TEXT NOT NULL, state TEXT NOT NULL)''',
+  );
+
   static Future<void> createSchema(DatabaseExecutor database) async {
+    await createInbox(database);
     await database.execute('''CREATE TABLE IF NOT EXISTS sync_operations (
       operation_id TEXT PRIMARY KEY,
       entity_type TEXT NOT NULL,
@@ -541,6 +550,8 @@ class LocalSyncStore {
           existing.entityType != entityType ||
           existing.entityId != entityId ||
           existing.kind != kind ||
+          existing.baseRevision != baseRevision ||
+          existing.localRevision != localRevision ||
           existing.tombstone != tombstone) {
         throw const SyncOperationConflict('同步 operationId 已用于另一份内容，已拒绝覆盖。');
       }
@@ -855,11 +866,20 @@ class LocalSyncStore {
     return (value == null || value.trim().isEmpty) ? null : value;
   }
 
-  Future<void> bindOwner(String ownerId) => database.insert(
-    'sync_settings',
-    {'key': 'owner_id', 'value': ownerId},
-    conflictAlgorithm: ConflictAlgorithm.replace,
-  );
+  Future<void> bindOwner(String ownerId) => database.transaction((txn) async {
+    await txn.insert('sync_settings', {
+      'key': 'owner_id',
+      'value': ownerId,
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
+    final rows = await txn.query(
+      'sync_settings',
+      columns: ['value'],
+      where: 'key = ?',
+      whereArgs: ['owner_id'],
+    );
+    final bound = rows.single['value'] as String;
+    if (bound != ownerId) throw SyncOwnerMismatch(bound, ownerId);
+  });
 
   Future<List<SyncConflictRecord>> conflicts() async {
     final rows = await database.query(

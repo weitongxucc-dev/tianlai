@@ -298,6 +298,11 @@ void main() {
     expect(find.byType(ImageFiltered), findsNothing);
     expect(find.text('静态歌'), findsWidgets);
     expect(find.byTooltip('为这首歌记一笔').hitTestable(), findsOneWidget);
+    final tab = find.widgetWithText(TextButton, '记录');
+    expect(tester.getSize(tab).height, greaterThanOrEqualTo(48));
+    await tester.tap(tab);
+    await tester.pump();
+    expect(find.text('歌曲记录：静态歌').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

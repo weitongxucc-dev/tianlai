@@ -183,7 +183,7 @@ void main() {
   );
 
   test(
-    'playlist self-heals missing or invalid audio files on reopen without deleting songs',
+    'playlist preserves missing or invalid audio positions on reopen for relocation',
     () async {
       final missing = await addSong('已丢失');
       final invalid = await addSong('被截断', frequency: 550);
@@ -199,8 +199,16 @@ void main() {
       await reopened.open();
       expect(reopened.snapshot.songs, hasLength(3));
       expect(reopened.playlistById(playlist.id)!.songIds, [
+        missing.reference.id,
+        invalid.reference.id,
         intact.reference.id,
       ]);
+      expect(
+        (await reopened.songsNeedingRelocation()).map(
+          (song) => song.reference.id,
+        ),
+        [missing.reference.id, invalid.reference.id],
+      );
       expect(reopened.playlistFailure, isNull);
 
       final stored =
@@ -213,7 +221,11 @@ void main() {
       final storedPlaylist = (stored['playlists'] as List)
           .cast<Map<String, dynamic>>()
           .firstWhere((value) => value['id'] == playlist.id);
-      expect(storedPlaylist['songIds'], [intact.reference.id]);
+      expect(storedPlaylist['songIds'], [
+        missing.reference.id,
+        invalid.reference.id,
+        intact.reference.id,
+      ]);
     },
   );
 

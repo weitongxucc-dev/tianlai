@@ -12,11 +12,15 @@ dependencies:
   sqflite: 2.4.2+1
   path: ^1.9.1
   path_provider: ^2.1.5
+  # 2.3.x 改用 JNI，在小米 15 / Android 17 启动时无法解析 Context。
+  path_provider_android: 2.2.19
   uuid: ^4.5.2
   crypto: 3.0.7
   archive: ^4.0.9
   tianlai_music:
     path: ../../packages/tianlai_music
+  tianlai_ui:
+    path: ../../packages/tianlai_ui
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -27,3 +31,18 @@ dev_dependencies:
   sqlite3: 2.9.4
 flutter:
   uses-material-design: true
+  assets:
+    - assets/editorial/
+    - assets/fonts/notosanssc-OFL.txt
+    - assets/fonts/notoserifsc-OFL.txt
+    - assets/fonts/jetbrainsmono-OFL.txt
+  fonts:
+    - family: Noto Serif SC
+      fonts:
+        - asset: assets/fonts/notoserifsc.ttf
+    - family: Noto Sans SC
+      fonts:
+        - asset: assets/fonts/notosanssc.ttf
+    - family: JetBrains Mono
+      fonts:
+        - asset: assets/fonts/jetbrainsmono.ttf

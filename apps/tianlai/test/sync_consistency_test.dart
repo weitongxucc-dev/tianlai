@@ -87,7 +87,11 @@ void main() {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {
       await request.drain();
-      request.response.statusCode = statusCode;
+      if (request.method == 'GET' && statusCode == 201) {
+        request.response.write('[]');
+      } else {
+        request.response.statusCode = statusCode;
+      }
       await request.response.close();
     });
     return server;
@@ -100,9 +104,7 @@ void main() {
         SyncFailureKind.network,
       );
       expect(
-        classifySyncFailure(
-          const HandshakeException('handshake failure'),
-        ),
+        classifySyncFailure(const HandshakeException('handshake failure')),
         SyncFailureKind.network,
       );
       expect(
@@ -182,7 +184,9 @@ void main() {
 
     test('本地内容问题与未配置保持各自归类', () {
       expect(
-        classifySyncFailure(const SyncOperationConflict('operationId 已用于另一份内容')),
+        classifySyncFailure(
+          const SyncOperationConflict('operationId 已用于另一份内容'),
+        ),
         SyncFailureKind.contentInvalid,
       );
       // 入队时已校验过本地 JSON，到这里的解析失败来自服务端响应，
@@ -216,9 +220,7 @@ void main() {
             projectUrl: 'http://${server.address.host}:${server.port}',
             publishableKey: 'publishable-audit',
           ),
-          sessionStore: _MemorySessionStore(
-            _session(DateTime.now()),
-          ),
+          sessionStore: _MemorySessionStore(_session(DateTime.now())),
         );
 
         final result = await cloud.syncNow();
@@ -226,7 +228,10 @@ void main() {
         expect(result, isNotNull);
         expect(result!.sent, 1);
         expect(result.failed, 0);
-        expect((await store.get('launch-ok'))!.status, SyncOperationStatus.succeeded);
+        expect(
+          (await store.get('launch-ok'))!.status,
+          SyncOperationStatus.succeeded,
+        );
         final entries = await repository.list();
         expect(entries.single.body, '早上在公园走了两圈。');
       } finally {
@@ -244,9 +249,7 @@ void main() {
             projectUrl: 'http://${server.address.host}:${server.port}',
             publishableKey: 'publishable-audit',
           ),
-          sessionStore: _MemorySessionStore(
-            _session(DateTime.now()),
-          ),
+          sessionStore: _MemorySessionStore(_session(DateTime.now())),
         );
 
         await expectLater(_launchSync(cloud), completes);
@@ -335,7 +338,10 @@ void main() {
       expect(result.sent, 1);
       expect(transport.sent, ['conflict-1']);
       expect((await store.recent()), hasLength(1));
-      expect((await store.get('conflict-1'))!.status, SyncOperationStatus.succeeded);
+      expect(
+        (await store.get('conflict-1'))!.status,
+        SyncOperationStatus.succeeded,
+      );
       final after = await repository.list();
       expect(after.length, before.length);
       expect(after.single.body, '原始内容。');

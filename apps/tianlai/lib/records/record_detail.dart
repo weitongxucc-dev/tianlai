@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../ui/app_theme.dart';
 import '../ui/dialog_actions.dart';
+import '../ui/entry_composer.dart';
 import '../media/attachment_device.dart';
 import '../media/attachment_store.dart';
 import '../ai/ai_services.dart';
@@ -129,6 +130,19 @@ class _RecordDetailState extends State<RecordDetail> {
               ),
         actions: [
           if (entry != null) ...[
+            IconButton(
+              tooltip: '录音与转写对照',
+              icon: const Icon(Icons.multitrack_audio_rounded),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => TranscriptionScreen(
+                    repository: widget.repository,
+                    entry: entry,
+                  ),
+                ),
+              ),
+            ),
             IconButton(
               tooltip: '编辑',
               onPressed: () =>
@@ -334,45 +348,19 @@ class _RecordDetailState extends State<RecordDetail> {
                     ],
                   ),
                 ),
-                Container(
-                  decoration: BoxDecoration(
-                    color: context.tianlai.surfaceRaised,
-                    border: Border(
-                      top: BorderSide(color: context.tianlai.line),
-                    ),
+                EntryComposer(
+                  repository: widget.repository,
+                  parent: entry,
+                  editorKey: const Key('append-record'),
+                  voiceKey: const Key('append-recording'),
+                  voice: () =>
+                      openRecording(context, widget.repository, parent: entry),
+                  editor: () => openRecordEditor(
+                    context,
+                    widget.repository,
+                    parent: entry,
                   ),
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: TextButton.icon(
-                          key: const Key('append-record'),
-                          onPressed: () => openRecordEditor(
-                            context,
-                            widget.repository,
-                            parent: entry,
-                          ),
-                          icon: const Icon(Icons.add),
-                          label: const Text('继续补充'),
-                          style: TextButton.styleFrom(
-                            alignment: Alignment.centerLeft,
-                            minimumSize: const Size(48, 52),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      IconButton.filled(
-                        key: const Key('append-recording'),
-                        tooltip: '语音补充',
-                        icon: const Icon(Icons.mic_none_rounded),
-                        onPressed: () => openRecording(
-                          context,
-                          widget.repository,
-                          parent: entry,
-                        ),
-                      ),
-                    ],
-                  ),
+                  onSaved: () {},
                 ),
               ],
             ),
@@ -381,6 +369,39 @@ class _RecordDetailState extends State<RecordDetail> {
       ),
     );
   }
+}
+
+class TranscriptionScreen extends StatelessWidget {
+  const TranscriptionScreen({
+    super.key,
+    required this.repository,
+    required this.entry,
+  });
+  final RecordRepository repository;
+  final RecordEntry entry;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('录音与转写对照')),
+    body: ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        Text(entry.displayTitle, style: Theme.of(context).textTheme.titleLarge),
+        EntryOriginalAudio(store: repository.recordings, entryId: entry.id),
+        FutureBuilder(
+          future: repository.effectiveAiPermission(entry.id),
+          builder: (context, s) => s.hasData
+              ? EntryAiPanel(
+                  repository: repository,
+                  entryId: entry.id,
+                  allowAi: s.requireData,
+                )
+              : s.hasError
+              ? Text('读取失败：${s.error}')
+              : const LinearProgressIndicator(),
+        ),
+      ],
+    ),
+  );
 }
 
 class EntryAiPanel extends StatefulWidget {

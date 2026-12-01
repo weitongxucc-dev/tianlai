@@ -1,14 +1,10 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
-import 'package:path/path.dart' as path;
+import 'package:tianlai_ui/tianlai_ui.dart';
 
-import '../export/backup_device.dart';
-import '../export/local_backup.dart';
+import '../export/archive_actions.dart';
 import '../ai/ai_config_screen.dart';
 import '../sync/sync_account_screen.dart';
 import '../ui/app_theme.dart';
-import '../ui/dialog_actions.dart';
 import '../ui/empty_state.dart';
 import '../recording/recording_screen.dart';
 import 'record.dart';
@@ -37,8 +33,10 @@ class RecordsScreen extends StatefulWidget {
 
 class _RecordsScreenState extends State<RecordsScreen> {
   late Future<List<RecordEntry>> _entries;
+  late Future<Set<DateTime>> _monthDays;
   String _search = '';
   DateTime? _dateFilter;
+  String _category = '全部';
   @override
   void initState() {
     super.initState();
@@ -59,10 +57,12 @@ class _RecordsScreenState extends State<RecordsScreen> {
   }
 
   void _reload() => setState(() {
+    _monthDays = widget.repository.recordedDaysInMonth(month: DateTime.now());
     _entries = widget.repository.list(
       songId: widget.song?.id,
       search: _search,
       date: _dateFilter,
+      category: _category,
     );
   });
 
@@ -192,76 +192,6 @@ class _RecordsScreenState extends State<RecordsScreen> {
     }
   }
 
-  Future<void> _exportBackup() async {
-    try {
-      final stamp = DateTime.now().toUtc().toIso8601String().replaceAll(
-        ':',
-        '-',
-      );
-      final target = File(
-        path.join(
-          widget.repository.supportDirectory.path,
-          'exports',
-          'tianlai-$stamp.zip',
-        ),
-      );
-      final result = await LocalBackupStore(widget.repository).exportTo(target);
-      final saved = await BackupDevice.saveExport(
-        result.file.path,
-        path.basename(result.file.path),
-      );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            saved
-                ? '已导出本机资料（${result.bytes} 字节）'
-                : '已生成本机导出包：${result.file.path}',
-          ),
-          duration: const Duration(seconds: 8),
-        ),
-      );
-    } catch (error) {
-      if (mounted) showFailure(context, error);
-    }
-  }
-
-  Future<void> _importBackup() async {
-    try {
-      final selected = await BackupDevice.pickImport();
-      if (selected == null || !mounted) return;
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('恢复本机资料？'),
-          content: const Text(
-            '这会替换当前记录、补充、修订、附件、原音和歌曲关联。导出包会先完整校验；相同导出包重复恢复不会重复建卡。',
-          ),
-          actions: [
-            DialogCancelButton(onPressed: () => Navigator.pop(context, false)),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('确认恢复'),
-            ),
-          ],
-        ),
-      );
-      if (confirmed != true || !mounted) return;
-      final result = await LocalBackupStore(
-        widget.repository,
-      ).importFrom(File(selected));
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(result.skipped ? '这份导出包已经恢复过，未重复建卡。' : '本机资料已恢复。'),
-          duration: const Duration(seconds: 6),
-        ),
-      );
-    } catch (error) {
-      if (mounted) showFailure(context, error);
-    }
-  }
-
   List<Widget> _actions(BuildContext context) => [
     if (widget.onShowAll != null)
       IconButton(
@@ -280,8 +210,8 @@ class _RecordsScreenState extends State<RecordsScreen> {
     PopupMenuButton<String>(
       onSelected: (value) => switch (value) {
         'audio' => openRecordingDrafts(context, widget.repository),
-        'export' => _exportBackup(),
-        'import' => _importBackup(),
+        'export' => exportArchive(context, widget.repository),
+        'import' => restoreArchive(context, widget.repository),
         'ai-config' => Navigator.of(context).push<void>(
           MaterialPageRoute(
             builder: (_) => AiConfigScreen(repository: widget.repository),
@@ -317,7 +247,7 @@ class _RecordsScreenState extends State<RecordsScreen> {
       key: const Key('new-recording'),
       onPressed: _record,
       tooltip: '语音记录',
-      icon: const Icon(Icons.mic_none_rounded),
+      icon: const TianlaiIcon(TianlaiGlyph.mic, size: 24),
     ),
     // 主记录页已有「新记录」FAB；播放器内的歌曲记录面板才需要顶部「+」。
     if (widget.onShowAll != null)
@@ -330,73 +260,148 @@ class _RecordsScreenState extends State<RecordsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.tianlai;
+    final text = Theme.of(context).textTheme;
     final body = SafeArea(
       child: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (!widget.embedded)
-                  if (widget.song case final song?)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Text(
-                        song.artist.isEmpty
-                            ? song.title
-                            : '${song.title} · ${song.artist}',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ),
-                SizedBox(
-                  height: 46,
-                  child: TextField(
-                    key: const Key('record-search'),
-                    textAlignVertical: TextAlignVertical.center,
-                    decoration: const InputDecoration(
-                      hintText: '搜索记录与补充',
-                      prefixIcon: Icon(Icons.search_rounded, size: 20),
-                    ),
-                    onChanged: (value) {
-                      _search = value;
-                      _reload();
+          if (!widget.embedded)
+            TianlaiPageHeader(
+              overline: widget.song == null ? '只在此处' : '这首歌的记录',
+              title: widget.song == null ? '记录' : '歌曲记录',
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: _actions(context),
+              ),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 2, 8, 0),
+              child: Row(
+                children: [
+                  const Expanded(child: SizedBox()),
+                  ..._actions(context),
+                ],
+              ),
+            ),
+          if (!widget.embedded &&
+              widget.song == null &&
+              MediaQuery.viewInsetsOf(context).bottom == 0 &&
+              MediaQuery.sizeOf(context).height > 650 &&
+              MediaQuery.textScalerOf(context).scale(16) < 22)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 6),
+              child: Card(
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 4,
+                  ),
+                  title: Text('声文节律', style: text.titleMedium),
+                  subtitle: FutureBuilder<Set<DateTime>>(
+                    future: _monthDays,
+                    builder: (context, s) {
+                      final now = DateTime.now();
+                      return Semantics(
+                        label: '${now.month}月有记录的日期 ${s.data?.length ?? 0} 天',
+                        child: Wrap(
+                          spacing: 3,
+                          runSpacing: 3,
+                          children: [
+                            for (
+                              var day = 1;
+                              day <= DateTime(now.year, now.month + 1, 0).day;
+                              day++
+                            )
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color:
+                                      s.data?.any((d) => d.day == day) == true
+                                      ? tokens.accent
+                                      : tokens.line,
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
                     },
                   ),
-                ),
-                if (_dateFilter case final date?)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: InputChip(
-                              key: const Key('record-date-chip'),
-                              avatar: const Icon(
-                                Icons.event_outlined,
-                                size: 15,
-                              ),
-                              label: Text(dateLabel(date)),
-                              onDeleted: _clearDate,
-                              deleteIcon: const Icon(Icons.close, size: 15),
-                              deleteButtonTooltipMessage: '全部日期',
-                              visualDensity: VisualDensity.compact,
-                            ),
-                          ),
-                        ),
-                        TextButton(
-                          key: const Key('clear-record-date'),
-                          onPressed: _clearDate,
-                          child: const Text('全部'),
-                        ),
-                      ],
-                    ),
+                  trailing: Image.asset(
+                    'assets/editorial/microphone.webp',
+                    width: 65,
+                    height: 52,
+                    fit: BoxFit.cover,
                   ),
-              ],
+                  onTap: _openCalendar,
+                ),
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 2, 24, 0),
+            child: TextField(
+              key: const Key('record-search'),
+              style: text.bodyMedium,
+              decoration: const InputDecoration(
+                hintText: '在记录里找',
+                prefixIcon: Padding(
+                  padding: EdgeInsets.only(right: 10),
+                  child: TianlaiIcon(TianlaiGlyph.search, size: 18),
+                ),
+                prefixIconConstraints: BoxConstraints(
+                  minWidth: 28,
+                  minHeight: 28,
+                ),
+              ),
+              onChanged: (value) {
+                _search = value;
+                _reload();
+              },
             ),
           ),
+          if (!widget.embedded && widget.song == null)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Row(
+                children: [
+                  for (final label in const ['全部', '有原音', '留给小桐', '关联歌曲'])
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(
+                        label: Text(label),
+                        selected: _category == label,
+                        onSelected: (_) {
+                          _category = label;
+                          _reload();
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          if (_dateFilter case final date?)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 16, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '日期 · ${dateLabel(date)}',
+                      key: const Key('record-date-chip'),
+                      style: text.labelLarge,
+                    ),
+                  ),
+                  TextButton(
+                    key: const Key('clear-record-date'),
+                    onPressed: _clearDate,
+                    child: const Text('全部'),
+                  ),
+                ],
+              ),
+            ),
           Expanded(
             child: FutureBuilder<List<RecordEntry>>(
               future: _entries,
@@ -409,6 +414,8 @@ class _RecordsScreenState extends State<RecordsScreen> {
                 }
                 if (snapshot.data!.isEmpty) {
                   final filtered = _dateFilter != null;
+                  if (_category != '全部' && !filtered)
+                    return Center(child: Text('没有符合「$_category」的记录'));
                   return EmptyState(
                     icon: filtered
                         ? Icons.event_busy_outlined
@@ -417,7 +424,7 @@ class _RecordsScreenState extends State<RecordsScreen> {
                         : Icons.search_off_outlined,
                     title: filtered
                         ? (_search.isEmpty ? '这一天还没有记录' : '没有找到')
-                        : (_search.isEmpty ? '把今天，留在这里。' : '没有找到'),
+                        : (_search.isEmpty ? '还没有记录' : '没有找到'),
                     detail: switch (_dateFilter) {
                       final date? => Text(
                         dateLabel(date),
@@ -435,11 +442,10 @@ class _RecordsScreenState extends State<RecordsScreen> {
                             child: const Text('全部日期'),
                           )
                         : _search.isEmpty
-                        ? FilledButton.icon(
+                        ? TextButton(
                             key: const Key('first-record'),
                             onPressed: _create,
-                            icon: const Icon(Icons.edit_outlined, size: 18),
-                            label: const Text('写下第一条'),
+                            child: const Text('写下第一条'),
                           )
                         : null,
                   );
@@ -449,120 +455,119 @@ class _RecordsScreenState extends State<RecordsScreen> {
                     'records:${widget.song?.id ?? 'all'}:'
                     '${_dateFilter?.millisecondsSinceEpoch ?? 'all'}',
                   ),
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
+                  padding: const EdgeInsets.fromLTRB(24, 4, 24, 32),
                   itemCount: snapshot.data!.length,
-                  separatorBuilder: (_, index) => const SizedBox(height: 12),
+                  separatorBuilder: (_, index) => const SizedBox.shrink(),
                   itemBuilder: (context, index) {
                     final entry = snapshot.data![index];
-                    return Card(
-                      clipBehavior: Clip.antiAlias,
+                    final day = entry.createdAt.toLocal();
+                    final showYear = day.year != DateTime.now().year;
+                    final time =
+                        '${day.hour.toString().padLeft(2, '0')}:'
+                        '${day.minute.toString().padLeft(2, '0')}';
+                    final inlineDate =
+                        MediaQuery.textScalerOf(context).scale(16) >= 20.8;
+                    final content = Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (entry.title.isNotEmpty)
+                          Text(
+                            entry.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.titleLarge,
+                          ),
+                        if (entry.body.trim().isNotEmpty) ...[
+                          if (entry.title.isNotEmpty) const SizedBox(height: 6),
+                          Text(
+                            entry.body,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.bodyLarge,
+                          ),
+                        ],
+                        if (entry.mediaLabel case final label?)
+                          Text(
+                            [
+                              label,
+                              if (entry.mediaDetail?.isNotEmpty == true)
+                                entry.mediaDetail!,
+                            ].join(' · '),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.bodyMedium,
+                          ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 14,
+                          runSpacing: 4,
+                          children: [
+                            Text(
+                              entry.forXiaotong ? '留给小桐' : '私密',
+                              style: text.labelSmall,
+                            ),
+                            if (entry.song case final song?)
+                              Text(
+                                song.artist.isEmpty
+                                    ? song.title
+                                    : '${song.title} · ${song.artist}',
+                                style: text.labelSmall,
+                              ),
+                            if (entry.additionCount > 0)
+                              Text(
+                                '${entry.additionCount} 条补充',
+                                style: text.labelSmall,
+                              ),
+                            if (!entry.allowAi)
+                              Text('已排除 AI', style: text.labelSmall),
+                          ],
+                        ),
+                      ],
+                    );
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 18),
                       child: InkWell(
                         onTap: () => _open(entry),
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(18, 18, 16, 18),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      dateLabel(entry.createdAt),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.bodySmall,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Icon(
-                                    entry.forXiaotong
-                                        ? Icons.bookmark_border
-                                        : Icons.lock_outline,
-                                    size: 14,
-                                    color: context.tianlai.muted,
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Flexible(
-                                    child: Text(
-                                      entry.forXiaotong ? '留给小桐' : '私密',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.bodySmall,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (inlineDate) ...[
                               Text(
-                                entry.displayTitle,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.titleLarge,
+                                '${dateLabel(day)} · $time',
+                                style: text.bodySmall,
                               ),
-                              if (entry.title.isNotEmpty ||
-                                  entry.body.contains('\n'))
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 10),
-                                  child: Text(
-                                    entry.body,
-                                    maxLines: 3,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: context.tianlai.muted,
-                                      height: 1.8,
-                                    ),
-                                  ),
-                                ),
-                              const SizedBox(height: 16),
-                              Wrap(
-                                spacing: 14,
-                                runSpacing: 6,
+                              const SizedBox(height: 8),
+                              content,
+                            ] else
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  if (entry.song case final song?)
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
+                                  SizedBox(
+                                    width: 54,
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
-                                        Icon(
-                                          Icons.music_note_outlined,
-                                          color: context.tianlai.muted,
-                                          size: 16,
+                                        Text(
+                                          '${day.day}',
+                                          style: text.headlineSmall,
                                         ),
-                                        const SizedBox(width: 4),
-                                        Flexible(
-                                          child: Text(
-                                            song.artist.isEmpty
-                                                ? song.title
-                                                : '${song.title} · ${song.artist}',
-                                            style: TextStyle(
-                                              color: context.tianlai.muted,
-                                              fontSize: 12,
-                                            ),
-                                          ),
+                                        Text(
+                                          showYear
+                                              ? '${day.year}·${day.month}月'
+                                              : '${day.month}月',
+                                          style: text.labelSmall,
                                         ),
+                                        Text(time, style: text.labelSmall),
                                       ],
                                     ),
-                                  if (entry.additionCount > 0)
-                                    Text(
-                                      '${entry.additionCount} 条补充',
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.bodySmall,
-                                    ),
-                                  if (!entry.allowAi)
-                                    Text(
-                                      '已排除 AI',
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.bodySmall,
-                                    ),
+                                  ),
+                                  Expanded(child: content),
                                 ],
                               ),
-                            ],
-                          ),
+                            const SizedBox(height: 16),
+                            Container(height: 1, color: tokens.line),
+                          ],
                         ),
                       ),
                     );
@@ -575,44 +580,40 @@ class _RecordsScreenState extends State<RecordsScreen> {
       ),
     );
     if (widget.embedded) {
-      return Material(
-        type: MaterialType.transparency,
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 2, 8, 0),
+      return Material(type: MaterialType.transparency, child: body);
+    }
+    return Scaffold(
+      // 刊头已经在 body 里排好；这里不再叠一层 AppBar。
+      body: body,
+      // 页脚动作条替代悬浮按钮：贴着书页底边，不浮在内容上。
+      bottomNavigationBar: DecoratedBox(
+        decoration: BoxDecoration(
+          color: tokens.surface,
+          border: Border(top: BorderSide(color: tokens.line)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 52,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Row(
                 children: [
-                  const Expanded(child: SizedBox()),
-                  ..._actions(context),
+                  TextButton(
+                    key: const Key('new-record'),
+                    onPressed: _create,
+                    style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      foregroundColor: tokens.ink,
+                    ),
+                    child: const Text('写一笔'),
+                  ),
                 ],
               ),
             ),
-            Expanded(child: body),
-          ],
+          ),
         ),
-      );
-    }
-    return Scaffold(
-      appBar: AppBar(
-        // 记录页同时作为底部标签和播放器里的歌曲记录面板存在，两条路径都不需要
-        // 自己的返回箭头；播放器里的返回会误关整个播放页。
-        automaticallyImplyLeading: false,
-        title: Text(widget.song == null ? '记录' : '歌曲记录'),
-        actions: _actions(context),
       ),
-      body: body,
-      // 播放器内的歌曲记录面板地方小，顶部已有「+」、空状态卡也有入口；
-      // 再叠一个 FAB 会盖住面板内容。
-      floatingActionButton: widget.onShowAll == null
-          ? FloatingActionButton.extended(
-              key: const Key('new-record'),
-              onPressed: _create,
-              tooltip: '新建记录',
-              icon: const Icon(Icons.edit_outlined),
-              label: const Text('新记录'),
-            )
-          : null,
     );
   }
 }

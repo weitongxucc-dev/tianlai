@@ -7,10 +7,15 @@ import 'attachment_store.dart';
 /// [items] 是平台侧已经复制到应用私有目录、可以直接登记的照片；
 /// [failed] 是复制失败的张数，单张失败不会让其他照片一起失败。
 class AttachmentSelection {
-  const AttachmentSelection({this.items = const [], this.failed = 0});
+  const AttachmentSelection({
+    this.items = const [],
+    this.failed = 0,
+    this.capturedDates = const {},
+  });
 
   final List<MediaAttachment> items;
   final int failed;
+  final Map<String, DateTime> capturedDates;
 }
 
 /// 导入的克隆素材副本。原文件不动，副本由调用方用完删除。
@@ -46,6 +51,12 @@ class AttachmentDevice {
     if (value == null) return const AttachmentSelection();
     final rawItems = value['items'] as List<Object?>? ?? const [];
     return AttachmentSelection(
+      capturedDates: {
+        for (final raw in rawItems.cast<Map<Object?, Object?>>())
+          if (raw['capturedDate'] case final String day)
+            if (_captureDay(day) case final DateTime date)
+              raw['id'] as String: date,
+      },
       items: [
         for (final item in rawItems) _fromMap(item as Map<Object?, Object?>),
       ],
@@ -68,6 +79,16 @@ class AttachmentDevice {
       durationMs: (value['durationMs'] as num?)?.toInt() ?? 0,
       displayName: value['displayName'] as String? ?? '导入音频',
     );
+  }
+
+  static DateTime? _captureDay(String raw) {
+    final d = DateTime.tryParse(raw);
+    if (d == null ||
+        d.year < 1900 ||
+        d.isAfter(DateTime.now()) ||
+        d.toIso8601String().substring(0, 10) != raw)
+      return null;
+    return d;
   }
 
   static MediaAttachment _fromMap(Map<Object?, Object?> value) =>

@@ -574,6 +574,10 @@ class AttachmentBridge(private val activity: Activity) {
                 "sha256" to digest(target),
                 "width" to metadata.first,
                 "height" to metadata.second,
+                "capturedDate" to (if (kind == "image" && android.os.Build.VERSION.SDK_INT >= 24) {
+                    try { android.media.ExifInterface(target.path).getAttribute("DateTimeOriginal")?.take(10)?.replace(':', '-') }
+                    catch (_: IOException) { null }
+                } else null).orEmpty(),
                 "durationMs" to metadata.third,
             )
         } catch (failure: AttachmentFailure) {

@@ -6,6 +6,8 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as paths;
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
+import 'package:tianlai_music/tianlai_music.dart';
+import 'music_archive.dart';
 
 import '../records/record.dart';
 import '../records/record_repository.dart';
@@ -34,8 +36,17 @@ class BackupImportResult {
 class LocalBackupStore {
   LocalBackupStore(this.repository);
 
-  static const _formatVersion = 1;
-  static const _schemaVersion = 8;
+  static const _backupFormatVersion = 1;
+  // 这些 schema 是旧版备份已经发布的数据库版本，必须继续允许导入。
+  static const _legacyDatabaseSchemaVersions = {4, 5, 6, 7, 8, 12};
+  // 当前备份实现尚未覆盖这些独立的数据范围，写入清单供恢复前检查。
+
+  static const _lifeTables = [
+    'life_daily_metrics',
+    'life_metric_revisions',
+    'life_diet_entries',
+    'life_diet_revisions',
+  ];
   static const _tables = [
     'entries',
     'revisions',
@@ -52,13 +63,41 @@ class LocalBackupStore {
     'sync_operations',
     'sync_media_states',
     'sync_conflicts',
+    'sync_inbox',
+    ..._lifeTables,
+    'album_stories',
+    'album_story_pages',
+    'companion_memories',
+    'companion_turns',
+    'voice_profiles',
+    'voice_settings',
   ];
 
   final RecordRepository repository;
 
   Directory get supportDirectory => repository.supportDirectory;
 
-  Future<BackupExportResult> exportTo(File target) async {
+  Future<BackupExportResult> exportTo(
+    File target, {
+    bool includeMemories = false,
+    bool includeVoices = false,
+    bool includeSongs = false,
+  }) => withMusicArchiveAccess(
+    supportDirectory,
+    () => _export(
+      target,
+      includeMemories: includeMemories,
+      includeVoices: includeVoices,
+      includeSongs: includeSongs,
+    ),
+  );
+
+  Future<BackupExportResult> _export(
+    File target, {
+    required bool includeMemories,
+    required bool includeVoices,
+    required bool includeSongs,
+  }) async {
     final backupId = const Uuid().v4();
     final temporary = Directory(
       paths.join(supportDirectory.path, '.backup-export-$backupId'),
@@ -67,17 +106,40 @@ class LocalBackupStore {
     try {
       final tables = await _readTables();
       final normalized = _portableTables(tables);
+      if (!includeVoices) {
+        normalized.remove('voice_settings');
+        normalized.remove('voice_profiles');
+      }
+      if (!includeMemories) {
+        normalized.remove('companion_memories');
+        normalized.remove('companion_turns');
+      }
+      final music = await collectMusic(
+        supportDirectory,
+        includeSongs: includeSongs,
+      );
+      final databaseSchemaVersion = await repository.database.getVersion();
       final dataFile = File(paths.join(temporary.path, 'data.json'));
       final dataBytes = utf8.encode(
         jsonEncode({
-          'formatVersion': _formatVersion,
-          'schemaVersion': _schemaVersion,
+          'formatVersion': _backupFormatVersion,
+          'schemaVersion': databaseSchemaVersion,
           'tables': normalized,
+          if (music.index != null) 'music': music.index,
         }),
       );
       await dataFile.writeAsBytes(dataBytes, flush: true);
 
-      final files = await _supportFiles();
+      final files = [
+        ...await _supportFiles(includeVoices: includeVoices),
+        for (final item in music.files)
+          _BackupFile(
+            path: item.file.path,
+            archivePath: item.name,
+            bytes: item.bytes,
+            digest: item.digest,
+          ),
+      ];
       final fileEntries = <Map<String, Object?>>[
         {
           'archivePath': 'data.json',
@@ -92,12 +154,18 @@ class LocalBackupStore {
           },
       ];
       final manifest = {
-        'formatVersion': _formatVersion,
-        'schemaVersion': _schemaVersion,
+        'formatVersion': _backupFormatVersion,
+        'schemaVersion': databaseSchemaVersion,
         'backupId': backupId,
         'createdAt': DateTime.now().toUtc().toIso8601String(),
         'dataSha256': sha256.convert(dataBytes).toString(),
         'files': fileEntries,
+        'uncoveredScopes': [
+          if (!includeSongs) 'music_audio',
+          if (!includeVoices) ...['voice_profiles', 'voice_files'],
+          if (!includeMemories) 'companion_memories',
+        ],
+        'syncOwner': await repository.sync.boundOwner(),
         'rowCounts': {
           for (final entry in normalized.entries)
             entry.key: (entry.value as List<Object?>).length,
@@ -107,15 +175,25 @@ class LocalBackupStore {
       await manifestFile.writeAsString(jsonEncode(manifest), flush: true);
 
       await target.parent.create(recursive: true);
-      if (await target.exists()) await target.delete();
+      final archive = File(paths.join(temporary.path, 'backup.zip'));
       final encoder = ZipFileEncoder();
-      encoder.open(target.path);
-      await encoder.addFile(manifestFile, 'manifest.json');
-      await encoder.addFile(dataFile, 'data.json');
-      for (final file in files) {
-        await encoder.addFile(File(file.path), 'files/${file.archivePath}');
+      encoder.open(archive.path);
+      try {
+        await encoder.addFile(manifestFile, 'manifest.json');
+        await encoder.addFile(dataFile, 'data.json');
+        for (final file in files) {
+          await encoder.addFile(File(file.path), 'files/${file.archivePath}');
+        }
+      } finally {
+        await encoder.close();
       }
-      await encoder.close();
+      await target.create(exclusive: true);
+      try {
+        await archive.copy(target.path);
+      } catch (_) {
+        await target.delete();
+        rethrow;
+      }
       final bytes = await target.length();
       final digest = (await sha256.bind(target.openRead()).first).toString();
       return BackupExportResult(
@@ -129,7 +207,14 @@ class LocalBackupStore {
     }
   }
 
-  Future<BackupImportResult> importFrom(File archiveFile) async {
+  Future<BackupImportResult> importFrom(File archiveFile) =>
+      withMusicArchiveAccess(
+        supportDirectory,
+        () => _import(archiveFile),
+        restore: true,
+      );
+
+  Future<BackupImportResult> _import(File archiveFile) async {
     if (!await archiveFile.exists()) {
       throw const RecordConflict('导出包不存在。');
     }
@@ -139,36 +224,11 @@ class LocalBackupStore {
     );
     await staging.create(recursive: true);
     try {
-      await _extract(archiveFile, staging);
-      final manifest = await _readJsonFile(
-        File(paths.join(staging.path, 'manifest.json')),
-      );
-      final data = await _readJsonFile(
-        File(paths.join(staging.path, 'data.json')),
-      );
-      final backupId = _requiredId(manifest['backupId'], 'backupId');
-      final manifestBytes = await File(
-        paths.join(staging.path, 'manifest.json'),
-      ).readAsBytes();
-      final manifestDigest = sha256.convert(manifestBytes).toString();
-      _validateManifest(manifest, data);
-      await _validateFiles(staging, manifest);
-      final portableTables = _normalizedImportTables(data);
-      await _validateMediaFiles(staging, portableTables['media_originals']!);
-      final tables = _absoluteImportTables(portableTables);
-
-      final existing = await repository.database.query(
-        'backup_imports',
-        where: 'backup_id = ?',
-        whereArgs: [backupId],
-      );
-      if (existing.isNotEmpty) {
-        if (existing.single['manifest_sha256'] != manifestDigest) {
-          throw const RecordConflict('导出包标识重复但内容不同，已拒绝恢复。');
-        }
+      final snapshot = await _inspect(archiveFile, staging);
+      final backupId = snapshot.id;
+      if (snapshot.imported) {
         return BackupImportResult(backupId: backupId, skipped: true);
       }
-
       final active = await repository.database.query(
         'recording_drafts',
         where: 'status IN (?, ?, ?)',
@@ -178,26 +238,208 @@ class LocalBackupStore {
         throw const RecordConflict('当前仍有录音进行中，请先结束录音再恢复。');
       }
 
-      final moved = await _swapFiles(staging, backupId);
+      final addedFiles = <File>[];
+      final index = File(
+        paths.join(supportDirectory.path, 'tianlai_music', 'library.json'),
+      );
+      final previousIndex = File(
+        paths.join(staging.path, 'previous-library.json'),
+      );
+      var replacedIndex = false;
       try {
         await repository.database.transaction((transaction) async {
-          await _clearData(transaction);
-          await _insertData(transaction, tables);
+          if (snapshot.syncOwner != null) {
+            await transaction.insert('sync_settings', {
+              'key': 'owner_id',
+              'value': snapshot.syncOwner,
+            }, conflictAlgorithm: ConflictAlgorithm.ignore);
+            final rows = await transaction.query(
+              'sync_settings',
+              where: 'key = ?',
+              whereArgs: ['owner_id'],
+            );
+            if (rows.single['value'] != snapshot.syncOwner) {
+              throw const RecordConflict('恢复时同步账号已变更。');
+            }
+          }
+          final missing = await _missingRows(transaction, snapshot.tables);
+          await _insertData(transaction, missing);
+          await _mergeFiles(staging, addedFiles: addedFiles);
+          if (snapshot.music != null) {
+            final next = await combineMusic(index, snapshot.music!);
+            final pending = File(paths.join(staging.path, 'next-library.json'));
+            await pending.writeAsString(jsonEncode(next.toJson()), flush: true);
+            await index.parent.create(recursive: true);
+            if (await index.exists()) await index.rename(previousIndex.path);
+            await pending.rename(index.path);
+            replacedIndex = true;
+          }
           await transaction.insert('backup_imports', {
             'backup_id': backupId,
-            'manifest_sha256': manifestDigest,
+            'manifest_sha256': snapshot.digest,
             'imported_at': DateTime.now().millisecondsSinceEpoch,
           });
         });
       } catch (_) {
-        await _rollbackFiles(moved);
+        if (replacedIndex && await index.exists()) await index.delete();
+        if (await previousIndex.exists()) {
+          await previousIndex.rename(index.path);
+        }
+        for (final file in addedFiles.reversed) {
+          if (await file.exists()) await file.delete();
+        }
         rethrow;
       }
-      await _removeOldFiles(moved);
       repository.notifyChanged();
       return BackupImportResult(backupId: backupId, skipped: false);
     } finally {
       if (await staging.exists()) await staging.delete(recursive: true);
+    }
+  }
+
+  Future<
+    ({
+      String id,
+      String digest,
+      bool imported,
+      bool hasLife,
+      String? syncOwner,
+      LibrarySnapshot? music,
+      Map<String, List<Map<String, Object?>>> tables,
+    })
+  >
+  _inspect(File archiveFile, Directory staging) async {
+    await _extract(archiveFile, staging);
+    final manifest = await _readJsonFile(
+      File(paths.join(staging.path, 'manifest.json')),
+    );
+    final data = await _readJsonFile(
+      File(paths.join(staging.path, 'data.json')),
+    );
+    final syncOwner = manifest['syncOwner'] as String?;
+    final bound = await repository.sync.boundOwner();
+    if (bound != null && syncOwner != null && bound != syncOwner) {
+      throw const RecordConflict('备份来自其他同步账号，无法恢复到当前资料库。');
+    }
+    final backupId = _requiredId(manifest['backupId'], 'backupId');
+    final manifestBytes = await File(
+      paths.join(staging.path, 'manifest.json'),
+    ).readAsBytes();
+    final manifestDigest = sha256.convert(manifestBytes).toString();
+    final databaseSchemaVersion = await repository.database.getVersion();
+    _validateManifest(manifest, data, databaseSchemaVersion);
+    await _validateFiles(staging, manifest);
+    final portableTables = _normalizedImportTables(data);
+    await _validateMediaFiles(staging, portableTables['media_originals']!);
+    if (portableTables['sync_inbox']!.any(
+      (row) => row['owner_id'] != syncOwner || syncOwner == null,
+    )) {
+      throw const RecordConflict('备份内的同步操作属于其他账号。');
+    }
+
+    final existing = await repository.database.query(
+      'backup_imports',
+      where: 'backup_id = ?',
+      whereArgs: [backupId],
+    );
+    if (existing.isNotEmpty) {
+      if (existing.single['manifest_sha256'] != manifestDigest) {
+        throw const RecordConflict('导出包标识重复但内容不同，已拒绝恢复。');
+      }
+    }
+
+    final music = data['music'] == null
+        ? null
+        : LibrarySnapshot.fromJson(data['music'] as Map<String, dynamic>);
+    if (music != null) {
+      final referencesOnly =
+          (manifest['uncoveredScopes'] as List?)?.contains('music_audio') ==
+          true;
+      for (final song in music.songs) {
+        final audio = File(
+          paths.join(
+            staging.path,
+            'files',
+            'tianlai_music',
+            'audio',
+            song.fileName,
+          ),
+        );
+        if (!referencesOnly &&
+            (!await audio.exists() ||
+                await audio.length() != song.bytes ||
+                (await sha256.bind(audio.openRead()).first).toString() !=
+                    song.reference.id)) {
+          throw const RecordConflict('备份中的原曲缺失或内容不一致。');
+        }
+        if (referencesOnly && !song.preserveReference) {
+          throw const RecordConflict('歌曲引用缺少保留标记。');
+        }
+      }
+    }
+    final source = data['tables'] as Map;
+    if (data['schemaVersion'] == 13 &&
+        (source['album_stories'] is! List ||
+            source['album_story_pages'] is! List ||
+            source['life_diet_entries'] is! List)) {
+      throw const RecordConflict('导出包缺少故事或生活资料。');
+    }
+    final hasLife = source.containsKey(_lifeTables.first);
+    if (_lifeTables.any(
+      (name) =>
+          source.containsKey(name) != hasLife ||
+          (hasLife && source[name] is! List),
+    )) {
+      throw const RecordConflict('导出包的生活资料不完整。');
+    }
+    return (
+      id: backupId,
+      digest: manifestDigest,
+      imported: existing.isNotEmpty,
+      hasLife: hasLife,
+      syncOwner: syncOwner,
+      music: music,
+      tables: _absoluteImportTables(portableTables),
+    );
+  }
+
+  Future<String> previewImport(File file) async {
+    final staging = await Directory(
+      paths.join(supportDirectory.path, '.backup-check-${const Uuid().v4()}'),
+    ).create(recursive: true);
+    try {
+      final snapshot = await _inspect(file, staging);
+      if (snapshot.imported) return '这份备份已经恢复过。';
+      final tables = snapshot.tables;
+      var duplicates = 0;
+      try {
+        await repository.database.transaction((txn) async {
+          final missing = await _missingRows(txn, tables);
+          duplicates = tables.keys.fold(
+            0,
+            (sum, k) => sum + tables[k]!.length - missing[k]!.length,
+          );
+          await _insertData(txn, missing);
+          throw const _PreviewComplete();
+        });
+      } on _PreviewComplete {
+        /* The preview transaction always rolls back. */
+      }
+      if (snapshot.music != null) {
+        await combineMusic(
+          File(
+            paths.join(supportDirectory.path, 'tianlai_music', 'library.json'),
+          ),
+          snapshot.music!,
+        );
+      }
+      await _mergeFiles(staging);
+      final life = snapshot.hasLife
+          ? '生活指标 ${tables['life_daily_metrics']!.length} 天，饮食 ${tables['life_diet_entries']!.length} 条。'
+          : '此包未收录生活资料。';
+      return '校验通过。记录及补充 ${tables['entries']!.length} 条，相册照片 ${tables['album_photos']!.length} 张，成长故事 ${tables['album_stories']!.length} 个。$life 曲库 ${snapshot.music?.songs.length ?? 0} 首。已有 $duplicates 行相同资料。确认后并入本机。';
+    } finally {
+      await staging.delete(recursive: true);
     }
   }
 
@@ -227,9 +469,13 @@ class LocalBackupStore {
     return result;
   }
 
-  Future<List<_BackupFile>> _supportFiles() async {
+  Future<List<_BackupFile>> _supportFiles({required bool includeVoices}) async {
     final files = <_BackupFile>[];
-    for (final rootName in ['recordings', 'media-originals']) {
+    for (final rootName in [
+      'recordings',
+      'media-originals',
+      if (includeVoices) 'voice',
+    ]) {
       final root = Directory(paths.join(supportDirectory.path, rootName));
       if (!await root.exists()) continue;
       await for (final entity in root.list(
@@ -237,7 +483,11 @@ class LocalBackupStore {
         followLinks: false,
       )) {
         if (entity is! File) continue;
-        final relative = _relativeSupportPath(entity.path);
+        final relative = _relativeSupportPath(
+          entity.path,
+          includeVoices: includeVoices,
+        );
+        if (rootName == 'voice' && !_voiceAudio(relative)) continue;
         final bytes = await entity.length();
         final digest = (await sha256.bind(entity.openRead()).first).toString();
         files.add(
@@ -256,7 +506,7 @@ class LocalBackupStore {
     return files;
   }
 
-  String _relativeSupportPath(String filePath) {
+  String _relativeSupportPath(String filePath, {bool includeVoices = false}) {
     final root = Directory(supportDirectory.path).resolveSymbolicLinksSync();
     final canonical = File(filePath).resolveSymbolicLinksSync();
     final relative = paths.relative(canonical, from: root);
@@ -267,7 +517,8 @@ class LocalBackupStore {
     }
     final normalized = paths.posix.joinAll(paths.split(relative));
     if (!normalized.startsWith('recordings/') &&
-        !normalized.startsWith('media-originals/')) {
+        !normalized.startsWith('media-originals/') &&
+        !(includeVoices && normalized.startsWith('voice/'))) {
       throw const RecordConflict('发现不受支持的原件路径，已停止导出。');
     }
     return normalized;
@@ -289,7 +540,10 @@ class LocalBackupStore {
         if (name != 'manifest.json' &&
             name != 'data.json' &&
             !(name.startsWith('files/recordings/') ||
-                name.startsWith('files/media-originals/'))) {
+                name.startsWith('files/media-originals/') ||
+                (name.startsWith('files/') &&
+                    (_voiceAudio(name.substring(6)) ||
+                        isMusicAsset(name.substring(6)))))) {
           throw const RecordConflict('导出包包含未声明的文件。');
         }
         final outputPath = paths.join(staging.path, name);
@@ -329,13 +583,18 @@ class LocalBackupStore {
   void _validateManifest(
     Map<String, dynamic> manifest,
     Map<String, dynamic> data,
+    int databaseSchemaVersion,
   ) {
     final manifestSchema = manifest['schemaVersion'];
     final dataSchema = data['schemaVersion'];
-    if (manifest['formatVersion'] != _formatVersion ||
-        data['formatVersion'] != _formatVersion ||
-        ![4, 5, 6, 7, 8].contains(manifestSchema) ||
-        ![4, 5, 6, 7, 8].contains(dataSchema) ||
+    final supportedDatabaseSchemas = {
+      ..._legacyDatabaseSchemaVersions,
+      databaseSchemaVersion,
+    };
+    if (manifest['formatVersion'] != _backupFormatVersion ||
+        data['formatVersion'] != _backupFormatVersion ||
+        !supportedDatabaseSchemas.contains(manifestSchema) ||
+        !supportedDatabaseSchemas.contains(dataSchema) ||
         manifestSchema != dataSchema) {
       throw const RecordConflict('导出包版本与当前应用不兼容。');
     }
@@ -374,6 +633,18 @@ class LocalBackupStore {
       }
       declared[archivePath] = Map<String, dynamic>.from(item);
     }
+    await for (final item in staging.list(
+      recursive: true,
+      followLinks: false,
+    )) {
+      if (item is! File) continue;
+      final name = paths.posix.joinAll(
+        paths.split(paths.relative(item.path, from: staging.path)),
+      );
+      if (name != 'manifest.json' && !declared.containsKey(name)) {
+        throw const RecordConflict('导出包包含未列入清单的文件。');
+      }
+    }
     for (final entry in declared.entries) {
       final file = File(paths.join(staging.path, entry.key));
       if (!await file.exists()) throw const RecordConflict('导出包文件缺失。');
@@ -410,6 +681,10 @@ class LocalBackupStore {
     return tables;
   }
 
+  bool _voiceAudio(String name) => RegExp(
+    r'^voice/[a-zA-Z0-9_-]+/(preview\.mp3|sample-[0-9]+\.(mp3|wav|m4a|aac|flac))$',
+  ).hasMatch(name);
+
   String _safeSupportRelative(String value) {
     final normalized = value.replaceAll('\\', '/');
     if (normalized != paths.posix.normalize(normalized) ||
@@ -445,26 +720,41 @@ class LocalBackupStore {
     }
   }
 
-  Future<void> _clearData(DatabaseExecutor transaction) async {
-    for (final table in [
-      'entry_media',
-      'album_photos',
-      'album_age_config',
-      'ai_jobs',
-      'ai_texts',
-      'sync_conflicts',
-      'sync_media_states',
-      'sync_operations',
-      'recording_segments',
-      'recording_drafts',
-      'media_originals',
-      'operations',
-      'revisions',
-      'drafts',
-      'entries',
-    ]) {
-      await transaction.delete(table);
+  Future<Map<String, List<Map<String, Object?>>>> _missingRows(
+    DatabaseExecutor txn,
+    Map<String, List<Map<String, Object?>>> tables,
+  ) async {
+    final missing = <String, List<Map<String, Object?>>>{};
+    for (final table in _tables) {
+      final rows = tables[table]!;
+      final additions = <Map<String, Object?>>[];
+      missing[table] = additions;
+      if (rows.isEmpty) continue;
+      final schema = await txn.rawQuery('PRAGMA table_info($table)');
+      final keys = [
+        for (final column in schema)
+          if ((column['pk'] as int) > 0) column['name'] as String,
+      ];
+      final columns = schema.map((column) => column['name']).toSet();
+      for (final row in rows) {
+        if (keys.isEmpty ||
+            !row.keys.every(columns.contains) ||
+            keys.any((key) => row[key] == null)) {
+          throw const RecordConflict('导出包字段或记录标识无效。');
+        }
+        final matches = await txn.query(
+          table,
+          where: keys.map((k) => '$k = ?').join(' AND '),
+          whereArgs: [for (final k in keys) row[k]],
+        );
+        if (matches.isEmpty) {
+          additions.add(row);
+        } else if (row.entries.any((e) => matches.single[e.key] != e.value)) {
+          throw RecordConflict('备份中的 $table 与本机同一标识内容不同。资料已保留，请在独立安装中核对。');
+        }
+      }
     }
+    return missing;
   }
 
   Future<void> _insertData(
@@ -480,8 +770,16 @@ class LocalBackupStore {
     for (final row in tables['album_photos']!) {
       await transaction.insert('album_photos', row);
     }
+    for (final name in _lifeTables) {
+      for (final row in tables[name]!) {
+        await transaction.insert(name, row);
+      }
+    }
     final entries = [...tables['entries']!];
-    final inserted = <String>{};
+    final inserted = <String>{
+      for (final row in await transaction.query('entries', columns: ['id']))
+        row['id'] as String,
+    };
     while (entries.isNotEmpty) {
       final ready = entries.where((row) {
         final parent = row['parent_id'] as String?;
@@ -493,6 +791,22 @@ class LocalBackupStore {
         inserted.add(row['id'] as String);
         entries.remove(row);
       }
+    }
+    for (final table in ['album_stories', 'album_story_pages', 'sync_inbox']) {
+      for (final row in tables[table]!) {
+        await transaction.insert(table, row);
+      }
+    }
+    for (final name in ['voice_profiles', 'voice_settings']) {
+      for (final row in tables[name]!) {
+        await transaction.insert(name, row);
+      }
+    }
+    for (final row in tables['companion_turns']!) {
+      await transaction.insert('companion_turns', row);
+    }
+    for (final row in tables['companion_memories']!) {
+      await transaction.insert('companion_memories', row);
     }
     for (final row in tables['ai_texts']!) {
       await transaction.insert('ai_texts', row);
@@ -529,50 +843,29 @@ class LocalBackupStore {
     }
   }
 
-  Future<List<_MovedDirectory>> _swapFiles(
-    Directory staging,
-    String backupId,
-  ) async {
-    final moved = <_MovedDirectory>[];
-    try {
-      for (final name in ['recordings', 'media-originals']) {
-        final current = Directory(paths.join(supportDirectory.path, name));
-        final incoming = Directory(paths.join(staging.path, 'files', name));
-        final old = Directory(
-          paths.join(supportDirectory.path, '.backup-old-$backupId-$name'),
-        );
-        if (await old.exists()) await old.delete(recursive: true);
-        final hadOld = await current.exists();
-        if (hadOld) await current.rename(old.path);
-        if (await incoming.exists()) {
-          await incoming.rename(current.path);
-        } else {
-          await current.create(recursive: true);
+  Future<void> _mergeFiles(Directory staging, {List<File>? addedFiles}) async {
+    final root = Directory(paths.join(staging.path, 'files'));
+    if (!await root.exists()) return;
+    await for (final entity in root.list(recursive: true, followLinks: false)) {
+      if (entity is! File) continue;
+      final name = paths.posix.joinAll(
+        paths.split(paths.relative(entity.path, from: root.path)),
+      );
+      final relative = _voiceAudio(name) || isMusicAsset(name)
+          ? name
+          : _safeSupportRelative(name);
+      final target = File(paths.join(supportDirectory.path, relative));
+      if (await target.exists()) {
+        if (await target.length() != await entity.length() ||
+            (await sha256.bind(entity.openRead()).first).toString() !=
+                (await sha256.bind(target.openRead()).first).toString()) {
+          throw const RecordConflict('本机与备份的同名原件内容不同，已停止恢复。');
         }
-        moved.add(_MovedDirectory(current: current, old: old, hadOld: hadOld));
-      }
-      return moved;
-    } catch (_) {
-      await _rollbackFiles(moved);
-      rethrow;
-    }
-  }
-
-  Future<void> _rollbackFiles(List<_MovedDirectory> moved) async {
-    for (final item in moved.reversed) {
-      if (await item.current.exists()) {
-        await item.current.delete(recursive: true);
-      }
-      if (item.hadOld && await item.old.exists()) {
-        await item.old.rename(item.current.path);
-      }
-    }
-  }
-
-  Future<void> _removeOldFiles(List<_MovedDirectory> moved) async {
-    for (final item in moved) {
-      if (await item.old.exists()) {
-        await item.old.delete(recursive: true);
+      } else if (addedFiles != null) {
+        await target.parent.create(recursive: true);
+        await target.create(exclusive: true);
+        addedFiles.add(target);
+        await entity.copy(target.path);
       }
     }
   }
@@ -599,14 +892,6 @@ class _BackupFile {
   final String digest;
 }
 
-class _MovedDirectory {
-  const _MovedDirectory({
-    required this.current,
-    required this.old,
-    required this.hadOld,
-  });
-
-  final Directory current;
-  final Directory old;
-  final bool hadOld;
+class _PreviewComplete implements Exception {
+  const _PreviewComplete();
 }

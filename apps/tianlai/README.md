@@ -1,6 +1,8 @@
 # 天籁之声 Android
 
-本工程是 Flutter Android 本地应用，当前版本 `0.2.15+27`。产品依据为根目录 [PRD](../../PRD.md)，执行归属及音乐公开接口见 [开发入口](../../docs/development.md)。独立应用 ID 为 `app.yanzhen.tianlai`，不会覆盖旧小桐信箱 App。
+本工程是 Flutter Android 本地应用，当前版本 `0.2.16+28`。产品依据为根目录 [PRD](../../PRD.md)，视觉与交互依据为 [DESIGN.md](../../DESIGN.md)，执行归属及音乐公开接口见 [开发入口](../../docs/development.md)。独立应用 ID 为 `app.yanzhen.tianlai`，不会覆盖旧小桐信箱 App。
+
+当前产品方向已确认：手机端由陪伴、记录、相册、生活四个内容入口组成，音乐通过底部中间的悬浮入口进入。当前代码已接入四项底部导航和独立音乐入口，入口会在无播放时打开音乐首页，播放中打开完整播放器。页面按新页型重排仍在继续。
 
 ## 运行与构建
 
@@ -18,7 +20,7 @@ adb devices -l
 flutter run -d <实际设备ID> --no-pub
 ```
 
-`pubspec.lock` 固定应用依赖。已缓存依赖时可用 `flutter pub get --offline`。不用修改全局 Flutter 或 Java 配置。SDK 路径是本机已发现的位置，换电脑需调整。debug APK 为 `build/app/outputs/flutter-apk/app-debug.apk`，仅供本地安装验证；未准备正式发布签名。
+`pubspec.lock` 固定应用依赖。`path_provider_android` 当前固定为 2.2.19，因为 2.3.x 的 JNI 实现会在小米 15（Android 17）启动时解析 `android.content.Context` 失败。已缓存依赖时可用 `flutter pub get --offline`。不用修改全局 Flutter 或 Java 配置。SDK 路径是本机已发现的位置，换电脑需调整。debug APK 为 `build/app/outputs/flutter-apk/app-debug.apk`，仅供本地安装验证；未准备正式发布签名。
 
 ## 当前功能
 
@@ -56,6 +58,8 @@ schema 3 在 schema 2 的 `media_originals` 和 `entry_media` 上扩展附件元
 
 音乐包使用同一 support 目录中的自有子目录。应用不读取旧 App 数据，不自动导入个人资料，不预填原型示例或测试歌曲。Android 自动备份关闭，避免把本地私密内容交给未经选择的系统云备份。卸载会删除应用本地数据；本地导出包由用户明确选择位置，恢复前需要确认整体替换。
 
+当前备份实现仍是记录与媒体附件的本地导出，不等于完整应用迁移。导出清单现在读取已打开数据库的实际 schema 版本，继续允许导入 schema 4–8 的历史包；当前 ZIP 仍明确未覆盖音乐库、音色、生活资料、完整同步设置、Keystore 会话及所有应用运行状态。该范围仍不能被描述为完整备份。
+
 本版已接入本地同步队列和 Supabase REST transport，但默认不联网；只有通过 `--dart-define` 提供项目 URL、publishable key、owner UUID 和 Supabase Auth access token 才会发送队列。publishable key 不是用户身份，未取得 Auth token 时会保持本地待同步。AI 只在用户明确配置凭据并允许记录参考时发起请求，未配置时原音不会生成模拟转写。真实模型质量、网络失败恢复、真实私人照片和小米 8（Android 10）实机仍需单独验收。
 
 测试构建可使用以下变量注入（不要提交到源码或日志）：
@@ -74,16 +78,16 @@ flutter build apk --debug \
 flutter test --no-pub --reporter expanded
 flutter drive --driver=test_driver/integration_test.dart \
   --target=integration_test/records_android_test.dart \
-  --device-id=<实际Android设备ID> --no-pub
+  --flavor uitest --device-id=<实际Android设备ID> --no-pub
 flutter drive --keep-app-running --driver=test_driver/integration_test.dart \
   --target=integration_test/attachments_android_test.dart \
-  --device-id=<实际Android设备ID> --no-pub
+  --flavor uitest --device-id=<实际Android设备ID> --no-pub
 flutter drive --keep-app-running --driver=test_driver/integration_test.dart \
   --target=integration_test/album_android_test.dart \
-  --device-id=<实际Android设备ID> --no-pub
+  --flavor uitest --device-id=<实际Android设备ID> --no-pub
 flutter drive --keep-app-running --driver=test_driver/integration_test.dart \
   --target=integration_test/ai_config_android_test.dart \
-  --device-id=<实际Android设备ID> --no-pub
+  --flavor uitest --device-id=<实际Android设备ID> --no-pub
 ```
 
 宿主测试在临时目录使用 SQLite FFI，覆盖落盘重开、补充关系、重复请求、载荷冲突、修订/CAS、歌曲快照、独立权限、附件原件 hash、附件草稿恢复和缺失失败；界面测试验证实际输入与开关。Android 集成测试使用 sqflite 原生插件和隔离的 `foundation-acceptance-*.sqlite`，不写正式记录库；截图由 driver 保存至 `output/development/foundation/screens/`。

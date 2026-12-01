@@ -2,6 +2,7 @@ import 'dart:io';
 
 import '../records/record_repository.dart';
 import 'local_sync.dart';
+import 'incoming_records.dart';
 import 'supabase_auth.dart';
 import 'supabase_session_store.dart';
 import 'sync_queue.dart';
@@ -62,7 +63,9 @@ class CloudSync {
   Future<SupabaseAuthSession> login(String email, String password) async {
     final target = project;
     if (target == null) throw const SupabaseNotConfigured();
-    final session = await _authClient(target).loginWithPassword(email, password);
+    final session = await _authClient(
+      target,
+    ).loginWithPassword(email, password);
     return _storeSession(session);
   }
 
@@ -101,18 +104,18 @@ class CloudSync {
   /// Runs one bounded queue pass with the signed-in session. Returns null
   /// when the project is not configured or nobody signed in yet.
   Future<SyncQueueResult?> syncNow() async {
-    final target = project;
-    if (target == null) return null;
-    final session = await currentSession();
-    if (session == null) return null;
-    return repository.syncOnce(
-      config: SupabaseSyncConfig(
-        projectUrl: target.projectUrl,
-        publishableKey: target.publishableKey,
-        ownerId: session.ownerId,
-        accessToken: session.accessToken,
-      ),
-      client: _client,
+    final config = await _sessionConfig();
+    if (config == null) return null;
+    final uploaded = await repository.syncQueue.runOnce(
+      transport: SupabaseSyncTransport(config, client: _client),
+    );
+    final pulled = await pullRecords(repository, config, client: _client);
+    return SyncQueueResult(
+      sent: uploaded.sent,
+      failed: uploaded.failed,
+      received: pulled.applied,
+      waiting: pulled.waiting,
+      conflicts: pulled.conflicts,
     );
   }
 
@@ -155,10 +158,7 @@ class CloudSync {
     if (target == null) return null;
     final session = await currentSession();
     if (session == null) return null;
-    final bound = await repository.sync.boundOwner();
-    if (bound != null && bound != session.ownerId) {
-      throw SyncOwnerMismatch(bound, session.ownerId);
-    }
+    await repository.sync.bindOwner(session.ownerId);
     return SupabaseSyncConfig(
       projectUrl: target.projectUrl,
       publishableKey: target.publishableKey,

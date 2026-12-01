@@ -10,7 +10,10 @@ import '../records/record_repository.dart';
 /// 推理型模型会把思考过程写进 `content`（如 MiniMax 的
 /// `<think>…</think>`）。这段内容不是润色结果，必须剥离；未闭合的
 /// 思考块说明响应被截断，同样不能当成正文。
-final _thinkBlock = RegExp(r'<think[^>]*>[\s\S]*?</think\s*>', caseSensitive: false);
+final _thinkBlock = RegExp(
+  r'<think[^>]*>[\s\S]*?</think\s*>',
+  caseSensitive: false,
+);
 final _openThink = RegExp(r'<think[^>]*>', caseSensitive: false);
 
 String cleanModelText(String raw) {
@@ -272,22 +275,38 @@ class AiStore {
     String? corrected,
     String? pending,
     String? confirmed,
-  }) async {
-    final current = await database.query(
+    String? expectedSource,
+  }) => database.transaction((txn) async {
+    final current = await txn.query(
       'ai_texts',
       where: 'entry_id = ?',
       whereArgs: [entryId],
     );
     final old = current.isEmpty ? <String, Object?>{} : current.single;
-    await database.insert('ai_texts', {
+    final source = (old['corrected_text'] ?? old['original_text']) as String?;
+    if (expectedSource != null && expectedSource != source?.trim()) {
+      throw const RecordConflict('原文已修正，请重新润色。');
+    }
+    if (confirmed != null && old['pending_polish'] != confirmed) {
+      throw const RecordConflict('待确认版本已变化，请重新核对。');
+    }
+    if (original != null || pending?.isNotEmpty == true) {
+      final allowed = await txn.rawQuery(
+        'SELECT e.id FROM entries e LEFT JOIN entries p ON p.id = e.parent_id WHERE e.id = ? AND e.allow_ai = 1 AND (e.parent_id IS NULL OR p.allow_ai = 1)',
+        [entryId],
+      );
+      if (allowed.isEmpty) throw const RecordConflict('AI 参考权限已撤回，本次结果未保存。');
+    }
+    final changed = corrected != null && corrected.trim() != source?.trim();
+    await txn.insert('ai_texts', {
       'entry_id': entryId,
-      'original_text': original ?? old['original_text'],
+      'original_text': old['original_text'] ?? original,
       'corrected_text': corrected ?? old['corrected_text'],
-      'pending_polish': pending ?? old['pending_polish'],
+      'pending_polish': pending ?? (changed ? null : old['pending_polish']),
       'confirmed_polish': confirmed ?? old['confirmed_polish'],
       'updated_at': DateTime.now().millisecondsSinceEpoch,
     }, conflictAlgorithm: ConflictAlgorithm.replace);
-  }
+  });
 
   Future<AiJob?> job(String operationId) async {
     final rows = await database.query(
@@ -407,7 +426,9 @@ class AiCoordinator {
     final operationId =
         'ai-polish:$entryId:${sha256.convert(utf8.encode(source)).toString()}';
     final existing = await repository.ai.job(operationId);
-    if (existing?.status == 'succeeded') return state(entryId);
+    if (existing?.status == 'succeeded' && current?.pendingPolish != null) {
+      return current;
+    }
     if (!services.polish.configured) {
       await repository.ai.saveJob(
         entryId: entryId,
@@ -434,7 +455,11 @@ class AiCoordinator {
         entryId: entryId,
         sourceText: source,
       );
-      await repository.ai.saveText(entryId, pending: text);
+      await repository.ai.saveText(
+        entryId,
+        pending: text,
+        expectedSource: source,
+      );
       await repository.ai.saveJob(
         entryId: entryId,
         kind: 'polish',

@@ -8,9 +8,13 @@ import '../records/record.dart';
 import '../records/record_detail.dart';
 import '../records/record_editor.dart';
 import '../records/record_repository.dart';
+import '../ui/acoustic_icon.dart';
 import '../ui/app_theme.dart';
 import '../voice/voice_screen.dart';
+import 'archive_screen.dart';
+import 'chat_screen.dart';
 import 'companion_controller.dart';
+import 'memory_screen.dart';
 
 class CompanionScreen extends StatefulWidget {
   const CompanionScreen({super.key, required this.repository, this.now});
@@ -27,7 +31,11 @@ class CompanionScreen extends StatefulWidget {
 class _CompanionScreenState extends State<CompanionScreen> {
   late final CompanionController _controller;
   final TextEditingController _search = TextEditingController();
+  final FocusNode _searchFocus = FocusNode();
   late Future<CompanionData> _content;
+  String _category = '全部';
+  ({CompanionRecordRange records, CompanionPhotoRange photos, String category})?
+  _browseFilters;
 
   @override
   void initState() {
@@ -41,6 +49,7 @@ class _CompanionScreenState extends State<CompanionScreen> {
   void dispose() {
     widget.repository.removeListener(_reload);
     _search.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -50,14 +59,30 @@ class _CompanionScreenState extends State<CompanionScreen> {
   }
 
   void _setQuery(String value) {
+    final filters = _browseFilters;
+    final starting = !_controller.hasQuery && value.trim().isNotEmpty;
+    if (starting) {
+      _browseFilters = (
+        records: _controller.recordRange,
+        photos: _controller.photoRange,
+        category: _category,
+      );
+      _controller.recordRange = CompanionRecordRange.all;
+      _controller.photoRange = CompanionPhotoRange.all;
+      _category = '全部';
+    } else if (value.trim().isEmpty && filters != null) {
+      _controller.recordRange = filters.records;
+      _controller.photoRange = filters.photos;
+      _category = filters.category;
+      _browseFilters = null;
+    }
     _controller.query = value;
     _reload();
   }
 
   void _clearQuery() {
     _search.clear();
-    _controller.query = '';
-    _reload();
+    _setQuery('');
   }
 
   void _setRecordRange(CompanionRecordRange value) {
@@ -71,6 +96,7 @@ class _CompanionScreenState extends State<CompanionScreen> {
   }
 
   Future<void> _openRecord(RecordEntry entry) async {
+    _searchFocus.unfocus();
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) =>
@@ -81,6 +107,7 @@ class _CompanionScreenState extends State<CompanionScreen> {
   }
 
   Future<void> _openPhoto(AlbumPhoto photo) async {
+    _searchFocus.unfocus();
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) =>
@@ -88,6 +115,16 @@ class _CompanionScreenState extends State<CompanionScreen> {
       ),
     );
     if (mounted) _reload();
+  }
+
+  Future<void> _openArchive() async {
+    _searchFocus.unfocus();
+    final findOnDevice = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => ArchiveScreen(repository: widget.repository),
+      ),
+    );
+    if (mounted && findOnDevice == true) _searchFocus.requestFocus();
   }
 
   Future<void> _createRecord() async {
@@ -113,16 +150,52 @@ class _CompanionScreenState extends State<CompanionScreen> {
     if (mounted) _reload();
   }
 
+  Future<void> _revisit() async {
+    final today = (widget.now ?? DateTime.now)();
+    final day = DateTime(today.year - 1, today.month, today.day);
+    try {
+      final matches = await widget.repository.recordsInRange(
+        from: day,
+        until: DateTime(day.year, day.month, day.day + 1),
+      );
+      if (!mounted) return;
+      if (matches.isEmpty) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('去年今日没有留下记录')));
+        return;
+      }
+      await _openRecord(matches.first);
+    } catch (e) {
+      if (mounted) showFailure(context, e);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: const Text('陪伴'),
       actions: [
         IconButton(
+          tooltip: '搜索与备份恢复',
+          icon: const AcousticIcon(AcousticGlyph.settings),
+          onPressed: _openArchive,
+        ),
+        IconButton(
+          tooltip: '陪伴记忆',
+          icon: const Icon(Icons.bookmark_outline),
+          onPressed: () => Navigator.push<void>(
+            context,
+            MaterialPageRoute(
+              builder: (_) => MemoryScreen(repository: widget.repository),
+            ),
+          ),
+        ),
+        IconButton(
           key: const Key('companion-voices'),
           onPressed: _openVoices,
           tooltip: '声音管理',
-          icon: const Icon(Icons.record_voice_over_outlined),
+          icon: const AcousticIcon(AcousticGlyph.voice),
         ),
       ],
     ),
@@ -136,15 +209,20 @@ class _CompanionScreenState extends State<CompanionScreen> {
           if (!snapshot.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
-          return _contentView(snapshot.data!);
+          final data = snapshot.requireData;
+          final searching =
+              snapshot.connectionState != ConnectionState.done &&
+              (_controller.hasQuery || data.hasQuery);
+          return _contentView(data, searching: searching);
         },
       ),
     ),
   );
 
-  Widget _contentView(CompanionData data) {
-    final recordTitle = data.hasQuery ? '记录结果' : '最近记录';
-    final photoTitle = data.hasQuery ? '照片结果' : '最近照片';
+  Widget _contentView(CompanionData data, {required bool searching}) {
+    final hasQuery = _controller.hasQuery;
+    final recordTitle = hasQuery ? '记录结果' : '最近记录';
+    final photoTitle = hasQuery ? '照片结果' : '最近照片';
     return CustomScrollView(
       slivers: [
         SliverPadding(
@@ -155,17 +233,31 @@ class _CompanionScreenState extends State<CompanionScreen> {
               children: [
                 _greeting(data.greeting),
                 const SizedBox(height: 18),
-                SizedBox(
-                  height: 46,
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 50),
                   child: TextField(
                     key: const Key('companion-search'),
                     controller: _search,
+                    focusNode: _searchFocus,
                     textInputAction: TextInputAction.search,
                     onChanged: _setQuery,
                     textAlignVertical: TextAlignVertical.center,
                     decoration: InputDecoration(
                       hintText: '找记录、找照片',
-                      prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                      filled: true,
+                      fillColor: context.tianlai.surfaceRaised,
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: TianlaiRadii.control,
+                        borderSide: BorderSide(color: context.tianlai.line),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: TianlaiRadii.control,
+                        borderSide: BorderSide(color: context.tianlai.ink),
+                      ),
+                      prefixIcon: const Padding(
+                        padding: EdgeInsets.all(13),
+                        child: AcousticIcon(AcousticGlyph.search, size: 20),
+                      ),
                       suffixIcon: _controller.hasQuery
                           ? IconButton(
                               key: const Key('companion-clear-search'),
@@ -182,66 +274,146 @@ class _CompanionScreenState extends State<CompanionScreen> {
           ),
         ),
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(20, 22, 20, 0),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
           sliver: SliverToBoxAdapter(
-            child: _sectionHeader(
-              recordTitle,
-              data.records.length,
-              '条',
-              trailing: _rangeMenu<CompanionRecordRange>(
-                values: CompanionRecordRange.values,
-                selected: _controller.recordRange,
-                label: (value) => value.label,
-                keyPrefix: 'companion-record-range',
-                onSelected: _setRecordRange,
-              ),
+            child: Wrap(
+              spacing: 6,
+              children: [
+                for (final label
+                    in hasQuery
+                        ? const ['全部', '最近记录', '最近照片']
+                        : const ['全部', '最近记录', '最近照片', '进行中'])
+                  ChoiceChip(
+                    label: Text(switch ((hasQuery, label)) {
+                      (true, '最近记录') => '记录',
+                      (true, '最近照片') => '照片',
+                      _ => label,
+                    }),
+                    selected: _category == label,
+                    onSelected: (_) => setState(() => _category = label),
+                  ),
+              ],
             ),
           ),
         ),
-        if (data.records.isEmpty)
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            sliver: SliverToBoxAdapter(child: _recordEmpty(data)),
-          )
-        else
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            sliver: SliverList.separated(
-              itemCount: data.records.length,
-              itemBuilder: (context, index) =>
-                  _recordCard(data.records[index], data.query),
-              separatorBuilder: (_, _) => const SizedBox(height: 10),
+        if (searching)
+          const SliverPadding(
+            padding: EdgeInsets.fromLTRB(20, 18, 20, 0),
+            sliver: SliverToBoxAdapter(
+              child: LinearProgressIndicator(semanticsLabel: '正在查找'),
             ),
           ),
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
-          sliver: SliverToBoxAdapter(
-            child: _sectionHeader(
-              photoTitle,
-              data.photos.length,
-              '张',
-              trailing: _rangeMenu<CompanionPhotoRange>(
-                values: CompanionPhotoRange.values,
-                selected: _controller.photoRange,
-                label: (value) => value.label,
-                keyPrefix: 'companion-photo-range',
-                onSelected: _setPhotoRange,
+        if (!searching && (_category == '全部' || _category == '最近记录')) ...[
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 22, 20, 0),
+            sliver: SliverToBoxAdapter(
+              child: _sectionHeader(
+                recordTitle,
+                data.records.length,
+                '条',
+                trailing: _rangeMenu<CompanionRecordRange>(
+                  values: CompanionRecordRange.values,
+                  selected: _controller.recordRange,
+                  label: (value) => value.label,
+                  keyPrefix: 'companion-record-range',
+                  onSelected: _setRecordRange,
+                ),
               ),
             ),
           ),
-        ),
-        if (data.photos.isEmpty)
+          if (data.records.isEmpty)
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              sliver: SliverToBoxAdapter(child: _recordEmpty(data)),
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              sliver: SliverList.separated(
+                itemCount: data.records.length,
+                itemBuilder: (context, index) =>
+                    _recordCard(data.records[index], data.query),
+                separatorBuilder: (_, _) => const SizedBox(height: 10),
+              ),
+            ),
+        ],
+        if (!searching && (_category == '全部' || _category == '最近照片')) ...[
           SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            sliver: SliverToBoxAdapter(child: _photoEmpty(data)),
-          )
-        else
+            padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+            sliver: SliverToBoxAdapter(
+              child: _sectionHeader(
+                photoTitle,
+                data.photos.length,
+                '张',
+                trailing: _rangeMenu<CompanionPhotoRange>(
+                  values: CompanionPhotoRange.values,
+                  selected: _controller.photoRange,
+                  label: (value) => value.label,
+                  keyPrefix: 'companion-photo-range',
+                  onSelected: _setPhotoRange,
+                ),
+              ),
+            ),
+          ),
+          if (data.photos.isEmpty)
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              sliver: SliverToBoxAdapter(child: _photoEmpty(data)),
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              sliver: SliverList.separated(
+                itemCount: data.photos.length,
+                itemBuilder: (context, index) => _photoCard(data.photos[index]),
+                separatorBuilder: (_, _) => const SizedBox(height: 10),
+              ),
+            ),
+        ],
+        if (_category == '进行中')
           SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            sliver: SliverList.separated(
-              itemCount: data.photos.length,
-              itemBuilder: (context, index) => _photoCard(data.photos[index]),
-              separatorBuilder: (_, _) => const SizedBox(height: 10),
+            padding: const EdgeInsets.all(20),
+            sliver: SliverToBoxAdapter(
+              child: FutureBuilder(
+                future: widget.repository.database.query(
+                  'ai_jobs',
+                  where: "status IN ('running','waiting','paused')",
+                  orderBy: 'updated_at DESC',
+                ),
+                builder: (context, s) {
+                  if (s.hasError) {
+                    return LoadFailure(error: s.error!, onRetry: _reload);
+                  }
+                  if (!s.hasData) return const LinearProgressIndicator();
+                  final jobs = s.requireData;
+                  return jobs.isEmpty
+                      ? const Text('没有进行中的任务')
+                      : Column(
+                          children: [
+                            for (final job in jobs)
+                              ListTile(
+                                title: Text(
+                                  job['kind'] == 'transcription'
+                                      ? '原音转写'
+                                      : '文本润色',
+                                ),
+                                subtitle: Text(
+                                  job['status'] == 'paused' ? '已暂停' : '进行中',
+                                ),
+                                onTap: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => RecordDetail(
+                                      repository: widget.repository,
+                                      entryId: job['entry_id'] as String,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        );
+                },
+              ),
             ),
           ),
         const SliverToBoxAdapter(child: SizedBox(height: 32)),
@@ -249,17 +421,58 @@ class _CompanionScreenState extends State<CompanionScreen> {
     );
   }
 
-  Widget _greeting(CompanionGreeting greeting) => TianlaiSurface(
-    padding: const EdgeInsets.fromLTRB(18, 20, 18, 12),
+  Widget _greeting(CompanionGreeting greeting) => Container(
+    decoration: BoxDecoration(
+      color: context.tianlai.surfaceRaised,
+      borderRadius: TianlaiRadii.surface,
+      border: Border.all(color: context.tianlai.line),
+    ),
+    padding: const EdgeInsets.all(16),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          greeting.text,
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-            height: 1.65,
-            fontWeight: FontWeight.w500,
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                greeting.text,
+                style: Theme.of(context).textTheme.bodyLarge,
+              ),
+            ),
+            const SizedBox(width: 12),
+            ClipRRect(
+              borderRadius: TianlaiRadii.small,
+              child: Image.asset(
+                'assets/editorial/cassette.webp',
+                width: 88,
+                height: 76,
+                fit: BoxFit.cover,
+                excludeFromSemantics: true,
+              ),
+            ),
+          ],
+        ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: Text(
+            '天籁之声 · 本地问候',
+            style: Theme.of(context).textTheme.bodySmall,
           ),
+        ),
+        Wrap(
+          spacing: 8,
+          children: [
+            FilledButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ChatScreen(repository: widget.repository),
+                ),
+              ),
+              child: const Text('接着聊'),
+            ),
+            OutlinedButton(onPressed: _revisit, child: const Text('去年今日')),
+          ],
         ),
         if (greeting.action == CompanionGreetingAction.createRecord) ...[
           const SizedBox(height: 14),
@@ -287,33 +500,32 @@ class _CompanionScreenState extends State<CompanionScreen> {
     required String Function(T) label,
     required String keyPrefix,
     required ValueChanged<T> onSelected,
-  }) => PopupMenuButton<T>(
+  }) => TextButton.icon(
     key: Key('$keyPrefix-menu'),
-    tooltip: '时间范围',
-    initialValue: selected,
-    onSelected: onSelected,
-    itemBuilder: (context) => [
-      for (final value in values)
-        PopupMenuItem(
-          key: Key('$keyPrefix-${value.name}'),
-          value: value,
-          child: Text(label(value)),
-        ),
-    ],
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(label(selected), style: Theme.of(context).textTheme.bodySmall),
-          Icon(
-            Icons.arrow_drop_down_rounded,
-            size: 18,
-            color: context.tianlai.muted,
+    style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+    onPressed: () async {
+      final choice = await showModalBottomSheet<T>(
+        context: context,
+        builder: (sheetContext) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final value in values)
+                ListTile(
+                  key: Key('$keyPrefix-${value.name}'),
+                  title: Text(label(value)),
+                  selected: value == selected,
+                  trailing: value == selected ? const Icon(Icons.check) : null,
+                  onTap: () => Navigator.pop(sheetContext, value),
+                ),
+            ],
           ),
-        ],
-      ),
-    ),
+        ),
+      );
+      if (mounted && choice != null && choice != selected) onSelected(choice);
+    },
+    icon: const Icon(Icons.expand_more, size: 18),
+    label: Text(label(selected)),
   );
 
   Widget _sectionHeader(
@@ -353,6 +565,7 @@ class _CompanionScreenState extends State<CompanionScreen> {
     final summary = entry.body.trim().replaceAll(RegExp(r'\s+'), ' ');
     final showSummary = summary.isNotEmpty && summary != entry.displayTitle;
     return Card(
+      key: ValueKey('companion-record:${entry.id}'),
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -433,6 +646,7 @@ class _CompanionScreenState extends State<CompanionScreen> {
         ? '${hit.noteCount} 条文字补充'
         : null;
     return Card(
+      key: ValueKey('companion-photo:${photo.id}'),
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -491,11 +705,14 @@ class _CompanionScreenState extends State<CompanionScreen> {
 
   Widget _recordEmpty(CompanionData data) {
     if (data.hasQuery) {
+      final all = _controller.recordRange == CompanionRecordRange.all;
       return _emptySection(
         icon: Icons.search_off_outlined,
-        title: '没有找到相关记录',
-        actionLabel: '清除关键词',
-        onAction: _clearQuery,
+        title: all ? '没有找到相关记录' : '这个时间范围没有匹配的记录',
+        actionLabel: all ? '清除关键词' : '搜索全部时间',
+        onAction: all
+            ? _clearQuery
+            : () => _setRecordRange(CompanionRecordRange.all),
       );
     }
     if (_controller.recordRange != CompanionRecordRange.all) {
@@ -516,11 +733,14 @@ class _CompanionScreenState extends State<CompanionScreen> {
 
   Widget _photoEmpty(CompanionData data) {
     if (data.hasQuery) {
+      final all = _controller.photoRange == CompanionPhotoRange.all;
       return _emptySection(
         icon: Icons.search_off_outlined,
-        title: '没有找到相关照片',
-        actionLabel: '清除关键词',
-        onAction: _clearQuery,
+        title: all ? '没有找到相关照片' : '这个时间范围没有匹配的照片',
+        actionLabel: all ? '清除关键词' : '搜索全部时间',
+        onAction: all
+            ? _clearQuery
+            : () => _setPhotoRange(CompanionPhotoRange.all),
       );
     }
     if (_controller.photoRange != CompanionPhotoRange.all) {

@@ -20,6 +20,7 @@ class MainActivity : AudioServiceActivity() {
     private val aiConfigBridge by lazy { AiConfigBridge(this) }
     private val supabaseSessionBridge by lazy { SupabaseSessionBridge(this) }
     private val healthBridge by lazy { HealthBridge(this) }
+    private val localSpeech by lazy { LocalSpeechBridge(this) }
     private val albumShareBridge = AlbumShareBridge()
     private var permissionResult: MethodChannel.Result? = null
     private val handler = Handler(Looper.getMainLooper())
@@ -36,13 +37,29 @@ class MainActivity : AudioServiceActivity() {
             .setMethodCallHandler { call, result -> attachmentBridge.handle(call, result) }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/share")
             .also { shareBridge.attach(it) }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/music_sources", io.flutter.plugin.common.StandardMethodCodec.INSTANCE, flutterEngine.dartExecutor.binaryMessenger.makeBackgroundTaskQueue())
+            .setMethodCallHandler { call, result ->
+                if (call.method != "hrefs") result.notImplemented() else try {
+                    val xml = call.arguments as String
+                    require(!xml.contains("<!DOCTYPE", ignoreCase = true))
+                    val parser = android.util.Xml.newPullParser()
+                    parser.setFeature(org.xmlpull.v1.XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
+                    parser.setInput(java.io.StringReader(xml))
+                    val links = mutableListOf<String>()
+                    while (parser.next() != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+                        if (parser.eventType == org.xmlpull.v1.XmlPullParser.START_TAG && parser.namespace == "DAV:" && parser.name == "href") links.add(parser.nextText())
+                    }
+                    result.success(links)
+                } catch (e: Exception) { result.error("invalid_response", "无法读取 WebDAV 文件列表", null) }
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/local_speech").setMethodCallHandler(localSpeech::handle)
         val healthChannel =
             MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/health")
         healthChannel.setMethodCallHandler { call, result -> healthBridge.handle(call, result) }
         healthBridge.attach(healthChannel)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/backup")
             .setMethodCallHandler { call, result -> backupBridge.handle(call, result) }
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/album_share")
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/album_share", io.flutter.plugin.common.StandardMethodCodec.INSTANCE, flutterEngine.dartExecutor.binaryMessenger.makeBackgroundTaskQueue())
             .setMethodCallHandler { call, result -> albumShareBridge.handle(call, result) }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/ai_config")
             .setMethodCallHandler { call, result -> aiConfigBridge.handle(call, result) }
@@ -122,6 +139,7 @@ class MainActivity : AudioServiceActivity() {
     }
 
     override fun onDestroy() {
+        localSpeech.close()
         shareBridge.dispose()
         originalAudio.activityClosed()
         super.onDestroy()

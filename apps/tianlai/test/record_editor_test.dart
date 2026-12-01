@@ -79,6 +79,75 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+  testWidgets('编辑旧补充时保留已有链接，新链接在保存后仍归属于该补充', (tester) async {
+    final date = DateTime(2026, 11, 29);
+    final parent = await repository.save(
+      RecordDraft(
+        id: 'create-parent',
+        scope: 'parent',
+        kind: DraftKind.create,
+        entryId: 'parent',
+        targetId: null,
+        baseRevision: null,
+        occurredAt: date,
+        body: '主记录',
+      ),
+    );
+    final oldLink = await repository.attachments.addLink(
+      'https://example.test/original',
+    );
+    final child = await repository.save(
+      RecordDraft(
+        id: 'create-child',
+        scope: 'child',
+        kind: DraftKind.append,
+        entryId: 'child',
+        targetId: parent.id,
+        baseRevision: null,
+        occurredAt: date,
+        attachmentIds: [oldLink.id],
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () =>
+                  openRecordEditor(context, repository, entry: child),
+              child: const Text('编辑补充'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('编辑补充'));
+    await waitFor(tester, find.text(oldLink.label));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add-link-attachment')));
+    await tester.pumpAndSettle();
+    const newUrl = 'https://example.test/new';
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      ),
+      newUrl,
+    );
+    await tester.tap(find.text('添加'));
+    await waitFor(tester, find.text(newUrl));
+    expect(find.text(oldLink.label), findsOneWidget);
+    await tester.tap(find.byTooltip('保存记录'));
+    await waitFor(tester, find.text('编辑补充'));
+    await tester.pumpAndSettle();
+    final links = await repository.attachments.forEntry(child.id);
+    expect(links.map((link) => link.label), [oldLink.label, newUrl]);
+    expect(await repository.attachments.forEntry(parent.id), isEmpty);
+    expect((await repository.get(child.id)).revision, 2);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('editor persists independent policy controls and Chinese text', (
     tester,
   ) async {
