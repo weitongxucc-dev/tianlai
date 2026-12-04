@@ -77,6 +77,7 @@ class LocalBackupStore {
     'agent_task_steps',
     'agent_tool_calls',
     'agent_tool_confirmations',
+    'agent_run_audits',
     'voice_profiles',
     'voice_settings',
   ];

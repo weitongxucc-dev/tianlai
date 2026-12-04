@@ -69,6 +69,7 @@ class AgentRuntime {
       input_json TEXT, result_json TEXT, operation_id TEXT NOT NULL UNIQUE,
       updated_at INTEGER NOT NULL, UNIQUE(task_id, position))''');
     await createToolSchema(db);
+    await createAuditSchema(db);
   }
 
   static Future<void> createToolSchema(DatabaseExecutor db) async {
@@ -88,6 +89,26 @@ class AgentRuntime {
       '''CREATE INDEX IF NOT EXISTS agent_tool_confirmations_pending
       ON agent_tool_confirmations(status, updated_at DESC)''',
     );
+  }
+
+  static Future<void> createAuditSchema(DatabaseExecutor db) async {
+    await db.execute('''CREATE TABLE IF NOT EXISTS agent_run_audits (
+      id TEXT PRIMARY KEY, scope TEXT NOT NULL,
+      message_id TEXT REFERENCES agent_messages(id),
+      tool_call_id TEXT REFERENCES agent_tool_calls(id),
+      operation_id TEXT NOT NULL UNIQUE, provider TEXT NOT NULL,
+      status TEXT NOT NULL, input_chars INTEGER NOT NULL DEFAULT 0,
+      output_chars INTEGER NOT NULL DEFAULT 0,
+      input_budget INTEGER NOT NULL DEFAULT 0,
+      output_budget INTEGER NOT NULL DEFAULT 0,
+      tool_result_chars INTEGER NOT NULL DEFAULT 0,
+      tool_result_budget INTEGER NOT NULL DEFAULT 0,
+      retry_count INTEGER NOT NULL DEFAULT 0,
+      duration_ms INTEGER, failure_reason TEXT, fallback_reason TEXT,
+      cancel_reason TEXT, created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL)''');
+    await db.execute('''CREATE INDEX IF NOT EXISTS agent_run_audits_message
+      ON agent_run_audits(message_id, created_at)''');
   }
 
   Future<AgentThread> generalThread() async {
@@ -187,7 +208,11 @@ class AgentRuntime {
   ///
   /// 该路径不调用网络模型。结果只保存引用和当时的摘录，读取时再次校验
   /// 记录版本与 AI 权限，因此改写或撤权后会显示来源失效。
-  Future<String> answerLocally(String userMessageId, {String? notice}) async {
+  Future<String> answerLocally(
+    String userMessageId, {
+    String? notice,
+    String? fallbackReason,
+  }) async {
     final user = await _messageRow(userMessageId);
     if (user['role'] != AgentMessageRole.user.name) {
       throw const RecordConflict('只能处理用户消息。');
@@ -225,6 +250,18 @@ class AgentRuntime {
       if (reply.isNotEmpty) return reply.single['id'] as String;
       throw const RecordConflict('这条消息正在处理中，请稍后重试。');
     }
+    final auditId = await _startAudit(
+      scope: 'request',
+      operationId: 'request:$userMessageId:${const Uuid().v4()}',
+      messageId: userMessageId,
+      provider: 'local-v1',
+      inputChars: (user['text'] as String).length,
+      inputBudget: 24000,
+      outputBudget: 0,
+      toolResultBudget: 0,
+      fallbackReason: fallbackReason,
+    );
+    final stopwatch = Stopwatch()..start();
     try {
       final matches = await _findLocalRecords(
         user['text'] as String,
@@ -279,8 +316,20 @@ class AgentRuntime {
           whereArgs: [user['thread_id']],
         );
       });
+      await _finishAudit(
+        auditId,
+        status: 'succeeded',
+        outputChars: answer.length,
+        durationMs: stopwatch.elapsedMilliseconds,
+      );
       return assistantId;
-    } catch (_) {
+    } catch (error) {
+      await _finishAudit(
+        auditId,
+        status: 'failed',
+        durationMs: stopwatch.elapsedMilliseconds,
+        failureReason: '$error',
+      );
       await database.update(
         'agent_messages',
         {'status': AgentMessageStatus.failed.name, 'error': '本地资料检索失败'},
@@ -300,7 +349,12 @@ class AgentRuntime {
   }) async {
     final selected =
         overrideProvider ?? provider ?? await _configuredProvider();
-    if (!selected.configured) return answerLocally(userMessageId);
+    if (!selected.configured) {
+      return answerLocally(
+        userMessageId,
+        fallbackReason: '${selected.name}: 未配置',
+      );
+    }
     final user = await _messageRow(userMessageId);
     if (user['role'] != AgentMessageRole.user.name) {
       throw const RecordConflict('只能处理用户消息。');
@@ -327,11 +381,25 @@ class AgentRuntime {
       throw const RecordConflict('这条消息正在处理中，请稍后重试。');
     }
     String? streamingAssistantId;
+    String? auditId;
+    final stopwatch = Stopwatch()..start();
+    var retryCount = 0;
+    var toolResultChars = 0;
     try {
       final thread = await _threadRow(user['thread_id'] as String);
       final providerMessages = await _providerHistory(
         user['thread_id'] as String,
         userMessageId,
+      );
+      auditId = await _startAudit(
+        scope: 'request',
+        operationId: 'request:$userMessageId:${const Uuid().v4()}',
+        messageId: userMessageId,
+        provider: selected.name,
+        inputChars: _messageCharacters(providerMessages),
+        inputBudget: selected.inputCharacterLimit,
+        outputBudget: selected.outputTokenLimit,
+        toolResultBudget: selected.toolResultCharacterLimit,
       );
       final sources = <AgentRecordResult>[];
       if (cancellation?.cancelled == true) {
@@ -351,11 +419,13 @@ class AgentRuntime {
               cancellation: cancellation,
               assistantId: streamingAssistantId!,
               onDelta: onDelta,
+              onRetry: () => retryCount++,
             )
           : await selected.complete(
               messages: providerMessages,
               tools: toolRegistry.providerTools,
               cancellation: cancellation,
+              onRetry: () => retryCount++,
             );
       for (var round = 0; round < 3 && response.toolCalls.isNotEmpty; round++) {
         providerMessages.add({
@@ -404,8 +474,10 @@ class AgentRuntime {
               status: status,
             );
           }
-          if (resultText.length > 8000) {
-            resultText = '${resultText.substring(0, 8000)}…';
+          toolResultChars += resultText.length;
+          if (resultText.length > selected.toolResultCharacterLimit) {
+            resultText =
+                '${resultText.substring(0, selected.toolResultCharacterLimit)}…';
           }
           providerMessages.add({
             'role': 'tool',
@@ -417,13 +489,14 @@ class AgentRuntime {
           messages: providerMessages,
           tools: toolRegistry.providerTools,
           cancellation: cancellation,
+          onRetry: () => retryCount++,
         );
       }
       final answerText = response.content?.trim();
       if (answerText == null || answerText.isEmpty) {
         throw const AgentProviderFailure('模型没有返回可显示的文字。');
       }
-      return await _saveProviderAnswer(
+      final savedId = await _saveProviderAnswer(
         userMessageId: userMessageId,
         threadId: user['thread_id'] as String,
         provider: selected.name,
@@ -432,11 +505,35 @@ class AgentRuntime {
         replyTo: userMessageId,
         assistantId: streamingAssistantId,
       );
+      await _finishAudit(
+        auditId,
+        status: 'succeeded',
+        inputChars: _messageCharacters(providerMessages),
+        outputChars: answerText.length,
+        toolResultChars: toolResultChars,
+        retryCount: retryCount,
+        durationMs: stopwatch.elapsedMilliseconds,
+      );
+      return savedId;
     } catch (error) {
       if (error is AgentProviderCancelled) {
+        await _finishAudit(
+          auditId,
+          status: 'cancelled',
+          retryCount: retryCount,
+          durationMs: stopwatch.elapsedMilliseconds,
+          cancelReason: error.toString(),
+        );
         await _markStreamingCancelled(streamingAssistantId, userMessageId);
         rethrow;
       }
+      await _finishAudit(
+        auditId,
+        status: 'failed',
+        retryCount: retryCount,
+        durationMs: stopwatch.elapsedMilliseconds,
+        failureReason: '$error',
+      );
       await _discardStreamingAssistant(streamingAssistantId);
       await database.update(
         'agent_messages',
@@ -447,6 +544,7 @@ class AgentRuntime {
       return answerLocally(
         userMessageId,
         notice: '${selected.name} 暂时不可用，已改用本地资料。',
+        fallbackReason: '${selected.name}: $error',
       );
     }
   }
@@ -509,7 +607,102 @@ class AgentRuntime {
     return rows.isEmpty ? null : rows.single;
   }
 
-  Future<void> _saveToolCall({
+  Future<List<AgentRunAudit>> audits({String? messageId}) async {
+    final rows = await database.query(
+      'agent_run_audits',
+      where: messageId == null ? null : 'message_id = ?',
+      whereArgs: messageId == null ? null : [messageId],
+      orderBy: 'created_at, id',
+    );
+    return rows.map(_audit).toList();
+  }
+
+  Future<String> _startAudit({
+    required String scope,
+    required String operationId,
+    required String provider,
+    required int inputChars,
+    required int inputBudget,
+    required int outputBudget,
+    required int toolResultBudget,
+    String? messageId,
+    String? toolCallId,
+    String? fallbackReason,
+  }) async {
+    final existing = await database.query(
+      'agent_run_audits',
+      columns: ['id'],
+      where: 'operation_id = ?',
+      whereArgs: [operationId],
+      limit: 1,
+    );
+    if (existing.isNotEmpty) return existing.single['id'] as String;
+    final id = const Uuid().v4();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await database.insert('agent_run_audits', {
+      'id': id,
+      'scope': scope,
+      'message_id': messageId,
+      'tool_call_id': toolCallId,
+      'operation_id': operationId,
+      'provider': provider,
+      'status': 'processing',
+      'input_chars': inputChars,
+      'output_chars': 0,
+      'input_budget': inputBudget,
+      'output_budget': outputBudget,
+      'tool_result_chars': 0,
+      'tool_result_budget': toolResultBudget,
+      'retry_count': 0,
+      'duration_ms': null,
+      'failure_reason': null,
+      'fallback_reason': fallbackReason,
+      'cancel_reason': null,
+      'created_at': now,
+      'updated_at': now,
+    });
+    return id;
+  }
+
+  Future<void> _finishAudit(
+    String? id, {
+    required String status,
+    int? inputChars,
+    int? outputChars,
+    int? toolResultChars,
+    int? retryCount,
+    int? durationMs,
+    String? failureReason,
+    String? fallbackReason,
+    String? cancelReason,
+  }) async {
+    if (id == null) return;
+    await database.update(
+      'agent_run_audits',
+      {
+        'status': status,
+        if (inputChars != null) 'input_chars': inputChars,
+        if (outputChars != null) 'output_chars': outputChars,
+        if (toolResultChars != null) 'tool_result_chars': toolResultChars,
+        if (retryCount != null) 'retry_count': retryCount,
+        if (durationMs != null) 'duration_ms': durationMs,
+        if (failureReason != null) 'failure_reason': failureReason,
+        if (fallbackReason != null) 'fallback_reason': fallbackReason,
+        if (cancelReason != null) 'cancel_reason': cancelReason,
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  int _messageCharacters(List<Map<String, Object?>> messages) => messages.fold(
+    0,
+    (total, message) =>
+        total + (message['content'] is String ? (message['content'] as String).length : 0),
+  );
+
+  Future<String> _saveToolCall({
     required String messageId,
     required AgentProviderToolCall call,
     required String operationId,
@@ -517,8 +710,9 @@ class AgentRuntime {
     required String status,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
+    final id = const Uuid().v4();
     await database.insert('agent_tool_calls', {
-      'id': const Uuid().v4(),
+      'id': id,
       'message_id': messageId,
       'tool_call_id': call.id,
       'tool_name': call.name,
@@ -529,6 +723,7 @@ class AgentRuntime {
       'created_at': now,
       'updated_at': now,
     });
+    return id;
   }
 
   Future<String> _saveProviderAnswer({
@@ -627,6 +822,7 @@ class AgentRuntime {
     required AgentCancellationToken? cancellation,
     required String assistantId,
     void Function(String delta)? onDelta,
+    void Function()? onRetry,
   }) async {
     final text = StringBuffer();
     AgentProviderResponse? response;
@@ -634,6 +830,7 @@ class AgentRuntime {
       messages: messages,
       tools: tools,
       cancellation: cancellation,
+      onRetry: onRetry,
     )) {
       if (event.delta case final delta?) {
         text.write(delta);
@@ -1503,6 +1700,29 @@ class AgentRuntime {
     operationId: row['operation_id'] as String,
     status: row['status'] as String,
     resultJson: row['result_json'] as String?,
+    createdAt: DateTime.fromMillisecondsSinceEpoch(row['created_at'] as int),
+    updatedAt: DateTime.fromMillisecondsSinceEpoch(row['updated_at'] as int),
+  );
+
+  AgentRunAudit _audit(Map<String, Object?> row) => (
+    id: row['id'] as String,
+    scope: row['scope'] as String,
+    messageId: row['message_id'] as String?,
+    toolCallId: row['tool_call_id'] as String?,
+    operationId: row['operation_id'] as String,
+    provider: row['provider'] as String,
+    status: row['status'] as String,
+    inputChars: row['input_chars'] as int,
+    outputChars: row['output_chars'] as int,
+    inputBudget: row['input_budget'] as int,
+    outputBudget: row['output_budget'] as int,
+    toolResultChars: row['tool_result_chars'] as int,
+    toolResultBudget: row['tool_result_budget'] as int,
+    retryCount: row['retry_count'] as int,
+    durationMs: row['duration_ms'] as int?,
+    failureReason: row['failure_reason'] as String?,
+    fallbackReason: row['fallback_reason'] as String?,
+    cancelReason: row['cancel_reason'] as String?,
     createdAt: DateTime.fromMillisecondsSinceEpoch(row['created_at'] as int),
     updatedAt: DateTime.fromMillisecondsSinceEpoch(row['updated_at'] as int),
   );

@@ -211,3 +211,26 @@ typedef AgentToolConfirmation = ({
   DateTime createdAt,
   DateTime updatedAt,
 });
+
+typedef AgentRunAudit = ({
+  String id,
+  String scope,
+  String? messageId,
+  String? toolCallId,
+  String operationId,
+  String provider,
+  String status,
+  int inputChars,
+  int outputChars,
+  int inputBudget,
+  int outputBudget,
+  int toolResultChars,
+  int toolResultBudget,
+  int retryCount,
+  int? durationMs,
+  String? failureReason,
+  String? fallbackReason,
+  String? cancelReason,
+  DateTime createdAt,
+  DateTime updatedAt,
+});

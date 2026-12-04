@@ -68,7 +68,7 @@ class RecordRepository extends ChangeNotifier {
   }
 
   /// 当前数据库结构版本；迁移入口与升级测试都以这一处为准。
-  static const schemaVersion = 15;
+  static const schemaVersion = 16;
 
   static Future<RecordRepository> open(
     String path, {
@@ -234,6 +234,9 @@ class RecordRepository extends ChangeNotifier {
           }
           if (oldVersion < 15) {
             await AgentRuntime.createToolSchema(database);
+          }
+          if (oldVersion < 16) {
+            await AgentRuntime.createAuditSchema(database);
           }
         },
       ),

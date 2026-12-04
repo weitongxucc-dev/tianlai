@@ -291,7 +291,7 @@ void main() {
     expect(messages.last.citations.single.sourceId, 'fallback-source');
   });
 
-  test('schema 14 升级到 15 时创建工具和确认表', () async {
+  test('schema 14 升级到 16 时创建工具、确认和审计表', () async {
     await repository.database.execute('DROP TABLE agent_tool_confirmations');
     await repository.database.execute('DROP TABLE agent_tool_calls');
     await repository.database.execute('PRAGMA user_version = 14');
@@ -301,12 +301,12 @@ void main() {
       factory: databaseFactoryFfiNoIsolate,
     );
     agent = repository.agent;
-    expect(await repository.database.getVersion(), 15);
+    expect(await repository.database.getVersion(), 16);
     expect(
       await repository.database.rawQuery(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('agent_tool_calls', 'agent_tool_confirmations')",
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('agent_tool_calls', 'agent_tool_confirmations', 'agent_run_audits')",
       ),
-      hasLength(2),
+      hasLength(3),
     );
   });
 

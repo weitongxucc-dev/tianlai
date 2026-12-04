@@ -31,17 +31,22 @@ class AgentProviderCancelled extends AgentProviderFailure {
 abstract interface class AgentProvider {
   String get name;
   bool get configured;
+  int get inputCharacterLimit => 24000;
+  int get outputTokenLimit => 1024;
+  int get toolResultCharacterLimit => 8000;
 
   Future<AgentProviderResponse> complete({
     required List<Map<String, Object?>> messages,
     required List<Map<String, Object?>> tools,
     AgentCancellationToken? cancellation,
+    void Function()? onRetry,
   });
 
   Stream<AgentProviderStreamEvent> stream({
     required List<Map<String, Object?>> messages,
     required List<Map<String, Object?>> tools,
     AgentCancellationToken? cancellation,
+    void Function()? onRetry,
   }) async* {
     yield (
       delta: null,
@@ -49,6 +54,7 @@ abstract interface class AgentProvider {
         messages: messages,
         tools: tools,
         cancellation: cancellation,
+        onRetry: onRetry,
       ),
     );
   }
@@ -76,10 +82,20 @@ class FakeAgentProvider implements AgentProvider {
   bool get configured => true;
 
   @override
+  int get inputCharacterLimit => 24000;
+
+  @override
+  int get outputTokenLimit => 1024;
+
+  @override
+  int get toolResultCharacterLimit => 8000;
+
+  @override
   Future<AgentProviderResponse> complete({
     required List<Map<String, Object?>> messages,
     required List<Map<String, Object?>> tools,
     AgentCancellationToken? cancellation,
+    void Function()? onRetry,
   }) async {
     if (cancellation?.cancelled == true) throw const AgentProviderCancelled();
     if (_index >= _responses.length) {
@@ -93,11 +109,13 @@ class FakeAgentProvider implements AgentProvider {
     required List<Map<String, Object?>> messages,
     required List<Map<String, Object?>> tools,
     AgentCancellationToken? cancellation,
+    void Function()? onRetry,
   }) async* {
     final response = await complete(
       messages: messages,
       tools: tools,
       cancellation: cancellation,
+      onRetry: onRetry,
     );
     if (response.content case final content?) {
       for (final character in content.split('')) {
@@ -136,6 +154,15 @@ class DeepSeekAgentProvider implements AgentProvider {
   String get name => 'DeepSeek';
 
   @override
+  int get inputCharacterLimit => maxInputCharacters;
+
+  @override
+  int get outputTokenLimit => maxOutputTokens;
+
+  @override
+  int get toolResultCharacterLimit => 8000;
+
+  @override
   bool get configured => apiKey?.trim().isNotEmpty ?? false;
 
   String get endpoint {
@@ -152,6 +179,7 @@ class DeepSeekAgentProvider implements AgentProvider {
     required List<Map<String, Object?>> messages,
     required List<Map<String, Object?>> tools,
     AgentCancellationToken? cancellation,
+    void Function()? onRetry,
   }) async {
     for (var attempt = 0; attempt <= maxRetries; attempt++) {
       if (cancellation?.cancelled == true) throw const AgentProviderCancelled();
@@ -163,6 +191,7 @@ class DeepSeekAgentProvider implements AgentProvider {
         );
       } on AgentProviderFailure {
         if (attempt == maxRetries) rethrow;
+        onRetry?.call();
         await Future<void>.delayed(const Duration(milliseconds: 150));
       }
     }
@@ -174,6 +203,7 @@ class DeepSeekAgentProvider implements AgentProvider {
     required List<Map<String, Object?>> messages,
     required List<Map<String, Object?>> tools,
     AgentCancellationToken? cancellation,
+    void Function()? onRetry,
   }) async* {
     final key = apiKey?.trim();
     if (key == null || key.isEmpty) {
