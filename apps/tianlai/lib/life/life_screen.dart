@@ -498,13 +498,13 @@ class _LifeScreenState extends State<LifeScreen> {
       padding: const EdgeInsets.only(top: 10),
       child: Material(
         color: tokens.surfaceRaised,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: TianlaiRadii.small,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: _openSources,
           child: Container(
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: TianlaiRadii.small,
               border: Border.all(color: tokens.line),
             ),
             padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),

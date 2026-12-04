@@ -27,6 +27,8 @@ internal class OriginalAudioPlayback(private val context: Context) {
     private var prepared = false
     private var wantPlay = false
     private var loadResult: MethodChannel.Result? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private var loadTimeout: Runnable? = null
     private var focusRequest: AudioFocusRequest? = null
     private var legacyFocus = false
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
@@ -62,6 +64,10 @@ internal class OriginalAudioPlayback(private val context: Context) {
                 wantPlay = false
                 message = null
                 loadResult = result
+                val pending = result
+                loadTimeout = Runnable {
+                    if (loadResult === pending) fail("原音准备超时")
+                }.also { handler.postDelayed(it, 15_000L) }
                 prepareCurrent()
                 return
             }
@@ -109,6 +115,7 @@ internal class OriginalAudioPlayback(private val context: Context) {
                     if (wantPlay) { it.start(); state = "playing" }
                     val pending = loadResult
                     loadResult = null
+                    cancelLoadTimeout()
                     pending?.success(snapshot())
                 } catch (failure: Exception) { fail(failure.message ?: "原音启动失败") }
             }
@@ -137,7 +144,13 @@ internal class OriginalAudioPlayback(private val context: Context) {
         message = reason
         val pending = loadResult
         loadResult = null
+        cancelLoadTimeout()
         pending?.error("original_audio", reason, null)
+    }
+
+    private fun cancelLoadTimeout() {
+        loadTimeout?.let { handler.removeCallbacks(it) }
+        loadTimeout = null
     }
 
     private fun requestFocus() {
@@ -189,6 +202,7 @@ internal class OriginalAudioPlayback(private val context: Context) {
         state = "closed"
         val pending = loadResult
         loadResult = null
+        cancelLoadTimeout()
         pending?.error("original_audio", "原音准备已取消并释放", null)
     }
 

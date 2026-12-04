@@ -26,6 +26,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.StatFs
 import android.util.AtomicFile
+import android.util.Log
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
@@ -33,12 +34,13 @@ import kotlin.math.abs
 
 class RecordingService : Service() {
     companion object {
+        private const val TAG = "TianlaiRecording"
         @Volatile private var instance: RecordingService? = null
         @Volatile private var current: Map<String, Any?> = mapOf("state" to "idle")
         fun snapshot(): Map<String, Any?> = current
         fun command(action: String) {
             instance?.let { service ->
-                service.requested = action
+                service.requestStop(action)
                 if (current["state"] == "paused" && action in listOf("stop", "interrupt")) {
                     service.finishPaused(if (action == "stop") "ready" else "interrupted",
                         if (action == "stop") null else service.interruption)
@@ -54,6 +56,7 @@ class RecordingService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile private var requested = ""
     @Volatile private var destroyed = false
+    @Volatile private var activeRecorder: AudioRecord? = null
     @Volatile private var pendingInputRelease: AudioRecord? = null
     private lateinit var audioManager: AudioManager
     private lateinit var sessionDirectory: File
@@ -105,7 +108,7 @@ class RecordingService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "notification-stop") {
-            requested = "stop"
+            requestStop("stop")
             if (current["state"] == "paused") finishPaused("ready", null)
             return START_NOT_STICKY
         }
@@ -159,8 +162,27 @@ class RecordingService : Service() {
 
     private fun interrupt(message: String) {
         interruption = message
-        requested = "interrupt"
+        requestStop("interrupt")
         if (current["state"] == "paused") finishPaused("interrupted", message)
+    }
+
+    /**
+     * AudioRecord.read() may block while the input route is unavailable. Set the
+     * requested terminal state and stop the active recorder so the worker can
+     * reach its existing WAV finalization and checkpoint path.
+     */
+    private fun requestStop(action: String) {
+        Log.i(TAG, "request_stop action=$action state=${current["state"]} id=${current["id"]}")
+        requested = action
+        if (action in listOf("pause", "stop", "interrupt")) wakeCapture()
+    }
+
+    private fun wakeCapture() {
+        try {
+            activeRecorder?.stop()
+        } catch (_: IllegalStateException) {
+            // The capture worker may already have released the recorder.
+        }
     }
 
     private fun focus(): Boolean {
@@ -185,6 +207,7 @@ class RecordingService : Service() {
         var finalState = "interrupted"
         var message: String? = interruption
         try {
+            Log.i(TAG, "capture_begin id=$sessionId directory=${sessionDirectory.path}")
             check(focus()) { "无法取得录音音频焦点" }
             check(StatFs(sessionDirectory.path).availableBytes > 8L * 1024 * 1024) { "存储空间不足，请释放空间后再录音" }
             val minimum = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -192,10 +215,12 @@ class RecordingService : Service() {
             recorder = AudioRecord(MediaRecorder.AudioSource.MIC, 16000, AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum * 2, 6400))
             check(recorder.state == AudioRecord.STATE_INITIALIZED) { "麦克风无法初始化" }
+            activeRecorder = recorder
             inputSession = recorder.audioSessionId
             observedInputIds = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS).map { it.id }.toSet()
             recorder.startRecording()
             check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "麦克风无法开始录音" }
+            Log.i(TAG, "capture_started id=$sessionId session=$inputSession inputs=$observedInputIds buffer=${maxOf(minimum * 2, 6400)}")
             wakeLock = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "tianlai:recording").apply { acquire() }
             segment = WavSegment(sessionDirectory, nextOrdinal++)
@@ -206,8 +231,15 @@ class RecordingService : Service() {
             var checkpointBytes = 0L
             while (!destroyed && requested.isEmpty()) {
                 val activeSegment = checkNotNull(segment)
-                val count = recorder.read(buffer, 0, buffer.size)
-                check(count > 0 && count % 2 == 0) { "麦克风读取失败（$count），已保留原音" }
+                val count = recorder.read(buffer, 0, buffer.size, AudioRecord.READ_NON_BLOCKING)
+                if (count == 0) {
+                    Thread.sleep(20)
+                    continue
+                }
+                if (count < 0 || count % 2 != 0) {
+                    Log.w(TAG, "capture_read_error id=$sessionId count=$count requested=$requested destroyed=$destroyed")
+                    error("麦克风读取失败（$count），已保留原音")
+                }
                 activeSegment.write(buffer, count)
                 var peak = 0
                 for (offset in 0 until count step 2) {
@@ -237,17 +269,21 @@ class RecordingService : Service() {
             finalState = when (requested) { "pause" -> "paused"; "stop" -> "ready"; else -> "interrupted" }
             message = if (finalState == "interrupted") interruption else null
         } catch (failure: Exception) {
+            Log.e(TAG, "capture_failed id=$sessionId state=$finalState requested=$requested", failure)
             finalState = if (completedBytes == 0L && (segment?.payloadBytes ?: 0) == 0L) "failed" else "interrupted"
             message = failure.message ?: "录音发生错误，已保留落盘原音"
         } finally {
             try {
                 if (recorder?.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop()
             } catch (failure: IllegalStateException) {
-                finalState = "interrupted"
-                message = "麦克风异常停止，已保留落盘原音：${failure.message}"
+                if (requested !in listOf("pause", "stop", "interrupt")) {
+                    finalState = "interrupted"
+                    message = "麦克风异常停止，已保留落盘原音：${failure.message}"
+                }
             }
             try {
                 recorder?.release()
+                activeRecorder = null
                 inputSession = -1
             } catch (failure: Exception) {
                 pendingInputRelease = recorder
@@ -265,6 +301,7 @@ class RecordingService : Service() {
             wakeLock = null
             if (Build.VERSION.SDK_INT >= 26) focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
             focusRequest = null
+            Log.i(TAG, "capture_finally id=$sessionId finalState=$finalState message=$message")
             publish(finalState, message)
             if (finalState == "paused") {
                 mainHandler.post { getSystemService(NotificationManager::class.java).notify(602, notification("录音已暂停 · 返回应用继续或结束")) }
@@ -315,6 +352,7 @@ class RecordingService : Service() {
             try {
                 recorder.release()
                 pendingInputRelease = null
+                activeRecorder = null
                 inputSession = -1
                 publish("interrupted", "麦克风已释放，请检查已保留的原音。")
                 mainHandler.post { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
@@ -331,6 +369,7 @@ class RecordingService : Service() {
 
     override fun onDestroy() {
         destroyed = true
+        wakeCapture()
         if (current["state"] == "paused") publish("interrupted", "录音服务已停止，已保留原音。")
         if (callbackRegistered) {
             unregisterReceiver(noisy)

@@ -46,6 +46,15 @@ void main() {
     final device = AndroidOriginalAudioDevice();
     OriginalAudioStatus? status;
     final subscription = device.states.listen((value) => status = value);
+    Future<T> nativeStep<T>(String name, Future<T> operation) async {
+      try {
+        return await operation.timeout(const Duration(seconds: 20));
+      } catch (error, stack) {
+        debugPrint('NATIVE_AUDIO_STEP_FAILED: $name: $error\n$stack');
+        rethrow;
+      }
+    }
+
     Future<void> waitFor(bool Function() ready) async {
       for (var attempt = 0; attempt < 70 && !ready(); attempt++) {
         await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -58,10 +67,13 @@ void main() {
       );
     }
 
-    await device.load([first.path, second.path]);
-    await device.play();
+    await nativeStep(
+      'original-load-first',
+      device.load([first.path, second.path]),
+    );
+    await nativeStep('original-play-first', device.play());
     await waitFor(() => status!.playing && status!.positionMs > 200);
-    await device.pause();
+    await nativeStep('original-pause-first', device.pause());
     await waitFor(() => status!.state == 'paused' && !status!.playing);
     final pausedPosition = status!.positionMs;
     await Future<void>.delayed(const Duration(milliseconds: 450));
@@ -69,40 +81,64 @@ void main() {
       status!.positionMs,
       inInclusiveRange(pausedPosition, pausedPosition + 30),
     );
-    await device.load([first.path, second.path]);
+    await nativeStep(
+      'original-reload-after-pause',
+      device.load([first.path, second.path]),
+    );
     expect(status!.positionMs, pausedPosition);
-    await device.play();
+    await nativeStep('original-play-second', device.play());
     await waitFor(
       () => status!.index == 1 && status!.playing && status!.positionMs > 200,
     );
     await waitFor(() => status!.state == 'completed' && !status!.playing);
-    await device.load([first.path, second.path]);
-    await device.play();
-    await device.pause();
+    await nativeStep(
+      'original-reload-for-owner-check',
+      device.load([first.path, second.path]),
+    );
+    await nativeStep('original-play-owner-check', device.play());
+    await nativeStep('original-pause-owner-check', device.pause());
 
     final next = AndroidOriginalAudioDevice();
-    await next.load([second.path]);
-    await next.play();
-    await device.dispose();
+    await nativeStep('second-owner-load', next.load([second.path]));
+    await nativeStep('second-owner-play', next.play());
+    await nativeStep('first-owner-dispose', device.dispose());
     expect(status!.state, 'absent');
-    await next.pause();
-    await next.dispose();
-    await subscription.cancel();
+    await nativeStep('second-owner-pause', next.pause());
+    await nativeStep('second-owner-dispose', next.dispose());
+    await nativeStep(
+      'original-state-subscription-cancel',
+      subscription.cancel(),
+    );
 
     final recording = AndroidRecordingDevice();
     final permitted =
-        await recording.permission() ||
-        await recording.permission(request: true);
+        await nativeStep(
+          'recording-permission-check',
+          recording.permission(),
+        ) ||
+        await nativeStep(
+          'recording-permission-request',
+          recording.permission(request: true),
+        );
     expect(permitted, isTrue);
     final id = const Uuid().v4();
     final captureDirectory = '${support.path}/recordings/$id';
-    final started = await recording.command('start', id, captureDirectory);
+    final started = await nativeStep(
+      'recording-start',
+      recording.command('start', id, captureDirectory),
+    );
     expect(started['state'], 'recording');
     await Future<void>.delayed(const Duration(milliseconds: 1200));
-    final stopped = await recording.command('stop', id, captureDirectory);
+    final stopped = await nativeStep(
+      'recording-stop',
+      recording.command('stop', id, captureDirectory),
+    );
     expect(stopped['id'], id);
     expect(stopped['state'], 'ready');
-    final ended = await recording.status();
+    final ended = await nativeStep(
+      'recording-final-status',
+      recording.status(),
+    );
     expect(ended['state'], 'ready');
     expect(
       (await Directory(captureDirectory).list().toList()).whereType<File>().any(

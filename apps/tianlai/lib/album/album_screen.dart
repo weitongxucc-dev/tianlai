@@ -16,6 +16,7 @@ import '../recording/recording_screen.dart';
 import '../ui/app_theme.dart';
 import '../ui/dialog_actions.dart';
 import '../ui/empty_state.dart';
+import '../ui/mosaic_memory_hero.dart';
 import 'album_importer.dart';
 import 'album_store.dart';
 import 'album_stories.dart';
@@ -336,32 +337,30 @@ class _AlbumScreenState extends State<AlbumScreen> {
         now.month -
         birth.month -
         (now.day < birth.day ? 1 : 0);
-    return Card(
-      child: InkWell(
-        onTap: _configureAge,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('成长归档', style: Theme.of(context).textTheme.titleLarge),
-              Text(
-                '${dateLabel(birth)} · $photoCount 张',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              const SizedBox(height: 12),
-              LinearProgressIndicator(
-                value: (months / 216).clamp(0.0, 1.0),
-                borderRadius: TianlaiRadii.control,
-              ),
-              const SizedBox(height: 4),
-              const Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [Text('0 岁'), Text('18 岁')],
-              ),
-            ],
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            height: 250,
+            child: MosaicMemoryHero(
+              title: '小桐的成长',
+              subtitle: '${dateLabel(birth)} · $photoCount 张',
+              progress: (months / 216).clamp(0.0, 1.0),
+              onTap: _configureAge,
+            ),
           ),
-        ),
+          const SizedBox(height: 18),
+          Text('成长归档', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 2),
+          Text(
+            '拖动上方画面，看看这一段成长留下的光。',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 16),
+          TianlaiRule(),
+        ],
       ),
     );
   }

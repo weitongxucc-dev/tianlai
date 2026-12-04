@@ -321,19 +321,19 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await settleIo(tester);
       await capture(tester, 'player-widget');
       await tester.drag(find.byType(PageView), const Offset(-310, 0));
-      await tester.pumpAndSettle();
+      await settleIo(tester);
       expect(find.text('添加歌词'), findsOneWidget);
       await tester.tap(find.text('播放').first);
-      await tester.pumpAndSettle();
+      await settleIo(tester);
       await tester.drag(find.byType(PageView), const Offset(310, 0));
-      await tester.pumpAndSettle();
+      await settleIo(tester);
       expect(find.text('歌曲记录：合成测试音 · 440Hz'), findsOneWidget);
       expect(find.text('全部记录'), findsOneWidget);
       await tester.tap(find.text('歌词').first);
-      await tester.pumpAndSettle();
+      await settleIo(tester);
       expect(find.text('添加歌词'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -353,11 +353,11 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await settleIo(tester);
       await tester.tap(find.byTooltip('为这首歌记一笔'));
       final firstId = captured.single.id;
       await tester.runAsync(() => session.select(1));
-      await tester.pumpAndSettle();
+      await settleIo(tester);
       await tester.tap(find.byTooltip('为这首歌记一笔'));
       expect(captured.length, 2);
       expect(captured.first.id, firstId);
@@ -718,7 +718,7 @@ void main() {
         ),
       );
       await tester.tap(find.text(session.songs.first.reference.title).last);
-      await tester.pumpAndSettle();
+      await settleIo(tester);
       final timeline = find.byType(Slider);
       expect(timeline, findsOneWidget);
       playback.position = const Duration(milliseconds: 1250);
@@ -744,16 +744,16 @@ void main() {
       expect(find.byType(VinylDisc), findsOneWidget);
 
       await tester.tap(find.byTooltip('播放队列'));
-      await tester.pumpAndSettle();
+      await settleIo(tester);
       expect(find.text('播放队列 · 2 首'), findsOneWidget);
       await tester.tap(find.text('清空'));
       await settleIo(tester);
       expect(find.text('队列为空'), findsOneWidget);
       await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
+      await settleIo(tester);
       expect(find.text('播放队列为空'), findsOneWidget);
       await tester.tap(find.byTooltip('收起播放器'));
-      await tester.pumpAndSettle();
+      await settleIo(tester);
       expect(find.text('音乐'), findsOneWidget);
       await tester.tap(find.text(session.songs.last.reference.title));
       await settleIo(tester);

@@ -69,52 +69,114 @@ List<double> _desaturation(double strength) {
   ];
 }
 
-/// 封面光晕背景：封面放大模糊 + 去饱和，再压一层主题表面渐变。
-class CoverBackdrop extends StatelessWidget {
+const _blueHourBackdrop = BoxDecoration(
+  gradient: LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [Color(0xff1e2a5a), Color(0xff0a1325), Color(0xff060e20)],
+    stops: [0, .56, 1],
+  ),
+);
+
+/// 封面光晕背景：封面放大模糊 + 去饱和，再压一层 Blue Hour 深色声场。
+class CoverBackdrop extends StatefulWidget {
   const CoverBackdrop({super.key, this.cover});
   final File? cover;
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    // 减少动效：不构建模糊光晕，直接回到纯表面，加载与切换不会闪空白。
+  State<CoverBackdrop> createState() => _CoverBackdropState();
+}
+
+class _CoverBackdropState extends State<CoverBackdrop>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _drift = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 14),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
     if (MediaQuery.disableAnimationsOf(context)) {
-      return ColoredBox(color: scheme.surface);
+      _drift.stop();
+    } else if (!_drift.isAnimating) {
+      _drift.repeat();
     }
-    final file = cover;
-    return ColoredBox(
-      color: scheme.surface,
+  }
+
+  @override
+  void dispose() {
+    _drift.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    final file = widget.cover;
+    if (reducedMotion) {
+      return DecoratedBox(
+        decoration: _blueHourBackdrop,
+        child: file == null
+            ? const SizedBox.expand()
+            : ColorFiltered(
+                colorFilter: ColorFilter.matrix(_desaturation(.45)),
+                child: Image.file(
+                  file,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                ),
+              ),
+      );
+    }
+    return DecoratedBox(
+      decoration: _blueHourBackdrop,
       child: file == null
           ? const SizedBox.expand()
-          : Stack(
-              fit: StackFit.expand,
-              children: [
-                ImageFiltered(
-                  imageFilter: ui.ImageFilter.blur(sigmaX: 44, sigmaY: 44),
-                  child: ColorFiltered(
-                    colorFilter: ColorFilter.matrix(_desaturation(.45)),
-                    child: Image.file(
-                      file,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          : AnimatedBuilder(
+              animation: _drift,
+              builder: (context, child) {
+                final phase = reducedMotion ? 0.0 : _drift.value * math.pi * 2;
+                return Transform.scale(
+                  scale: reducedMotion ? 1.0 : 1.08,
+                  child: Transform.translate(
+                    offset: reducedMotion
+                        ? Offset.zero
+                        : Offset(math.sin(phase) * 7, math.cos(phase) * 4),
+                    child: child,
+                  ),
+                );
+              },
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ImageFiltered(
+                    imageFilter: ui.ImageFilter.blur(sigmaX: 44, sigmaY: 44),
+                    child: ColorFiltered(
+                      colorFilter: ColorFilter.matrix(_desaturation(.45)),
+                      child: Image.file(
+                        file,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                      ),
                     ),
                   ),
-                ),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        scheme.surface.withValues(alpha: .64),
-                        scheme.surface.withValues(alpha: .9),
-                        scheme.surface,
-                      ],
-                      stops: const [0, .58, 1],
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Color(0x8f1e2a5a),
+                          Color(0xd90a1325),
+                          Color(0xf5060e20),
+                        ],
+                        stops: [0, .58, 1],
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
     );
   }
@@ -561,7 +623,12 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                         child: IconButton(
                           tooltip: playback.playing ? '暂停' : '播放',
                           iconSize: 46,
-                          onPressed: session.busy ? null : session.toggle,
+                          onPressed: session.busy
+                              ? null
+                              : () {
+                                  HapticFeedback.selectionClick();
+                                  session.toggle();
+                                },
                           icon: playback.loading
                               ? SizedBox(
                                   width: 26,

@@ -69,6 +69,14 @@ class LocalBackupStore {
     'album_story_pages',
     'companion_memories',
     'companion_turns',
+    'agent_threads',
+    'agent_messages',
+    'agent_citations',
+    'agent_memory_proposals',
+    'agent_tasks',
+    'agent_task_steps',
+    'agent_tool_calls',
+    'agent_tool_confirmations',
     'voice_profiles',
     'voice_settings',
   ];
@@ -113,6 +121,7 @@ class LocalBackupStore {
       if (!includeMemories) {
         normalized.remove('companion_memories');
         normalized.remove('companion_turns');
+        normalized.remove('agent_memory_proposals');
       }
       final music = await collectMusic(
         supportDirectory,
@@ -163,7 +172,10 @@ class LocalBackupStore {
         'uncoveredScopes': [
           if (!includeSongs) 'music_audio',
           if (!includeVoices) ...['voice_profiles', 'voice_files'],
-          if (!includeMemories) 'companion_memories',
+          if (!includeMemories) ...[
+            'companion_memories',
+            'agent_memory_proposals',
+          ],
         ],
         'syncOwner': await repository.sync.boundOwner(),
         'rowCounts': {
@@ -807,6 +819,25 @@ class LocalBackupStore {
     }
     for (final row in tables['companion_memories']!) {
       await transaction.insert('companion_memories', row);
+    }
+    for (final table in [
+      'agent_threads',
+      'agent_messages',
+      'agent_citations',
+      'agent_tasks',
+      'agent_task_steps',
+    ]) {
+      for (final row in tables[table]!) {
+        await transaction.insert(table, row);
+      }
+    }
+    for (final row in tables['agent_memory_proposals']!) {
+      await transaction.insert('agent_memory_proposals', row);
+    }
+    for (final table in ['agent_tool_calls', 'agent_tool_confirmations']) {
+      for (final row in tables[table]!) {
+        await transaction.insert(table, row);
+      }
     }
     for (final row in tables['ai_texts']!) {
       await transaction.insert('ai_texts', row);

@@ -362,25 +362,9 @@ class _RecordsScreenState extends State<RecordsScreen> {
             ),
           ),
           if (!widget.embedded && widget.song == null)
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Row(
-                children: [
-                  for (final label in const ['全部', '有原音', '留给小桐', '关联歌曲'])
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: ChoiceChip(
-                        label: Text(label),
-                        selected: _category == label,
-                        onSelected: (_) {
-                          _category = label;
-                          _reload();
-                        },
-                      ),
-                    ),
-                ],
-              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 4, 24, 0),
+              child: _categoryIndex(),
             ),
           if (_dateFilter case final date?)
             Padding(
@@ -449,6 +433,7 @@ class _RecordsScreenState extends State<RecordsScreen> {
                           )
                         : null,
                   );
+
                 }
                 return ListView.separated(
                   key: PageStorageKey(
@@ -614,6 +599,39 @@ class _RecordsScreenState extends State<RecordsScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _categoryIndex() {
+    const labels = ['全部', '有原音', '留给小桐', '关联歌曲'];
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (var i = 0; i < labels.length; i++) ...[
+          if (i > 0)
+            Text(' · ', style: Theme.of(context).textTheme.bodySmall),
+          InkWell(
+            onTap: () {
+              _category = labels[i];
+              _reload();
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 2),
+              child: Text(
+                labels[i],
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  fontWeight: _category == labels[i]
+                      ? FontWeight.w600
+                      : FontWeight.w400,
+                  color: _category == labels[i]
+                      ? context.tianlai.ink
+                      : context.tianlai.muted,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

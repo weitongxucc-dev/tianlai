@@ -67,12 +67,18 @@ class BackupBridge(private val activity: Activity) {
         }
         pending = result
         pendingOperation = "import"
-        activity.startActivityForResult(
-            Intent(Intent.ACTION_OPEN_DOCUMENT)
-                .addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("application/zip"),
-            IMPORT_REQUEST,
-        )
+        try {
+            activity.startActivityForResult(
+                Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("application/zip"),
+                IMPORT_REQUEST,
+            )
+        } catch (failure: Exception) {
+            pending = null
+            pendingOperation = null
+            result.error("no_picker", failure.message ?: "没有可用的文件选择器", null)
+        }
     }
 
     private fun saveFile(path: String?, name: String?, mime: String, result: MethodChannel.Result) {
@@ -87,13 +93,20 @@ class BackupBridge(private val activity: Activity) {
         pending = result
         pendingOperation = "export"
         pendingSource = path
-        activity.startActivityForResult(
-            Intent(Intent.ACTION_CREATE_DOCUMENT)
-                .addCategory(Intent.CATEGORY_OPENABLE)
-                .setType(mime)
-                .putExtra(Intent.EXTRA_TITLE, name ?: "tianlai-file"),
-            EXPORT_REQUEST,
-        )
+        try {
+            activity.startActivityForResult(
+                Intent(Intent.ACTION_CREATE_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType(mime)
+                    .putExtra(Intent.EXTRA_TITLE, name ?: "tianlai-file"),
+                EXPORT_REQUEST,
+            )
+        } catch (failure: Exception) {
+            pending = null
+            pendingOperation = null
+            pendingSource = null
+            result.error("no_picker", failure.message ?: "没有可用的文件保存位置", null)
+        }
     }
 
     private fun copyImport(uri: Uri): String {

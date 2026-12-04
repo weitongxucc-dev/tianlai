@@ -5,12 +5,12 @@ const _sans = 'Noto Sans SC';
 const _mono = 'JetBrains Mono';
 
 // 浅色 token 表内部使用的值（页面请用 context.tianlai）。
-const paper = Color(0xfffaf9f6);
-const paperRaised = Color(0xffffffff);
-const paperSunken = Color(0xfff1efea);
-const inkColor = Color(0xff141413);
-const mutedColor = Color(0xff6e6d68);
-const lineColor = Color(0xffe6e3dc);
+const paper = Color(0xfff3efe6);
+const paperRaised = Color(0xfffaf7f0);
+const paperSunken = Color(0xffe8e2d4);
+const inkColor = Color(0xff1c1a17);
+const mutedColor = Color(0xff6e665c);
+const lineColor = Color(0xffd8d0c0);
 
 // 旧代码仍在直接引用这三个名字；保留别名，新代码统一用 context.tianlai。
 const ink = inkColor;
@@ -32,10 +32,10 @@ abstract final class TianlaiSpacing {
 }
 
 abstract final class TianlaiRadii {
-  static const page = BorderRadius.all(Radius.circular(16));
-  static const surface = BorderRadius.all(Radius.circular(16));
-  static const control = BorderRadius.all(Radius.circular(999));
-  static const small = BorderRadius.all(Radius.circular(8));
+  static const page = BorderRadius.zero;
+  static const surface = BorderRadius.zero;
+  static const control = BorderRadius.all(Radius.circular(2));
+  static const small = BorderRadius.all(Radius.circular(2));
 }
 
 /// 不再使用阴影。保留空表是为了让旧调用点继续编译，新增代码不要再用。
@@ -215,18 +215,18 @@ TianlaiThemeTokens tokensFor(Brightness brightness) {
     surface: paper,
     surfaceRaised: paperRaised,
     surfaceSunken: paperSunken,
-    ink: inkColor,
-    muted: mutedColor,
-    line: lineColor,
-    accent: sealRed,
-    accentSoft: Color(0xfffbece9),
-    accentText: Color(0xffa83222),
-    onAccent: paperRaised,
-    memory: Color(0xff8e4a38),
-    signal: Color(0xff465869),
-    signalSoft: Color(0xffebf0f4),
-    player: playerBlack,
-    playerText: playerPaper,
+    ink: Color(0xff1c1a17),
+    muted: Color(0xff6e665c),
+    line: Color(0xffd8d0c0),
+    accent: Color(0xffa83a2b),
+    accentSoft: Color(0xffefe0da),
+    accentText: Color(0xff93301f),
+    onAccent: Color(0xfffaf7f0),
+    memory: Color(0xffb4705c),
+    signal: Color(0xff4a5a6a),
+    signalSoft: Color(0xffe4e7e8),
+    player: Color(0xff121110),
+    playerText: Color(0xffe9e3d6),
   );
 }
 
@@ -252,7 +252,7 @@ TextTheme _textTheme(TianlaiThemeTokens tokens) {
     ),
     headlineLarge: TextStyle(
       fontFamily: _serif,
-      fontSize: 28,
+      fontSize: 30,
       height: 1.22,
       letterSpacing: .2,
       color: tokens.ink,
@@ -283,17 +283,17 @@ TextTheme _textTheme(TianlaiThemeTokens tokens) {
       fontWeight: FontWeight.w500,
     ),
     bodyLarge: TextStyle(
-      fontFamily: _sans,
-      fontSize: 15,
-      height: 26 / 15,
+      fontFamily: _serif,
+      fontSize: 16.5,
+      height: 1.95,
       letterSpacing: .1,
       color: tokens.ink,
       fontWeight: FontWeight.w400,
     ),
     bodyMedium: TextStyle(
-      fontFamily: _sans,
-      fontSize: 14,
-      height: 23 / 14,
+      fontFamily: _serif,
+      fontSize: 14.5,
+      height: 1.8,
       letterSpacing: .1,
       color: tokens.ink,
       fontWeight: FontWeight.w400,
@@ -405,8 +405,8 @@ ThemeData buildTheme({Brightness brightness = Brightness.light}) {
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        borderRadius: TianlaiRadii.page,
-        side: BorderSide(color: tokens.line),
+        borderRadius: BorderRadius.zero,
+        side: BorderSide.none,
       ),
     ),
     dividerTheme: DividerThemeData(color: tokens.line, thickness: 1, space: 1),
@@ -555,14 +555,14 @@ ThemeData buildTheme({Brightness brightness = Brightness.light}) {
       showDragHandle: true,
       dragHandleColor: tokens.line,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+        borderRadius: BorderRadius.zero,
       ),
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: tokens.surfaceRaised,
       surfaceTintColor: Colors.transparent,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(16)),
+        borderRadius: TianlaiRadii.control,
       ),
       titleTextStyle: text.titleLarge,
       contentTextStyle: text.bodyMedium,
@@ -581,7 +581,7 @@ ThemeData buildTheme({Brightness brightness = Brightness.light}) {
       elevation: 0,
       textStyle: text.bodyMedium,
       shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.all(Radius.circular(16)),
+        borderRadius: TianlaiRadii.control,
         side: BorderSide(color: tokens.line),
       ),
     ),
@@ -591,7 +591,7 @@ ThemeData buildTheme({Brightness brightness = Brightness.light}) {
       contentTextStyle: text.bodyMedium?.copyWith(color: tokens.surface),
       actionTextColor: tokens.surface,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(16)),
+        borderRadius: TianlaiRadii.control,
       ),
       insetPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
     ),
@@ -618,13 +618,8 @@ class TianlaiSurface extends StatelessWidget {
   final EdgeInsets? padding;
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => Padding(
     padding: padding ?? const EdgeInsets.all(16),
-    decoration: BoxDecoration(
-      color: context.tianlai.surfaceRaised,
-      borderRadius: TianlaiRadii.surface,
-      border: Border.all(color: context.tianlai.line),
-    ),
     child: child,
   );
 }

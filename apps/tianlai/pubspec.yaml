@@ -9,6 +9,10 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  # A2UI 0.4.0 supports the app's Dart 3.11 constraint. Newer 0.5/0.6
+  # releases require Dart 3.13 and Flutter 3.47.
+  a2ui_core: ^0.8.0
+  a2ui_flutter: ^0.4.0
   sqflite: 2.4.2+1
   path: ^1.9.1
   path_provider: ^2.1.5

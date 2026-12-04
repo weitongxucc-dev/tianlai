@@ -3,16 +3,21 @@ package app.yanzhen.tianlai
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Bundle
 import android.os.Looper
+import android.util.Log
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 class MainActivity : AudioServiceActivity() {
+    companion object { private const val TAG = "TianlaiRecording" }
     private val originalAudio by lazy { OriginalAudioPlayback.get(applicationContext) }
     private val attachmentBridge by lazy { AttachmentBridge(this) }
     private val shareBridge by lazy { ShareIntentBridge(this, attachmentBridge) }
@@ -24,6 +29,8 @@ class MainActivity : AudioServiceActivity() {
     private val albumShareBridge = AlbumShareBridge()
     private var permissionResult: MethodChannel.Result? = null
     private val handler = Handler(Looper.getMainLooper())
+    private var testFocusRequest: AudioFocusRequest? = null
+    private val testFocusListener = AudioManager.OnAudioFocusChangeListener { }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -78,7 +85,40 @@ class MainActivity : AudioServiceActivity() {
                         }
                     }
                     "status" -> result.success(RecordingService.snapshot())
+                    "testAudioFocusLoss" -> {
+                        if (applicationContext.packageName != "app.yanzhen.tianlai.uitest") {
+                            result.error("unsupported", "仅集成测试包支持音频焦点探针", null)
+                        } else if (Build.VERSION.SDK_INT >= 26) {
+                            val manager = getSystemService(AudioManager::class.java)
+                            testFocusRequest = AudioFocusRequest.Builder(
+                                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE,
+                            ).setAudioAttributes(
+                                AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                    .build(),
+                            ).setOnAudioFocusChangeListener(testFocusListener, handler).build()
+                            result.success(
+                                manager.requestAudioFocus(testFocusRequest!!) ==
+                                    AudioManager.AUDIOFOCUS_REQUEST_GRANTED,
+                            )
+                        } else {
+                            result.error("unsupported", "Android 8 以下不支持该探针", null)
+                        }
+                    }
+                    "testAudioFocusRelease" -> {
+                        val request = testFocusRequest
+                        if (request == null) {
+                            result.success(false)
+                        } else {
+                            getSystemService(AudioManager::class.java)
+                                .abandonAudioFocusRequest(request)
+                            testFocusRequest = null
+                            result.success(true)
+                        }
+                    }
                     "start", "resume" -> {
+                        Log.i(TAG, "channel_start method=${call.method} state=${lifecycle.currentState} hasFocus=${hasWindowFocus()}")
                         if (!hasMicrophone()) result.error("permission", "请先允许麦克风权限", null)
                         else if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
                             result.error("background", "请在应用前台开始录音", null)
@@ -130,6 +170,21 @@ class MainActivity : AudioServiceActivity() {
         shareBridge.onColdStart(intent)
     }
 
+    override fun onStart() {
+        super.onStart()
+        Log.i(TAG, "activity_start state=${lifecycle.currentState} hasFocus=${hasWindowFocus()}")
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Log.i(TAG, "activity_resume state=${lifecycle.currentState} hasFocus=${hasWindowFocus()}")
+    }
+
+    override fun onPause() {
+        Log.i(TAG, "activity_pause state=${lifecycle.currentState} hasFocus=${hasWindowFocus()}")
+        super.onPause()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -139,6 +194,10 @@ class MainActivity : AudioServiceActivity() {
     }
 
     override fun onDestroy() {
+        testFocusRequest?.let {
+            getSystemService(AudioManager::class.java).abandonAudioFocusRequest(it)
+            testFocusRequest = null
+        }
         localSpeech.close()
         shareBridge.dispose()
         originalAudio.activityClosed()

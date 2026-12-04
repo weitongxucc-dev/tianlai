@@ -11,8 +11,8 @@ import '../records/record_repository.dart';
 import '../ui/acoustic_icon.dart';
 import '../ui/app_theme.dart';
 import '../voice/voice_screen.dart';
+import '../agent/agent_workbench_screen.dart';
 import 'archive_screen.dart';
-import 'chat_screen.dart';
 import 'companion_controller.dart';
 import 'memory_screen.dart';
 
@@ -241,17 +241,12 @@ class _CompanionScreenState extends State<CompanionScreen> {
                     focusNode: _searchFocus,
                     textInputAction: TextInputAction.search,
                     onChanged: _setQuery,
-                    textAlignVertical: TextAlignVertical.center,
                     decoration: InputDecoration(
                       hintText: '找记录、找照片',
-                      filled: true,
-                      fillColor: context.tianlai.surfaceRaised,
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: TianlaiRadii.control,
+                       enabledBorder: UnderlineInputBorder(
                         borderSide: BorderSide(color: context.tianlai.line),
                       ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: TianlaiRadii.control,
+                       focusedBorder: UnderlineInputBorder(
                         borderSide: BorderSide(color: context.tianlai.ink),
                       ),
                       prefixIcon: const Padding(
@@ -276,24 +271,12 @@ class _CompanionScreenState extends State<CompanionScreen> {
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
           sliver: SliverToBoxAdapter(
-            child: Wrap(
-              spacing: 6,
-              children: [
-                for (final label
-                    in hasQuery
-                        ? const ['全部', '最近记录', '最近照片']
-                        : const ['全部', '最近记录', '最近照片', '进行中'])
-                  ChoiceChip(
-                    label: Text(switch ((hasQuery, label)) {
-                      (true, '最近记录') => '记录',
-                      (true, '最近照片') => '照片',
-                      _ => label,
-                    }),
-                    selected: _category == label,
-                    onSelected: (_) => setState(() => _category = label),
-                  ),
-              ],
-            ),
+             child: _categoryIndex(
+               hasQuery
+                   ? const ['全部', '记录', '照片']
+                   : const ['全部', '记录', '照片', '进行中'],
+               hasQuery,
+             ),
           ),
         ),
         if (searching)
@@ -421,22 +404,31 @@ class _CompanionScreenState extends State<CompanionScreen> {
     );
   }
 
-  Widget _greeting(CompanionGreeting greeting) => Container(
-    decoration: BoxDecoration(
-      color: context.tianlai.surfaceRaised,
-      borderRadius: TianlaiRadii.surface,
-      border: Border.all(color: context.tianlai.line),
-    ),
-    padding: const EdgeInsets.all(16),
+  Widget _greeting(CompanionGreeting greeting) => Padding(
+    padding: const EdgeInsets.only(top: 4, bottom: 4),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
             Expanded(
-              child: Text(
-                greeting.text,
-                style: Theme.of(context).textTheme.bodyLarge,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '天籁之声 · Agent 工作台',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: context.tianlai.accentText,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '本地资料已就绪',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(greeting.text, style: Theme.of(context).textTheme.bodyLarge),
+                ],
               ),
             ),
             const SizedBox(width: 12),
@@ -444,34 +436,33 @@ class _CompanionScreenState extends State<CompanionScreen> {
               borderRadius: TianlaiRadii.small,
               child: Image.asset(
                 'assets/editorial/cassette.webp',
-                width: 88,
-                height: 76,
+                width: 76,
+                height: 64,
                 fit: BoxFit.cover,
                 excludeFromSemantics: true,
               ),
             ),
           ],
         ),
-        Align(
-          alignment: Alignment.centerRight,
-          child: Text(
-            '天籁之声 · 本地问候',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ),
+        const SizedBox(height: 12),
+        TianlaiRule(),
+        const SizedBox(height: 4),
+        Text('下一步', style: Theme.of(context).textTheme.labelSmall),
         Wrap(
           spacing: 8,
           children: [
-            FilledButton(
+            TextButton(
               onPressed: () => Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) => ChatScreen(repository: widget.repository),
+                  builder: (_) => AgentWorkbenchScreen(
+                    runtime: widget.repository.agent,
+                  ),
                 ),
               ),
               child: const Text('接着聊'),
             ),
-            OutlinedButton(onPressed: _revisit, child: const Text('去年今日')),
+            TextButton(onPressed: _revisit, child: const Text('去年今日')),
           ],
         ),
         if (greeting.action == CompanionGreetingAction.createRecord) ...[
@@ -528,6 +519,49 @@ class _CompanionScreenState extends State<CompanionScreen> {
     label: Text(label(selected)),
   );
 
+  Widget _categoryIndex(List<String> labels, bool hasQuery) {
+    final selected = hasQuery
+        ? switch (_category) {
+            '最近记录' => '记录',
+            '最近照片' => '照片',
+            _ => _category,
+          }
+        : _category;
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (var i = 0; i < labels.length; i++) ...[
+          if (i > 0)
+            Text(' · ', style: Theme.of(context).textTheme.bodySmall),
+          InkWell(
+            onTap: () {
+              _category = switch (labels[i]) {
+                '记录' => '最近记录',
+                '照片' => '最近照片',
+                _ => labels[i],
+              };
+              _reload();
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 2),
+              child: Text(
+                labels[i],
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  fontWeight: labels[i] == selected
+                      ? FontWeight.w600
+                      : FontWeight.w400,
+                  color: labels[i] == selected
+                      ? context.tianlai.ink
+                      : context.tianlai.muted,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   Widget _sectionHeader(
     String title,
     int count,
@@ -564,14 +598,11 @@ class _CompanionScreenState extends State<CompanionScreen> {
         term.isNotEmpty && !ownText.contains(term) && entry.additionCount > 0;
     final summary = entry.body.trim().replaceAll(RegExp(r'\s+'), ' ');
     final showSummary = summary.isNotEmpty && summary != entry.displayTitle;
-    return Card(
+    return InkWell(
       key: ValueKey('companion-record:${entry.id}'),
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => _openRecord(entry),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      onTap: () => _openRecord(entry),
+      child: Padding(
+          padding: const EdgeInsets.fromLTRB(0, 14, 0, 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -623,13 +654,13 @@ class _CompanionScreenState extends State<CompanionScreen> {
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       color: context.tianlai.muted,
-                      height: 1.62,
                     ),
                   ),
                 ),
+              const SizedBox(height: 14),
+              TianlaiRule(),
             ],
           ),
-        ),
       ),
     );
   }
@@ -645,19 +676,16 @@ class _CompanionScreenState extends State<CompanionScreen> {
         : hit.noteCount > 0
         ? '${hit.noteCount} 条文字补充'
         : null;
-    return Card(
+    return InkWell(
       key: ValueKey('companion-photo:${photo.id}'),
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => _openPhoto(photo),
-        child: Padding(
+      onTap: () => _openPhoto(photo),
+      child: Padding(
           padding: const EdgeInsets.all(12),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               ClipRRect(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: TianlaiRadii.small,
                 child: SizedBox(
                   width: 64,
                   height: 64,
@@ -698,7 +726,6 @@ class _CompanionScreenState extends State<CompanionScreen> {
               ),
             ],
           ),
-        ),
       ),
     );
   }
@@ -765,27 +792,16 @@ class _CompanionScreenState extends State<CompanionScreen> {
     required String actionLabel,
     required VoidCallback onAction,
   }) => Padding(
-    padding: const EdgeInsets.fromLTRB(4, 2, 4, 4),
-    child: Row(
+    padding: const EdgeInsets.fromLTRB(4, 8, 4, 12),
+    child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 20, color: context.tianlai.muted),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: Theme.of(context).textTheme.bodyMedium),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(
-                  onPressed: onAction,
-                  child: Text(actionLabel),
-                ),
-              ),
-            ],
-          ),
-        ),
+        Text('空白页', style: Theme.of(context).textTheme.labelSmall),
+        const SizedBox(height: 8),
+        TianlaiRule(),
+        const SizedBox(height: 12),
+        Text(title, style: Theme.of(context).textTheme.titleMedium),
+        TextButton(onPressed: onAction, child: Text(actionLabel)),
       ],
     ),
   );

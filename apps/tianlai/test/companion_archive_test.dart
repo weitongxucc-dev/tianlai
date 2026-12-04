@@ -236,7 +236,7 @@ void main() {
     final photo = find.byKey(ValueKey('companion-photo:$photoId'));
     expect(record, findsNothing);
     expect(photo, findsNothing);
-    await tester.tap(find.widgetWithText(ChoiceChip, '进行中'));
+    await tester.tap(find.text('进行中'));
     await _find(tester, find.text('没有进行中的任务'));
     await tester.enterText(_search, '蓝色纸船');
     await tester.testTextInput.receiveAction(TextInputAction.search);

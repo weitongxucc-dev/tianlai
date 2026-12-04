@@ -144,17 +144,25 @@ class HealthBridge(private val activity: Activity) {
     }
 
     private fun availability(): String =
-        when (HealthConnectClient.getSdkStatus(activity)) {
-            HealthConnectClient.SDK_AVAILABLE -> "available"
-            // 1.1.0 在 API 28–33 只检查 HC 应用是否安装，没装就返回
-            // «需要更新»；那几代系统没有可更新的系统模块，实际是未安装。
-            HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED ->
-                if (Build.VERSION.SDK_INT >= 34) "updateRequired" else "notInstalled"
-            else -> if (Build.VERSION.SDK_INT >= 28) "notInstalled" else "unsupported"
+        try {
+            when (HealthConnectClient.getSdkStatus(activity)) {
+                HealthConnectClient.SDK_AVAILABLE -> "available"
+                // 1.1.0 在 API 28–33 只检查 HC 应用是否安装，没装就返回
+                // «需要更新»；那几代系统没有可更新的系统模块，实际是未安装。
+                HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED ->
+                    if (Build.VERSION.SDK_INT >= 34) "updateRequired" else "notInstalled"
+                else -> if (Build.VERSION.SDK_INT >= 28) "notInstalled" else "unsupported"
+            }
+        } catch (_: Exception) {
+            if (Build.VERSION.SDK_INT >= 28) "notInstalled" else "unsupported"
         }
 
     private fun client(): HealthConnectClient? =
-        if (availability() == "available") HealthConnectClient.getOrCreate(activity) else null
+        try {
+            if (availability() == "available") HealthConnectClient.getOrCreate(activity) else null
+        } catch (_: Exception) {
+            null
+        }
 
     private fun requestPermissions(result: MethodChannel.Result) {
         if (client() == null) {

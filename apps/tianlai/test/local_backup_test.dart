@@ -548,6 +548,17 @@ void main() {
       final conversation = Conversation(repository);
       final turnId = await conversation.enqueue(entry.id, '来源文字');
       await conversation.replyLocally(turnId);
+      final thread = await repository.agent.generalThread();
+      final userMessageId = await repository.agent.send(thread.id, '来源文字');
+      final assistantMessageId = await repository.agent.answerLocally(
+        userMessageId,
+      );
+      final proposalId = await repository.agent.proposeMemory(
+        sourceId: entry.id,
+        threadId: thread.id,
+        messageId: assistantMessageId,
+        text: 'Agent 提议的来源记忆',
+      );
 
       final package = File(path.join(temporary.path, 'memory-backup.zip'));
       await LocalBackupStore(
@@ -569,6 +580,18 @@ void main() {
         expect(turns, hasLength(1));
         expect(turns.single['question'], '来源文字');
         expect(turns.single['provider'], '本机记录检索');
+        final restoredThread = await restored.agent.generalThread();
+        expect(restoredThread.id, thread.id);
+        final restoredMessages = await restored.agent.messages(
+          restoredThread.id,
+        );
+        expect(
+          restoredMessages.map((message) => message.id),
+          containsAll([userMessageId, assistantMessageId]),
+        );
+        final restoredProposals = await restored.agent.memoryProposals();
+        expect(restoredProposals.map((proposal) => proposal.id), [proposalId]);
+        expect(restoredProposals.single.text, 'Agent 提议的来源记忆');
       } finally {
         await restored.close();
       }
@@ -598,6 +621,7 @@ void main() {
         'voice_profiles',
         'voice_files',
         'companion_memories',
+        'agent_memory_proposals',
       ]);
 
       final legacyPackage = File(

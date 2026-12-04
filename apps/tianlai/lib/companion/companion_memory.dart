@@ -84,7 +84,21 @@ class CompanionMemoryStore {
     String text, {
     CompanionMemory? original,
   }) => database.transaction((txn) async {
-    if (source != await sourceOn(txn, source.id)) {
+    await confirmOn(
+      database: txn,
+      source: source,
+      text: text,
+      original: original,
+    );
+  });
+
+  static Future<void> confirmOn({
+    required DatabaseExecutor database,
+    required MemorySource source,
+    required String text,
+    CompanionMemory? original,
+  }) async {
+    if (source != await sourceOn(database, source.id)) {
       throw const RecordConflict('来源已修订，请重新阅读再确认。');
     }
     if (text.trim().isEmpty) throw const RecordConflict('请填写要记住的内容。');
@@ -98,12 +112,12 @@ class CompanionMemoryStore {
       'updated_at': DateTime.now().millisecondsSinceEpoch,
     };
     if (original == null) {
-      await txn.insert('companion_memories', {
+      await database.insert('companion_memories', {
         'id': const Uuid().v4(),
         ...values,
       });
     } else {
-      final count = await txn.update(
+      final count = await database.update(
         'companion_memories',
         values,
         where: 'id = ? AND revision = ? AND source_id = ?',
@@ -111,7 +125,7 @@ class CompanionMemoryStore {
       );
       if (count == 0) throw const RecordConflict('记忆已变更，请重新打开。');
     }
-  });
+  }
 
   Future<void> stop(CompanionMemory memory) async {
     final count = await database.update(

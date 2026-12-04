@@ -48,6 +48,8 @@ class _TianlaiBootstrapState extends State<TianlaiBootstrap> {
     final repository = await RecordRepository.open(
       path.join(directory.path, 'records.sqlite'),
     );
+    await repository.agent.recoverInterruptedMessages();
+    await repository.agent.recoverInterruptedTasks();
     await repository.recordings.recover(activeId: await _activeRecordingId());
     // Best-effort cloud sync on launch. It needs a signed-in session and a
     // configured project; offline or not signed in simply keeps everything
@@ -393,22 +395,22 @@ class _TianlaiHomeState extends State<TianlaiHome> {
                     NavigationRailDestination(
                       icon: Icon(Icons.auto_awesome_outlined),
                       selectedIcon: Icon(Icons.auto_awesome),
-                      label: Text('陪伴'),
+                      label: Text('01 陪伴'),
                     ),
                     NavigationRailDestination(
                       icon: Icon(Icons.notes_outlined),
                       selectedIcon: Icon(Icons.notes),
-                      label: Text('记录'),
+                      label: Text('02 记录'),
                     ),
                     NavigationRailDestination(
                       icon: Icon(Icons.photo_library_outlined),
                       selectedIcon: Icon(Icons.photo_library),
-                      label: Text('相册'),
+                      label: Text('03 相册'),
                     ),
                     NavigationRailDestination(
                       icon: Icon(Icons.insights_outlined),
                       selectedIcon: Icon(Icons.insights),
-                      label: Text('生活'),
+                      label: Text('04 生活'),
                     ),
                   ],
                 ),
@@ -471,23 +473,16 @@ class _MusicAction extends StatelessWidget {
         foregroundColor: tokens.surface,
         tooltip: title == null ? '音乐' : '正在播放：$title',
         onPressed: onOpen,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AcousticIcon(AcousticGlyph.music, color: tokens.surface),
-            if (title != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 3),
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.labelSmall?.copyWith(color: tokens.surface),
-                ),
-              ),
-          ],
+        child: Semantics(
+          label: title == null ? '打开音乐' : '正在播放 $title',
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AcousticIcon(AcousticGlyph.music, color: tokens.surface),
+              if (title != null)
+                Container(width: 18, height: 2, color: tokens.accent),
+            ],
+          ),
         ),
       );
     },
@@ -538,23 +533,23 @@ class _ContentsBar extends StatelessWidget {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            AcousticIcon(
-                              const [
-                                AcousticGlyph.companion,
-                                AcousticGlyph.record,
-                                AcousticGlyph.album,
-                                AcousticGlyph.life,
-                              ][index],
-                              color: index == selected
-                                  ? tokens.accentText
-                                  : tokens.ink,
+                            Text(
+                              '0${index + 1}',
+                              style: text.labelSmall?.copyWith(
+                                fontSize: 9.5,
+                                letterSpacing: 1.2,
+                                color: index == selected
+                                    ? tokens.ink
+                                    : tokens.muted,
+                              ),
                             ),
-                            const SizedBox(height: 4),
+                            const SizedBox(height: 2),
                             Text(
                               _items[index],
+                              textAlign: TextAlign.center,
                               style: text.labelLarge?.copyWith(
-                                fontSize: 12.5,
-                                letterSpacing: 1.2,
+                                fontSize: 11.5,
+                                letterSpacing: .8,
                                 fontWeight: index == selected
                                     ? FontWeight.w600
                                     : FontWeight.w400,
@@ -562,6 +557,15 @@ class _ContentsBar extends StatelessWidget {
                                     ? tokens.ink
                                     : tokens.muted,
                               ),
+                            ),
+                            const SizedBox(height: 8),
+                            AnimatedContainer(
+                              duration: tianlaiMotionDuration(context),
+                              height: 2,
+                              width: index == selected ? 24 : 0,
+                              color: index == selected
+                                  ? tokens.accent
+                                  : Colors.transparent,
                             ),
                           ],
                         ),

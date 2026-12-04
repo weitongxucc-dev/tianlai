@@ -14,11 +14,16 @@ class AiConfigDevice {
     Map<Object?, Object?>? value;
     try {
       value = await _channel.invokeMethod<Map<Object?, Object?>>('read');
-    } on MissingPluginException {
-      // Host-side tests and non-Android previews have no secure store.
+    } on Object {
+      // Host-side tests, non-Android previews, and startup before the Flutter
+      // binding exists have no secure store. Environment fallbacks still apply.
       value = null;
     }
     final map = value ?? const <Object?, Object?>{};
+    const envDeepseekApiKey = String.fromEnvironment('DEEPSEEK_API_KEY');
+    const envDeepseekBaseUrl = String.fromEnvironment('DEEPSEEK_BASE_URL');
+    const envDeepseekModel = String.fromEnvironment('DEEPSEEK_MODEL');
+
     String? key(String name) {
       final raw = map[name];
       if (raw is! String || raw.trim().isEmpty) return null;
@@ -31,12 +36,28 @@ class AiConfigDevice {
       return raw.trim();
     }
 
+    final deepseekApiKey =
+        key('deepseekApiKey') ??
+        (envDeepseekApiKey.trim().isEmpty ? null : envDeepseekApiKey.trim());
+    final deepseekBaseUrl = setting(
+      'deepseekBaseUrl',
+      envDeepseekBaseUrl.trim().isEmpty
+          ? defaultDeepseekBaseUrl
+          : envDeepseekBaseUrl.trim(),
+    );
+    final deepseekModel = setting(
+      'deepseekPolishModel',
+      envDeepseekModel.trim().isEmpty
+          ? defaultDeepseekPolishModel
+          : envDeepseekModel.trim(),
+    );
+
     final config = AiProviderConfig(
       minimaxApiKey: key('minimaxApiKey'),
       minimaxCloneApiKey: key('minimaxCloneApiKey'),
-      deepseekApiKey: key('deepseekApiKey'),
+      deepseekApiKey: deepseekApiKey,
       minimaxBaseUrl: setting('minimaxBaseUrl', defaultMinimaxBaseUrl),
-      deepseekBaseUrl: setting('deepseekBaseUrl', defaultDeepseekBaseUrl),
+      deepseekBaseUrl: deepseekBaseUrl,
       minimaxEndpoint: key('transcriptionEndpoint'),
       minimaxTranscriptionModel: setting(
         'transcriptionModel',
@@ -46,10 +67,7 @@ class AiConfigDevice {
         'minimaxPolishModel',
         defaultMinimaxPolishModel,
       ),
-      deepseekPolishModel: setting(
-        'deepseekPolishModel',
-        defaultDeepseekPolishModel,
-      ),
+      deepseekPolishModel: deepseekModel,
       minimaxTtsModel: setting('ttsModel', defaultTtsModel),
     );
     _cached = config;

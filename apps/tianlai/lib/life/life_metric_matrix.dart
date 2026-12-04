@@ -270,12 +270,10 @@ class _MetricCard extends StatelessWidget {
   final Widget? headerDetail;
 
   @override
-  Widget build(BuildContext context) => Card(
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -299,10 +297,11 @@ class _MetricCard extends StatelessWidget {
               if (index > 0) const SizedBox(height: 2),
               child,
             ],
+            const SizedBox(height: 12),
+            TianlaiRule(),
           ],
         ),
       ),
-    ),
   );
 }
 
