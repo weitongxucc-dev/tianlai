@@ -339,6 +339,26 @@ void main() {
     },
   );
 
+  testWidgets('播放器在浅色宿主主题下自动使用深色 Blue Hour 主题', (tester) async {
+    await size(tester);
+    await importSamples(tester);
+    await tester.pumpWidget(
+      wrap(
+        MusicPlayerScreen(
+          session: session,
+          onCreateRecord: captured.add,
+          recordsBuilder: records,
+        ),
+      ),
+    );
+    await settleIo(tester);
+
+    final themes = tester.widgetList<Theme>(find.byType(Theme)).toList();
+    expect(themes.last.data.brightness, Brightness.dark);
+    expect(themes.last.data.colorScheme.onSurface, const Color(0xffdae2fc));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'record callback captures song at click and remains immutable after switching',
     (tester) async {
@@ -749,6 +769,7 @@ void main() {
       await tester.tap(find.text('清空'));
       await settleIo(tester);
       expect(find.text('队列为空'), findsOneWidget);
+      expect(find.text('从曲库或歌单选择歌曲后，会在这里按顺序播放。'), findsOneWidget);
       await tester.binding.handlePopRoute();
       await settleIo(tester);
       expect(find.text('播放队列为空'), findsOneWidget);

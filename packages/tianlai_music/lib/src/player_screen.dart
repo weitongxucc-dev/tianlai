@@ -78,6 +78,38 @@ const _blueHourBackdrop = BoxDecoration(
   ),
 );
 
+ThemeData _blueHourPlayerTheme(ThemeData source) {
+  final scheme = const ColorScheme.dark().copyWith(
+    primary: const Color(0xffb8c4fe),
+    onPrimary: const Color(0xff14204b),
+    primaryContainer: const Color(0xff1e2a5a),
+    onPrimaryContainer: const Color(0xffdae2fc),
+    surface: const Color(0xff0a1325),
+    onSurface: const Color(0xffdae2fc),
+    surfaceContainerLowest: const Color(0xff060e20),
+    surfaceContainerLow: const Color(0xff0a1325),
+    surfaceContainer: const Color(0xff0f1b32),
+    surfaceContainerHigh: const Color(0xff131b2e),
+    surfaceContainerHighest: const Color(0xff131b2e),
+    onSurfaceVariant: const Color(0xffc6c5d0),
+    outline: const Color(0xff45464f),
+    outlineVariant: const Color(0xff45464f),
+    error: const Color(0xffffb4ab),
+    onError: const Color(0xff690005),
+    surfaceTint: Colors.transparent,
+  );
+  return source.copyWith(
+    brightness: Brightness.dark,
+    colorScheme: scheme,
+    iconTheme: source.iconTheme.copyWith(color: scheme.onSurface),
+    primaryIconTheme: source.primaryIconTheme.copyWith(color: scheme.onSurface),
+    textTheme: source.textTheme.apply(
+      bodyColor: scheme.onSurface,
+      displayColor: scheme.onSurface,
+    ),
+  );
+}
+
 /// 封面光晕背景：封面放大模糊 + 去饱和，再压一层 Blue Hour 深色声场。
 class CoverBackdrop extends StatefulWidget {
   const CoverBackdrop({super.key, this.cover});
@@ -231,7 +263,16 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    if (theme.brightness == Brightness.dark) return _buildPlayer(context);
+    return Theme(
+      data: _blueHourPlayerTheme(theme),
+      child: Builder(builder: _buildPlayer),
+    );
+  }
+
+  Widget _buildPlayer(BuildContext context) => Scaffold(
     body: AnimatedBuilder(
       animation: widget.session,
       builder: (context, _) {
@@ -983,30 +1024,42 @@ class _LyricsPaneState extends State<LyricsPane> {
                           index < _lyrics.lines.length;
                           index++
                         )
-                          InkWell(
-                            key: _keys[index],
-                            onTap: _lyrics.synced ? () => _seekTo(index) : null,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 13),
-                              child: AnimatedDefaultTextStyle(
-                                duration:
-                                    MediaQuery.disableAnimationsOf(context)
-                                    ? Duration.zero
-                                    : const Duration(milliseconds: 260),
-                                curve: Curves.easeOut,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontFamily: text.bodyLarge?.fontFamily,
-                                  fontSize: index == _active ? 21 : 17,
-                                  fontWeight: index == _active
-                                      ? FontWeight.w600
-                                      : FontWeight.w500,
-                                  height: 1.5,
-                                  color: scheme.onSurface.withValues(
-                                    alpha: _lineOpacity(index),
-                                  ),
+                          Semantics(
+                            button: _lyrics.synced,
+                            selected: _lyrics.synced && index == _active,
+                            container: true,
+                            label: _lyrics.synced
+                                ? '${_lyrics.lines[index].text}${index == _active ? '，正在播放' : '，点击定位'}'
+                                : _lyrics.lines[index].text,
+                            child: InkWell(
+                              key: _keys[index],
+                              onTap: _lyrics.synced
+                                  ? () => _seekTo(index)
+                                  : null,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 13,
                                 ),
-                                child: Text(_lyrics.lines[index].text),
+                                child: AnimatedDefaultTextStyle(
+                                  duration:
+                                      MediaQuery.disableAnimationsOf(context)
+                                      ? Duration.zero
+                                      : const Duration(milliseconds: 260),
+                                  curve: Curves.easeOut,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontFamily: text.bodyLarge?.fontFamily,
+                                    fontSize: index == _active ? 21 : 17,
+                                    fontWeight: index == _active
+                                        ? FontWeight.w600
+                                        : FontWeight.w500,
+                                    height: 1.5,
+                                    color: scheme.onSurface.withValues(
+                                      alpha: _lineOpacity(index),
+                                    ),
+                                  ),
+                                  child: Text(_lyrics.lines[index].text),
+                                ),
                               ),
                             ),
                           ),

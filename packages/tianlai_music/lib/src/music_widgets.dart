@@ -159,10 +159,28 @@ Future<void> showMusicQueue(
               ),
               Expanded(
                 child: songs.isEmpty
-                    ? Center(
-                        child: Text(
-                          '队列为空',
-                          style: Theme.of(context).textTheme.bodyMedium,
+                    ? Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 28, 20, 20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '队列为空',
+                              style: Theme.of(context).textTheme.titleLarge,
+                            ),
+                            const SizedBox(height: 10),
+                            Container(
+                              height: 1,
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.outlineVariant,
+                            ),
+                            const SizedBox(height: 16),
+                            Text(
+                              '从曲库或歌单选择歌曲后，会在这里按顺序播放。',
+                              style: Theme.of(context).textTheme.bodyMedium,
+                            ),
+                          ],
                         ),
                       )
                     : ReorderableListView.builder(
@@ -178,44 +196,66 @@ Future<void> showMusicQueue(
                           final song = songs[index];
                           final selected = session.playback.index == index;
                           final scheme = Theme.of(context).colorScheme;
+                          final title = song.reference.title;
+                          final detail = joinMeta([
+                            song.reference.artist,
+                            formatTime(song.duration),
+                          ]);
                           return Material(
                             key: ValueKey(song.reference.id),
                             color: Colors.transparent,
-                            child: ListTile(
-                              title: Text(
-                                song.reference.artist.isEmpty
-                                    ? song.reference.title
-                                    : '${song.reference.title} · ${song.reference.artist}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
+                            child: Semantics(
+                              container: true,
                               selected: selected,
-                              selectedColor: scheme.onPrimaryContainer,
-                              leading: Icon(
-                                selected ? Icons.graphic_eq : Icons.music_note,
-                              ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  IconButton(
-                                    tooltip: '从队列移除',
-                                    onPressed: session.busy
-                                        ? null
-                                        : () => session.removeFromQueue(index),
-                                    icon: const Icon(Icons.close_rounded),
-                                  ),
-                                  ReorderableDragStartListener(
-                                    index: index,
-                                    child: const Padding(
-                                      padding: EdgeInsets.all(12),
-                                      child: Icon(Icons.drag_handle_rounded),
+                              label: [
+                                title,
+                                if (detail.isNotEmpty) detail,
+                                if (selected) '当前播放',
+                              ].join(' · '),
+                              child: ListTile(
+                                title: Text(
+                                  title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                subtitle: detail.isEmpty
+                                    ? null
+                                    : Text(
+                                        detail,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                selected: selected,
+                                selectedColor: scheme.onPrimaryContainer,
+                                leading: Icon(
+                                  selected
+                                      ? Icons.graphic_eq
+                                      : Icons.music_note,
+                                ),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    IconButton(
+                                      tooltip: '从队列移除',
+                                      onPressed: session.busy
+                                          ? null
+                                          : () =>
+                                                session.removeFromQueue(index),
+                                      icon: const Icon(Icons.close_rounded),
                                     ),
-                                  ),
-                                ],
+                                    ReorderableDragStartListener(
+                                      index: index,
+                                      child: const Padding(
+                                        padding: EdgeInsets.all(12),
+                                        child: Icon(Icons.drag_handle_rounded),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                onTap: session.busy
+                                    ? null
+                                    : () => session.select(index, play: true),
                               ),
-                              onTap: session.busy
-                                  ? null
-                                  : () => session.select(index, play: true),
                             ),
                           );
                         },

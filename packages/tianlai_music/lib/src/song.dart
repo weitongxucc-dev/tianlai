@@ -1,6 +1,9 @@
 import 'lyrics.dart';
 
-class SongReference {
+/// 可安全交给宿主记录流程的当前歌曲快照。
+///
+/// 只包含稳定身份和展示元数据，不携带歌词、原件字节或临时文件路径。
+final class SongReference {
   const SongReference({
     required this.id,
     required this.title,

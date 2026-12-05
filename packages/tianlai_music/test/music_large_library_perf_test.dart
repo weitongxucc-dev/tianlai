@@ -105,6 +105,9 @@ void main() {
     await tester.pump();
     firstFrame.stop();
 
+    // 曲目行必须惰性构建，避免 500 首曲目在首页首帧全部进入渲染树。
+    expect(find.text('模拟歌曲 499'), findsNothing);
+
     final scroll = Stopwatch()..start();
     for (var step = 0; step < 10; step++) {
       await tester.drag(find.byType(ListView).first, const Offset(0, -300));
