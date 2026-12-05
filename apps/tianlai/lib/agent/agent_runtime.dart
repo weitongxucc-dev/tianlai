@@ -148,6 +148,12 @@ class AgentRuntime {
     return _thread(thread);
   }
 
+  /// 返回陪伴首页需要展示的运行状态，不读取或扩展任何资料范围。
+  Future<({String name, bool configured})> availability() async {
+    final selected = provider ?? await _configuredProvider();
+    return (name: selected.name, configured: selected.configured);
+  }
+
   Future<List<AgentThread>> threads({bool includeArchived = false}) async {
     final rows = await database.query(
       'agent_threads',

@@ -1,3 +1,5 @@
+import '../agent/agent_contract.dart';
+import '../agent/agent_runtime.dart';
 import '../album/album_store.dart';
 import '../records/record.dart';
 import '../records/record_repository.dart';
@@ -67,18 +69,86 @@ class CompanionGreeting {
   final CompanionGreetingAction? action;
 }
 
+enum CompanionLeadAction {
+  viewEvidence,
+  continueWork,
+  capture,
+  confirm,
+  defer,
+  close,
+}
+
+class CompanionLead {
+  const CompanionLead({
+    required this.id,
+    required this.title,
+    required this.summary,
+    required this.sourceLabel,
+    required this.evidenceLabel,
+    required this.updatedAt,
+    required this.statusLabel,
+    required this.actions,
+    this.sourceId,
+    this.photoId,
+    this.taskId,
+    this.memoryProposalId,
+  });
+
+  final String id;
+  final String title;
+  final String summary;
+  final String sourceLabel;
+  final String evidenceLabel;
+  final DateTime updatedAt;
+  final String statusLabel;
+  final List<CompanionLeadAction> actions;
+  final String? sourceId;
+  final String? photoId;
+  final String? taskId;
+  final String? memoryProposalId;
+}
+
+class CompanionAgentData {
+  const CompanionAgentData({
+    required this.providerName,
+    required this.providerConfigured,
+    required this.thread,
+    required this.messages,
+    required this.tasks,
+    required this.proposals,
+    required this.confirmations,
+    required this.leads,
+  });
+
+  final String providerName;
+  final bool providerConfigured;
+  final AgentThread thread;
+  final List<AgentMessage> messages;
+  final List<AgentTask> tasks;
+  final List<AgentMemoryProposal> proposals;
+  final List<AgentToolConfirmation> confirmations;
+  final List<CompanionLead> leads;
+
+  bool get hasFailedMessage =>
+      messages.lastOrNull?.status == AgentMessageStatus.failed;
+
+  bool get isEmpty => leads.isEmpty;
+}
+
 class CompanionData {
   const CompanionData({
     required this.greeting,
     required this.records,
     required this.photos,
     required this.query,
+    required this.agent,
   });
 
   final CompanionGreeting greeting;
   final List<RecordEntry> records;
   final List<AlbumPhotoHit> photos;
   final String query;
+  final CompanionAgentData agent;
 
   bool get hasQuery => query.trim().isNotEmpty;
 }
@@ -180,6 +250,268 @@ class CompanionController {
       records: records,
       photos: photos,
       query: query.trim(),
+      agent: await _loadAgent(records: weekRecords, photos: photos),
     );
   }
+
+  Future<CompanionAgentData> _loadAgent({
+    required List<RecordEntry> records,
+    required List<AlbumPhotoHit> photos,
+  }) async {
+    final runtime = repository.agent;
+    final thread = await runtime.generalThread();
+    final messages = await runtime.messages(thread.id);
+    final tasks = await runtime.tasks(includeFinished: false);
+    final proposals = await runtime.memoryProposals(
+      status: AgentMemoryProposalStatus.pending,
+    );
+    final confirmations = await runtime.toolConfirmations(pendingOnly: true);
+    final availability = await runtime.availability();
+    final sourceRecords = <String, AgentRecordResult>{};
+    for (final proposal in proposals) {
+      final source = await runtime.getRecord(proposal.sourceId);
+      if (source != null) sourceRecords[source.id] = source;
+    }
+    final taskSteps = <String, List<AgentTaskStep>>{};
+    for (final task in tasks) {
+      taskSteps[task.id] = await runtime.taskSteps(task.id);
+    }
+    return CompanionAgentData(
+      providerName: availability.name,
+      providerConfigured: availability.configured,
+      thread: thread,
+      messages: messages,
+      tasks: tasks,
+      proposals: proposals,
+      confirmations: confirmations,
+      leads: _buildLeads(
+        messages: messages,
+        tasks: tasks,
+        taskSteps: taskSteps,
+        proposals: proposals,
+        confirmations: confirmations,
+        sourceRecords: sourceRecords,
+        records: records,
+        photos: photos,
+      ),
+    );
+  }
+
+  List<CompanionLead> _buildLeads({
+    required List<AgentMessage> messages,
+    required List<AgentTask> tasks,
+    required Map<String, List<AgentTaskStep>> taskSteps,
+    required List<AgentMemoryProposal> proposals,
+    required List<AgentToolConfirmation> confirmations,
+    required Map<String, AgentRecordResult> sourceRecords,
+    required List<RecordEntry> records,
+    required List<AlbumPhotoHit> photos,
+  }) {
+    final leads = <CompanionLead>[];
+    for (final confirmation in confirmations) {
+      leads.add(
+        CompanionLead(
+          id: 'confirmation:${confirmation.id}',
+          title: '有一项操作等你确认',
+          summary: _confirmationSummary(confirmation),
+          sourceLabel: '任务操作 · ${_toolLabel(confirmation.toolName)}',
+          evidenceLabel: '打开工作台查看对象和影响',
+          updatedAt: confirmation.updatedAt,
+          statusLabel: '等待你确认',
+          actions: const [
+            CompanionLeadAction.continueWork,
+            CompanionLeadAction.defer,
+            CompanionLeadAction.close,
+          ],
+        ),
+      );
+    }
+    for (final proposal in proposals) {
+      final source = sourceRecords[proposal.sourceId];
+      leads.add(
+        CompanionLead(
+          id: 'memory:${proposal.id}',
+          title: '确认一条记忆',
+          summary: proposal.text,
+          sourceLabel: source == null ? '来源已失效' : '本人记录 · ${source.title}',
+          evidenceLabel: source == null
+              ? '来源已失效，需要重新核对'
+              : '来源：${dateLabel(DateTime.fromMillisecondsSinceEpoch(source.occurredAt))}',
+          updatedAt: proposal.updatedAt,
+          statusLabel: source == null ? '需要重新核对' : '待确认',
+          actions: [
+            if (source != null) ...[
+              CompanionLeadAction.viewEvidence,
+              CompanionLeadAction.confirm,
+            ],
+            CompanionLeadAction.defer,
+            CompanionLeadAction.close,
+          ],
+          sourceId: source?.id,
+          memoryProposalId: proposal.id,
+        ),
+      );
+    }
+    for (final task in tasks) {
+      final steps = taskSteps[task.id] ?? const <AgentTaskStep>[];
+      final step = steps.where((item) => item.position >= task.currentStep).firstOrNull;
+      leads.add(
+        CompanionLead(
+          id: 'task:${task.id}',
+          title: task.title,
+          summary: step == null ? '任务已到最后一步' : step.title,
+          sourceLabel: 'Agent 任务',
+          evidenceLabel: '第 ${task.currentStep + 1} 步 · ${_taskStatus(task.status)}',
+          updatedAt: task.updatedAt,
+          statusLabel: _taskStatus(task.status),
+          actions: const [
+            CompanionLeadAction.continueWork,
+            CompanionLeadAction.defer,
+            CompanionLeadAction.close,
+          ],
+          taskId: task.id,
+        ),
+      );
+    }
+    final latestPending = messages.lastOrNull;
+    if (latestPending != null &&
+        (latestPending.status == AgentMessageStatus.waiting ||
+            latestPending.status == AgentMessageStatus.processing ||
+            latestPending.status == AgentMessageStatus.failed)) {
+      leads.add(
+        CompanionLead(
+          id: 'message:${latestPending.id}',
+          title: switch (latestPending.status) {
+            AgentMessageStatus.failed => '上一件事处理失败',
+            AgentMessageStatus.processing => '正在处理上一件事',
+            _ => '继续上一件事',
+          },
+          summary: latestPending.text,
+          sourceLabel: '当前会话',
+          evidenceLabel: switch (latestPending.status) {
+            AgentMessageStatus.failed => '可以回到工作台重试',
+            AgentMessageStatus.processing => '正在查找本地资料',
+            _ => '消息仍在等待本地处理',
+          },
+          updatedAt: latestPending.createdAt,
+          statusLabel: switch (latestPending.status) {
+            AgentMessageStatus.failed => '需要重试',
+            AgentMessageStatus.processing => '处理中',
+            _ => '等待处理',
+          },
+          actions: const [
+            CompanionLeadAction.continueWork,
+            CompanionLeadAction.defer,
+            CompanionLeadAction.close,
+          ],
+        ),
+      );
+    }
+    AgentMessage? latestAnswered;
+    for (final message in messages.reversed) {
+      if (message.role == AgentMessageRole.assistant &&
+          message.status == AgentMessageStatus.done) {
+        latestAnswered = message;
+        break;
+      }
+    }
+    if (leads.isEmpty &&
+        latestAnswered != null &&
+        latestAnswered.citations.isNotEmpty) {
+      final citation = latestAnswered.citations.first;
+      leads.add(
+        CompanionLead(
+          id: 'answer:${latestAnswered.id}',
+          title: '上一条回复有可核对来源',
+          summary: latestAnswered.text,
+          sourceLabel: 'Agent 回复 · ${citation.title}',
+          evidenceLabel: citation.valid ? '引用仍然有效' : '来源已失效',
+          updatedAt: latestAnswered.createdAt,
+          statusLabel: citation.valid ? '可核对' : '需要重新核对',
+          actions: citation.valid
+              ? const [
+                  CompanionLeadAction.viewEvidence,
+                  CompanionLeadAction.continueWork,
+                  CompanionLeadAction.defer,
+                  CompanionLeadAction.close,
+                ]
+              : const [
+                  CompanionLeadAction.continueWork,
+                  CompanionLeadAction.defer,
+                  CompanionLeadAction.close,
+                ],
+          sourceId: citation.valid ? citation.sourceId : null,
+        ),
+      );
+    }
+    if (leads.isEmpty && records.isNotEmpty) {
+      final record = records.first;
+      final summary = record.body.trim().replaceAll(RegExp(r'\\s+'), ' ');
+      leads.add(
+        CompanionLead(
+          id: 'record:${record.id}',
+          title: '今天留下的内容可以回看',
+          summary: summary.isEmpty ? record.displayTitle : summary,
+          sourceLabel: '本人记录 · ${record.displayTitle}',
+          evidenceLabel: dateLabel(record.createdAt),
+          updatedAt: record.createdAt,
+          statusLabel: '可回看',
+          actions: const [
+            CompanionLeadAction.viewEvidence,
+            CompanionLeadAction.capture,
+            CompanionLeadAction.defer,
+            CompanionLeadAction.close,
+          ],
+          sourceId: record.id,
+        ),
+      );
+    } else if (leads.isEmpty && photos.isNotEmpty) {
+      final photo = photos.first.photo;
+      leads.add(
+        CompanionLead(
+          id: 'photo:${photo.id}',
+          title: '有一张照片可以补充说明',
+          summary: '照片先保留原件，可以从这里留下文字或语音。',
+          sourceLabel: '相册照片',
+          evidenceLabel: dateLabel(photo.capturedAt),
+          updatedAt: photo.capturedAt,
+          statusLabel: '待整理',
+          actions: const [
+            CompanionLeadAction.viewEvidence,
+            CompanionLeadAction.capture,
+            CompanionLeadAction.defer,
+            CompanionLeadAction.close,
+          ],
+          photoId: photo.id,
+        ),
+      );
+    }
+    leads.sort((left, right) => right.updatedAt.compareTo(left.updatedAt));
+    return leads.take(3).toList();
+  }
+
+  String _confirmationSummary(AgentToolConfirmation confirmation) => switch (
+    confirmation.toolName
+  ) {
+    'create_task' => 'Agent 准备创建一个应用内任务。',
+    'propose_memory' => 'Agent 准备提出一条记忆候选。',
+    _ => 'Agent 请求执行一项需要确认的操作。',
+  };
+
+  String _toolLabel(String name) => switch (name) {
+    'create_task' => '创建任务',
+    'propose_memory' => '提出记忆',
+    _ => name,
+  };
+
+  String _taskStatus(AgentTaskStatus status) => switch (status) {
+    AgentTaskStatus.pending => '待执行',
+    AgentTaskStatus.running => '执行中',
+    AgentTaskStatus.waitingForUser => '等待你',
+    AgentTaskStatus.paused => '已暂停',
+    AgentTaskStatus.succeeded => '已完成',
+    AgentTaskStatus.partiallyCompleted => '部分完成',
+    AgentTaskStatus.failed => '失败',
+    AgentTaskStatus.cancelled => '已取消',
+  };
 }

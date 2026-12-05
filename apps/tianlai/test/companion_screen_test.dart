@@ -91,6 +91,49 @@ void main() {
     expect(find.text('没有找到相关记录'), findsNothing);
   });
 
+  testWidgets('首页先显示真实 Agent 线索、来源和下一步', (tester) async {
+    useTallViewport(tester);
+    late String threadId;
+    late String taskId;
+    await tester.runAsync(() async {
+      threadId = (await repository.agent.generalThread()).id;
+      taskId = await repository.agent.createTask(
+        title: '整理周末记录',
+        steps: ['查找记录', '生成草稿'],
+        threadId: threadId,
+      );
+    });
+
+    await tester.pumpWidget(
+      wrap(repository, now: () => DateTime(2026, 11, 16, 20)),
+    );
+    await pumpUi(tester);
+    await waitFor(tester, find.text('整理周末记录'));
+
+    expect(find.byKey(const Key('companion-today-leads')), findsOneWidget);
+    expect(find.text('Agent 任务'), findsOneWidget);
+    expect(find.text('待执行'), findsOneWidget);
+    expect(find.text('第 1 步 · 待执行'), findsOneWidget);
+    expect(find.text('打开工作台'), findsOneWidget);
+    expect(find.text('稍后'), findsOneWidget);
+    expect(
+      find.byKey(ValueKey('companion-lead:task:$taskId:close')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('没有 Agent 线索时提供真实捕捉入口', (tester) async {
+    useTallViewport(tester);
+    await tester.pumpWidget(
+      wrap(repository, now: () => DateTime(2026, 11, 16, 9)),
+    );
+    await pumpUi(tester);
+    await waitFor(tester, find.byKey(const Key('companion-leads-empty')));
+
+    expect(find.text('今天还没有可核对的线索'), findsOneWidget);
+    expect(find.byKey(const Key('companion-capture-empty')), findsOneWidget);
+  });
+
   testWidgets('问候依据今天的记录与相册照片', (tester) async {
     useTallViewport(tester);
     await seed(tester, () async {

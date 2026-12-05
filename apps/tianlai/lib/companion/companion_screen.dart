@@ -66,6 +66,8 @@ class _CompanionScreenState extends State<CompanionScreen> {
   String _category = '全部';
   ({CompanionRecordRange records, CompanionPhotoRange photos, String category})?
   _browseFilters;
+  final Set<String> _deferredLeadIds = <String>{};
+  final Set<String> _closedLeadIds = <String>{};
 
   @override
   void initState() {
@@ -353,8 +355,14 @@ class _CompanionScreenState extends State<CompanionScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _greeting(data.greeting),
-                const SizedBox(height: 18),
+                _agentWorkbenchIntro(data.agent),
+                const SizedBox(height: 16),
+                if (!hasQuery) ...[
+                  _todayLeads(data.agent),
+                  const SizedBox(height: 20),
+                  _greeting(data.greeting),
+                  const SizedBox(height: 18),
+                ],
                 ConstrainedBox(
                   constraints: const BoxConstraints(minHeight: 50),
                   child: TextField(
@@ -526,6 +534,231 @@ class _CompanionScreenState extends State<CompanionScreen> {
     );
   }
 
+  Widget _agentWorkbenchIntro(CompanionAgentData agent) {
+    final text = Theme.of(context).textTheme;
+    final status = agent.hasFailedMessage
+        ? '上一轮处理失败 · 可回到工作台重试'
+        : agent.providerConfigured
+        ? '${agent.providerName} 已配置 · 本地资料可用'
+        : '本地模式 · AI 未配置';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('陪伴工作台', style: text.headlineSmall),
+        const SizedBox(height: 4),
+        Text(
+          '今天可以继续的事，都会标明依据和下一步。',
+          style: text.bodyMedium?.copyWith(color: context.tianlai.muted),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          status,
+          key: const Key('companion-agent-status'),
+          style: text.labelMedium?.copyWith(
+            color: agent.hasFailedMessage
+                ? context.tianlai.accentText
+                : context.tianlai.signal,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _todayLeads(CompanionAgentData agent) {
+    final leads = agent.leads
+        .where(
+          (lead) =>
+              !_deferredLeadIds.contains(lead.id) &&
+              !_closedLeadIds.contains(lead.id),
+        )
+        .toList();
+    if (leads.isEmpty) {
+      return DecoratedBox(
+        key: const Key('companion-leads-empty'),
+        decoration: BoxDecoration(
+          color: _blueHourRaised,
+          border: Border.all(color: _blueHourLine),
+          borderRadius: const BorderRadius.all(Radius.circular(16)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('今天还没有可核对的线索'),
+              const SizedBox(height: 6),
+              Text(
+                '先留下文字或语音，之后再由 Agent 根据真实资料整理。',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: context.tianlai.muted,
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextButton(
+                key: const Key('companion-capture-empty'),
+                onPressed: _createRecord,
+                child: const Text('留下今天'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return DecoratedBox(
+      key: const Key('companion-today-leads'),
+      decoration: BoxDecoration(
+        color: _blueHourRaised,
+        border: Border.all(color: _blueHourLine),
+        borderRadius: const BorderRadius.all(Radius.circular(16)),
+      ),
+      child: Column(
+        children: [
+          for (var index = 0; index < leads.length; index++) ...[
+            if (index > 0) const TianlaiRule(),
+            _lead(leads[index]),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _lead(CompanionLead lead) {
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: Text(lead.title, style: text.titleLarge)),
+              const SizedBox(width: 12),
+              Text(
+                lead.statusLabel,
+                style: text.labelMedium?.copyWith(
+                  color: context.tianlai.accentText,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(lead.summary, style: text.bodyLarge),
+          const SizedBox(height: 10),
+          Text(
+            '${lead.sourceLabel} · ${dateLabel(lead.updatedAt)}',
+            style: text.bodySmall?.copyWith(color: context.tianlai.muted),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            lead.evidenceLabel,
+            style: text.bodySmall?.copyWith(color: context.tianlai.muted),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              for (final action in lead.actions)
+                TextButton(
+                  key: ValueKey('companion-lead:${lead.id}:${action.name}'),
+                  onPressed: () => _leadAction(lead, action),
+                  child: Text(_leadActionLabel(action)),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _leadActionLabel(CompanionLeadAction action) => switch (action) {
+    CompanionLeadAction.viewEvidence => '查看依据',
+    CompanionLeadAction.continueWork => '打开工作台',
+    CompanionLeadAction.capture => '留下片段',
+    CompanionLeadAction.confirm => '确认',
+    CompanionLeadAction.defer => '稍后',
+    CompanionLeadAction.close => '关闭',
+  };
+
+  Future<void> _leadAction(
+    CompanionLead lead,
+    CompanionLeadAction action,
+  ) async {
+    try {
+      switch (action) {
+        case CompanionLeadAction.viewEvidence:
+          if (lead.sourceId != null) {
+            await _openRecordById(lead.sourceId!);
+          } else if (lead.photoId != null) {
+            await _openPhotoById(lead.photoId!);
+          } else {
+            await _openAgentWorkbench();
+          }
+        case CompanionLeadAction.continueWork:
+          await _openAgentWorkbench();
+        case CompanionLeadAction.capture:
+          await _createRecord();
+        case CompanionLeadAction.confirm:
+          if (lead.memoryProposalId != null) {
+            await widget.repository.agent.confirmMemory(lead.memoryProposalId!);
+            if (mounted) _reload();
+          }
+        case CompanionLeadAction.defer:
+          if (lead.taskId != null) {
+            await widget.repository.agent.pauseTask(lead.taskId!);
+            if (mounted) _reload();
+          } else {
+            if (mounted) setState(() => _deferredLeadIds.add(lead.id));
+          }
+        case CompanionLeadAction.close:
+          if (lead.taskId != null) {
+            await widget.repository.agent.cancelTask(lead.taskId!);
+            if (mounted) _reload();
+          } else if (lead.memoryProposalId != null) {
+            await widget.repository.agent.rejectMemory(lead.memoryProposalId!);
+            if (mounted) _reload();
+          } else if (mounted) {
+            setState(() => _closedLeadIds.add(lead.id));
+          }
+      }
+    } catch (error) {
+      if (mounted) showFailure(context, error);
+    }
+  }
+
+  Future<void> _openAgentWorkbench() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => AgentWorkbenchScreen(runtime: widget.repository.agent),
+      ),
+    );
+    if (mounted) _reload();
+  }
+
+  Future<void> _openRecordById(String id) async {
+    _searchFocus.unfocus();
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => RecordDetail(repository: widget.repository, entryId: id),
+      ),
+    );
+    if (mounted) _reload();
+  }
+
+  Future<void> _openPhotoById(String id) async {
+    _searchFocus.unfocus();
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => AlbumPhotoDetail(
+          repository: widget.repository,
+          photoId: id,
+        ),
+      ),
+    );
+    if (mounted) _reload();
+  }
+
   Widget _greeting(CompanionGreeting greeting) => Padding(
     padding: const EdgeInsets.only(top: 4, bottom: 4),
     child: Column(
@@ -538,7 +771,7 @@ class _CompanionScreenState extends State<CompanionScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '和小桐一起留下今天',
+                    '把今天留下来',
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                       color: context.tianlai.ink,
                     ),

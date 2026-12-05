@@ -88,6 +88,59 @@ void main() {
     expect(data.records, isEmpty);
   });
 
+  test('陪伴首页线索复用 Agent 任务和真实来源', () async {
+    await insertRecord(
+      repository,
+      id: 'agent-source',
+      createdAt: DateTime(2026, 11, 16, 9),
+      title: '周末记录',
+      body: '准备整理周末的记录。',
+    );
+    final thread = await repository.agent.generalThread();
+    await repository.agent.createTask(
+      title: '整理周末记录',
+      steps: ['查找记录', '生成草稿'],
+      threadId: thread.id,
+    );
+
+    final data = await CompanionController(
+      repository,
+      now: () => DateTime(2026, 11, 16, 20),
+    ).load();
+
+    expect(data.agent.tasks.single.title, '整理周末记录');
+    expect(data.agent.leads.single.title, '整理周末记录');
+    expect(data.agent.leads.single.sourceLabel, 'Agent 任务');
+    expect(data.agent.leads.single.statusLabel, '待执行');
+    expect(
+      data.agent.leads.single.actions,
+      containsAll([
+        CompanionLeadAction.continueWork,
+        CompanionLeadAction.defer,
+        CompanionLeadAction.close,
+      ]),
+    );
+  });
+
+  test('没有 Agent 状态时使用真实记录作为首页线索', () async {
+    await insertRecord(
+      repository,
+      id: 'today-lead',
+      createdAt: DateTime(2026, 11, 16, 9),
+      title: '今天的散步',
+      body: '在公园走了一会儿。',
+    );
+
+    final data = await CompanionController(
+      repository,
+      now: () => DateTime(2026, 11, 16, 20),
+    ).load();
+
+    expect(data.agent.leads.single.title, '今天留下的内容可以回看');
+    expect(data.agent.leads.single.sourceId, 'today-lead');
+    expect(data.agent.leads.single.evidenceLabel, '2026年11月16日');
+  });
+
   test('关键词可以命中记录补充', () async {
     await insertRecord(
       repository,
