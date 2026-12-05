@@ -68,7 +68,7 @@ class RecordRepository extends ChangeNotifier {
   }
 
   /// 当前数据库结构版本；迁移入口与升级测试都以这一处为准。
-  static const schemaVersion = 16;
+  static const schemaVersion = 17;
 
   static Future<RecordRepository> open(
     String path, {
@@ -126,6 +126,7 @@ class RecordRepository extends ChangeNotifier {
           await CompanionMemoryStore.createSchema(database);
           await Conversation.createSchema(database);
           await AgentRuntime.createSchema(database);
+          await _createGrowthFragmentSchema(database);
         },
         onUpgrade: (database, oldVersion, newVersion) async {
           if (oldVersion < 2) {
@@ -146,6 +147,7 @@ class RecordRepository extends ChangeNotifier {
             await AlbumStories.createSchema(database);
             await CompanionMemoryStore.createSchema(database);
             await Conversation.createSchema(database);
+            await _createGrowthFragmentSchema(database);
             return;
           }
           if (oldVersion < 3) {
@@ -238,6 +240,9 @@ class RecordRepository extends ChangeNotifier {
           if (oldVersion < 16) {
             await AgentRuntime.createAuditSchema(database);
           }
+          if (oldVersion < 17) {
+            await _createGrowthFragmentSchema(database);
+          }
         },
       ),
     );
@@ -319,6 +324,8 @@ class RecordRepository extends ChangeNotifier {
     String order = 'entry.created_at DESC, entry.id',
   }) async {
     final rows = await (executor ?? _database).rawQuery('''SELECT entry.*,
+        growth.confirmed_summary AS growth_summary,
+        growth.confirmed_keywords_json AS growth_keywords_json,
         (SELECT count(*) FROM entries child WHERE child.parent_id = entry.id) AS addition_count,
         CASE WHEN media.recording_id IS NOT NULL THEN 'recording' ELSE original.kind END AS primary_kind,
         original.display_name AS primary_name,
@@ -330,6 +337,7 @@ class RecordRepository extends ChangeNotifier {
       LEFT JOIN entry_media media ON media.entry_id = entry.id AND media.ordinal =
         (SELECT MIN(first.ordinal) FROM entry_media first WHERE first.entry_id = entry.id)
       LEFT JOIN media_originals original ON original.id = media.media_id
+      LEFT JOIN growth_fragments growth ON growth.entry_id = entry.id
       WHERE ${conditions.join(' AND ')}
       ORDER BY $order${limit == null ? '' : ' LIMIT $limit'}''', arguments);
     return rows.map(RecordEntry.fromRow).toList();
@@ -381,10 +389,18 @@ class RecordRepository extends ChangeNotifier {
     if (search.trim().isNotEmpty) {
       conditions.add(
         '''(instr(lower(entry.title || char(10) || entry.body), lower(?)) > 0
+        OR instr(lower(coalesce((SELECT growth.confirmed_summary FROM growth_fragments growth
+          WHERE growth.entry_id = entry.id), '')), lower(?)) > 0
+        OR instr(lower(coalesce((SELECT growth.confirmed_keywords_json FROM growth_fragments growth
+          WHERE growth.entry_id = entry.id), '')), lower(?)) > 0
         OR EXISTS(SELECT 1 FROM entries child WHERE child.parent_id = entry.id
-          AND instr(lower(child.title || char(10) || child.body), lower(?)) > 0))''',
+          AND (instr(lower(child.title || char(10) || child.body), lower(?)) > 0
+            OR instr(lower(coalesce((SELECT growth.confirmed_summary FROM growth_fragments growth
+              WHERE growth.entry_id = child.id), '')), lower(?)) > 0
+            OR instr(lower(coalesce((SELECT growth.confirmed_keywords_json FROM growth_fragments growth
+              WHERE growth.entry_id = child.id), '')), lower(?)) > 0)))''',
       );
-      arguments.addAll([search.trim(), search.trim()]);
+      arguments.addAll(List<Object?>.filled(6, search.trim()));
     }
     return (conditions: conditions, arguments: arguments);
   }
@@ -606,6 +622,32 @@ class RecordRepository extends ChangeNotifier {
       'entry_id': draft.entryId,
       'revision': nextRevision,
     });
+    if (draft.growthSuggestion != null) {
+      final suggestion = draft.growthSuggestion!;
+      await transaction.insert('growth_fragments', {
+        'entry_id': draft.entryId,
+        'status': draft.growthSuggestionConfirmed ? 'confirmed' : 'pending',
+        'pending_title': draft.growthSuggestionConfirmed
+            ? null
+            : suggestion.title,
+        'pending_summary': draft.growthSuggestionConfirmed
+            ? null
+            : suggestion.summary,
+        'pending_keywords_json': draft.growthSuggestionConfirmed
+            ? null
+            : jsonEncode(suggestion.keywords),
+        'confirmed_title': draft.growthSuggestionConfirmed
+            ? draft.title.trim()
+            : null,
+        'confirmed_summary': draft.growthSuggestionConfirmed
+            ? suggestion.summary
+            : null,
+        'confirmed_keywords_json': draft.growthSuggestionConfirmed
+            ? jsonEncode(suggestion.keywords)
+            : null,
+        'updated_at': now,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    }
     if (local) {
       await recordings.attach(transaction, draft);
       await attachments.attach(transaction, draft);
@@ -678,6 +720,24 @@ class RecordRepository extends ChangeNotifier {
     );
     await database.execute(
       'CREATE INDEX IF NOT EXISTS entries_album_photo ON entries(album_photo_id, created_at)',
+    );
+  }
+
+  static Future<void> _createGrowthFragmentSchema(
+    DatabaseExecutor database,
+  ) async {
+    await database.execute('''CREATE TABLE IF NOT EXISTS growth_fragments (
+      entry_id TEXT PRIMARY KEY REFERENCES entries(id),
+      status TEXT NOT NULL CHECK(status IN ('pending', 'confirmed')),
+      pending_title TEXT,
+      pending_summary TEXT,
+      pending_keywords_json TEXT,
+      confirmed_title TEXT,
+      confirmed_summary TEXT,
+      confirmed_keywords_json TEXT,
+      updated_at INTEGER NOT NULL)''');
+    await database.execute(
+      'CREATE INDEX IF NOT EXISTS growth_fragments_keywords ON growth_fragments(confirmed_keywords_json)',
     );
   }
 

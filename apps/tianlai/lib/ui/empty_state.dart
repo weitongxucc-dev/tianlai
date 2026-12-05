@@ -48,14 +48,6 @@ class EmptyState extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Icon(icon, size: 15, color: tokens.muted),
-                  const SizedBox(width: 8),
-                  Text('空白页', style: text.labelSmall),
-                ],
-              ),
-              const SizedBox(height: 12),
               Container(height: 1, color: tokens.line),
               const SizedBox(height: 22),
               Text(title, style: text.headlineSmall),
@@ -71,10 +63,7 @@ class EmptyState extends StatelessWidget {
               ],
               if (detail != null) ...[const SizedBox(height: 14), detail!],
               if (action != null) ...[const SizedBox(height: 22), action!],
-              if (secondary != null) ...[
-                const SizedBox(height: 4),
-                secondary!,
-              ],
+              if (secondary != null) ...[const SizedBox(height: 4), secondary!],
             ],
           ),
         ),

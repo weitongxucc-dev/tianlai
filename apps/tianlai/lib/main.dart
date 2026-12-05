@@ -14,6 +14,7 @@ import 'life/life_screen.dart';
 import 'records/record.dart';
 import 'records/record_detail.dart';
 import 'records/record_editor.dart';
+import 'records/growth_fragment_editor.dart';
 import 'records/record_repository.dart';
 import 'records/records_screen.dart';
 import 'recording/recording_controller.dart';
@@ -23,6 +24,12 @@ import 'ui/app_theme.dart';
 import 'ui/mini_player.dart';
 import 'ui/acoustic_icon.dart';
 import 'media/audio_stop_recovery.dart';
+
+const _blueHourNavSurface = Color(0xeaf1f3ff);
+const _blueHourNavInk = Color(0xff131b2e);
+const _blueHourNavMuted = Color(0xff45464f);
+const _blueHourNavLine = Color(0xffc6c5d0);
+const _blueHourNavPrimary = Color(0xff1e2a5a);
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -254,7 +261,7 @@ class _TianlaiHomeState extends State<TianlaiHome> {
 
   Future<void> _fromSong(SongReference song) async {
     final captured = _snapshot(song);
-    final result = await openRecordEditor(
+    final result = await openGrowthFragmentEditor(
       context,
       widget.repository,
       song: captured,
@@ -424,11 +431,9 @@ class _TianlaiHomeState extends State<TianlaiHome> {
           body: body,
           bottomNavigationBar: DecoratedBox(
             decoration: BoxDecoration(
-              color: context.tianlai.surfaceRaised,
+              color: _blueHourNavSurface,
               border: Border(
-                top: BorderSide(
-                  color: context.tianlai.line.withValues(alpha: .5),
-                ),
+                top: BorderSide(color: _blueHourNavLine.withValues(alpha: .72)),
               ),
             ),
             child: Column(
@@ -465,12 +470,11 @@ class _MusicAction extends StatelessWidget {
       final title = session?.playback.playing == true
           ? session?.current?.reference.title
           : null;
-      final tokens = context.tianlai;
       return FloatingActionButton(
         heroTag: 'music-action',
         shape: const CircleBorder(),
-        backgroundColor: tokens.ink,
-        foregroundColor: tokens.surface,
+        backgroundColor: _blueHourNavPrimary,
+        foregroundColor: _blueHourNavSurface,
         tooltip: title == null ? '音乐' : '正在播放：$title',
         onPressed: onOpen,
         child: Semantics(
@@ -478,9 +482,16 @@ class _MusicAction extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              AcousticIcon(AcousticGlyph.music, color: tokens.surface),
+              const AcousticIcon(
+                AcousticGlyph.music,
+                color: _blueHourNavSurface,
+              ),
               if (title != null)
-                Container(width: 18, height: 2, color: tokens.accent),
+                const SizedBox(
+                  width: 18,
+                  height: 2,
+                  child: ColoredBox(color: _blueHourNavSurface),
+                ),
             ],
           ),
         ),
@@ -505,7 +516,9 @@ class _ContentsBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tianlai;
+    final selectedInk = _blueHourNavInk;
+    final selectedMuted = _blueHourNavMuted;
+    final selectedAccent = _blueHourNavPrimary;
     final text = Theme.of(context).textTheme;
     return SafeArea(
       top: false,
@@ -539,8 +552,8 @@ class _ContentsBar extends StatelessWidget {
                                 fontSize: 9.5,
                                 letterSpacing: 1.2,
                                 color: index == selected
-                                    ? tokens.ink
-                                    : tokens.muted,
+                                    ? selectedInk
+                                    : selectedMuted,
                               ),
                             ),
                             const SizedBox(height: 2),
@@ -554,8 +567,8 @@ class _ContentsBar extends StatelessWidget {
                                     ? FontWeight.w600
                                     : FontWeight.w400,
                                 color: index == selected
-                                    ? tokens.ink
-                                    : tokens.muted,
+                                    ? selectedInk
+                                    : selectedMuted,
                               ),
                             ),
                             const SizedBox(height: 8),
@@ -564,7 +577,7 @@ class _ContentsBar extends StatelessWidget {
                               height: 2,
                               width: index == selected ? 24 : 0,
                               color: index == selected
-                                  ? tokens.accent
+                                  ? selectedAccent
                                   : Colors.transparent,
                             ),
                           ],

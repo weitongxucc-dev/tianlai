@@ -117,6 +117,32 @@ abstract interface class AiPolishService {
   Future<String> polish({required String entryId, required String sourceText});
 }
 
+abstract interface class AiGrowthService {
+  String get provider;
+  bool get configured;
+  Future<GrowthFragmentSuggestion> generate({
+    required String sourceText,
+    required SongSnapshot? song,
+    required DateTime occurredAt,
+  });
+}
+
+class FakeGrowthService implements AiGrowthService {
+  const FakeGrowthService(this.suggestion, {this.provider = 'fake'});
+
+  final GrowthFragmentSuggestion suggestion;
+  @override
+  final String provider;
+  @override
+  bool get configured => true;
+  @override
+  Future<GrowthFragmentSuggestion> generate({
+    required String sourceText,
+    required SongSnapshot? song,
+    required DateTime occurredAt,
+  }) async => suggestion;
+}
+
 class FakeTranscriptionService implements AiTranscriptionService {
   const FakeTranscriptionService(this.text, {this.provider = 'fake'});
   final String text;
@@ -146,7 +172,11 @@ class FakePolishService implements AiPolishService {
 }
 
 class AiServices {
-  const AiServices({required this.transcription, required this.polish});
+  const AiServices({
+    required this.transcription,
+    required this.polish,
+    this.growth = const _UnconfiguredGrowth(),
+  });
 
   factory AiServices.unconfigured() => const AiServices(
     transcription: _UnconfiguredTranscription(),
@@ -174,10 +204,23 @@ class AiServices {
         modelName: config.deepseekPolishModel,
       ),
     ),
+    growth: _GrowthChain(
+      primary: MiniMaxGrowthService(
+        apiKey: config.minimaxApiKey,
+        endpoint: config.minimaxPolishUrl,
+        modelName: config.minimaxPolishModel,
+      ),
+      fallback: DeepSeekGrowthService(
+        apiKey: config.deepseekApiKey,
+        endpoint: config.deepseekPolishUrl,
+        modelName: config.deepseekPolishModel,
+      ),
+    ),
   );
 
   final AiTranscriptionService transcription;
   final AiPolishService polish;
+  final AiGrowthService growth;
 }
 
 class AiTextState {
@@ -494,10 +537,77 @@ class AiCoordinator {
     return state(entryId);
   }
 
+  Future<GrowthFragmentSuggestion> requestGrowthSuggestion({
+    required String sourceText,
+    required SongSnapshot? song,
+    required DateTime occurredAt,
+  }) async {
+    if (!services.growth.configured) {
+      throw AiNotConfigured(services.growth.provider);
+    }
+    return services.growth.generate(
+      sourceText: sourceText,
+      song: song,
+      occurredAt: occurredAt,
+    );
+  }
+
   Future<void> _ensureAllowed(String entryId) async {
     if (!await repository.effectiveAiPermission(entryId)) {
       throw const RecordConflict('这条记录已排除 AI 参考，未发起请求。');
     }
+  }
+}
+
+class _UnconfiguredGrowth implements AiGrowthService {
+  const _UnconfiguredGrowth();
+  @override
+  String get provider => 'MiniMax/DeepSeek';
+  @override
+  bool get configured => false;
+  @override
+  Future<GrowthFragmentSuggestion> generate({
+    required String sourceText,
+    required SongSnapshot? song,
+    required DateTime occurredAt,
+  }) => throw AiNotConfigured(provider);
+}
+
+class _GrowthChain implements AiGrowthService {
+  const _GrowthChain({required this.primary, required this.fallback});
+  final AiGrowthService primary;
+  final AiGrowthService fallback;
+  @override
+  String get provider => '${primary.provider}/${fallback.provider}';
+  @override
+  bool get configured => primary.configured || fallback.configured;
+  @override
+  Future<GrowthFragmentSuggestion> generate({
+    required String sourceText,
+    required SongSnapshot? song,
+    required DateTime occurredAt,
+  }) async {
+    Object? primaryError;
+    if (primary.configured) {
+      try {
+        return await primary.generate(
+          sourceText: sourceText,
+          song: song,
+          occurredAt: occurredAt,
+        );
+      } catch (error) {
+        primaryError = error;
+      }
+    }
+    if (fallback.configured) {
+      return fallback.generate(
+        sourceText: sourceText,
+        song: song,
+        occurredAt: occurredAt,
+      );
+    }
+    if (primaryError != null) throw primaryError;
+    throw AiNotConfigured(provider);
   }
 }
 
@@ -636,6 +746,136 @@ class DeepSeekPolishService extends _HttpPolishService {
         endpoint: endpoint ?? 'https://api.deepseek.com/v1/chat/completions',
         modelName: modelName ?? defaultDeepseekPolishModel,
       );
+}
+
+class MiniMaxGrowthService extends _HttpGrowthService {
+  MiniMaxGrowthService({super.apiKey, String? endpoint, String? modelName})
+    : super(
+        providerName: 'MiniMax',
+        endpoint: endpoint ?? 'https://api.minimaxi.com/v1/chat/completions',
+        modelName: modelName ?? defaultMinimaxPolishModel,
+      );
+}
+
+class DeepSeekGrowthService extends _HttpGrowthService {
+  DeepSeekGrowthService({super.apiKey, String? endpoint, String? modelName})
+    : super(
+        providerName: 'DeepSeek',
+        endpoint: endpoint ?? 'https://api.deepseek.com/v1/chat/completions',
+        modelName: modelName ?? defaultDeepseekPolishModel,
+      );
+}
+
+abstract class _HttpGrowthService implements AiGrowthService {
+  _HttpGrowthService({
+    required this.providerName,
+    this.apiKey,
+    required this.endpoint,
+    required this.modelName,
+  });
+
+  final String providerName;
+  final String? apiKey;
+  final String endpoint;
+  final String modelName;
+
+  @override
+  String get provider => providerName;
+
+  @override
+  bool get configured => apiKey?.trim().isNotEmpty ?? false;
+
+  @override
+  Future<GrowthFragmentSuggestion> generate({
+    required String sourceText,
+    required SongSnapshot? song,
+    required DateTime occurredAt,
+  }) async {
+    if (!configured) throw AiNotConfigured(provider);
+    final client = HttpClient();
+    try {
+      final request = await client.postUrl(Uri.parse(endpoint));
+      request.headers
+        ..set(HttpHeaders.authorizationHeader, 'Bearer $apiKey')
+        ..contentType = ContentType.json;
+      final songText = song == null
+          ? '没有关联歌曲'
+          : '${song.title} - ${song.artist}';
+      request.write(
+        jsonEncode({
+          'model': modelName,
+          'messages': [
+            {
+              'role': 'system',
+              'content':
+                  '你负责整理亲子成长记录。只根据用户原话生成 JSON，不能补造事实。'
+                  '返回对象必须只有 title、summary、keywords 三个字段。'
+                  'title 是不超过 24 字的标题，summary 是不超过 80 字的摘要，'
+                  'keywords 是 3 到 5 个简短中文关键词。',
+            },
+            {
+              'role': 'user',
+              'content':
+                  '发生时间：${occurredAt.toIso8601String()}\n'
+                  '歌曲：$songText\n用户原话：$sourceText',
+            },
+          ],
+          'temperature': 0.2,
+        }),
+      );
+      final response = await request.close();
+      final body = await response.transform(utf8.decoder).join();
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw HttpException('AI HTTP ${response.statusCode}: $body');
+      }
+      final decoded = jsonDecode(body);
+      String? raw;
+      if (decoded is Map && decoded['text'] is String) {
+        raw = decoded['text'] as String;
+      } else if (decoded is Map &&
+          decoded['choices'] is List &&
+          (decoded['choices'] as List).isNotEmpty) {
+        final first = (decoded['choices'] as List).first;
+        if (first is Map &&
+            first['message'] is Map &&
+            (first['message'] as Map)['content'] is String) {
+          raw = (first['message'] as Map)['content'] as String;
+        }
+      }
+      if (raw == null) throw const FormatException('AI 响应缺少 JSON 内容');
+      var text = cleanModelText(raw).trim();
+      if (text.startsWith('```')) {
+        text = text.replaceFirst(RegExp(r'^```(?:json)?\s*'), '');
+        text = text.replaceFirst(RegExp(r'\s*```$'), '');
+      }
+      final value = jsonDecode(text);
+      if (value is! Map) throw const FormatException('AI 返回的成长片段不是对象');
+      final title = value['title'];
+      final summary = value['summary'];
+      final keywords = value['keywords'];
+      if (title is! String || summary is! String || keywords is! List) {
+        throw const FormatException('AI 返回的成长片段字段不完整');
+      }
+      final normalizedKeywords = keywords
+          .whereType<String>()
+          .map((item) => item.trim())
+          .where((item) => item.isNotEmpty)
+          .take(5)
+          .toList();
+      if (title.trim().isEmpty ||
+          summary.trim().isEmpty ||
+          normalizedKeywords.isEmpty) {
+        throw const FormatException('AI 返回的成长片段内容为空');
+      }
+      return GrowthFragmentSuggestion(
+        title: title.trim(),
+        summary: summary.trim(),
+        keywords: normalizedKeywords,
+      );
+    } finally {
+      client.close(force: true);
+    }
+  }
 }
 
 abstract class _HttpTranscriptionService implements AiTranscriptionService {

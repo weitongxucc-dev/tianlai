@@ -100,7 +100,9 @@ void main() {
     await tester.enterText(find.byType(TextField), '相机');
     await tester.tap(find.byTooltip('发送'));
     await pumpUntil(tester, find.text('来源：周末 · 回到记录'));
+    expect(await repository.agent.audits(), isNotEmpty);
     expect(find.textContaining('周末去看海'), findsOneWidget);
+    expect(find.textContaining('审计：已完成'), findsOneWidget);
   });
 
   testWidgets('工作台从 runtime 读取任务和待确认记忆', (tester) async {

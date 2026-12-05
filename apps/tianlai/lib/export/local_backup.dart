@@ -60,6 +60,7 @@ class LocalBackupStore {
     'album_photos',
     'ai_texts',
     'ai_jobs',
+    'growth_fragments',
     'sync_operations',
     'sync_media_states',
     'sync_conflicts',
@@ -835,7 +836,11 @@ class LocalBackupStore {
     for (final row in tables['agent_memory_proposals']!) {
       await transaction.insert('agent_memory_proposals', row);
     }
-    for (final table in ['agent_tool_calls', 'agent_tool_confirmations']) {
+    for (final table in [
+      'agent_tool_calls',
+      'agent_tool_confirmations',
+      'agent_run_audits',
+    ]) {
       for (final row in tables[table]!) {
         await transaction.insert(table, row);
       }
@@ -845,6 +850,9 @@ class LocalBackupStore {
     }
     for (final row in tables['ai_jobs']!) {
       await transaction.insert('ai_jobs', row);
+    }
+    for (final row in tables['growth_fragments']!) {
+      await transaction.insert('growth_fragments', row);
     }
     for (final row in tables['sync_operations']!) {
       await transaction.insert('sync_operations', row);

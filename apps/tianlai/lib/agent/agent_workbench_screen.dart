@@ -27,6 +27,7 @@ class _AgentWorkbenchState {
     required this.tasks,
     required this.proposals,
     required this.confirmations,
+    required this.audits,
   });
 
   final AgentThread thread;
@@ -34,6 +35,7 @@ class _AgentWorkbenchState {
   final List<AgentTask> tasks;
   final List<AgentMemoryProposal> proposals;
   final List<AgentToolConfirmation> confirmations;
+  final Map<String, List<AgentRunAudit>> audits;
 }
 
 class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
@@ -58,14 +60,29 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
 
   Future<_AgentWorkbenchState> _load() async {
     final thread = await widget.runtime.generalThread();
+    final audits = await widget.runtime.audits();
+    final messages = await widget.runtime.messages(thread.id);
+    final auditsByMessage = <String, List<AgentRunAudit>>{};
+    for (final audit in audits) {
+      if (audit.messageId case final messageId?) {
+        (auditsByMessage[messageId] ??= []).add(audit);
+      }
+    }
+    for (final message in messages) {
+      if (message.replyTo case final userMessageId?) {
+        final related = auditsByMessage[userMessageId];
+        if (related != null) auditsByMessage[message.id] = related;
+      }
+    }
     return _AgentWorkbenchState(
       thread: thread,
-      messages: await widget.runtime.messages(thread.id),
+      messages: messages,
       tasks: await widget.runtime.tasks(includeFinished: false),
       proposals: await widget.runtime.memoryProposals(
         status: AgentMemoryProposalStatus.pending,
       ),
       confirmations: await widget.runtime.toolConfirmations(pendingOnly: true),
+      audits: auditsByMessage,
     );
   }
 
@@ -104,9 +121,9 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
       );
       if (mounted) _refresh();
     } catch (error) {
-      if (mounted && error is! AgentProviderCancelled) {
+      if (mounted) {
         _refresh();
-        showFailure(context, error);
+        if (error is! AgentProviderCancelled) showFailure(context, error);
       }
     } finally {
       if (mounted) {
@@ -124,6 +141,39 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
       if (mounted) _refresh();
     } catch (error) {
       if (mounted) showFailure(context, error);
+    }
+  }
+
+  Future<void> _retryMessage(String messageId) async {
+    if (_busy) return;
+    final cancellation = AgentCancellationToken();
+    setState(() {
+      _busy = true;
+      _streamText = '';
+      _cancellation = cancellation;
+    });
+    try {
+      await widget.runtime.answer(
+        messageId,
+        stream: true,
+        cancellation: cancellation,
+        onDelta: (delta) {
+          if (mounted) setState(() => _streamText += delta);
+        },
+      );
+      if (mounted) _refresh();
+    } catch (error) {
+      if (mounted) {
+        _refresh();
+        if (error is! AgentProviderCancelled) showFailure(context, error);
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _cancellation = null;
+        });
+      }
     }
   }
 
@@ -229,7 +279,11 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
               if (index == state.messages.length) {
                 return _streamingMessage();
               }
-              return _message(state.messages[index]);
+              final message = state.messages[index];
+              final audits = message.role == AgentMessageRole.assistant
+                  ? state.audits[message.id] ?? const []
+                  : const <AgentRunAudit>[];
+              return _message(message, audits);
             },
           ),
         ),
@@ -427,7 +481,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
     AgentTaskStatus.cancelled => '已取消',
   };
 
-  Widget _message(AgentMessage message) {
+  Widget _message(AgentMessage message, List<AgentRunAudit> audits) {
     final isUser = message.role == AgentMessageRole.user;
     return Padding(
       padding: const EdgeInsets.only(bottom: 18),
@@ -444,6 +498,13 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
           ),
           const SizedBox(height: 5),
           Text(message.text, style: Theme.of(context).textTheme.bodyLarge),
+          if (message.role == AgentMessageRole.user &&
+              message.status == AgentMessageStatus.cancelled)
+            TextButton(
+              key: ValueKey('agent-retry:${message.id}'),
+              onPressed: () => _retryMessage(message.id),
+              child: const Text('重试'),
+            ),
           if (_messageStatus(message.status) case final status?)
             Padding(
               padding: const EdgeInsets.only(top: 6),
@@ -455,6 +516,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
                 ).textTheme.bodySmall?.copyWith(color: context.tianlai.muted),
               ),
             ),
+          if (audits.isNotEmpty) _auditSummary(audits),
           for (final citation in message.citations)
             Padding(
               padding: const EdgeInsets.only(top: 6),
@@ -509,6 +571,41 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
       ],
     ),
   );
+
+  Widget _auditSummary(List<AgentRunAudit> audits) {
+    final latest = audits.last;
+    final status = switch (latest.status) {
+      'processing' => '处理中',
+      'succeeded' => '已完成',
+      'waiting_for_confirmation' => '等待确认',
+      'cancelled' => '已取消',
+      'failed' => '失败',
+      _ => latest.status,
+    };
+    final budget = latest.outputBudget > 0
+        ? '输出 ${latest.outputChars}/${latest.outputBudget}'
+        : '输出 ${latest.outputChars}';
+    final summary = [
+      '审计：$status',
+      latest.provider,
+      '重试 ${latest.retryCount} 次',
+      if (latest.durationMs != null) '${latest.durationMs} ms',
+      '输入 ${latest.inputChars}/${latest.inputBudget}',
+      budget,
+      if (audits.length > 1)
+        '工具 ${audits.where((item) => item.scope == 'tool').length} 次',
+    ].join(' · ');
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Text(
+        summary,
+        key: ValueKey('agent-audit:${latest.messageId}'),
+        style: Theme.of(
+          context,
+        ).textTheme.bodySmall?.copyWith(color: context.tianlai.muted),
+      ),
+    );
+  }
 
   Widget _composer() => SafeArea(
     top: false,

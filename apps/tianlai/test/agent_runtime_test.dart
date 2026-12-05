@@ -11,6 +11,110 @@ import 'package:tianlai/export/local_backup.dart';
 import 'package:tianlai/records/record.dart';
 import 'package:tianlai/records/record_repository.dart';
 
+class _CancelOnceProvider implements AgentProvider {
+  var _calls = 0;
+
+  @override
+  bool get configured => true;
+
+  @override
+  String get name => 'cancel-once';
+
+  @override
+  int get inputCharacterLimit => 24000;
+
+  @override
+  int get outputTokenLimit => 1024;
+
+  @override
+  int get toolResultCharacterLimit => 8000;
+
+  @override
+  Future<AgentProviderResponse> complete({
+    required List<Map<String, Object?>> messages,
+    required List<Map<String, Object?>> tools,
+    AgentCancellationToken? cancellation,
+    void Function()? onRetry,
+  }) async => (content: '完成', toolCalls: const <AgentProviderToolCall>[]);
+
+  @override
+  Stream<AgentProviderStreamEvent> stream({
+    required List<Map<String, Object?>> messages,
+    required List<Map<String, Object?>> tools,
+    AgentCancellationToken? cancellation,
+    void Function()? onRetry,
+  }) async* {
+    if (_calls++ == 0) throw const AgentProviderCancelled();
+    yield (delta: '完成', response: null);
+    yield (
+      delta: null,
+      response: (content: '完成', toolCalls: const <AgentProviderToolCall>[]),
+    );
+  }
+}
+
+class _CancelAfterToolProvider implements AgentProvider {
+  var _calls = 0;
+  var _cancelNextComplete = false;
+
+  @override
+  bool get configured => true;
+
+  @override
+  String get name => 'cancel-after-tool';
+
+  @override
+  int get inputCharacterLimit => 24000;
+
+  @override
+  int get outputTokenLimit => 1024;
+
+  @override
+  int get toolResultCharacterLimit => 8000;
+
+  @override
+  Future<AgentProviderResponse> complete({
+    required List<Map<String, Object?>> messages,
+    required List<Map<String, Object?>> tools,
+    AgentCancellationToken? cancellation,
+    void Function()? onRetry,
+  }) async {
+    if (_cancelNextComplete || cancellation?.cancelled == true) {
+      _cancelNextComplete = false;
+      throw const AgentProviderCancelled();
+    }
+    return (content: '工具结果已处理', toolCalls: const <AgentProviderToolCall>[]);
+  }
+
+  @override
+  Stream<AgentProviderStreamEvent> stream({
+    required List<Map<String, Object?>> messages,
+    required List<Map<String, Object?>> tools,
+    AgentCancellationToken? cancellation,
+    void Function()? onRetry,
+  }) async* {
+    if (_calls++ == 0) {
+      yield (
+        delta: null,
+        response: (
+          content: null,
+          toolCalls: [
+            (
+              id: 'cancel-tool-call',
+              name: 'search_records',
+              arguments: {'query': '周末'},
+            ),
+          ],
+        ),
+      );
+      _cancelNextComplete = true;
+      return;
+    }
+    yield (delta: '完成', response: null);
+    yield (delta: null, response: (content: '完成', toolCalls: const []));
+  }
+}
+
 void main() {
   sqfliteFfiInit();
   late Directory directory;
@@ -189,6 +293,7 @@ void main() {
       steps: ['读取资料'],
       threadId: thread.id,
     );
+    expect(await agent.audits(messageId: messageId), hasLength(1));
     final package = File(path.join(directory.path, 'agent-backup.zip'));
     await LocalBackupStore(repository).exportTo(package, includeMemories: true);
 
@@ -202,6 +307,7 @@ void main() {
       expect(restoredThread.id, thread.id);
       expect((await restored.agent.messages(restoredThread.id)), hasLength(2));
       expect((await restored.agent.tasks()).single.id, taskId);
+      expect((await restored.agent.audits(messageId: messageId)), hasLength(1));
     } finally {
       await restored.close();
     }
@@ -220,6 +326,14 @@ void main() {
     expect(messages.last.id, assistantId);
     expect(messages.last.provider, 'fake-agent');
     expect(messages.last.text, '你好，我在。');
+    final audits = await agent.audits(messageId: messageId);
+    expect(audits, hasLength(1));
+    expect(audits.single.scope, 'request');
+    expect(audits.single.status, 'succeeded');
+    expect(audits.single.inputChars, greaterThan(0));
+    expect(audits.single.outputChars, '你好，我在。'.length);
+    expect(audits.single.durationMs, greaterThanOrEqualTo(0));
+    expect(audits.single.inputBudget, 24000);
   });
 
   test('工具调用最多有限轮，读取工具结果进入下一轮并保存来源', () async {
@@ -244,6 +358,12 @@ void main() {
     final calls = await repository.database.query('agent_tool_calls');
     expect(calls.single['status'], 'succeeded');
     expect(calls.single['tool_name'], 'search_records');
+    final audits = await agent.audits(messageId: messageId);
+    expect(audits.where((audit) => audit.scope == 'tool'), hasLength(1));
+    expect(
+      audits.singleWhere((audit) => audit.scope == 'tool').toolResultChars,
+      greaterThan(0),
+    );
   });
 
   test('写工具先产生待确认项，确认后才创建任务', () async {
@@ -289,9 +409,16 @@ void main() {
     expect(messages.last.provider, 'local-v1');
     expect(messages.last.error, contains('fake-agent 暂时不可用'));
     expect(messages.last.citations.single.sourceId, 'fallback-source');
+    final audits = await agent.audits(messageId: messageId);
+    expect(audits, hasLength(2));
+    expect(audits.first.status, 'failed');
+    expect(audits.first.failureReason, contains('Fake Agent Provider'));
+    expect(audits.last.provider, 'local-v1');
+    expect(audits.last.fallbackReason, contains('fake-agent'));
+    expect(audits.last.status, 'succeeded');
   });
 
-  test('schema 14 升级到 16 时创建工具、确认和审计表', () async {
+  test('schema 14 升级到 17 时创建工具、确认、审计和成长片段表', () async {
     await repository.database.execute('DROP TABLE agent_tool_confirmations');
     await repository.database.execute('DROP TABLE agent_tool_calls');
     await repository.database.execute('PRAGMA user_version = 14');
@@ -301,12 +428,12 @@ void main() {
       factory: databaseFactoryFfiNoIsolate,
     );
     agent = repository.agent;
-    expect(await repository.database.getVersion(), 16);
+    expect(await repository.database.getVersion(), 17);
     expect(
       await repository.database.rawQuery(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('agent_tool_calls', 'agent_tool_confirmations', 'agent_run_audits')",
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('agent_tool_calls', 'agent_tool_confirmations', 'agent_run_audits', 'growth_fragments')",
       ),
-      hasLength(3),
+      hasLength(4),
     );
   });
 
@@ -319,7 +446,10 @@ void main() {
     );
     final result = await AgentTaskRunner(agent).run(taskId);
     expect(result.status, AgentTaskStatus.succeeded);
-    expect((await agent.taskSteps(taskId)).single.resultJson, contains('runner-source'));
+    expect(
+      (await agent.taskSteps(taskId)).single.resultJson,
+      contains('runner-source'),
+    );
 
     final failedId = await agent.createTask(
       title: '未支持任务',
@@ -341,7 +471,10 @@ void main() {
             (
               id: 'confirm-call',
               name: 'create_task',
-              arguments: {'title': '续跑任务', 'steps': ['第一步']},
+              arguments: {
+                'title': '续跑任务',
+                'steps': ['第一步'],
+              },
             ),
           ],
         ),
@@ -352,20 +485,29 @@ void main() {
     final thread = await runtime.generalThread();
     final messageId = await runtime.send(thread.id, '创建一个任务');
     await runtime.answer(messageId);
-    final confirmation = (await runtime.toolConfirmations(pendingOnly: true)).single;
+    final confirmation = (await runtime.toolConfirmations(
+      pendingOnly: true,
+    )).single;
     await runtime.confirmTool(confirmation.id);
-    expect((await runtime.tasks()).where((task) => task.title == '续跑任务'), hasLength(1));
+    expect(
+      (await runtime.tasks()).where((task) => task.title == '续跑任务'),
+      hasLength(1),
+    );
     expect((await runtime.messages(thread.id)).last.text, '任务已经创建并继续处理。');
-    await expectLater(runtime.confirmTool(confirmation.id), throwsA(isA<RecordConflict>()));
-    expect((await runtime.tasks()).where((task) => task.title == '续跑任务'), hasLength(1));
+    await expectLater(
+      runtime.confirmTool(confirmation.id),
+      throwsA(isA<RecordConflict>()),
+    );
+    expect(
+      (await runtime.tasks()).where((task) => task.title == '续跑任务'),
+      hasLength(1),
+    );
   });
 
   test('流式 assistant 完成后写回 reply_to 并保持重试幂等', () async {
     final runtime = AgentRuntime(
       repository,
-      provider: FakeAgentProvider([
-        (content: '流式完成', toolCalls: const []),
-      ]),
+      provider: FakeAgentProvider([(content: '流式完成', toolCalls: const [])]),
     );
     final thread = await runtime.generalThread();
     final messageId = await runtime.send(thread.id, '继续');
@@ -374,6 +516,71 @@ void main() {
     expect(messages.last.id, assistantId);
     expect(messages.last.replyTo, messageId);
     expect(await runtime.answer(messageId, stream: true), assistantId);
+  });
+
+  test('取消后重试复用 assistant、tool call 和 audit operation', () async {
+    final runtime = AgentRuntime(repository, provider: _CancelOnceProvider());
+    final thread = await runtime.generalThread();
+    final messageId = await runtime.send(thread.id, '取消后继续');
+    await expectLater(
+      runtime.answer(messageId, stream: true),
+      throwsA(isA<AgentProviderCancelled>()),
+    );
+    var messages = await runtime.messages(thread.id);
+    expect(
+      messages.where((message) => message.role == AgentMessageRole.assistant),
+      hasLength(1),
+    );
+    expect(messages.last.status, AgentMessageStatus.cancelled);
+    expect(messages.last.replyTo, messageId);
+    expect((await runtime.audits(messageId: messageId)), hasLength(1));
+    expect(
+      (await runtime.audits(messageId: messageId)).single.status,
+      'cancelled',
+    );
+
+    final assistantId = await runtime.answer(messageId, stream: true);
+    messages = await runtime.messages(thread.id);
+    expect(
+      messages.where((message) => message.replyTo == messageId),
+      hasLength(1),
+    );
+    expect(
+      messages.singleWhere((message) => message.id == assistantId).status,
+      AgentMessageStatus.done,
+    );
+    expect((await runtime.audits(messageId: messageId)), hasLength(1));
+    expect(
+      (await runtime.audits(messageId: messageId)).single.status,
+      'succeeded',
+    );
+    expect(await repository.database.query('agent_tool_calls'), isEmpty);
+  });
+
+  test('取消发生在工具结果后时重试不重复 tool call 和 audit', () async {
+    await save('cancel-tool-source', '周末去看海。');
+    final runtime = AgentRuntime(
+      repository,
+      provider: _CancelAfterToolProvider(),
+    );
+    final thread = await runtime.generalThread();
+    final messageId = await runtime.send(thread.id, '找周末记录');
+    await expectLater(
+      runtime.answer(messageId, stream: true),
+      throwsA(isA<AgentProviderCancelled>()),
+    );
+    expect(await repository.database.query('agent_tool_calls'), hasLength(1));
+    expect(await runtime.audits(messageId: messageId), hasLength(2));
+
+    await runtime.answer(messageId, stream: true);
+    expect(await repository.database.query('agent_tool_calls'), hasLength(1));
+    expect(await runtime.audits(messageId: messageId), hasLength(2));
+    expect(
+      (await runtime.messages(
+        thread.id,
+      )).where((message) => message.role == AgentMessageRole.assistant),
+      hasLength(1),
+    );
   });
 }
 

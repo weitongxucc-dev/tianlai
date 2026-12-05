@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 浅色外壳：启动窗口用品牌红承接图标，进入应用前不闪白。 -->
+    <!-- 浅色外壳：启动窗口用深靛蓝承接 Blue Hour 视觉，进入应用前不闪白。 -->
     <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">
         <item name="android:windowBackground">@drawable/launch_background</item>
         <item name="android:statusBarColor">@color/tianlai_launch</item>

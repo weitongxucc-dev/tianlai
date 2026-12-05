@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import '../ui/entry_composer.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../media/attachment_device.dart';
 import '../media/attachment_store.dart';
@@ -23,6 +24,105 @@ import 'album_stories.dart';
 import 'story_screen.dart';
 import 'photo_comparison.dart';
 import 'album_share_store.dart';
+
+const _blueHourTop = Color(0xffdae2fc);
+const _blueHourSurface = Color(0xfff1f3ff);
+const _blueHourDusk = Color(0xffd7c3d3);
+const _blueHourPrimary = Color(0xff1e2a5a);
+const _blueHourPrimaryContainer = Color(0xff3e5a9a);
+const _blueHourRaised = Color(0xeaffffff);
+const _blueHourSunken = Color(0xffdae2fc);
+const _blueHourInk = Color(0xff131b2e);
+const _blueHourMuted = Color(0xff45464f);
+const _blueHourLine = Color(0xffc6c5d0);
+
+const _albumTokens = TianlaiThemeTokens(
+  surface: _blueHourSurface,
+  surfaceRaised: _blueHourRaised,
+  surfaceSunken: _blueHourSunken,
+  ink: _blueHourInk,
+  muted: _blueHourMuted,
+  line: _blueHourLine,
+  accent: _blueHourPrimary,
+  accentSoft: Color(0xffd9e2ff),
+  accentText: _blueHourPrimary,
+  onAccent: _blueHourSurface,
+  memory: _blueHourPrimaryContainer,
+  signal: _blueHourPrimaryContainer,
+  signalSoft: Color(0xffd9e2ff),
+  player: Color(0xff0a1325),
+  playerText: _blueHourSurface,
+);
+
+ThemeData _albumTheme(ThemeData base) {
+  final text = base.textTheme.apply(
+    fontFamily: 'Noto Sans SC',
+    bodyColor: _blueHourInk,
+    displayColor: _blueHourInk,
+  );
+  return base.copyWith(
+    scaffoldBackgroundColor: Colors.transparent,
+    canvasColor: Colors.transparent,
+    colorScheme: base.colorScheme.copyWith(
+      primary: _blueHourPrimary,
+      onPrimary: _blueHourSurface,
+      primaryContainer: const Color(0xffd9e2ff),
+      onPrimaryContainer: _blueHourPrimary,
+      surface: _blueHourSurface,
+      onSurface: _blueHourInk,
+      surfaceContainerLowest: _blueHourSurface,
+      surfaceContainerLow: _blueHourSurface,
+      surfaceContainer: _blueHourSunken,
+      surfaceContainerHigh: _blueHourRaised,
+      surfaceContainerHighest: _blueHourRaised,
+      onSurfaceVariant: _blueHourMuted,
+      outline: _blueHourLine,
+      outlineVariant: _blueHourLine,
+    ),
+    textTheme: text,
+    extensions: const [_albumTokens],
+    appBarTheme: base.appBarTheme.copyWith(
+      backgroundColor: Colors.transparent,
+      foregroundColor: _blueHourInk,
+      systemOverlayStyle: const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.dark,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarIconBrightness: Brightness.dark,
+      ),
+      surfaceTintColor: Colors.transparent,
+      iconTheme: const IconThemeData(color: _blueHourInk),
+      actionsIconTheme: const IconThemeData(color: _blueHourInk),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        backgroundColor: _blueHourPrimary,
+        foregroundColor: _blueHourSurface,
+        shape: const RoundedRectangleBorder(borderRadius: TianlaiRadii.control),
+      ),
+    ),
+    floatingActionButtonTheme: const FloatingActionButtonThemeData(
+      backgroundColor: _blueHourPrimary,
+      foregroundColor: _blueHourSurface,
+      elevation: 0,
+      focusElevation: 0,
+      hoverElevation: 0,
+      highlightElevation: 0,
+    ),
+    inputDecorationTheme: base.inputDecorationTheme.copyWith(
+      hintStyle: text.bodyMedium?.copyWith(color: _blueHourMuted),
+      prefixIconColor: _blueHourMuted,
+      suffixIconColor: _blueHourMuted,
+      enabledBorder: const UnderlineInputBorder(
+        borderSide: BorderSide(color: _blueHourLine),
+      ),
+      focusedBorder: const UnderlineInputBorder(
+        borderSide: BorderSide(color: _blueHourPrimary, width: 1.2),
+      ),
+    ),
+  );
+}
 
 class AlbumScreen extends StatefulWidget {
   const AlbumScreen({super.key, required this.repository});
@@ -173,135 +273,173 @@ class _AlbumScreenState extends State<AlbumScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('小桐相册'),
-      actions: [
-        IconButton(
-          tooltip: '成长故事',
-          icon: const Icon(Icons.collections_bookmark_outlined),
-          onPressed: () => Navigator.push<void>(
-            context,
-            MaterialPageRoute(
-              builder: (_) => StoryScreen(
-                repository: widget.repository,
-                openPhoto: (context, photo) => Navigator.of(context).push<void>(
-                  MaterialPageRoute(
-                    builder: (_) => AlbumPhotoDetail(
-                      repository: widget.repository,
-                      photoId: photo.id,
-                    ),
-                  ),
-                ),
-              ),
+  Widget build(BuildContext context) {
+    final baseTheme = Theme.of(context);
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.dark,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarIconBrightness: Brightness.dark,
+      ),
+      child: Theme(
+        data: _albumTheme(baseTheme),
+        child: DecoratedBox(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [_blueHourTop, _blueHourSurface, _blueHourDusk],
+              stops: [0, .48, 1],
             ),
           ),
-        ),
-      ],
-    ),
-    body: FutureBuilder<({AlbumAgeConfig? config, List<AlbumPhoto> photos})>(
-      future: _content,
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return LoadFailure(error: snapshot.error!, onRetry: _reload);
-        }
-        if (!snapshot.hasData) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        final content = snapshot.data!;
-        final config = content.config;
-        if (content.photos.isEmpty) {
-          return config == null ? _unconfigured() : _empty(config);
-        }
-        final groups = <String, List<AlbumPhoto>>{};
-        for (final photo in content.photos) {
-          final label = isPendingAlbumPhoto(photo) || config == null
-              ? '待整理'
-              : widget.repository.album.groupLabel(photo, config);
-          groups.putIfAbsent(label, () => []).add(photo);
-        }
-        return CustomScrollView(
-          slivers: [
-            if (content.photos.length >= 2)
-              SliverToBoxAdapter(
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => PhotoComparison(
-                          repository: widget.repository,
-                          photos: content.photos,
-                          config: config,
-                        ),
+          child: Scaffold(
+            appBar: AppBar(
+              title: const Text('小桐相册'),
+              actions: [
+                IconButton(
+                  tooltip: '成长故事',
+                  icon: const Icon(Icons.collections_bookmark_outlined),
+                  onPressed: () => Navigator.push<void>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => StoryScreen(
+                        repository: widget.repository,
+                        openPhoto: (context, photo) =>
+                            Navigator.of(context).push<void>(
+                              MaterialPageRoute(
+                                builder: (_) => AlbumPhotoDetail(
+                                  repository: widget.repository,
+                                  photoId: photo.id,
+                                ),
+                              ),
+                            ),
                       ),
                     ),
-                    child: const Text('成长对照'),
                   ),
                 ),
-              ),
-            if (config != null)
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                sliver: SliverToBoxAdapter(
-                  child: _albumHeader(config, content.photos.length),
-                ),
-              ),
-            for (final group in groups.entries) ...[
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
-                sliver: SliverToBoxAdapter(
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          group.key,
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                      ),
-                      Text(
-                        '${group.value.length} 张',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      if (config == null)
-                        TextButton(
-                          onPressed: _configureAge,
-                          child: const Text('出生日期'),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              SliverPadding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                sliver: SliverList.builder(
-                  itemCount: group.value.length,
-                  itemBuilder: (context, index) {
-                    final photo = group.value[index];
-                    return _PhotoCard(
-                      photo: photo,
-                      onTap: () => _openPhoto(photo),
+              ],
+            ),
+            body:
+                FutureBuilder<
+                  ({AlbumAgeConfig? config, List<AlbumPhoto> photos})
+                >(
+                  future: _content,
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return LoadFailure(
+                        error: snapshot.error!,
+                        onRetry: _reload,
+                      );
+                    }
+                    if (!snapshot.hasData) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    final content = snapshot.data!;
+                    final config = content.config;
+                    if (content.photos.isEmpty) {
+                      return config == null ? _unconfigured() : _empty(config);
+                    }
+                    final groups = <String, List<AlbumPhoto>>{};
+                    for (final photo in content.photos) {
+                      final label = isPendingAlbumPhoto(photo) || config == null
+                          ? '待整理'
+                          : widget.repository.album.groupLabel(photo, config);
+                      groups.putIfAbsent(label, () => []).add(photo);
+                    }
+                    return CustomScrollView(
+                      slivers: [
+                        if (content.photos.length >= 2)
+                          SliverToBoxAdapter(
+                            child: Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton(
+                                onPressed: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => PhotoComparison(
+                                      repository: widget.repository,
+                                      photos: content.photos,
+                                      config: config,
+                                    ),
+                                  ),
+                                ),
+                                child: const Text('成长对照'),
+                              ),
+                            ),
+                          ),
+                        if (config != null)
+                          SliverPadding(
+                            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                            sliver: SliverToBoxAdapter(
+                              child: _albumHeader(
+                                config,
+                                content.photos.length,
+                              ),
+                            ),
+                          ),
+                        for (final group in groups.entries) ...[
+                          SliverPadding(
+                            padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+                            sliver: SliverToBoxAdapter(
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      group.key,
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.titleLarge,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${group.value.length} 张',
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodySmall,
+                                  ),
+                                  if (config == null)
+                                    TextButton(
+                                      onPressed: _configureAge,
+                                      child: const Text('出生日期'),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          SliverPadding(
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                            sliver: SliverList.builder(
+                              itemCount: group.value.length,
+                              itemBuilder: (context, index) {
+                                final photo = group.value[index];
+                                return _PhotoCard(
+                                  photo: photo,
+                                  onTap: () => _openPhoto(photo),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                        const SliverToBoxAdapter(child: SizedBox(height: 100)),
+                      ],
                     );
                   },
                 ),
-              ),
-            ],
-            const SliverToBoxAdapter(child: SizedBox(height: 100)),
-          ],
-        );
-      },
-    ),
-    // 空相册的居中按钮已经是入口，再叠 FAB 会出现两个「添加照片」。
-    floatingActionButton: _hasPhotos
-        ? FloatingActionButton.extended(
-            key: const Key('album-add-photo'),
-            onPressed: _addPhoto,
-            icon: const Icon(Icons.add_photo_alternate_outlined),
-            label: const Text('添加照片'),
-          )
-        : null,
-  );
+            // 空相册的居中按钮已经是入口，再叠 FAB 会出现两个「添加照片」。
+            floatingActionButton: _hasPhotos
+                ? FloatingActionButton.extended(
+                    key: const Key('album-add-photo'),
+                    onPressed: _addPhoto,
+                    icon: const Icon(Icons.add_photo_alternate_outlined),
+                    label: const Text('添加照片'),
+                  )
+                : null,
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _unconfigured() => EmptyState(
     icon: Icons.photo_library_outlined,

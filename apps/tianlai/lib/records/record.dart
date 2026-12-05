@@ -20,6 +20,33 @@ class SongSnapshot {
   );
 }
 
+class GrowthFragmentSuggestion {
+  const GrowthFragmentSuggestion({
+    required this.title,
+    required this.summary,
+    required this.keywords,
+  });
+
+  final String title;
+  final String summary;
+  final List<String> keywords;
+
+  Map<String, Object?> toJson() => {
+    'title': title,
+    'summary': summary,
+    'keywords': keywords,
+  };
+
+  factory GrowthFragmentSuggestion.fromJson(Map<String, dynamic> value) =>
+      GrowthFragmentSuggestion(
+        title: value['title'] as String,
+        summary: value['summary'] as String,
+        keywords: (value['keywords'] as List<dynamic>? ?? const [])
+            .whereType<String>()
+            .toList(),
+      );
+}
+
 class RecordEntry {
   const RecordEntry({
     required this.id,
@@ -34,6 +61,8 @@ class RecordEntry {
     required this.allowAi,
     required this.song,
     this.albumPhotoId,
+    this.growthSummary,
+    this.growthKeywords = const [],
     this.additionCount = 0,
     this.primaryKind,
     this.primaryName,
@@ -52,6 +81,8 @@ class RecordEntry {
   final bool allowAi;
   final SongSnapshot? song;
   final String? albumPhotoId;
+  final String? growthSummary;
+  final List<String> growthKeywords;
   final int additionCount;
 
   final String? primaryKind;
@@ -99,6 +130,12 @@ class RecordEntry {
             jsonDecode(row['song_json'] as String) as Map<String, dynamic>,
           ),
     albumPhotoId: row['album_photo_id'] as String?,
+    growthSummary: row['growth_summary'] as String?,
+    growthKeywords: row['growth_keywords_json'] == null
+        ? const []
+        : (jsonDecode(row['growth_keywords_json'] as String) as List<dynamic>)
+              .whereType<String>()
+              .toList(),
     additionCount: row['addition_count'] as int? ?? 0,
     primaryKind: row['primary_kind'] as String?,
     primaryName: row['primary_name'] as String?,
@@ -146,6 +183,8 @@ class RecordDraft {
     this.recordingIds = const [],
     this.attachmentIds = const [],
     this.albumPhotoId,
+    this.growthSuggestion,
+    this.growthSuggestionConfirmed = false,
   });
 
   final String id;
@@ -163,6 +202,8 @@ class RecordDraft {
   final List<String> recordingIds;
   final List<String> attachmentIds;
   final String? albumPhotoId;
+  final GrowthFragmentSuggestion? growthSuggestion;
+  final bool growthSuggestionConfirmed;
 
   RecordDraft withContent({
     required String title,
@@ -186,6 +227,31 @@ class RecordDraft {
     recordingIds: recordingIds,
     attachmentIds: attachmentIds,
     albumPhotoId: albumPhotoId,
+    growthSuggestion: growthSuggestion,
+    growthSuggestionConfirmed: growthSuggestionConfirmed,
+  );
+
+  RecordDraft withGrowthSuggestion(
+    GrowthFragmentSuggestion? value, {
+    bool confirmed = false,
+  }) => RecordDraft(
+    id: id,
+    scope: scope,
+    kind: kind,
+    entryId: entryId,
+    targetId: targetId,
+    baseRevision: baseRevision,
+    title: title,
+    body: body,
+    forXiaotong: forXiaotong,
+    allowAi: allowAi,
+    occurredAt: occurredAt,
+    song: song,
+    recordingIds: recordingIds,
+    attachmentIds: attachmentIds,
+    albumPhotoId: albumPhotoId,
+    growthSuggestion: value,
+    growthSuggestionConfirmed: confirmed,
   );
 
   RecordDraft withAttachments(List<String> value) => RecordDraft(
@@ -204,6 +270,8 @@ class RecordDraft {
     recordingIds: recordingIds,
     attachmentIds: List.unmodifiable(value),
     albumPhotoId: albumPhotoId,
+    growthSuggestion: growthSuggestion,
+    growthSuggestionConfirmed: growthSuggestionConfirmed,
   );
 
   Map<String, Object?> toJson() => {
@@ -222,6 +290,10 @@ class RecordDraft {
     if (recordingIds.isNotEmpty) 'recordingIds': recordingIds,
     if (attachmentIds.isNotEmpty) 'attachmentIds': attachmentIds,
     if (albumPhotoId != null) 'albumPhotoId': albumPhotoId,
+    if (growthSuggestion != null)
+      'growthSuggestion': growthSuggestion!.toJson(),
+    if (growthSuggestion != null)
+      'growthSuggestionConfirmed': growthSuggestionConfirmed,
   };
 
   factory RecordDraft.fromJson(Map<String, dynamic> value) => RecordDraft(
@@ -244,6 +316,13 @@ class RecordDraft {
     attachmentIds: (value['attachmentIds'] as List<dynamic>? ?? [])
         .cast<String>(),
     albumPhotoId: value['albumPhotoId'] as String?,
+    growthSuggestion: value['growthSuggestion'] == null
+        ? null
+        : GrowthFragmentSuggestion.fromJson(
+            value['growthSuggestion'] as Map<String, dynamic>,
+          ),
+    growthSuggestionConfirmed:
+        value['growthSuggestionConfirmed'] as bool? ?? false,
   );
 }
 

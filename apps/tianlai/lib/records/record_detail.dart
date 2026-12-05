@@ -197,6 +197,26 @@ class _RecordDetailState extends State<RecordDetail> {
                                 style: Theme.of(context).textTheme.bodyLarge,
                               ),
                             ],
+                            if (entry.growthSummary case final summary?) ...[
+                              const SizedBox(height: 20),
+                              Text(
+                                '成长摘要',
+                                style: Theme.of(context).textTheme.labelLarge,
+                              ),
+                              const SizedBox(height: 6),
+                              Text(summary),
+                              if (entry.growthKeywords.isNotEmpty) ...[
+                                const SizedBox(height: 10),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [
+                                    for (final keyword in entry.growthKeywords)
+                                      Chip(label: Text(keyword)),
+                                  ],
+                                ),
+                              ],
+                            ],
                           ],
                         ),
                       ),
