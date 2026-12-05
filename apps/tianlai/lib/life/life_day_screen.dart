@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../records/record_repository.dart';
 import '../ui/app_theme.dart';
 import '../ui/dialog_actions.dart';
+import 'blue_hour.dart';
 import 'life_editors.dart';
 import 'life_models.dart';
 import 'life_store.dart';
@@ -165,158 +166,165 @@ class _LifeDayScreenState extends State<LifeDayScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(
-        '${lifeDayLabel(_day)} · ${dateLabel(_day)}',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+  Widget build(BuildContext context) => lifeBlueHourPage(
+    context,
+    Scaffold(
+      appBar: AppBar(
+        title: Text(
+          '${lifeDayLabel(_day)} · ${dateLabel(_day)}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
       ),
-    ),
-    body: FutureBuilder<_DayContent>(
-      future: _content,
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return LoadFailure(error: snapshot.error!, onRetry: _refresh);
-        }
-        if (!snapshot.hasData) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        final content = snapshot.data!;
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 100),
-          children: [
-            TianlaiSectionHeader(
-              title: '当天数值',
-              subtitle: '改数值会保留修订：时间、旧值与来源都会留下。',
-            ),
-            const SizedBox(height: 10),
-            TianlaiSurface(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-              child: Column(
-                children: [
-                  _MetricRow(
-                    icon: Icons.monitor_weight_outlined,
-                    label: LifeMetricKind.weight.label,
-                    value: content.metrics.weight == null
-                        ? '未记录'
-                        : lifeWeightLabel(content.metrics.weight!.value),
-                    detail: _readingDetail(
-                      content.metrics.weight?.source,
-                      content.metrics.weight?.updatedAt,
-                    ),
-                    onEdit: () => _editWeight(content.metrics),
-                  ),
-                  const Divider(height: 1),
-                  _MetricRow(
-                    icon: Icons.directions_walk_outlined,
-                    label: LifeMetricKind.steps.label,
-                    value: content.metrics.steps == null
-                        ? '未记录'
-                        : lifeStepsLabel(content.metrics.steps!.value),
-                    detail: _readingDetail(
-                      content.metrics.steps?.source,
-                      content.metrics.steps?.updatedAt,
-                    ),
-                    onEdit: () => _editSteps(content.metrics),
-                  ),
-                  const Divider(height: 1),
-                  _MetricRow(
-                    icon: Icons.favorite_border,
-                    label: LifeMetricKind.bloodPressure.label,
-                    value: content.metrics.bloodPressure == null
-                        ? '未记录'
-                        : content.metrics.bloodPressure!.value.label,
-                    detail: _readingDetail(
-                      content.metrics.bloodPressure?.source,
-                      content.metrics.bloodPressure?.updatedAt,
-                    ),
-                    onEdit: () => _editBloodPressure(content.metrics),
-                  ),
-                ],
+      body: FutureBuilder<_DayContent>(
+        future: _content,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return LoadFailure(error: snapshot.error!, onRetry: _refresh);
+          }
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final content = snapshot.data!;
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 100),
+            children: [
+              TianlaiSectionHeader(
+                title: '当天数值',
+                subtitle: '改数值会保留修订：时间、旧值与来源都会留下。',
               ),
-            ),
-            const SizedBox(height: 22),
-            TianlaiSectionHeader(title: '备注', subtitle: '一句话就够，长内容请用记录模块。'),
-            const SizedBox(height: 10),
-            _NoteEditor(
-              key: ValueKey('note-${content.metrics.note}'),
-              initial: content.metrics.note,
-              onSave: _saveNote,
-            ),
-            const SizedBox(height: 22),
-            TianlaiSectionHeader(
-              title: '饮食',
-              subtitle: content.diet.isEmpty
-                  ? '这一天还没有饮食记录'
-                  : '共 ${content.diet.length} 条',
-              action: TextButton.icon(
-                onPressed: _addDiet,
-                icon: const Icon(Icons.add_a_photo_outlined),
-                label: const Text('新增'),
-              ),
-            ),
-            const SizedBox(height: 10),
-            if (content.diet.isEmpty)
-              TianlaiSurface(
-                child: Text(
-                  '拍一张照片，或者只写下菜名也可以；AI 识别尚未接入。',
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-              )
-            else
+              const SizedBox(height: 10),
               TianlaiSurface(
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
                 child: Column(
                   children: [
-                    for (
-                      var index = 0;
-                      index < content.diet.length;
-                      index++
-                    ) ...[
-                      if (index > 0) const Divider(height: 1),
-                      _DietRow(
-                        entry: content.diet[index],
-                        revision: content.dietRevisions[content.diet[index].id],
-                        onEdit: () => _editDiet(content.diet[index]),
-                        onConfirm: () => _confirmDiet(content.diet[index]),
-                        onDelete: () => _deleteDiet(content.diet[index]),
+                    _MetricRow(
+                      icon: Icons.monitor_weight_outlined,
+                      label: LifeMetricKind.weight.label,
+                      value: content.metrics.weight == null
+                          ? '未记录'
+                          : lifeWeightLabel(content.metrics.weight!.value),
+                      detail: _readingDetail(
+                        content.metrics.weight?.source,
+                        content.metrics.weight?.updatedAt,
                       ),
-                    ],
+                      onEdit: () => _editWeight(content.metrics),
+                    ),
+                    const Divider(height: 1),
+                    _MetricRow(
+                      icon: Icons.directions_walk_outlined,
+                      label: LifeMetricKind.steps.label,
+                      value: content.metrics.steps == null
+                          ? '未记录'
+                          : lifeStepsLabel(content.metrics.steps!.value),
+                      detail: _readingDetail(
+                        content.metrics.steps?.source,
+                        content.metrics.steps?.updatedAt,
+                      ),
+                      onEdit: () => _editSteps(content.metrics),
+                    ),
+                    const Divider(height: 1),
+                    _MetricRow(
+                      icon: Icons.favorite_border,
+                      label: LifeMetricKind.bloodPressure.label,
+                      value: content.metrics.bloodPressure == null
+                          ? '未记录'
+                          : content.metrics.bloodPressure!.value.label,
+                      detail: _readingDetail(
+                        content.metrics.bloodPressure?.source,
+                        content.metrics.bloodPressure?.updatedAt,
+                      ),
+                      onEdit: () => _editBloodPressure(content.metrics),
+                    ),
                   ],
                 ),
               ),
-            const SizedBox(height: 22),
-            TianlaiSectionHeader(
-              title: '修订记录',
-              subtitle: content.revisions.isEmpty
-                  ? '还没有修订'
-                  : '最近 ${content.revisions.length} 条',
-            ),
-            const SizedBox(height: 10),
-            if (content.revisions.isEmpty)
-              TianlaiSurface(
-                child: Text(
-                  '第一次录入或修改数值后，这里会留下时间和旧值。',
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-              )
-            else
-              TianlaiSurface(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    for (final revision in content.revisions) ...[
-                      _RevisionLine(revision: revision),
-                      if (revision != content.revisions.last)
-                        const SizedBox(height: 10),
-                    ],
-                  ],
+              const SizedBox(height: 22),
+              TianlaiSectionHeader(title: '备注', subtitle: '一句话就够，长内容请用记录模块。'),
+              const SizedBox(height: 10),
+              _NoteEditor(
+                key: ValueKey('note-${content.metrics.note}'),
+                initial: content.metrics.note,
+                onSave: _saveNote,
+              ),
+              const SizedBox(height: 22),
+              TianlaiSectionHeader(
+                title: '饮食',
+                subtitle: content.diet.isEmpty
+                    ? '这一天还没有饮食记录'
+                    : '共 ${content.diet.length} 条',
+                action: TextButton.icon(
+                  onPressed: _addDiet,
+                  icon: const Icon(Icons.add_a_photo_outlined),
+                  label: const Text('新增'),
                 ),
               ),
-          ],
-        );
-      },
+              const SizedBox(height: 10),
+              if (content.diet.isEmpty)
+                TianlaiSurface(
+                  child: Text(
+                    '拍一张照片，或者只写下菜名也可以；AI 识别尚未接入。',
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                )
+              else
+                TianlaiSurface(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 4,
+                  ),
+                  child: Column(
+                    children: [
+                      for (
+                        var index = 0;
+                        index < content.diet.length;
+                        index++
+                      ) ...[
+                        if (index > 0) const Divider(height: 1),
+                        _DietRow(
+                          entry: content.diet[index],
+                          revision:
+                              content.dietRevisions[content.diet[index].id],
+                          onEdit: () => _editDiet(content.diet[index]),
+                          onConfirm: () => _confirmDiet(content.diet[index]),
+                          onDelete: () => _deleteDiet(content.diet[index]),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              const SizedBox(height: 22),
+              TianlaiSectionHeader(
+                title: '修订记录',
+                subtitle: content.revisions.isEmpty
+                    ? '还没有修订'
+                    : '最近 ${content.revisions.length} 条',
+              ),
+              const SizedBox(height: 10),
+              if (content.revisions.isEmpty)
+                TianlaiSurface(
+                  child: Text(
+                    '第一次录入或修改数值后，这里会留下时间和旧值。',
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                )
+              else
+                TianlaiSurface(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final revision in content.revisions) ...[
+                        _RevisionLine(revision: revision),
+                        if (revision != content.revisions.last)
+                          const SizedBox(height: 10),
+                      ],
+                    ],
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
     ),
   );
 

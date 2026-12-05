@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../records/record_repository.dart';
 import '../ui/app_theme.dart';
 import 'health_connect.dart';
+import 'blue_hour.dart';
 import 'life_models.dart';
 import 'life_sources.dart';
 import 'life_store.dart';
@@ -73,114 +74,117 @@ class _LifeHealthRationaleScreenState extends State<LifeHealthRationaleScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('权限说明')),
-    body: ListView(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
-      children: [
-        TianlaiSurface(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '天籁之声只读步数、体重和血压',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                '这些数值只用来在「生活」页记录自己的日常，不判断健康状态。',
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
-            ],
+  Widget build(BuildContext context) => lifeBlueHourPage(
+    context,
+    Scaffold(
+      appBar: AppBar(title: const Text('权限说明')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+        children: [
+          TianlaiSurface(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '天籁之声只读步数、体重和血压',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '这些数值只用来在「生活」页记录自己的日常，不判断健康状态。',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: 16),
-        TianlaiSectionHeader(title: '会读什么', subtitle: '只读这三项，读取范围是当天。'),
-        const SizedBox(height: 10),
-        TianlaiSurface(
-          child: Column(
-            children: [
-              for (final kind in LifeMetricKind.values)
+          const SizedBox(height: 16),
+          TianlaiSectionHeader(title: '会读什么', subtitle: '只读这三项，读取范围是当天。'),
+          const SizedBox(height: 10),
+          TianlaiSurface(
+            child: Column(
+              children: [
+                for (final kind in LifeMetricKind.values)
+                  _RationaleRow(
+                    icon: switch (kind) {
+                      LifeMetricKind.weight => Icons.monitor_weight_outlined,
+                      LifeMetricKind.steps => Icons.directions_walk_outlined,
+                      LifeMetricKind.bloodPressure => Icons.favorite_border,
+                    },
+                    title: kind.label,
+                    detail: '只读取数值与时间，不写入。',
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          TianlaiSectionHeader(title: '不会做什么'),
+          const SizedBox(height: 10),
+          TianlaiSurface(
+            child: Column(
+              children: const [
                 _RationaleRow(
-                  icon: switch (kind) {
-                    LifeMetricKind.weight => Icons.monitor_weight_outlined,
-                    LifeMetricKind.steps => Icons.directions_walk_outlined,
-                    LifeMetricKind.bloodPressure => Icons.favorite_border,
-                  },
-                  title: kind.label,
-                  detail: '只读取数值与时间，不写入。',
+                  icon: Icons.block_outlined,
+                  title: '不写入健康数据',
+                  detail: '不会往 Health Connect 里加记录，也不会修改别人写的数据。',
                 ),
-            ],
+                _RationaleRow(
+                  icon: Icons.cloud_off_outlined,
+                  title: '不上传',
+                  detail: '读到的数值只保存在本机数据库，没有上传到服务器。',
+                ),
+                _RationaleRow(
+                  icon: Icons.tune_outlined,
+                  title: '可以随时收回',
+                  detail: '在系统里撤销授权后不再自动读取；已经写入的数值保留，来源改为手动，历史不删除。',
+                ),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: 16),
-        TianlaiSectionHeader(title: '不会做什么'),
-        const SizedBox(height: 10),
-        TianlaiSurface(
-          child: Column(
-            children: const [
-              _RationaleRow(
-                icon: Icons.block_outlined,
-                title: '不写入健康数据',
-                detail: '不会往 Health Connect 里加记录，也不会修改别人写的数据。',
-              ),
-              _RationaleRow(
-                icon: Icons.cloud_off_outlined,
-                title: '不上传',
-                detail: '读到的数值只保存在本机数据库，没有上传到服务器。',
-              ),
-              _RationaleRow(
-                icon: Icons.tune_outlined,
-                title: '可以随时收回',
-                detail: '在系统里撤销授权后不再自动读取；已经写入的数值保留，来源改为手动，历史不删除。',
-              ),
-            ],
+          const SizedBox(height: 16),
+          FutureBuilder<LifeSourceStatus?>(
+            future: _status,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return TianlaiSurface(
+                  child: Text(
+                    '暂时读不到健康数据的状态：可以点下面的「在系统里管理权限」，'
+                    '或者返回生活页手动录入。',
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                );
+              }
+              final status = snapshot.data;
+              if (status == null) {
+                return TianlaiSurface(
+                  child: Text(
+                    '这台设备没有可自动读取的健康数据来源：生活页可以手动录入。',
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                );
+              }
+              return _statusCard(status);
+            },
           ),
-        ),
-        const SizedBox(height: 16),
-        FutureBuilder<LifeSourceStatus?>(
-          future: _status,
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return TianlaiSurface(
-                child: Text(
-                  '暂时读不到健康数据的状态：可以点下面的「在系统里管理权限」，'
-                  '或者返回生活页手动录入。',
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-              );
-            }
-            final status = snapshot.data;
-            if (status == null) {
-              return TianlaiSurface(
-                child: Text(
-                  '这台设备没有可自动读取的健康数据来源：生活页可以手动录入。',
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-              );
-            }
-            return _statusCard(status);
-          },
-        ),
-        const SizedBox(height: 20),
-        FilledButton.icon(
-          onPressed: _busy ? null : _authorize,
-          icon: const Icon(Icons.verified_user_outlined),
-          label: const Text('去授权'),
-        ),
-        const SizedBox(height: 10),
-        OutlinedButton.icon(
-          onPressed: _openSystemSettings,
-          icon: const Icon(Icons.settings_outlined),
-          label: const Text('在系统里管理权限'),
-        ),
-        const SizedBox(height: 10),
-        Text(
-          '授权页由系统弹出；如果之前拒绝过，可以在这里再点一次。'
-          '撤销授权后，生活页已有的数值仍然保留。',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-      ],
+          const SizedBox(height: 20),
+          FilledButton.icon(
+            onPressed: _busy ? null : _authorize,
+            icon: const Icon(Icons.verified_user_outlined),
+            label: const Text('去授权'),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: _openSystemSettings,
+            icon: const Icon(Icons.settings_outlined),
+            label: const Text('在系统里管理权限'),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            '授权页由系统弹出；如果之前拒绝过，可以在这里再点一次。'
+            '撤销授权后，生活页已有的数值仍然保留。',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      ),
     ),
   );
 

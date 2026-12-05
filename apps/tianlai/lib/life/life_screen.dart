@@ -1,9 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+
 import '../records/record_repository.dart';
 import '../ui/app_theme.dart';
+import 'blue_hour.dart';
 import 'health_connect.dart';
 import 'life_day_screen.dart';
 import 'life_health_rationale_screen.dart';
@@ -15,117 +16,6 @@ import 'life_sources.dart';
 import 'life_sources_screen.dart';
 import 'life_store.dart';
 import 'life_trend.dart';
-
-const _blueHourTop = Color(0xffdae2fc);
-const _blueHourSurface = Color(0xfff1f3ff);
-const _blueHourDusk = Color(0xffd7c3d3);
-const _blueHourPrimary = Color(0xff1e2a5a);
-const _blueHourPrimaryContainer = Color(0xff3e5a9a);
-const _blueHourRaised = Color(0xeaffffff);
-const _blueHourSunken = Color(0xffdae2fc);
-const _blueHourInk = Color(0xff131b2e);
-const _blueHourMuted = Color(0xff45464f);
-const _blueHourLine = Color(0xffc6c5d0);
-
-const _lifeTokens = TianlaiThemeTokens(
-  surface: _blueHourSurface,
-  surfaceRaised: _blueHourRaised,
-  surfaceSunken: _blueHourSunken,
-  ink: _blueHourInk,
-  muted: _blueHourMuted,
-  line: _blueHourLine,
-  accent: _blueHourPrimary,
-  accentSoft: Color(0xffd9e2ff),
-  accentText: _blueHourPrimary,
-  onAccent: _blueHourSurface,
-  memory: _blueHourPrimaryContainer,
-  signal: _blueHourPrimaryContainer,
-  signalSoft: Color(0xffd9e2ff),
-  player: Color(0xff0a1325),
-  playerText: _blueHourSurface,
-);
-
-ThemeData _lifeTheme(ThemeData base) {
-  final text = base.textTheme.apply(
-    fontFamily: 'Noto Sans SC',
-    bodyColor: _blueHourInk,
-    displayColor: _blueHourInk,
-  );
-  return base.copyWith(
-    scaffoldBackgroundColor: Colors.transparent,
-    canvasColor: Colors.transparent,
-    colorScheme: base.colorScheme.copyWith(
-      primary: _blueHourPrimary,
-      onPrimary: _blueHourSurface,
-      primaryContainer: const Color(0xffd9e2ff),
-      onPrimaryContainer: _blueHourPrimary,
-      secondary: _blueHourPrimaryContainer,
-      onSecondary: _blueHourSurface,
-      surface: _blueHourSurface,
-      onSurface: _blueHourInk,
-      surfaceContainerLowest: _blueHourSurface,
-      surfaceContainerLow: _blueHourSurface,
-      surfaceContainer: _blueHourSunken,
-      surfaceContainerHigh: _blueHourRaised,
-      surfaceContainerHighest: _blueHourRaised,
-      onSurfaceVariant: _blueHourMuted,
-      outline: _blueHourLine,
-      outlineVariant: _blueHourLine,
-    ),
-    textTheme: text,
-    extensions: const [_lifeTokens],
-    appBarTheme: base.appBarTheme.copyWith(
-      backgroundColor: Colors.transparent,
-      foregroundColor: _blueHourInk,
-      systemOverlayStyle: const SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: Brightness.dark,
-        systemNavigationBarColor: Colors.transparent,
-        systemNavigationBarIconBrightness: Brightness.dark,
-      ),
-      surfaceTintColor: Colors.transparent,
-      iconTheme: const IconThemeData(color: _blueHourInk),
-      actionsIconTheme: const IconThemeData(color: _blueHourInk),
-    ),
-    cardTheme: CardThemeData(
-      color: _blueHourRaised,
-      surfaceTintColor: Colors.transparent,
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: _blueHourLine.withValues(alpha: .7)),
-      ),
-    ),
-    filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(
-        minimumSize: const Size(48, 48),
-        backgroundColor: _blueHourPrimary,
-        foregroundColor: _blueHourSurface,
-        shape: const RoundedRectangleBorder(borderRadius: TianlaiRadii.control),
-      ),
-    ),
-    floatingActionButtonTheme: const FloatingActionButtonThemeData(
-      backgroundColor: _blueHourPrimary,
-      foregroundColor: _blueHourSurface,
-      elevation: 0,
-      focusElevation: 0,
-      hoverElevation: 0,
-      highlightElevation: 0,
-    ),
-    inputDecorationTheme: base.inputDecorationTheme.copyWith(
-      hintStyle: text.bodyMedium?.copyWith(color: _blueHourMuted),
-      prefixIconColor: _blueHourMuted,
-      suffixIconColor: _blueHourMuted,
-      enabledBorder: const UnderlineInputBorder(
-        borderSide: BorderSide(color: _blueHourLine),
-      ),
-      focusedBorder: const UnderlineInputBorder(
-        borderSide: BorderSide(color: _blueHourPrimary, width: 1.2),
-      ),
-    ),
-  );
-}
 
 /// 「生活」页：今日体重、步数、血压、饮食，近 30 天趋势与按日列表。
 ///
@@ -310,183 +200,159 @@ class _LifeScreenState extends State<LifeScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final baseTheme = Theme.of(context);
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: const SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: Brightness.dark,
-        systemNavigationBarColor: Colors.transparent,
-        systemNavigationBarIconBrightness: Brightness.dark,
-      ),
-      child: Theme(
-        data: _lifeTheme(baseTheme),
-        child: DecoratedBox(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [_blueHourTop, _blueHourSurface, _blueHourDusk],
-              stops: [0, .48, 1],
+  Widget build(BuildContext context) => lifeBlueHourPage(
+    context,
+    Scaffold(
+      appBar: AppBar(
+        toolbarHeight: MediaQuery.textScalerOf(context).scale(24) > 31
+            ? 96
+            : 64,
+        title: FutureBuilder<_LifeContent>(
+          future: _content,
+          builder: (context, snapshot) {
+            final day = snapshot.data?.today.day;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('生活'),
+                if (day != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      '${dateLabel(day)} ${lifeWeekdayLabel(day)}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+        actions: [
+          FutureBuilder<_LifeContent>(
+            future: _content,
+            builder: (context, snapshot) => IconButton(
+              tooltip: '指标录入',
+              onPressed: snapshot.data == null
+                  ? null
+                  : () => _inputPage(snapshot.data!),
+              icon: const Icon(Icons.add),
             ),
           ),
-          child: Scaffold(
-            appBar: AppBar(
-              toolbarHeight: MediaQuery.textScalerOf(context).scale(24) > 31
-                  ? 96
-                  : 64,
-              title: FutureBuilder<_LifeContent>(
-                future: _content,
-                builder: (context, snapshot) {
-                  final day = snapshot.data?.today.day;
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text('生活'),
-                      if (day != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Text(
-                            '${dateLabel(day)} ${lifeWeekdayLabel(day)}',
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
+          IconButton(
+            tooltip: '自动来源',
+            onPressed: _openSources,
+            icon: const Icon(Icons.monitor_heart_outlined),
+          ),
+          IconButton(
+            tooltip: '刷新',
+            onPressed: _refresh,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: FutureBuilder<_LifeContent>(
+        future: _content,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return LoadFailure(error: snapshot.error!, onRetry: _refresh);
+          }
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final content = snapshot.data!;
+          final today = content.today;
+          return RefreshIndicator(
+            onRefresh: _refreshAwait,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(24, 4, 24, 100),
+              children: [
+                _todayOverview(content),
+                const SizedBox(height: 24),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  children: [
+                    Text('今日指标', style: Theme.of(context).textTheme.titleLarge),
+                    TextButton(
+                      onPressed: _openSources,
+                      style: TextButton.styleFrom(
+                        foregroundColor: context.tianlai.signal,
+                      ),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: TianlaiRadii.control,
+                          color: context.tianlai.signalSoft,
                         ),
-                    ],
-                  );
-                },
-              ),
-              actions: [
-                FutureBuilder<_LifeContent>(
-                  future: _content,
-                  builder: (context, snapshot) => IconButton(
-                    tooltip: '指标录入',
-                    onPressed: snapshot.data == null
-                        ? null
-                        : () => _inputPage(snapshot.data!),
-                    icon: const Icon(Icons.add),
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          child: Text('手动 / 同步'),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                LifeMetricMatrix(
+                  today: today,
+                  diet: content.diet,
+                  history: content.history,
+                  readings: content.readings,
+                  onEditSteps: () => _editSteps(today),
+                  onEditWeight: () => _editWeight(today),
+                  onEditPressure: () => _editBloodPressure(today),
+                  onAddDiet: _addDiet,
+                ),
+                ?_sourceNotice(content),
+                if (content.conflicts.isNotEmpty)
+                  _conflictNotice(content.conflicts.first),
+                if (_revokedMetrics(content).isNotEmpty)
+                  _revokedNotice(_revokedMetrics(content)),
+                if (content.diet.hasUnconfirmed)
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: TextButton(
+                      onPressed: () => _openDay(today.day),
+                      child: const Text('去确认'),
+                    ),
                   ),
+                const SizedBox(height: 24),
+                LifeTrend(
+                  days: content.history,
+                  endDay: today.day,
+                  steps: _stepsTrend,
+                  onMetricChanged: (steps) =>
+                      setState(() => _stepsTrend = steps),
                 ),
-                IconButton(
-                  tooltip: '自动来源',
-                  onPressed: _openSources,
-                  icon: const Icon(Icons.monitor_heart_outlined),
-                ),
-                IconButton(
-                  tooltip: '刷新',
-                  onPressed: _refresh,
-                  icon: const Icon(Icons.refresh),
-                ),
+                const SizedBox(height: 24),
+                const TianlaiSectionHeader(title: '按日'),
+                const SizedBox(height: 10),
+                ..._dayList(content.history),
               ],
             ),
-            body: FutureBuilder<_LifeContent>(
-              future: _content,
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return LoadFailure(error: snapshot.error!, onRetry: _refresh);
-                }
-                if (!snapshot.hasData) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                final content = snapshot.data!;
-                final today = content.today;
-                return RefreshIndicator(
-                  onRefresh: _refreshAwait,
-                  child: ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(24, 4, 24, 100),
-                    children: [
-                      _todayOverview(content),
-                      const SizedBox(height: 24),
-                      Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 8,
-                        children: [
-                          Text(
-                            '今日指标',
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                          TextButton(
-                            onPressed: _openSources,
-                            style: TextButton.styleFrom(
-                              foregroundColor: context.tianlai.signal,
-                            ),
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                borderRadius: TianlaiRadii.control,
-                                color: context.tianlai.signalSoft,
-                              ),
-                              child: const Padding(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 4,
-                                ),
-                                child: Text('手动 / 同步'),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      LifeMetricMatrix(
-                        today: today,
-                        diet: content.diet,
-                        history: content.history,
-                        readings: content.readings,
-                        onEditSteps: () => _editSteps(today),
-                        onEditWeight: () => _editWeight(today),
-                        onEditPressure: () => _editBloodPressure(today),
-                        onAddDiet: _addDiet,
-                      ),
-                      ?_sourceNotice(content),
-                      if (content.conflicts.isNotEmpty)
-                        _conflictNotice(content.conflicts.first),
-                      if (_revokedMetrics(content).isNotEmpty)
-                        _revokedNotice(_revokedMetrics(content)),
-                      if (content.diet.hasUnconfirmed)
-                        Align(
-                          alignment: AlignmentDirectional.centerEnd,
-                          child: TextButton(
-                            onPressed: () => _openDay(today.day),
-                            child: const Text('去确认'),
-                          ),
-                        ),
-                      const SizedBox(height: 24),
-                      LifeTrend(
-                        days: content.history,
-                        endDay: today.day,
-                        steps: _stepsTrend,
-                        onMetricChanged: (steps) =>
-                            setState(() => _stepsTrend = steps),
-                      ),
-                      const SizedBox(height: 24),
-                      const TianlaiSectionHeader(title: '按日'),
-                      const SizedBox(height: 10),
-                      ..._dayList(content.history),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ),
-        ),
+          );
+        },
       ),
-    );
-  }
+    ),
+  );
 
   Widget _conflictNotice(String notice) => Padding(
     padding: const EdgeInsets.only(top: 8),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Icon(Icons.info_outline, size: 16, color: _blueHourMuted),
+        Icon(Icons.info_outline, size: 16, color: context.tianlai.muted),
         const SizedBox(width: 6),
         Expanded(
           child: Text(
             notice,
             style: Theme.of(
               context,
-            ).textTheme.bodySmall?.copyWith(color: _blueHourMuted),
+            ).textTheme.bodySmall?.copyWith(color: context.tianlai.muted),
           ),
         ),
       ],
@@ -498,14 +364,14 @@ class _LifeScreenState extends State<LifeScreen> {
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Icon(Icons.link_off, size: 16, color: _blueHourMuted),
+        Icon(Icons.link_off, size: 16, color: context.tianlai.muted),
         const SizedBox(width: 6),
         Expanded(
           child: Text(
             '${metrics.join('、')}的自动来源已断开，数值保留为手动记录。',
             style: Theme.of(
               context,
-            ).textTheme.bodySmall?.copyWith(color: _blueHourMuted),
+            ).textTheme.bodySmall?.copyWith(color: context.tianlai.muted),
           ),
         ),
       ],
@@ -514,8 +380,8 @@ class _LifeScreenState extends State<LifeScreen> {
 
   Widget _todayOverview(_LifeContent content) {
     final steps = content.today.steps?.value;
-    final tokens = _lifeTokens;
-    final text = _lifeTheme(Theme.of(context)).textTheme;
+    final tokens = context.tianlai;
+    final text = Theme.of(context).textTheme;
     final summary = [
       if (steps != null) '步数达成 ${(steps * 100 / lifeStepGoal).round()}%',
       if (!content.diet.isEmpty) '饮食 ${content.diet.counted} 条已计入',
@@ -634,8 +500,8 @@ class _LifeScreenState extends State<LifeScreen> {
       label = '今天还没有自动数据';
     }
     if (label == null) return null;
-    final tokens = _lifeTokens;
-    final text = _lifeTheme(Theme.of(context)).textTheme;
+    final tokens = context.tianlai;
+    final text = Theme.of(context).textTheme;
     return Padding(
       padding: const EdgeInsets.only(top: 10),
       child: Material(

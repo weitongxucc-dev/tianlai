@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../records/record.dart';
 import '../ui/app_theme.dart';
+import 'blue_hour.dart';
 import 'life_models.dart';
 import 'life_sources.dart';
 import 'life_store.dart';
@@ -116,93 +117,96 @@ class _LifeEntryScreenState extends State<LifeEntryScreen> {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final largeText = MediaQuery.textScalerOf(context).scale(16) > 21;
-    return PopScope(
-      canPop: !_saving,
-      child: Scaffold(
-        appBar: AppBar(
-          toolbarHeight: largeText ? 96 : 64,
-          titleSpacing: 4,
-          title: Text('今日生活录入', style: text.titleLarge, maxLines: 2),
-          actions: [
-            Padding(
-              padding: const EdgeInsetsDirectional.only(end: 16),
-              child: FilledButton(
-                onPressed: _saving ? null : _save,
-                child: Text(_saving ? '保存中' : '保存'),
-              ),
-            ),
-          ],
-        ),
-        body: Form(
-          key: _form,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _sourceCard(context),
-                const SizedBox(height: 16),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Wrap(
-                          alignment: WrapAlignment.spaceBetween,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          spacing: 8,
-                          runSpacing: 4,
-                          children: [
-                            Text('身体指标', style: text.titleMedium),
-                            Text(
-                              '${_day.year}.${_day.month.toString().padLeft(2, '0')}.${_day.day.toString().padLeft(2, '0')}',
-                              style: numerals(text.bodySmall!),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-                        _numberField(
-                          'weight',
-                          '体重 (kg)',
-                          _weight,
-                          decimal: true,
-                          validate: () => LifeRules.parseWeight(_weight.text),
-                        ),
-                        const SizedBox(height: 12),
-                        _numberField(
-                          'steps',
-                          '今日步数 (步)',
-                          _steps,
-                          validate: () => LifeRules.parseSteps(_steps.text),
-                        ),
-                        const SizedBox(height: 12),
-                        Text('血压 (mmHg)', style: text.labelLarge),
-                        const SizedBox(height: 4),
-                        _pressureFields(largeText),
-                      ],
-                    ),
-                  ),
+    return lifeBlueHourPage(
+      context,
+      PopScope(
+        canPop: !_saving,
+        child: Scaffold(
+          appBar: AppBar(
+            toolbarHeight: largeText ? 96 : 64,
+            titleSpacing: 4,
+            title: Text('今日生活录入', style: text.titleLarge, maxLines: 2),
+            actions: [
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 16),
+                child: FilledButton(
+                  onPressed: _saving ? null : _save,
+                  child: Text(_saving ? '保存中' : '保存'),
                 ),
-                const SizedBox(height: 16),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: TextFormField(
-                      key: const ValueKey('life-entry-meal'),
-                      controller: _meal,
-                      readOnly: _saving,
-                      keyboardType: TextInputType.multiline,
-                      minLines: 3,
-                      maxLines: 5,
-                      decoration: _fieldDecoration('今日饮食').copyWith(
-                        hintText: '记下这一餐吃了什么',
-                        alignLabelWithHint: true,
+              ),
+            ],
+          ),
+          body: Form(
+            key: _form,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _sourceCard(context),
+                  const SizedBox(height: 16),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            runSpacing: 4,
+                            children: [
+                              Text('身体指标', style: text.titleMedium),
+                              Text(
+                                '${_day.year}.${_day.month.toString().padLeft(2, '0')}.${_day.day.toString().padLeft(2, '0')}',
+                                style: numerals(text.bodySmall!),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          _numberField(
+                            'weight',
+                            '体重 (kg)',
+                            _weight,
+                            decimal: true,
+                            validate: () => LifeRules.parseWeight(_weight.text),
+                          ),
+                          const SizedBox(height: 12),
+                          _numberField(
+                            'steps',
+                            '今日步数 (步)',
+                            _steps,
+                            validate: () => LifeRules.parseSteps(_steps.text),
+                          ),
+                          const SizedBox(height: 12),
+                          Text('血压 (mmHg)', style: text.labelLarge),
+                          const SizedBox(height: 4),
+                          _pressureFields(largeText),
+                        ],
                       ),
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 16),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: TextFormField(
+                        key: const ValueKey('life-entry-meal'),
+                        controller: _meal,
+                        readOnly: _saving,
+                        keyboardType: TextInputType.multiline,
+                        minLines: 3,
+                        maxLines: 5,
+                        decoration: _fieldDecoration('今日饮食').copyWith(
+                          hintText: '记下这一餐吃了什么',
+                          alignLabelWithHint: true,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
