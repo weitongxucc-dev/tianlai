@@ -128,7 +128,7 @@ void main() {
       id: 'today-lead',
       createdAt: DateTime(2026, 11, 16, 9),
       title: '今天的散步',
-      body: '在公园走了一会儿。',
+      body: '',
     );
 
     final data = await CompanionController(
@@ -138,6 +138,7 @@ void main() {
 
     expect(data.agent.leads.single.title, '今天留下的内容可以回看');
     expect(data.agent.leads.single.sourceId, 'today-lead');
+    expect(data.agent.leads.single.summary, '可以打开《今天的散步》继续回看。');
     expect(data.agent.leads.single.evidenceLabel, '2026年11月16日');
   });
 

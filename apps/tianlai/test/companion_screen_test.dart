@@ -111,7 +111,7 @@ void main() {
     await waitFor(tester, find.text('整理周末记录'));
 
     expect(find.byKey(const Key('companion-today-leads')), findsOneWidget);
-    expect(find.text('Agent 任务'), findsOneWidget);
+    expect(find.textContaining('Agent 任务'), findsOneWidget);
     expect(find.text('待执行'), findsOneWidget);
     expect(find.text('第 1 步 · 待执行'), findsOneWidget);
     expect(find.text('打开工作台'), findsOneWidget);

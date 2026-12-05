@@ -1,5 +1,4 @@
 import '../agent/agent_contract.dart';
-import '../agent/agent_runtime.dart';
 import '../album/album_store.dart';
 import '../records/record.dart';
 import '../records/record_repository.dart';
@@ -446,12 +445,14 @@ class CompanionController {
     }
     if (leads.isEmpty && records.isNotEmpty) {
       final record = records.first;
-      final summary = record.body.trim().replaceAll(RegExp(r'\\s+'), ' ');
+      final summary = record.body.trim().replaceAll(RegExp(r'\s+'), ' ');
       leads.add(
         CompanionLead(
           id: 'record:${record.id}',
           title: '今天留下的内容可以回看',
-          summary: summary.isEmpty ? record.displayTitle : summary,
+          summary: summary.isEmpty
+              ? '可以打开《${record.displayTitle}》继续回看。'
+              : summary,
           sourceLabel: '本人记录 · ${record.displayTitle}',
           evidenceLabel: dateLabel(record.createdAt),
           updatedAt: record.createdAt,
