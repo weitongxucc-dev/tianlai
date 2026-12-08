@@ -230,7 +230,9 @@ void main() {
       expect(find.text('隐藏补充哨兵'), findsNothing);
       expect(find.text('合成测试记录'), findsOneWidget);
       expect(find.byType(TextField), findsNothing);
-      await home('记录');
+      await home('我的');
+      await tester.tap(find.text('全部手札记录'));
+      await settle();
       await check('02');
       await tester.tap(find.byKey(const Key('new-record')));
       await settle();
@@ -252,7 +254,9 @@ void main() {
       await settle();
       expect(find.text('确认写入润色版'), findsOneWidget);
       await check('2.3');
-      await home('相册');
+      await home('我的');
+      await tester.tap(find.text('小桐相册'));
+      await settle();
       await check('03');
       const ch = MethodChannel('app.yanzhen.tianlai/attachments');
       final messenger =
@@ -321,7 +325,9 @@ void main() {
       await tester.tap(find.byKey(const Key('make-quote-card')));
       await settle();
       await check('3.3');
-      await home('相册');
+      await home('我的');
+      await tester.tap(find.text('小桐相册'));
+      await settle();
       await tester.tap(find.byTooltip('成长故事'));
       await settle();
       await tester.tap(find.text('合成验收成长册'));

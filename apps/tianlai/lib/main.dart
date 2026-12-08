@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,8 +9,8 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:tianlai_music/tianlai_music.dart';
 
-import 'album/album_screen.dart';
 import 'companion/companion_screen.dart';
+import 'companion/memory_screen.dart';
 import 'life/life_screen.dart';
 import 'records/record.dart';
 import 'records/record_detail.dart';
@@ -19,18 +20,12 @@ import 'records/record_repository.dart';
 import 'records/records_screen.dart';
 import 'recording/recording_controller.dart';
 import 'recording/recording_screen.dart';
+import 'settings/my_screen.dart';
 import 'share/share_inbox.dart';
 import 'sync/cloud_sync.dart';
 import 'ui/app_theme.dart';
-import 'ui/mini_player.dart';
 import 'ui/acoustic_icon.dart';
 import 'media/audio_stop_recovery.dart';
-
-const _blueHourNavSurface = Color(0xeaf1f3ff);
-const _blueHourNavInk = Color(0xff131b2e);
-const _blueHourNavMuted = Color(0xff45464f);
-const _blueHourNavLine = Color(0xffc6c5d0);
-const _blueHourNavPrimary = Color(0xff1e2a5a);
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -407,10 +402,12 @@ class _TianlaiHomeState extends State<TianlaiHome> {
   Widget build(BuildContext context) {
     final pages = [
       CompanionScreen(repository: widget.repository),
-      RecordsScreen(repository: widget.repository),
-      AlbumScreen(repository: widget.repository),
       LifeScreen(repository: widget.repository),
+      MemoryScreen(repository: widget.repository),
+      MyScreen(repository: widget.repository),
     ];
+    final isToolSpace = _selected == 3;
+    final tokens = context.tianlai;
     return LayoutBuilder(
       builder: (context, constraints) {
         final body = IndexedStack(index: _selected, children: pages);
@@ -421,7 +418,7 @@ class _TianlaiHomeState extends State<TianlaiHome> {
                 NavigationRail(
                   leading: Padding(
                     padding: const EdgeInsets.only(bottom: 16),
-                    child: _MusicAction(
+                    child: TianlaiMusicAction(
                       session: _musicSession,
                       onOpen: _openMusic,
                     ),
@@ -434,22 +431,22 @@ class _TianlaiHomeState extends State<TianlaiHome> {
                     NavigationRailDestination(
                       icon: Icon(Icons.auto_awesome_outlined),
                       selectedIcon: Icon(Icons.auto_awesome),
-                      label: Text('01 陪伴'),
+                      label: Text('陪伴'),
                     ),
                     NavigationRailDestination(
-                      icon: Icon(Icons.notes_outlined),
-                      selectedIcon: Icon(Icons.notes),
-                      label: Text('02 记录'),
+                      icon: Icon(Icons.schedule_outlined),
+                      selectedIcon: Icon(Icons.schedule),
+                      label: Text('生活'),
                     ),
                     NavigationRailDestination(
-                      icon: Icon(Icons.photo_library_outlined),
-                      selectedIcon: Icon(Icons.photo_library),
-                      label: Text('03 相册'),
+                      icon: Icon(Icons.psychology_outlined),
+                      selectedIcon: Icon(Icons.psychology),
+                      label: Text('记忆'),
                     ),
                     NavigationRailDestination(
-                      icon: Icon(Icons.insights_outlined),
-                      selectedIcon: Icon(Icons.insights),
-                      label: Text('04 生活'),
+                      icon: Icon(Icons.tune_outlined),
+                      selectedIcon: Icon(Icons.tune),
+                      label: Text('我的'),
                     ),
                   ],
                 ),
@@ -461,27 +458,21 @@ class _TianlaiHomeState extends State<TianlaiHome> {
         }
         return Scaffold(
           body: body,
-          bottomNavigationBar: DecoratedBox(
+          bottomNavigationBar: AnimatedContainer(
+            duration: tianlaiMotionDuration(context),
             decoration: BoxDecoration(
-              color: _blueHourNavSurface,
-              border: Border(
-                top: BorderSide(color: _blueHourNavLine.withValues(alpha: .72)),
-              ),
+              color: isToolSpace
+                  ? const Color(0xf5ffffff)
+                  : const Color(0xebf7fafc),
+              border: Border(top: BorderSide(color: tokens.line)),
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (_musicSession != null)
-                  MiniPlayerBar(session: _musicSession!, onOpen: _openPlayer),
-                _ContentsBar(
-                  musicAction: _MusicAction(
-                    session: _musicSession,
-                    onOpen: _openMusic,
-                  ),
-                  selected: _selected,
-                  onSelected: (value) => setState(() => _selected = value),
-                ),
-              ],
+            child: _ContentsBar(
+              musicAction: TianlaiMusicAction(
+                session: _musicSession,
+                onOpen: _openMusic,
+              ),
+              selected: _selected,
+              onSelected: (value) => setState(() => _selected = value),
             ),
           ),
         );
@@ -490,8 +481,12 @@ class _TianlaiHomeState extends State<TianlaiHome> {
   }
 }
 
-class _MusicAction extends StatelessWidget {
-  const _MusicAction({required this.session, required this.onOpen});
+class TianlaiMusicAction extends StatelessWidget {
+  const TianlaiMusicAction({
+    super.key,
+    required this.session,
+    required this.onOpen,
+  });
   final MusicSession? session;
   final VoidCallback onOpen;
 
@@ -499,37 +494,104 @@ class _MusicAction extends StatelessWidget {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: Listenable.merge([session]),
     builder: (context, _) {
-      final title = session?.playback.playing == true
-          ? session?.current?.reference.title
-          : null;
-      return FloatingActionButton(
-        heroTag: 'music-action',
-        shape: const CircleBorder(),
-        backgroundColor: _blueHourNavPrimary,
-        foregroundColor: _blueHourNavSurface,
-        tooltip: title == null ? '音乐' : '正在播放：$title',
-        onPressed: onOpen,
-        child: Semantics(
-          label: title == null ? '打开音乐' : '正在播放 $title',
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const AcousticIcon(
-                AcousticGlyph.music,
-                color: _blueHourNavSurface,
-              ),
-              if (title != null)
-                const SizedBox(
-                  width: 18,
-                  height: 2,
-                  child: ColoredBox(color: _blueHourNavSurface),
+      final playback = session?.playback;
+      final playing = playback?.playing == true;
+      final title = playing ? session?.current?.reference.title : null;
+      final durationMs = playback?.duration?.inMilliseconds ?? 0;
+      final positionMs = playback?.position.inMilliseconds ?? 0;
+      final progress = durationMs > 0
+          ? (positionMs / durationMs).clamp(0.0, 1.0)
+          : 0.0;
+
+      return Semantics(
+        button: true,
+        label: title == null ? '打开音乐' : '正在播放 $title',
+        child: Tooltip(
+          message: title == null ? '音乐' : '正在播放：$title',
+          child: TianlaiSpatialTap(
+            onTap: onOpen,
+            haptic: true,
+            borderRadius: TianlaiRadii.pill,
+            child: SizedBox(
+              width: 56,
+              height: 56,
+              child: CustomPaint(
+                painter: _MusicRingPainter(
+                  progress: progress,
+                  active: playing || progress > 0,
                 ),
-            ],
+                child: Center(
+                  child: Container(
+                    width: 48,
+                    height: 48,
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [Color(0xff2794e8), Color(0xff1b6bc2)],
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Color(0x331b6bc2),
+                          blurRadius: 12,
+                          offset: Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: const Center(
+                      child: AcousticIcon(
+                        AcousticGlyph.music,
+                        size: 20,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       );
     },
   );
+}
+
+class _MusicRingPainter extends CustomPainter {
+  const _MusicRingPainter({required this.progress, required this.active});
+
+  final double progress;
+  final bool active;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = (math.min(size.width, size.height) / 2) - 1.5;
+    final trackPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..color = const Color(0x332794e8);
+    canvas.drawCircle(center, radius, trackPaint);
+
+    if (!active) return;
+    final sweep = (progress > 0 ? progress : 0.15) * math.pi * 2;
+    final progressPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round
+      ..color = const Color(0xff22a6c7);
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: radius),
+      -math.pi / 2,
+      sweep,
+      false,
+      progressPaint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_MusicRingPainter oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.active != active;
 }
 
 class _ContentsBar extends StatelessWidget {
@@ -540,77 +602,73 @@ class _ContentsBar extends StatelessWidget {
   });
 
   final Widget musicAction;
-
   final int selected;
   final ValueChanged<int> onSelected;
 
-  static const _items = ['陪伴', '记录', '相册', '生活'];
+  static const _items = [
+    (label: '陪伴', icon: Icons.auto_awesome_outlined),
+    (label: '生活', icon: Icons.schedule_outlined),
+    (label: '记忆', icon: Icons.psychology_outlined),
+    (label: '我的', icon: Icons.tune_outlined),
+  ];
 
   @override
   Widget build(BuildContext context) {
-    final selectedInk = _blueHourNavInk;
-    final selectedMuted = _blueHourNavMuted;
-    final selectedAccent = _blueHourNavPrimary;
+    final tokens = context.tianlai;
     final text = Theme.of(context).textTheme;
     return SafeArea(
       top: false,
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 64),
-        child: Row(
-          children: [
-            for (var index = 0; index < _items.length; index++) ...[
-              if (index == 2)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: musicAction,
-                ),
-              Expanded(
-                child: Semantics(
-                  button: true,
-                  selected: index == selected,
-                  label: _items[index],
-                  child: InkWell(
-                    onTap: () => onSelected(index),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 58),
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          child: Row(
+            children: [
+              for (var index = 0; index < _items.length; index++) ...[
+                if (index == 2)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: musicAction,
+                  ),
+                Expanded(
+                  child: Semantics(
+                    button: true,
+                    selected: index == selected,
+                    label: _items[index].label,
+                    child: InkWell(
+                      borderRadius: TianlaiRadii.control,
+                      onTap: () => onSelected(index),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 52,
+                        ),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Text(
-                              '0${index + 1}',
-                              style: text.labelSmall?.copyWith(
-                                fontSize: 9.5,
-                                letterSpacing: 1.2,
-                                color: index == selected
-                                    ? selectedInk
-                                    : selectedMuted,
-                              ),
+                            Icon(
+                              _items[index].icon,
+                              size: 20,
+                              color: index == selected
+                                  ? tokens.accent
+                                  : tokens.placeholder,
                             ),
-                            const SizedBox(height: 2),
+                            const SizedBox(height: 3),
                             Text(
-                              _items[index],
+                              _items[index].label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               textAlign: TextAlign.center,
-                              style: text.labelLarge?.copyWith(
-                                fontSize: 11.5,
-                                letterSpacing: .8,
+                              style: text.labelSmall?.copyWith(
+                                fontSize: 11,
                                 fontWeight: index == selected
                                     ? FontWeight.w600
                                     : FontWeight.w400,
                                 color: index == selected
-                                    ? selectedInk
-                                    : selectedMuted,
+                                    ? tokens.accent
+                                    : tokens.placeholder,
                               ),
-                            ),
-                            const SizedBox(height: 8),
-                            AnimatedContainer(
-                              duration: tianlaiMotionDuration(context),
-                              height: 2,
-                              width: index == selected ? 24 : 0,
-                              color: index == selected
-                                  ? selectedAccent
-                                  : Colors.transparent,
                             ),
                           ],
                         ),
@@ -618,9 +676,9 @@ class _ContentsBar extends StatelessWidget {
                     ),
                   ),
                 ),
-              ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

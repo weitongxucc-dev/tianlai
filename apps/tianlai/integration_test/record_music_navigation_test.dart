@@ -16,7 +16,6 @@ import 'package:tianlai/media/attachment_store.dart';
 import 'package:tianlai/records/record.dart';
 import 'package:tianlai/records/record_repository.dart';
 import 'package:tianlai/ui/app_theme.dart';
-import 'package:tianlai/ui/mini_player.dart';
 import 'package:tianlai_music/tianlai_music.dart';
 
 // PCM silence keeps the real Android player active without sounding the speaker.
@@ -201,16 +200,20 @@ void main() {
     );
     await waitFor(find.byKey(const Key('companion-search')));
     await capture('01-companion');
-    final recordTab = find.text('记录').hitTestable().last;
-    final albumTab = find.text('相册').hitTestable().last;
-    for (final tab in [recordTab, albumTab]) {
+    final lifeTab = find.text('生活').hitTestable().last;
+    final memoryTab = find.text('记忆').hitTestable().last;
+    final myTab = find.text('我的').hitTestable().last;
+    for (final tab in [lifeTab, memoryTab]) {
       final target = find
           .ancestor(of: tab, matching: find.byType(InkWell))
           .first;
       expect(tester.getSize(target).width, greaterThanOrEqualTo(48));
       expect(tester.getSize(target).height, greaterThanOrEqualTo(48));
     }
-    await tester.tap(recordTab);
+    await tester.tap(myTab);
+    await settle();
+    await tester.tap(find.text('全部手札记录'));
+    await settle();
     await waitFor(find.text(body));
     expect(find.text('设备测试第一段'), findsNothing);
     await capture('02-records-100');
@@ -231,11 +234,15 @@ void main() {
     }
     scale.value = 1;
     await settle();
-    await tester.tap(albumTab);
+    await tester.pageBack();
+    await settle();
+    await tester.tap(find.text('小桐相册'));
     await settle();
     expect(find.text(body), findsNothing);
     await waitFor(find.text('2024年3月1日'));
     await capture('03-album');
+    await tester.pageBack();
+    await settle();
     await tester.tap(find.text('生活').hitTestable().last);
     await settle();
     await waitFor(find.text('198/116'));
@@ -246,7 +253,10 @@ void main() {
     await capture('life-200');
     scale.value = 1;
     await settle();
-    await tester.tap(albumTab);
+    await tester.tap(myTab);
+    await settle();
+    await tester.tap(find.text('小桐相册'));
+    await settle();
     await waitFor(find.text('2024年3月1日'));
     await capture('album-landscape');
     await tester.tap(find.text('2024年3月1日'));
@@ -280,6 +290,8 @@ void main() {
     await settle();
     await tester.binding.handlePopRoute();
     await settle();
+    await tester.binding.handlePopRoute();
+    await settle();
 
     await tester.tap(find.byTooltip('音乐'));
     await waitFor(find.text('重新读取'));
@@ -291,11 +303,11 @@ void main() {
     expect(attempts, 2);
     await tester.binding.handlePopRoute();
     await settle();
-    await tester.tap(recordTab);
-    await waitFor(find.text(body));
+    await tester.tap(myTab);
+    await settle();
     final session = tester
-        .widget<MiniPlayerBar>(find.byType(MiniPlayerBar))
-        .session;
+        .widget<TianlaiMusicAction>(find.byType(TianlaiMusicAction))
+        .session!;
     await session.importFiles([await writeSilentTrack(root)]);
     expect(session.songs, hasLength(1));
     await session.select(0, play: true);

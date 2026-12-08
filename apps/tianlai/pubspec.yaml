@@ -37,6 +37,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/editorial/
+    - assets/visuals/
     - assets/fonts/notosanssc-OFL.txt
     - assets/fonts/notoserifsc-OFL.txt
     - assets/fonts/jetbrainsmono-OFL.txt

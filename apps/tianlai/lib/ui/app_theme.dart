@@ -1,129 +1,232 @@
-import 'package:flutter/material.dart';
+import 'dart:ui';
 
-const _serif = 'Noto Serif SC';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
 const _sans = 'Noto Sans SC';
 const _mono = 'JetBrains Mono';
 
-// 浅色 token 表内部使用的值（页面请用 context.tianlai）。
-const paper = Color(0xfff3efe6);
-const paperRaised = Color(0xfffaf7f0);
-const paperSunken = Color(0xffe8e2d4);
-const inkColor = Color(0xff1c1a17);
-const mutedColor = Color(0xff6e665c);
-const lineColor = Color(0xffd8d0c0);
+/// 三种视觉空间：
+/// - [daylight]：清透日常（陪伴、生活与手札、记忆、小桐相册、曲库首页）
+/// - [deepsea]：深海沉浸（全屏黑胶播放器、同步歌词、无框深海书写面、沉浸语音层）
+/// - [tool]：中性工具（我的、设置、AI 配置、账号同步、连接器与备份）
+enum TianlaiVisualSpace { daylight, deepsea, tool }
 
-// 旧代码仍在直接引用这三个名字；保留别名，新代码统一用 context.tianlai。
+/// 统一归档的语义 3D 物件资产路径（来自 v3 三空间原型）。
+abstract final class TianlaiVisualAssets {
+  static const agentOrb = 'assets/visuals/agent-orb.jpg';
+  static const objectVoiceJournal = 'assets/visuals/object-voice-journal.jpg';
+  static const objectHealthDiet = 'assets/visuals/object-health-diet.jpg';
+  static const objectGrowthAlbum = 'assets/visuals/object-growth-album.jpg';
+}
+
+// 语义基准色（新代码请统一通过 `context.tianlai` 读取）。
+const paper = Color(0xfff6fafd);
+const paperRaised = Color(0xffffffff);
+const paperSunken = Color(0xffeaf6fd);
+const inkColor = Color(0xff122033);
+const mutedColor = Color(0xff4d6075);
+const lineColor = Color(0x14122033);
+
+// 兼容既有页面别名的导出；值已统一迁至三空间无框色板。
 const ink = inkColor;
 const muted = mutedColor;
 const line = lineColor;
-const sealRed = Color(0xffa83222);
-const playerBlack = Color(0xff121110);
-const playerPaper = Color(0xffe9e3d6);
+const sealRed = Color(0xffba1a1a);
+const playerBlack = Color(0xff040c18);
+const playerPaper = Color(0xfff0f7fc);
 
 abstract final class TianlaiSpacing {
-  static const page = 24.0;
+  static const page = 20.0;
 
-  /// 正文栏的起点：比页面边距再缩进 4dp，形成书页的订口。
-  static const column = 28.0;
-  static const compactPage = 18.0;
-  static const section = 34.0;
-  static const item = 16.0;
+  /// 正文栏缩进（与页面边距对齐）。
+  static const column = 20.0;
+  static const compactPage = 16.0;
+  static const section = 24.0;
+  static const item = 14.0;
   static const tight = 8.0;
 }
 
 abstract final class TianlaiRadii {
   static const page = BorderRadius.zero;
-  static const surface = BorderRadius.zero;
-  static const control = BorderRadius.all(Radius.circular(2));
-  static const small = BorderRadius.all(Radius.circular(2));
+  static const surface = BorderRadius.all(Radius.circular(16));
+  static const feature = BorderRadius.all(Radius.circular(24));
+  static const control = BorderRadius.all(Radius.circular(12));
+  static const small = BorderRadius.all(Radius.circular(10));
+  static const pill = BorderRadius.all(Radius.circular(999));
 }
 
-/// 不再使用阴影。保留空表是为了让旧调用点继续编译，新增代码不要再用。
+/// 柔和单层投影：日常磨砂与输入胶囊不叠外描边，只靠微弱蓝灰阴影浮起。
 abstract final class TianlaiElevation {
-  static const card = <BoxShadow>[];
-  static const floating = <BoxShadow>[];
+  static const card = <BoxShadow>[
+    BoxShadow(
+      color: Color(0x1a123862),
+      blurRadius: 20,
+      spreadRadius: -10,
+      offset: Offset(0, 6),
+    ),
+  ];
+  static const floating = <BoxShadow>[
+    BoxShadow(
+      color: Color(0x29123862),
+      blurRadius: 28,
+      spreadRadius: -10,
+      offset: Offset(0, 10),
+    ),
+  ];
+  static const toolCard = <BoxShadow>[
+    BoxShadow(
+      color: Color(0x0a122033),
+      blurRadius: 4,
+      offset: Offset(0, 1),
+    ),
+  ];
 }
 
 abstract final class TianlaiMotion {
-  static const standard = Duration(milliseconds: 180);
+  static const standard = Duration(milliseconds: 240);
   static const emphasized = Duration(milliseconds: 320);
-  static const curve = Curves.easeOutCubic;
+  static const spatial = Duration(milliseconds: 340);
+  static const curve = Cubic(0.22, 1.0, 0.36, 1.0);
+  static const expressiveSpring = Cubic(0.34, 1.48, 0.64, 1.0);
 }
+
+/// 全局应用内减少动态效果开关（与系统 Reduce Motion 叠加生效）。
+final ValueNotifier<bool> tianlaiReduceMotionOverride = ValueNotifier<bool>(
+  false,
+);
+
+bool tianlaiReduceMotionOf(BuildContext context) =>
+    MediaQuery.disableAnimationsOf(context) ||
+    tianlaiReduceMotionOverride.value;
 
 Duration tianlaiMotionDuration(
   BuildContext context, {
   Duration duration = TianlaiMotion.standard,
-}) => MediaQuery.disableAnimationsOf(context) ? Duration.zero : duration;
+}) => tianlaiReduceMotionOf(context) ? Duration.zero : duration;
 
-/// 语义颜色 token。
-///
-/// 纸、墨、印泥三层：`surface` 是纸，`ink` 是墨，`line` 是铅字行的细线。
-/// `surfaceRaised` 只给弹层和输入用，颜色比纸更亮一点，靠亮度差而不是阴影
-/// 离开页面。`accent` 是印泥红，只用于当前状态和破坏性确认。
+/// 唯一视觉与交互语义 token。
 @immutable
 class TianlaiThemeTokens extends ThemeExtension<TianlaiThemeTokens> {
   const TianlaiThemeTokens({
+    this.space = TianlaiVisualSpace.daylight,
+    this.canvasGradient = const LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [
+        Color(0xffd8eefd),
+        Color(0xffecf6fe),
+        Color(0xfff6fafd),
+        Color(0xfff8fbfd),
+      ],
+      stops: [0.0, 0.32, 0.68, 1.0],
+    ),
     required this.surface,
     required this.surfaceRaised,
     required this.surfaceSunken,
+    this.surfaceGlass = const Color(0xdbffffff),
+    this.surfaceInput = const Color(0xf0ffffff),
+    this.surfaceTint = const Color(0xffeaf6fd),
     required this.ink,
     required this.muted,
+    this.placeholder = const Color(0xff8496aa),
     required this.line,
     required this.accent,
     required this.accentSoft,
     required this.accentText,
     required this.onAccent,
+    this.brandCyan = const Color(0xff22a6c7),
     required this.memory,
     required this.signal,
     required this.signalSoft,
+    this.success = const Color(0xff178a68),
+    this.successSurface = const Color(0xffe6f6f1),
+    this.error = const Color(0xffba1a1a),
     required this.player,
     required this.playerText,
+    this.glassShadow = TianlaiElevation.card,
+    this.inputShadow = TianlaiElevation.floating,
   });
 
-  /// 纸面底色。
+  final TianlaiVisualSpace space;
+
+  /// 页面空间底层渐变（tool 空间为纯色渐变）。
+  final LinearGradient canvasGradient;
+
+  /// 页面基础背景色（用于纯色回退、对照与对比度基线）。
   final Color surface;
 
-  /// 弹层与输入：比纸略亮，靠这一点亮度差浮起。
+  /// 悬浮内容面 / 对话框 / 工具白卡。
   final Color surfaceRaised;
 
-  /// 凹陷层：图片占位、进度槽。
+  /// 凹陷层：进度槽、图片占位、次级按钮底。
   final Color surfaceSunken;
 
-  /// 墨色正文。
+  /// 轻透磨砂悬浮面（86% 白或深海磨砂）。
+  final Color surfaceGlass;
+
+  /// 底部自适应悬浮输入胶囊表面（94% 白或深海无框透明）。
+  final Color surfaceInput;
+
+  /// 图标轻底与弱高亮背景。
+  final Color surfaceTint;
+
+  /// 主标题与正文。
   final Color ink;
 
-  /// 次要文字：日期、单位、说明。
+  /// 次级正文与说明。
   final Color muted;
 
-  /// 细线与分隔。
+  /// 占位符与最弱辅助信息。
+  final Color placeholder;
+
+  /// 极细分隔线。
   final Color line;
 
-  /// 印泥红：当前状态、播放指针、破坏性确认。
+  /// 品牌主行动色（daylight/tool 为 `#1B76D2`，deepsea 为 `#67CCF2`）。
   final Color accent;
 
-  /// 极淡的红色纸底，只用于需要被看见的一小块提示。
+  /// 品牌极淡底色。
   final Color accentSoft;
 
-  /// 浅纸上的红色文字，比 [accent] 略深以保证对比度。
+  /// 满足 AA 对比度的品牌文字色。
   final Color accentText;
 
-  /// 红色填充上的前景。
+  /// 品牌主色上的前景色。
   final Color onAccent;
 
-  /// 相册记忆标签。
+  /// 水青强调色（播放进度环、声纹、活跃光晕）。
+  final Color brandCyan;
+
+  /// 相册与记忆点缀色。
   final Color memory;
 
-  /// 系统状态（同步、网络、离线）。
+  /// 系统/来源次级信号色。
   final Color signal;
 
-  /// 系统状态的淡底。
+  /// 系统/来源弱底色。
   final Color signalSoft;
 
-  /// 播放器沉浸背景：偏暖的近黑，不是冷黑。
+  /// 确认完成状态色。
+  final Color success;
+
+  /// 确认后收拢单行底色。
+  final Color successSurface;
+
+  /// 错误、破坏性确认和失败状态色。
+  final Color error;
+
+  /// 深海沉浸最深背景色。
   final Color player;
 
-  /// 播放器前景。
+  /// 深海沉浸主前景色。
   final Color playerText;
+
+  /// 常规悬浮面投影。
+  final List<BoxShadow> glassShadow;
+
+  /// 底部悬浮输入胶囊投影。
+  final List<BoxShadow> inputShadow;
 
   static TianlaiThemeTokens of(BuildContext context) =>
       Theme.of(context).extension<TianlaiThemeTokens>() ??
@@ -131,37 +234,61 @@ class TianlaiThemeTokens extends ThemeExtension<TianlaiThemeTokens> {
 
   @override
   TianlaiThemeTokens copyWith({
+    TianlaiVisualSpace? space,
+    LinearGradient? canvasGradient,
     Color? surface,
     Color? surfaceRaised,
     Color? surfaceSunken,
+    Color? surfaceGlass,
+    Color? surfaceInput,
+    Color? surfaceTint,
     Color? ink,
     Color? muted,
+    Color? placeholder,
     Color? line,
     Color? accent,
     Color? accentSoft,
     Color? accentText,
     Color? onAccent,
+    Color? brandCyan,
     Color? memory,
     Color? signal,
     Color? signalSoft,
+    Color? success,
+    Color? successSurface,
+    Color? error,
     Color? player,
     Color? playerText,
+    List<BoxShadow>? glassShadow,
+    List<BoxShadow>? inputShadow,
   }) => TianlaiThemeTokens(
+    space: space ?? this.space,
+    canvasGradient: canvasGradient ?? this.canvasGradient,
     surface: surface ?? this.surface,
     surfaceRaised: surfaceRaised ?? this.surfaceRaised,
     surfaceSunken: surfaceSunken ?? this.surfaceSunken,
+    surfaceGlass: surfaceGlass ?? this.surfaceGlass,
+    surfaceInput: surfaceInput ?? this.surfaceInput,
+    surfaceTint: surfaceTint ?? this.surfaceTint,
     ink: ink ?? this.ink,
     muted: muted ?? this.muted,
+    placeholder: placeholder ?? this.placeholder,
     line: line ?? this.line,
     accent: accent ?? this.accent,
     accentSoft: accentSoft ?? this.accentSoft,
     accentText: accentText ?? this.accentText,
     onAccent: onAccent ?? this.onAccent,
+    brandCyan: brandCyan ?? this.brandCyan,
     memory: memory ?? this.memory,
     signal: signal ?? this.signal,
     signalSoft: signalSoft ?? this.signalSoft,
+    success: success ?? this.success,
+    successSurface: successSurface ?? this.successSurface,
+    error: error ?? this.error,
     player: player ?? this.player,
     playerText: playerText ?? this.playerText,
+    glassShadow: glassShadow ?? this.glassShadow,
+    inputShadow: inputShadow ?? this.inputShadow,
   );
 
   @override
@@ -171,70 +298,165 @@ class TianlaiThemeTokens extends ThemeExtension<TianlaiThemeTokens> {
   ) {
     if (other is! TianlaiThemeTokens) return this;
     return TianlaiThemeTokens(
+      space: t < 0.5 ? space : other.space,
+      canvasGradient:
+          LinearGradient.lerp(canvasGradient, other.canvasGradient, t) ??
+          canvasGradient,
       surface: Color.lerp(surface, other.surface, t)!,
       surfaceRaised: Color.lerp(surfaceRaised, other.surfaceRaised, t)!,
       surfaceSunken: Color.lerp(surfaceSunken, other.surfaceSunken, t)!,
+      surfaceGlass: Color.lerp(surfaceGlass, other.surfaceGlass, t)!,
+      surfaceInput: Color.lerp(surfaceInput, other.surfaceInput, t)!,
+      surfaceTint: Color.lerp(surfaceTint, other.surfaceTint, t)!,
       ink: Color.lerp(ink, other.ink, t)!,
       muted: Color.lerp(muted, other.muted, t)!,
+      placeholder: Color.lerp(placeholder, other.placeholder, t)!,
       line: Color.lerp(line, other.line, t)!,
       accent: Color.lerp(accent, other.accent, t)!,
       accentSoft: Color.lerp(accentSoft, other.accentSoft, t)!,
       accentText: Color.lerp(accentText, other.accentText, t)!,
       onAccent: Color.lerp(onAccent, other.onAccent, t)!,
+      brandCyan: Color.lerp(brandCyan, other.brandCyan, t)!,
       memory: Color.lerp(memory, other.memory, t)!,
       signal: Color.lerp(signal, other.signal, t)!,
       signalSoft: Color.lerp(signalSoft, other.signalSoft, t)!,
+      success: Color.lerp(success, other.success, t)!,
+      successSurface: Color.lerp(successSurface, other.successSurface, t)!,
+      error: Color.lerp(error, other.error, t)!,
       player: Color.lerp(player, other.player, t)!,
       playerText: Color.lerp(playerText, other.playerText, t)!,
+      glassShadow: t < 0.5 ? glassShadow : other.glassShadow,
+      inputShadow: t < 0.5 ? inputShadow : other.inputShadow,
     );
   }
 }
 
-/// 按亮度取语义 token。浅色是书的纸面，暗色是播放器与内嵌记录面板。
-TianlaiThemeTokens tokensFor(Brightness brightness) {
-  if (brightness == Brightness.dark) {
-    return const TianlaiThemeTokens(
-      surface: Color(0xff1a1815),
-      surfaceRaised: Color(0xff24211d),
-      surfaceSunken: Color(0xff100f0d),
-      ink: Color(0xffe9e3d6),
-      muted: Color(0xff9c948a),
-      line: Color(0xff2e2a25),
-      accent: Color(0xffd2684c),
-      accentSoft: Color(0xff3a1f18),
-      accentText: Color(0xffe08a72),
-      onAccent: Color(0xff121110),
-      memory: Color(0xffc98a76),
-      signal: Color(0xff9aacbe),
-      signalSoft: Color(0xff1c242c),
-      player: Color(0xff0b0a09),
-      playerText: playerPaper,
-    );
+/// 按视觉空间取语义 token。
+TianlaiThemeTokens tokensForSpace(TianlaiVisualSpace space) {
+  switch (space) {
+    case TianlaiVisualSpace.deepsea:
+      return const TianlaiThemeTokens(
+        space: TianlaiVisualSpace.deepsea,
+        canvasGradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xff0e2847), Color(0xff07172c), Color(0xff040c18)],
+          stops: [0.0, 0.52, 1.0],
+        ),
+        surface: Color(0xff07172c),
+        surfaceRaised: Color(0xff0e2847),
+        surfaceSunken: Color(0xff040c18),
+        surfaceGlass: Color(0xdb08162a),
+        surfaceInput: Color(0x00000000),
+        surfaceTint: Color(0xf2153152),
+        ink: Color(0xfff0f7fc),
+        muted: Color(0xff8fb9d9),
+        placeholder: Color(0x998fb9d9),
+        line: Color(0x1affffff),
+        accent: Color(0xff67ccf2),
+        accentSoft: Color(0xff153152),
+        accentText: Color(0xff67ccf2),
+        onAccent: Color(0xff040c18),
+        brandCyan: Color(0xff67ccf2),
+        memory: Color(0xff9ad6f5),
+        signal: Color(0xff9ad6f5),
+        signalSoft: Color(0xff153152),
+        success: Color(0xff67ccf2),
+        successSurface: Color(0xff153152),
+        error: Color(0xffffb4ab),
+        player: Color(0xff040c18),
+        playerText: Color(0xfff0f7fc),
+        glassShadow: <BoxShadow>[],
+        inputShadow: <BoxShadow>[],
+      );
+    case TianlaiVisualSpace.tool:
+      return const TianlaiThemeTokens(
+        space: TianlaiVisualSpace.tool,
+        canvasGradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xfff4f6f8), Color(0xfff4f6f8)],
+        ),
+        surface: Color(0xfff4f6f8),
+        surfaceRaised: Color(0xffffffff),
+        surfaceSunken: Color(0xffe8eef5),
+        surfaceGlass: Color(0xffffffff),
+        surfaceInput: Color(0xffffffff),
+        surfaceTint: Color(0xffe8eef5),
+        ink: Color(0xff122033),
+        muted: Color(0xff4d6075),
+        placeholder: Color(0xff8496aa),
+        line: Color(0x0f122033),
+        accent: Color(0xff1b76d2),
+        accentSoft: Color(0xffd9eefc),
+        accentText: Color(0xff155fa8),
+        onAccent: Color(0xffffffff),
+        brandCyan: Color(0xff22a6c7),
+        memory: Color(0xff22a6c7),
+        signal: Color(0xff155fa8),
+        signalSoft: Color(0xffeaf6fd),
+        success: Color(0xff178a68),
+        successSurface: Color(0xffe6f6f1),
+        error: Color(0xffba1a1a),
+        player: Color(0xff040c18),
+        playerText: Color(0xfff0f7fc),
+        glassShadow: TianlaiElevation.toolCard,
+        inputShadow: TianlaiElevation.toolCard,
+      );
+    case TianlaiVisualSpace.daylight:
+      return const TianlaiThemeTokens(
+        space: TianlaiVisualSpace.daylight,
+        canvasGradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xffd8eefd),
+            Color(0xffecf6fe),
+            Color(0xfff6fafd),
+            Color(0xfff8fbfd),
+          ],
+          stops: [0.0, 0.32, 0.68, 1.0],
+        ),
+        surface: Color(0xfff6fafd),
+        surfaceRaised: Color(0xffffffff),
+        surfaceSunken: Color(0xffeaf6fd),
+        surfaceGlass: Color(0xdbffffff),
+        surfaceInput: Color(0xf0ffffff),
+        surfaceTint: Color(0xffeaf6fd),
+        ink: Color(0xff122033),
+        muted: Color(0xff4d6075),
+        placeholder: Color(0xff8496aa),
+        line: Color(0x0f122033),
+        accent: Color(0xff1b76d2),
+        accentSoft: Color(0xffd9eefc),
+        accentText: Color(0xff155fa8),
+        onAccent: Color(0xffffffff),
+        brandCyan: Color(0xff22a6c7),
+        memory: Color(0xff22a6c7),
+        signal: Color(0xff155fa8),
+        signalSoft: Color(0xffeaf6fd),
+        success: Color(0xff178a68),
+        successSurface: Color(0xffe6f6f1),
+        error: Color(0xffba1a1a),
+        player: Color(0xff040c18),
+        playerText: Color(0xfff0f7fc),
+        glassShadow: TianlaiElevation.card,
+        inputShadow: TianlaiElevation.floating,
+      );
   }
-  return const TianlaiThemeTokens(
-    surface: paper,
-    surfaceRaised: paperRaised,
-    surfaceSunken: paperSunken,
-    ink: Color(0xff1c1a17),
-    muted: Color(0xff6e665c),
-    line: Color(0xffd8d0c0),
-    accent: Color(0xffa83a2b),
-    accentSoft: Color(0xffefe0da),
-    accentText: Color(0xff93301f),
-    onAccent: Color(0xfffaf7f0),
-    memory: Color(0xffb4705c),
-    signal: Color(0xff4a5a6a),
-    signalSoft: Color(0xffe4e7e8),
-    player: Color(0xff121110),
-    playerText: Color(0xffe9e3d6),
-  );
 }
+
+/// 按亮度取语义 token：浅色对应清透日常，深色对应深海沉浸。
+TianlaiThemeTokens tokensFor(Brightness brightness) =>
+    brightness == Brightness.dark
+    ? tokensForSpace(TianlaiVisualSpace.deepsea)
+    : tokensForSpace(TianlaiVisualSpace.daylight);
 
 extension TianlaiThemeAccess on BuildContext {
   TianlaiThemeTokens get tianlai => TianlaiThemeTokens.of(this);
 }
 
-/// 等宽数字：日期、时长、序号用这一档，读起来像印刷页码。
+/// 等宽数字：日期、时长、生理指标统一使用 `JetBrains Mono` 与等宽数字特性。
 TextStyle numerals(TextStyle style, {bool tabular = true}) => style.copyWith(
   fontFamily: _mono,
   fontFeatures: tabular ? const [FontFeature.tabularFigures()] : null,
@@ -243,91 +465,82 @@ TextStyle numerals(TextStyle style, {bool tabular = true}) => style.copyWith(
 TextTheme _textTheme(TianlaiThemeTokens tokens) {
   return TextTheme(
     displayLarge: TextStyle(
-      fontFamily: _serif,
-      fontSize: 36,
-      height: 1.16,
-      letterSpacing: .4,
+      fontFamily: _sans,
+      fontSize: 28,
+      height: 1.25,
+      letterSpacing: -0.3,
       color: tokens.ink,
       fontWeight: FontWeight.w600,
     ),
     headlineLarge: TextStyle(
-      fontFamily: _serif,
-      fontSize: 30,
-      height: 1.22,
-      letterSpacing: .2,
+      fontFamily: _sans,
+      fontSize: 24,
+      height: 1.32,
+      letterSpacing: -0.2,
       color: tokens.ink,
       fontWeight: FontWeight.w600,
     ),
     headlineSmall: TextStyle(
-      fontFamily: _serif,
+      fontFamily: _sans,
       fontSize: 22,
-      height: 1.32,
-      letterSpacing: .2,
+      height: 1.35,
+      letterSpacing: -0.1,
       color: tokens.ink,
       fontWeight: FontWeight.w600,
     ),
     titleLarge: TextStyle(
-      fontFamily: _serif,
-      fontSize: 19,
-      height: 1.5,
-      letterSpacing: .1,
+      fontFamily: _sans,
+      fontSize: 18,
+      height: 1.4,
       color: tokens.ink,
       fontWeight: FontWeight.w600,
     ),
     titleMedium: TextStyle(
-      fontFamily: _serif,
-      fontSize: 16.5,
-      height: 1.55,
-      letterSpacing: .1,
+      fontFamily: _sans,
+      fontSize: 15,
+      height: 1.45,
       color: tokens.ink,
-      fontWeight: FontWeight.w500,
+      fontWeight: FontWeight.w600,
     ),
     bodyLarge: TextStyle(
-      fontFamily: _serif,
-      fontSize: 16.5,
-      height: 1.95,
-      letterSpacing: .1,
+      fontFamily: _sans,
+      fontSize: 16,
+      height: 1.68,
       color: tokens.ink,
       fontWeight: FontWeight.w400,
     ),
     bodyMedium: TextStyle(
-      fontFamily: _serif,
-      fontSize: 14.5,
-      height: 1.8,
-      letterSpacing: .1,
+      fontFamily: _sans,
+      fontSize: 14,
+      height: 1.6,
       color: tokens.ink,
       fontWeight: FontWeight.w400,
     ),
-    // 辅助信息与界面标签回到无衬线，避免小字号宋体发虚。
     bodySmall: TextStyle(
       fontFamily: _sans,
       fontSize: 12,
-      height: 1.55,
-      letterSpacing: .2,
+      height: 1.45,
       color: tokens.muted,
       fontWeight: FontWeight.w400,
     ),
     labelLarge: TextStyle(
       fontFamily: _sans,
       fontSize: 13.5,
-      height: 1.2,
-      letterSpacing: .6,
+      height: 1.25,
       color: tokens.ink,
       fontWeight: FontWeight.w500,
     ),
     labelMedium: TextStyle(
       fontFamily: _sans,
-      fontSize: 11.5,
-      height: 1.2,
-      letterSpacing: .8,
+      fontSize: 12,
+      height: 1.25,
       color: tokens.muted,
-      fontWeight: FontWeight.w400,
+      fontWeight: FontWeight.w500,
     ),
     labelSmall: TextStyle(
       fontFamily: _sans,
-      fontSize: 10.5,
-      height: 1.2,
-      letterSpacing: 1.2,
+      fontSize: 11,
+      height: 1.25,
       color: tokens.muted,
       fontWeight: FontWeight.w400,
     ),
@@ -344,10 +557,10 @@ ColorScheme _schemeFor(TianlaiThemeTokens tokens, Brightness brightness) {
     onPrimary: tokens.onAccent,
     primaryContainer: tokens.accentSoft,
     onPrimaryContainer: tokens.accentText,
-    secondary: tokens.memory,
-    onSecondary: tokens.surface,
-    secondaryContainer: tokens.accentSoft,
-    onSecondaryContainer: tokens.accentText,
+    secondary: tokens.brandCyan,
+    onSecondary: tokens.onAccent,
+    secondaryContainer: tokens.surfaceTint,
+    onSecondaryContainer: tokens.ink,
     surface: tokens.surface,
     onSurface: tokens.ink,
     surfaceContainerLowest: tokens.surface,
@@ -358,25 +571,37 @@ ColorScheme _schemeFor(TianlaiThemeTokens tokens, Brightness brightness) {
     onSurfaceVariant: tokens.muted,
     outline: tokens.line,
     outlineVariant: tokens.line,
+    error: tokens.error,
     surfaceTint: Colors.transparent,
   );
 }
 
-/// 应用主题。默认是纸面；播放器路由显式传入暗色。
-ThemeData buildTheme({Brightness brightness = Brightness.light}) {
-  final tokens = tokensFor(brightness);
+/// 构造三空间应用主题。默认清透日常；深海沉浸传 `brightness: Brightness.dark`
+/// 或显式传入 `space: TianlaiVisualSpace.deepsea` / `tool`。
+ThemeData buildTheme({
+  Brightness brightness = Brightness.light,
+  TianlaiVisualSpace? space,
+}) {
+  final resolvedSpace =
+      space ??
+      (brightness == Brightness.dark
+          ? TianlaiVisualSpace.deepsea
+          : TianlaiVisualSpace.daylight);
+  final resolvedBrightness = resolvedSpace == TianlaiVisualSpace.deepsea
+      ? Brightness.dark
+      : Brightness.light;
+  final tokens = tokensForSpace(resolvedSpace);
   final text = _textTheme(tokens);
-  final scheme = _schemeFor(tokens, brightness);
+  final scheme = _schemeFor(tokens, resolvedBrightness);
 
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
-    brightness: brightness,
+    brightness: resolvedBrightness,
     fontFamily: _sans,
     scaffoldBackgroundColor: tokens.surface,
     canvasColor: tokens.surface,
     dividerColor: tokens.line,
-    // 保留系统水波纹作为“点到了”的反馈；纸面质感靠排版，不靠取消反馈。
     splashFactory: InkSparkle.splashFactory,
     highlightColor: Colors.transparent,
     visualDensity: VisualDensity.standard,
@@ -387,13 +612,13 @@ ThemeData buildTheme({Brightness brightness = Brightness.light}) {
       builders: {TargetPlatform.android: FadeForwardsPageTransitionsBuilder()},
     ),
     appBarTheme: AppBarTheme(
-      backgroundColor: tokens.surface,
+      backgroundColor: Colors.transparent,
       foregroundColor: tokens.ink,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
-      titleSpacing: 24,
+      titleSpacing: TianlaiSpacing.page,
       toolbarHeight: 56,
       titleTextStyle: text.headlineSmall,
       iconTheme: IconThemeData(color: tokens.ink),
@@ -404,17 +629,17 @@ ThemeData buildTheme({Brightness brightness = Brightness.light}) {
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.zero,
+      shape: const RoundedRectangleBorder(
+        borderRadius: TianlaiRadii.surface,
         side: BorderSide.none,
       ),
     ),
     dividerTheme: DividerThemeData(color: tokens.line, thickness: 1, space: 1),
-    // 输入是纸上一行字，不是灰色方块。
+    // 无框书写默认：去掉笨重外框与灰块，保持轻盈下划线或纯无框输入。
     inputDecorationTheme: InputDecorationTheme(
       filled: false,
       isDense: true,
-      hintStyle: text.bodyMedium?.copyWith(color: tokens.muted),
+      hintStyle: text.bodyMedium?.copyWith(color: tokens.placeholder),
       prefixIconColor: tokens.muted,
       suffixIconColor: tokens.muted,
       contentPadding: const EdgeInsets.symmetric(vertical: 10),
@@ -423,25 +648,24 @@ ThemeData buildTheme({Brightness brightness = Brightness.light}) {
         borderSide: BorderSide(color: tokens.line),
       ),
       focusedBorder: UnderlineInputBorder(
-        borderSide: BorderSide(color: tokens.ink, width: 1.2),
+        borderSide: BorderSide(color: tokens.accent, width: 1.5),
       ),
       errorBorder: UnderlineInputBorder(
-        borderSide: BorderSide(color: scheme.error),
+        borderSide: BorderSide(color: tokens.error),
       ),
       focusedErrorBorder: UnderlineInputBorder(
-        borderSide: BorderSide(color: scheme.error, width: 1.2),
+        borderSide: BorderSide(color: tokens.error, width: 1.5),
       ),
-      errorStyle: text.bodySmall?.copyWith(color: scheme.error),
+      errorStyle: text.bodySmall?.copyWith(color: tokens.error),
     ),
-    // 主操作是墨色印章式填充；红色留给真正的“盖章”状态。
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         minimumSize: const Size(48, 48),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
         shape: const RoundedRectangleBorder(borderRadius: TianlaiRadii.control),
         textStyle: text.labelLarge,
-        backgroundColor: tokens.ink,
-        foregroundColor: tokens.surface,
+        backgroundColor: tokens.accent,
+        foregroundColor: tokens.onAccent,
         elevation: 0,
       ),
     ),
@@ -458,9 +682,9 @@ ThemeData buildTheme({Brightness brightness = Brightness.light}) {
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         minimumSize: const Size(48, 48),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         shape: const RoundedRectangleBorder(borderRadius: TianlaiRadii.small),
-        foregroundColor: tokens.ink,
+        foregroundColor: tokens.accentText,
         textStyle: text.labelLarge,
       ),
     ),
@@ -469,83 +693,74 @@ ThemeData buildTheme({Brightness brightness = Brightness.light}) {
         minimumSize: const Size(48, 48),
         foregroundColor: tokens.ink,
         disabledForegroundColor: tokens.muted.withValues(alpha: .4),
-        shape: const RoundedRectangleBorder(borderRadius: TianlaiRadii.small),
+        shape: const CircleBorder(),
       ),
     ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
-      backgroundColor: tokens.ink,
-      foregroundColor: tokens.surface,
-      elevation: 0,
-      focusElevation: 0,
-      hoverElevation: 0,
-      highlightElevation: 0,
-      shape: const RoundedRectangleBorder(borderRadius: TianlaiRadii.small),
+      backgroundColor: tokens.accent,
+      foregroundColor: tokens.onAccent,
+      elevation: 2,
+      focusElevation: 3,
+      hoverElevation: 3,
+      highlightElevation: 1,
+      shape: const CircleBorder(),
     ),
     chipTheme: ChipThemeData(
-      backgroundColor: tokens.surfaceSunken,
-      selectedColor: tokens.ink,
+      backgroundColor: tokens.surfaceTint,
+      selectedColor: tokens.accent,
       disabledColor: Colors.transparent,
       side: BorderSide.none,
       shape: const StadiumBorder(),
       labelStyle: text.labelLarge,
-      secondaryLabelStyle: text.labelLarge?.copyWith(
-        color: tokens.surfaceRaised,
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+      secondaryLabelStyle: text.labelLarge?.copyWith(color: tokens.onAccent),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       showCheckmark: false,
     ),
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.selected)
-            ? tokens.surface
-            : tokens.muted,
+        (states) => Colors.white,
       ),
       trackColor: WidgetStateProperty.resolveWith(
         (states) => states.contains(WidgetState.selected)
-            ? tokens.ink
-            : tokens.surfaceSunken,
+            ? tokens.accent
+            : const Color(0xffcbd5e1),
       ),
-      trackOutlineColor: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.selected)
-            ? Colors.transparent
-            : tokens.line,
-      ),
+      trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: tokens.accent),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: tokens.surfaceRaised,
+      backgroundColor: tokens.surfaceRaised.withValues(alpha: 0.94),
       surfaceTintColor: Colors.transparent,
       elevation: 0,
-      height: 62,
+      height: 64,
       indicatorColor: Colors.transparent,
       labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
       labelTextStyle: WidgetStateProperty.resolveWith(
-        (states) => text.labelMedium?.copyWith(
+        (states) => text.labelSmall?.copyWith(
           fontSize: 11,
-          letterSpacing: .8,
           fontWeight: states.contains(WidgetState.selected)
               ? FontWeight.w600
               : FontWeight.w400,
           color: states.contains(WidgetState.selected)
-              ? tokens.ink
-              : tokens.muted,
+              ? tokens.accent
+              : tokens.placeholder,
         ),
       ),
-      iconTheme: WidgetStateProperty.resolveWith((states) {
-        return IconThemeData(
-          size: 22,
+      iconTheme: WidgetStateProperty.resolveWith(
+        (states) => IconThemeData(
+          size: 20,
           color: states.contains(WidgetState.selected)
-              ? tokens.ink
-              : tokens.muted,
-        );
-      }),
+              ? tokens.accent
+              : tokens.placeholder,
+        ),
+      ),
     ),
     navigationRailTheme: NavigationRailThemeData(
       backgroundColor: tokens.surface,
-      indicatorColor: Colors.transparent,
-      selectedIconTheme: IconThemeData(color: tokens.ink),
+      indicatorColor: tokens.accentSoft,
+      selectedIconTheme: IconThemeData(color: tokens.accent),
       unselectedIconTheme: IconThemeData(color: tokens.muted),
-      selectedLabelTextStyle: text.labelLarge?.copyWith(color: tokens.ink),
+      selectedLabelTextStyle: text.labelLarge?.copyWith(color: tokens.accent),
       unselectedLabelTextStyle: text.labelMedium,
     ),
     bottomSheetTheme: BottomSheetThemeData(
@@ -553,17 +768,15 @@ ThemeData buildTheme({Brightness brightness = Brightness.light}) {
       surfaceTintColor: Colors.transparent,
       modalBackgroundColor: tokens.surfaceRaised,
       showDragHandle: true,
-      dragHandleColor: tokens.line,
+      dragHandleColor: tokens.placeholder.withValues(alpha: 0.35),
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.zero,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: tokens.surfaceRaised,
       surfaceTintColor: Colors.transparent,
-      shape: const RoundedRectangleBorder(
-        borderRadius: TianlaiRadii.control,
-      ),
+      shape: const RoundedRectangleBorder(borderRadius: TianlaiRadii.surface),
       titleTextStyle: text.titleLarge,
       contentTextStyle: text.bodyMedium,
     ),
@@ -578,34 +791,213 @@ ThemeData buildTheme({Brightness brightness = Brightness.light}) {
     popupMenuTheme: PopupMenuThemeData(
       color: tokens.surfaceRaised,
       surfaceTintColor: Colors.transparent,
-      elevation: 0,
+      elevation: 4,
       textStyle: text.bodyMedium,
-      shape: RoundedRectangleBorder(
-        borderRadius: TianlaiRadii.control,
-        side: BorderSide(color: tokens.line),
-      ),
+      shape: const RoundedRectangleBorder(borderRadius: TianlaiRadii.control),
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      backgroundColor: tokens.ink,
-      contentTextStyle: text.bodyMedium?.copyWith(color: tokens.surface),
-      actionTextColor: tokens.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: TianlaiRadii.control,
+      backgroundColor: const Color(0xff122033),
+      contentTextStyle: text.bodySmall?.copyWith(
+        color: Colors.white,
+        fontWeight: FontWeight.w500,
       ),
+      actionTextColor: const Color(0xff67ccf2),
+      shape: const StadiumBorder(),
       insetPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
     ),
   );
 }
 
+/// 三空间统一容器：自动铺设空间渐变/底色并设置对应状态栏深浅图标。
+class TianlaiSpaceScaffold extends StatelessWidget {
+  const TianlaiSpaceScaffold({
+    super.key,
+    required this.body,
+    this.space = TianlaiVisualSpace.daylight,
+    this.appBar,
+    this.bottomNavigationBar,
+    this.floatingActionButton,
+    this.extendBodyBehindAppBar = false,
+  });
+
+  final TianlaiVisualSpace space;
+  final Widget body;
+  final PreferredSizeWidget? appBar;
+  final Widget? bottomNavigationBar;
+  final Widget? floatingActionButton;
+  final bool extendBodyBehindAppBar;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = buildTheme(space: space);
+    final tokens = theme.extension<TianlaiThemeTokens>()!;
+    final overlay = space == TianlaiVisualSpace.deepsea
+        ? SystemUiOverlayStyle.light
+        : SystemUiOverlayStyle.dark;
+    return Theme(
+      data: theme,
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: overlay.copyWith(
+          statusBarColor: Colors.transparent,
+          systemNavigationBarColor: Colors.transparent,
+        ),
+        child: DecoratedBox(
+          decoration: BoxDecoration(gradient: tokens.canvasGradient),
+          child: Scaffold(
+            backgroundColor: Colors.transparent,
+            extendBodyBehindAppBar: extendBodyBehindAppBar,
+            appBar: appBar,
+            body: body,
+            bottomNavigationBar: bottomNavigationBar,
+            floatingActionButton: floatingActionButton,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 轻透磨砂悬浮面：无外描边，仅凭高不透明浅色面与单层蓝灰投影浮起。
+class TianlaiGlassCard extends StatelessWidget {
+  const TianlaiGlassCard({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(14),
+    this.borderRadius = TianlaiRadii.surface,
+    this.blur = false,
+    this.color,
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final BorderRadius borderRadius;
+  final bool blur;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tianlai;
+    final box = Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: color ?? tokens.surfaceGlass,
+        borderRadius: borderRadius,
+        boxShadow: tokens.glassShadow,
+      ),
+      child: child,
+    );
+    if (!blur || tianlaiReduceMotionOf(context)) return box;
+    return ClipRRect(
+      borderRadius: borderRadius,
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+        child: box,
+      ),
+    );
+  }
+}
+
+/// 中性工具空间纯白分组容器，自动在子项间插入细分隔线。
+class TianlaiToolGroup extends StatelessWidget {
+  const TianlaiToolGroup({
+    super.key,
+    required this.children,
+    this.borderRadius = TianlaiRadii.surface,
+  });
+
+  final List<Widget> children;
+  final BorderRadius borderRadius;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tianlai;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: tokens.surfaceRaised,
+        borderRadius: borderRadius,
+        boxShadow: TianlaiElevation.toolCard,
+      ),
+      child: ClipRRect(
+        borderRadius: borderRadius,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < children.length; i++) ...[
+              if (i > 0) Divider(height: 1, thickness: 1, color: tokens.line),
+              children[i],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// M3 Expressive 空间弹簧按压反馈（按下缩放至 0.92，Reduce Motion 自动降级）。
+class TianlaiSpatialTap extends StatefulWidget {
+  const TianlaiSpatialTap({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.onLongPress,
+    this.borderRadius = TianlaiRadii.surface,
+    this.haptic = false,
+  });
+
+  final Widget child;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final BorderRadius borderRadius;
+  final bool haptic;
+
+  @override
+  State<TianlaiSpatialTap> createState() => _TianlaiSpatialTapState();
+}
+
+class _TianlaiSpatialTapState extends State<TianlaiSpatialTap> {
+  bool _pressed = false;
+
+  void _setPressed(bool value) {
+    if (_pressed == value) return;
+    setState(() => _pressed = value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduce = tianlaiReduceMotionOf(context);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: widget.onTap == null ? null : (_) => _setPressed(true),
+      onTapUp: widget.onTap == null ? null : (_) => _setPressed(false),
+      onTapCancel: () => _setPressed(false),
+      onLongPress: widget.onLongPress,
+      onTap: widget.onTap == null
+          ? null
+          : () {
+              if (widget.haptic) HapticFeedback.selectionClick();
+              widget.onTap!();
+            },
+      child: AnimatedScale(
+        scale: (!reduce && _pressed) ? 0.92 : 1.0,
+        duration: tianlaiMotionDuration(context, duration: TianlaiMotion.spatial),
+        curve: TianlaiMotion.expressiveSpring,
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+/// 兼容既有页面的基础安全区画布：默认铺设当前空间渐变。
 class TianlaiPage extends StatelessWidget {
   const TianlaiPage({super.key, required this.child, this.padding});
   final Widget child;
   final EdgeInsets? padding;
 
   @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: context.tianlai.surface,
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(gradient: context.tianlai.canvasGradient),
     child: SafeArea(
       child: Padding(padding: padding ?? EdgeInsets.zero, child: child),
     ),
@@ -624,7 +1016,7 @@ class TianlaiSurface extends StatelessWidget {
   );
 }
 
-/// 一条横向细线。书里的分隔靠它，不靠卡片边框。
+/// 横向极细分隔线。
 class TianlaiRule extends StatelessWidget {
   const TianlaiRule({super.key, this.indent = 0, this.color});
   final double indent;
@@ -637,14 +1029,14 @@ class TianlaiRule extends StatelessWidget {
   );
 }
 
-/// 页面刊头：上方一行小字（栏目、日期），下方宋体大标题，再压一条细线。
+/// 页面顶部大标题栏：保留清爽排版，不压重边框。
 class TianlaiPageHeader extends StatelessWidget {
   const TianlaiPageHeader({
     super.key,
     required this.overline,
     required this.title,
     this.trailing,
-    this.rule = true,
+    this.rule = false,
   });
 
   final String overline;
@@ -666,23 +1058,29 @@ class TianlaiPageHeader extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  overline,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.labelSmall?.copyWith(color: tokens.muted),
+          if (overline.trim().isNotEmpty || trailing != null)
+            Row(
+              children: [
+                Expanded(
+                  child: overline.trim().isEmpty
+                      ? const SizedBox.shrink()
+                      : Text(
+                          overline,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: numerals(
+                            text.bodySmall?.copyWith(color: tokens.muted) ??
+                                TextStyle(fontSize: 12, color: tokens.muted),
+                          ),
+                        ),
                 ),
-              ),
-              ?trailing,
-            ],
-          ),
-          const SizedBox(height: 6),
+                ?trailing,
+              ],
+            ),
+          const SizedBox(height: 2),
           Text(title, style: text.headlineLarge),
           if (rule) ...[
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             Container(height: 1, color: tokens.line),
           ],
         ],
@@ -691,7 +1089,7 @@ class TianlaiPageHeader extends StatelessWidget {
   }
 }
 
-/// 小节标题：一行宋体标题 + 右侧计数，下面一条更淡的细线。
+/// 小节标题：干净无冗余框线。
 class TianlaiSectionHeader extends StatelessWidget {
   const TianlaiSectionHeader({
     super.key,
@@ -712,7 +1110,7 @@ class TianlaiSectionHeader extends StatelessWidget {
       children: [
         if (subtitle != null &&
             MediaQuery.textScalerOf(context).scale(16) >= 20.8) ...[
-          Text(title, style: text.titleLarge),
+          Text(title, style: text.titleMedium),
           Text(
             subtitle!,
             style: text.labelMedium?.copyWith(color: tokens.muted),
@@ -720,10 +1118,9 @@ class TianlaiSectionHeader extends StatelessWidget {
           ?action,
         ] else
           Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Expanded(child: Text(title, style: text.titleLarge)),
+              Expanded(child: Text(title, style: text.titleMedium)),
               if (subtitle != null)
                 Text(
                   subtitle!,
@@ -732,8 +1129,7 @@ class TianlaiSectionHeader extends StatelessWidget {
               ..._optionalWidget(action),
             ],
           ),
-        const SizedBox(height: 10),
-        Container(height: 1, color: tokens.line),
+        const SizedBox(height: 8),
       ],
     );
   }
@@ -750,7 +1146,6 @@ String dateLabel(DateTime date, {bool time = false}) {
       : day;
 }
 
-/// 书页式日期：月/日两个数字 + 小字年份，给记录列表的左侧页边用。
 String shortDate(DateTime date) {
   final value = date.toLocal();
   return '${value.month}月${value.day}日';
@@ -760,7 +1155,7 @@ void showFailure(BuildContext context, Object error) {
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
       content: Text('未能完成：$error'),
-      duration: const Duration(seconds: 7),
+      duration: const Duration(seconds: 6),
     ),
   );
 }

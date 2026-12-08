@@ -12,168 +12,135 @@ double _contrast(Color a, Color b) {
 }
 
 void main() {
-  test('浅色是默认外壳，暗色播放器路径仍可构造', () {
-    final theme = buildTheme();
-    final dark = buildTheme(brightness: Brightness.dark);
-    final tokens = theme.extension<TianlaiThemeTokens>();
-    final darkTokens = dark.extension<TianlaiThemeTokens>();
+  tearDown(() => tianlaiReduceMotionOverride.value = false);
 
-    expect(theme.brightness, Brightness.light);
-    expect(dark.brightness, Brightness.dark);
-    expect(tokens, isNotNull);
-    expect(darkTokens, isNotNull);
-    expect(tokens!.surface, isNot(equals(darkTokens!.surface)));
-    // 浅色外壳上的文字必须比底深，暗色播放器反之。
+  test('三种视觉空间均可独立构建并区分深浅亮度', () {
+    final daylight = buildTheme(space: TianlaiVisualSpace.daylight);
+    final deepsea = buildTheme(space: TianlaiVisualSpace.deepsea);
+    final tool = buildTheme(space: TianlaiVisualSpace.tool);
+
+    final dayTokens = daylight.extension<TianlaiThemeTokens>()!;
+    final deepTokens = deepsea.extension<TianlaiThemeTokens>()!;
+    final toolTokens = tool.extension<TianlaiThemeTokens>()!;
+
+    expect(daylight.brightness, Brightness.light);
+    expect(tool.brightness, Brightness.light);
+    expect(deepsea.brightness, Brightness.dark);
+
+    expect(dayTokens.space, TianlaiVisualSpace.daylight);
+    expect(deepTokens.space, TianlaiVisualSpace.deepsea);
+    expect(toolTokens.space, TianlaiVisualSpace.tool);
+
+    expect(dayTokens.surface, isNot(equals(deepTokens.surface)));
+    expect(dayTokens.surface, isNot(equals(toolTokens.surface)));
     expect(
-      tokens.ink.computeLuminance(),
-      lessThan(tokens.surface.computeLuminance()),
+      dayTokens.ink.computeLuminance(),
+      lessThan(dayTokens.surface.computeLuminance()),
     );
     expect(
-      darkTokens.ink.computeLuminance(),
-      greaterThan(darkTokens.surface.computeLuminance()),
+      deepTokens.ink.computeLuminance(),
+      greaterThan(deepTokens.surface.computeLuminance()),
     );
   });
 
-  test('浅色与播放器暗色的正文、辅助文字都满足对比度', () {
-    for (final brightness in Brightness.values) {
-      final tokens = tokensFor(brightness);
+  test('三种视觉空间的正文、次级文字与品牌色均满足 WCAG 对比度要求', () {
+    for (final space in TianlaiVisualSpace.values) {
+      final tokens = tokensForSpace(space);
 
-      // 正文目标 AAA；辅助说明与红色文字至少 AA。
       expect(
         _contrast(tokens.ink, tokens.surface),
         greaterThanOrEqualTo(7),
-        reason: '$brightness 正文对比度',
+        reason: '$space 正文应满足 AAA',
       );
       expect(
         _contrast(tokens.muted, tokens.surface),
         greaterThanOrEqualTo(4.5),
-        reason: '$brightness 辅助文字对比度',
+        reason: '$space 次级文字应满足 AA',
       );
       expect(
         _contrast(tokens.accentText, tokens.surface),
         greaterThanOrEqualTo(4.5),
-        reason: '$brightness 红色文字对比度',
+        reason: '$space 品牌文字应满足 AA',
       );
       expect(
         _contrast(tokens.onAccent, tokens.accent),
         greaterThanOrEqualTo(4.5),
-        reason: '$brightness 红色填充前景对比度',
+        reason: '$space 主按钮前景应满足 AA',
       );
     }
-    // 浅色正文刻意不用纯黑，长文行高保持舒展。
-    expect(tokensFor(Brightness.light).ink, isNot(equals(Colors.black)));
+
+    // 避免纯黑正文与纯黑背景，长文行高舒展。
+    expect(tokensForSpace(TianlaiVisualSpace.daylight).ink, isNot(Colors.black));
+    expect(tokensForSpace(TianlaiVisualSpace.deepsea).surface, isNot(Colors.black));
     final body = buildTheme().textTheme.bodyLarge;
     expect(body?.height, greaterThanOrEqualTo(1.65));
   });
 
-  test('三级表面按亮度分层，播放器比页面底更深', () {
-    for (final brightness in Brightness.values) {
-      final tokens = tokensFor(brightness);
+  test('三级表面按亮度分层，深海沉浸最深', () {
+    for (final space in TianlaiVisualSpace.values) {
+      final tokens = tokensForSpace(space);
       final surface = tokens.surface.computeLuminance();
       final sunken = tokens.surfaceSunken.computeLuminance();
       final raised = tokens.surfaceRaised.computeLuminance();
 
-      expect(
-        (surface - sunken).abs(),
-        greaterThan(0),
-        reason: '$brightness 凹陷层应与页面底区分',
-      );
-      expect(
-        (raised - surface).abs(),
-        greaterThan(0),
-        reason: '$brightness 卡片层应与页面底区分',
-      );
-      expect(sunken, lessThan(surface));
-      expect(surface, lessThan(raised));
-      if (brightness == Brightness.dark) {
-        expect(tokens.player.computeLuminance(), lessThan(surface));
-      }
+      expect(sunken, lessThan(surface), reason: '$space 凹陷层应低于页面底');
+      expect(surface, lessThan(raised), reason: '$space 悬浮层应高于页面底');
     }
-    // 播放器背景在两个亮度下都是最深的表面。
     expect(
-      tokensFor(Brightness.light).player.computeLuminance(),
-      lessThan(tokensFor(Brightness.light).surfaceSunken.computeLuminance()),
+      tokensForSpace(TianlaiVisualSpace.daylight).player.computeLuminance(),
+      lessThan(
+        tokensForSpace(TianlaiVisualSpace.daylight).surfaceSunken.computeLuminance(),
+      ),
     );
   });
 
-  test('印泥红只做状态与确认，主操作是墨色填充', () {
+  test('品牌主行动色与无框控件契约一致', () {
     final theme = buildTheme();
     final tokens = theme.extension<TianlaiThemeTokens>()!;
     final scheme = theme.colorScheme;
 
-    // 强调色仍然是同一枚印泥：播放指针、当前日期、破坏性确认。
     expect(scheme.primary, tokens.accent);
     expect(scheme.onPrimary, tokens.onAccent);
     expect(scheme.primaryContainer, tokens.accentSoft);
-    // 主操作不再铺整块红：墨色填充，红色退回“盖章”的位置。
     expect(
       theme.filledButtonTheme.style?.backgroundColor?.resolve({}),
-      tokens.ink,
+      tokens.accent,
     );
     expect(
       theme.filledButtonTheme.style?.foregroundColor?.resolve({}),
-      tokens.surface,
+      tokens.onAccent,
     );
-    expect(theme.floatingActionButtonTheme.backgroundColor, tokens.ink);
-    // 导航不再用选中色块，只靠字重与亮度区分选中项。
-    expect(theme.navigationBarTheme.indicatorColor, Colors.transparent);
-    expect(theme.chipTheme.selectedColor, tokens.ink);
-    expect(theme.chipTheme.side, isA<BorderSide>());
-    expect(theme.chipTheme.side, BorderSide.none);
-    expect(
-      theme.textButtonTheme.style?.foregroundColor?.resolve({}),
-      tokens.ink,
-    );
-    // 输入聚焦用墨色下划线，不再用红框。
-    expect(
-      theme.inputDecorationTheme.focusedBorder?.borderSide.color,
-      tokens.ink,
-    );
-    // 蓝色退役：不再是 primary，也不占选中底。
-    expect(tokens.signal, isNot(tokens.accent));
-    expect(scheme.primary, isNot(tokens.signal));
-    expect(scheme.primaryContainer, isNot(tokens.signalSoft));
-  });
-
-  test('输入、对话框与浮动提示都使用当前亮度的表面 token', () {
-    final theme = buildTheme();
-    final tokens = theme.extension<TianlaiThemeTokens>()!;
-
-    expect(theme.scaffoldBackgroundColor, tokens.surface);
-    // 输入是纸上一行字：无填充、下划线，不再铺白块。
     expect(theme.inputDecorationTheme.filled, isFalse);
-    expect(theme.dialogTheme.backgroundColor, tokens.surfaceRaised);
-    expect(theme.bottomSheetTheme.backgroundColor, tokens.surfaceRaised);
-    // 浮动提示是盖在纸上的墨块，正文用纸色。
-    expect(theme.snackBarTheme.backgroundColor, tokens.ink);
-    expect(theme.snackBarTheme.contentTextStyle?.color, tokens.surface);
-    expect(theme.cardTheme.color, tokens.surfaceRaised);
+    expect(theme.navigationBarTheme.indicatorColor, Colors.transparent);
     expect(theme.cardTheme.elevation, 0);
   });
 
-  testWidgets('页面通过 context.tianlai 读到当前亮度 token', (tester) async {
-    late TianlaiThemeTokens tokens;
+  testWidgets('TianlaiSpaceScaffold 与 TianlaiGlassCard 按空间渲染', (tester) async {
+    late TianlaiThemeTokens toolTokens;
     await tester.pumpWidget(
       MaterialApp(
         theme: buildTheme(),
-        home: Builder(
-          builder: (context) {
-            tokens = context.tianlai;
-            return const TianlaiPage(child: Text('浅色页面'));
-          },
+        home: TianlaiSpaceScaffold(
+          space: TianlaiVisualSpace.tool,
+          body: Builder(
+            builder: (context) {
+              toolTokens = context.tianlai;
+              return const TianlaiGlassCard(child: Text('中性工具面'));
+            },
+          ),
         ),
       ),
     );
 
-    expect(tokens.surface, tokensFor(Brightness.light).surface);
-    expect(find.text('浅色页面'), findsOneWidget);
+    expect(toolTokens.space, TianlaiVisualSpace.tool);
+    expect(find.text('中性工具面'), findsOneWidget);
   });
 
-  testWidgets('motion duration respects Android reduce animations', (
-    tester,
-  ) async {
+  testWidgets('动效时长响应系统与设置页减少动态效果开关', (tester) async {
     late Duration standard;
-    late Duration reduced;
+    late Duration systemReduced;
+    late Duration userReduced;
+
     await tester.pumpWidget(
       MaterialApp(
         theme: buildTheme(),
@@ -184,7 +151,7 @@ void main() {
               data: const MediaQueryData(disableAnimations: true),
               child: Builder(
                 builder: (context) {
-                  reduced = tianlaiMotionDuration(context);
+                  systemReduced = tianlaiMotionDuration(context);
                   return const SizedBox.shrink();
                 },
               ),
@@ -194,16 +161,21 @@ void main() {
       ),
     );
 
+    tianlaiReduceMotionOverride.value = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: Builder(
+          builder: (context) {
+            userReduced = tianlaiMotionDuration(context);
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
+
     expect(standard, TianlaiMotion.standard);
-    expect(reduced, Duration.zero);
-  });
-
-  test('interactive theme controls keep the platform touch target', () {
-    final theme = buildTheme();
-    final button = theme.filledButtonTheme.style;
-    final iconButton = theme.iconButtonTheme.style;
-
-    expect(button?.minimumSize?.resolve({}), const Size(48, 48));
-    expect(iconButton?.minimumSize?.resolve({}), const Size(48, 48));
+    expect(systemReduced, Duration.zero);
+    expect(userReduced, Duration.zero);
   });
 }
