@@ -1,5 +1,6 @@
 import '../agent/agent_contract.dart';
 import '../album/album_store.dart';
+import '../life/life_store.dart';
 import '../records/record.dart';
 import '../records/record_repository.dart';
 import '../ui/app_theme.dart';
@@ -142,6 +143,9 @@ class CompanionData {
     required this.query,
     required this.agent,
     required this.deferredLeadIds,
+    required this.weekRecordings,
+    required this.healthDays,
+    required this.albumPhotoCount,
   });
 
   final CompanionGreeting greeting;
@@ -150,6 +154,9 @@ class CompanionData {
   final String query;
   final CompanionAgentData agent;
   final Set<String> deferredLeadIds;
+  final int weekRecordings;
+  final int healthDays;
+  final int albumPhotoCount;
 
   bool get hasQuery => query.trim().isNotEmpty;
 }
@@ -242,6 +249,12 @@ class CompanionController {
       until: photoRange.end(now),
     );
     final deferredLeadIds = await repository.deferredCompanionLeadIds(now);
+    final health = hasQuery
+        ? 0
+        : (await LifeStore.of(repository).history(
+            days: 7,
+            endDay: now,
+          )).where((day) => day.metrics.hasNumbers).length;
     return CompanionData(
       greeting: buildCompanionGreeting(
         now: now,
@@ -254,6 +267,15 @@ class CompanionController {
       query: query.trim(),
       agent: await _loadAgent(records: weekRecords, photos: photos),
       deferredLeadIds: deferredLeadIds,
+      weekRecordings: weekRecords
+          .where(
+            (entry) =>
+                entry.primaryKind == 'recording' ||
+                entry.primaryKind == 'audio',
+          )
+          .length,
+      healthDays: health,
+      albumPhotoCount: photoCount,
     );
   }
 
@@ -272,8 +294,8 @@ class CompanionController {
     final availability = await runtime.availability();
     final sourceRecords = <String, AgentRecordResult>{};
     for (final proposal in proposals) {
-      final source = await runtime.getRecord(proposal.sourceId);
-      if (source != null) sourceRecords[source.id] = source;
+      final source = await runtime.memoryProposalSource(proposal);
+      if (source != null) sourceRecords[proposal.id] = source;
     }
     final taskSteps = <String, List<AgentTaskStep>>{};
     for (final task in tasks) {
@@ -330,12 +352,12 @@ class CompanionController {
       );
     }
     for (final proposal in proposals) {
-      final source = sourceRecords[proposal.sourceId];
+      final source = sourceRecords[proposal.id];
       leads.add(
         CompanionLead(
           id: 'memory:${proposal.id}',
           title: '确认一条记忆',
-          summary: proposal.text,
+          summary: source == null ? '这份来源已变化，请重新核对。' : proposal.text,
           sourceLabel: source == null ? '来源已失效' : '本人记录 · ${source.title}',
           evidenceLabel: source == null
               ? '来源已失效，需要重新核对'
@@ -358,14 +380,17 @@ class CompanionController {
     for (final task in tasks) {
       if (task.status == AgentTaskStatus.paused) continue;
       final steps = taskSteps[task.id] ?? const <AgentTaskStep>[];
-      final step = steps.where((item) => item.position >= task.currentStep).firstOrNull;
+      final step = steps
+          .where((item) => item.position >= task.currentStep)
+          .firstOrNull;
       leads.add(
         CompanionLead(
           id: 'task:${task.id}',
           title: task.title,
           summary: step == null ? '任务已到最后一步' : step.title,
           sourceLabel: 'Agent 任务',
-          evidenceLabel: '第 ${task.currentStep + 1} 步 · ${_taskStatus(task.status)}',
+          evidenceLabel:
+              '第 ${task.currentStep + 1} 步 · ${_taskStatus(task.status)}',
           updatedAt: task.updatedAt,
           statusLabel: _taskStatus(task.status),
           actions: const [
@@ -496,13 +521,12 @@ class CompanionController {
     return leads.take(3).toList();
   }
 
-  String _confirmationSummary(AgentToolConfirmation confirmation) => switch (
-    confirmation.toolName
-  ) {
-    'create_task' => 'Agent 准备创建一个应用内任务。',
-    'propose_memory' => 'Agent 准备提出一条记忆候选。',
-    _ => 'Agent 请求执行一项需要确认的操作。',
-  };
+  String _confirmationSummary(AgentToolConfirmation confirmation) =>
+      switch (confirmation.toolName) {
+        'create_task' => 'Agent 准备创建一个应用内任务。',
+        'propose_memory' => 'Agent 准备提出一条记忆候选。',
+        _ => 'Agent 请求执行一项需要确认的操作。',
+      };
 
   String _toolLabel(String name) => switch (name) {
     'create_task' => '创建任务',

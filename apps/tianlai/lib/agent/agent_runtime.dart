@@ -1234,6 +1234,71 @@ class AgentRuntime {
     );
   }
 
+  Future<void> undoToolConfirmation(String id) async {
+    await database.transaction((txn) async {
+      final rows = await txn.query(
+        'agent_tool_confirmations',
+        where: 'id = ? AND status = ?',
+        whereArgs: [id, 'confirmed'],
+      );
+      if (rows.isEmpty) throw const RecordConflict('这项操作已变更，请重新核对。');
+      final confirmation = _confirmation(rows.single);
+      final resultId = confirmation.resultId;
+      if (resultId == null) throw const RecordConflict('找不到这项操作的结果。');
+      final now = DateTime.now().millisecondsSinceEpoch;
+      switch (confirmation.toolName) {
+        case 'create_task':
+          final count = await txn.rawUpdate(
+            '''UPDATE agent_tasks
+            SET status = ?, updated_at = ?
+            WHERE id = ? AND status IN (?, ?) AND NOT EXISTS (
+              SELECT 1 FROM agent_task_steps WHERE task_id = ? AND status <> ?
+            )''',
+            [
+              AgentTaskStatus.cancelled.storageName,
+              now,
+              resultId,
+              AgentTaskStatus.pending.storageName,
+              AgentTaskStatus.paused.storageName,
+              resultId,
+              AgentTaskStepStatus.pending.name,
+            ],
+          );
+          if (count != 1) throw const RecordConflict('任务已开始或已变更，请从任务中查看。');
+        case 'propose_memory':
+          final count = await txn.update(
+            'agent_memory_proposals',
+            {
+              'status': AgentMemoryProposalStatus.cancelled.name,
+              'updated_at': now,
+            },
+            where: 'id = ? AND status IN (?, ?)',
+            whereArgs: [
+              resultId,
+              AgentMemoryProposalStatus.pending.name,
+              AgentMemoryProposalStatus.rejected.name,
+            ],
+          );
+          if (count != 1) throw const RecordConflict('提议已处理，请在记忆中查看。');
+        default:
+          throw const RecordConflict('这项操作无法撤销。');
+      }
+      await txn.update(
+        'agent_tool_confirmations',
+        {'status': 'reverted', 'updated_at': now},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      await txn.update(
+        'agent_tool_calls',
+        {'status': 'reverted', 'updated_at': now},
+        where: 'operation_id = ?',
+        whereArgs: [confirmation.operationId],
+      );
+    });
+    repository.notifyChanged();
+  }
+
   Future<void> rejectTool(String id) async {
     final count = await database.update(
       'agent_tool_confirmations',
@@ -1274,6 +1339,7 @@ class AgentRuntime {
       'created_at': now,
       'updated_at': now,
     });
+    repository.notifyChanged();
     return id;
   }
 
@@ -1287,6 +1353,17 @@ class AgentRuntime {
       orderBy: 'updated_at DESC, id',
     );
     return rows.map(_proposal).toList();
+  }
+
+  Future<AgentRecordResult?> memoryProposalSource(
+    AgentMemoryProposal proposal,
+  ) async {
+    final source = await getRecord(proposal.sourceId);
+    if (source?.revision != proposal.sourceRevision ||
+        source?.parentRevision != proposal.parentRevision) {
+      return null;
+    }
+    return source;
   }
 
   Future<void> confirmMemory(String proposalId, {String? editedText}) async {
@@ -1307,6 +1384,7 @@ class AgentRuntime {
         database: txn,
         source: source,
         text: editedText ?? row['text'] as String,
+        newId: proposalId,
       );
       final count = await txn.update(
         'agent_memory_proposals',
@@ -1319,19 +1397,55 @@ class AgentRuntime {
       );
       if (count != 1) throw const RecordConflict('记忆提议已被其他操作处理。');
     });
+    repository.notifyChanged();
   }
 
   Future<void> rejectMemory(String proposalId) async {
-    final count = await database.update(
-      'agent_memory_proposals',
-      {
-        'status': AgentMemoryProposalStatus.rejected.name,
-        'updated_at': DateTime.now().millisecondsSinceEpoch,
-      },
-      where: 'id = ? AND status = ?',
-      whereArgs: [proposalId, AgentMemoryProposalStatus.pending.name],
+    await _moveMemoryProposal(
+      database,
+      proposalId,
+      from: AgentMemoryProposalStatus.pending,
+      to: AgentMemoryProposalStatus.rejected,
     );
-    if (count != 1) throw const RecordConflict('记忆提议已处理或不存在。');
+    repository.notifyChanged();
+  }
+
+  Future<void> restoreMemoryProposal(String proposalId) async {
+    await _moveMemoryProposal(
+      database,
+      proposalId,
+      from: AgentMemoryProposalStatus.rejected,
+      to: AgentMemoryProposalStatus.pending,
+    );
+    repository.notifyChanged();
+  }
+
+  Future<void> withdrawMemory(String proposalId) async {
+    await database.transaction((txn) async {
+      await _moveMemoryProposal(
+        txn,
+        proposalId,
+        from: AgentMemoryProposalStatus.confirmed,
+        to: AgentMemoryProposalStatus.cancelled,
+      );
+      await CompanionMemoryStore.stopByIdOn(txn, proposalId);
+    });
+    repository.notifyChanged();
+  }
+
+  Future<void> _moveMemoryProposal(
+    DatabaseExecutor db,
+    String id, {
+    required AgentMemoryProposalStatus from,
+    required AgentMemoryProposalStatus to,
+  }) async {
+    final count = await db.update(
+      'agent_memory_proposals',
+      {'status': to.name, 'updated_at': DateTime.now().millisecondsSinceEpoch},
+      where: 'id = ? AND status = ?',
+      whereArgs: [id, from.name],
+    );
+    if (count != 1) throw const RecordConflict('记忆提议已变更，请重新核对。');
   }
 
   Future<String> createTask({

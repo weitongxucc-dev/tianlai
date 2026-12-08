@@ -1,8 +1,10 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import '../agent/agent_companion_controls.dart';
+import '../agent/agent_contract.dart';
+import '../agent/agent_workbench_screen.dart';
 import '../album/album_screen.dart';
 import '../album/album_store.dart';
 import '../records/record.dart';
@@ -12,39 +14,10 @@ import '../records/record_repository.dart';
 import '../ui/acoustic_icon.dart';
 import '../ui/app_theme.dart';
 import '../voice/voice_screen.dart';
-import '../agent/agent_workbench_screen.dart';
 import 'archive_screen.dart';
 import 'companion_controller.dart';
+import 'companion_scenes.dart';
 import 'memory_screen.dart';
-
-const _blueHourTop = Color(0xffdae2fc);
-const _blueHourSurface = Color(0xfff1f3ff);
-const _blueHourDusk = Color(0xffd7c3d3);
-const _blueHourPrimary = Color(0xff1e2a5a);
-const _blueHourPrimaryContainer = Color(0xff3e5a9a);
-const _blueHourRaised = Color(0xeaffffff);
-const _blueHourSunken = Color(0xffdae2fc);
-const _blueHourInk = Color(0xff131b2e);
-const _blueHourMuted = Color(0xff45464f);
-const _blueHourLine = Color(0xffc6c5d0);
-
-const _companionTokens = TianlaiThemeTokens(
-  surface: _blueHourSurface,
-  surfaceRaised: _blueHourRaised,
-  surfaceSunken: _blueHourSunken,
-  ink: _blueHourInk,
-  muted: _blueHourMuted,
-  line: _blueHourLine,
-  accent: _blueHourPrimary,
-  accentSoft: Color(0xffd9e2ff),
-  accentText: _blueHourPrimary,
-  onAccent: _blueHourSurface,
-  memory: _blueHourPrimaryContainer,
-  signal: _blueHourPrimaryContainer,
-  signalSoft: Color(0xffd9e2ff),
-  player: Color(0xff0a1325),
-  playerText: _blueHourSurface,
-);
 
 class CompanionScreen extends StatefulWidget {
   const CompanionScreen({super.key, required this.repository, this.now});
@@ -62,6 +35,11 @@ class _CompanionScreenState extends State<CompanionScreen> {
   late final CompanionController _controller;
   final TextEditingController _search = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
+  final _input = TextEditingController();
+  final _inputFocus = FocusNode();
+  final _searchAnchor = GlobalKey();
+  bool _openingConversation = false;
+  AgentInputType _inputType = AgentInputType.text;
   late Future<CompanionData> _content;
   String _category = '全部';
   ({CompanionRecordRange records, CompanionPhotoRange photos, String category})?
@@ -82,6 +60,8 @@ class _CompanionScreenState extends State<CompanionScreen> {
     widget.repository.removeListener(_reload);
     _search.dispose();
     _searchFocus.dispose();
+    _input.dispose();
+    _inputFocus.dispose();
     super.dispose();
   }
 
@@ -115,6 +95,9 @@ class _CompanionScreenState extends State<CompanionScreen> {
   void _clearQuery() {
     _search.clear();
     _setQuery('');
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_controller.hasQuery) _revealSearch();
+    });
   }
 
   void _setRecordRange(CompanionRecordRange value) {
@@ -156,7 +139,7 @@ class _CompanionScreenState extends State<CompanionScreen> {
         builder: (_) => ArchiveScreen(repository: widget.repository),
       ),
     );
-    if (mounted && findOnDevice == true) _searchFocus.requestFocus();
+    if (mounted && findOnDevice == true) _focusSearch();
   }
 
   Future<void> _createRecord() async {
@@ -203,147 +186,122 @@ class _CompanionScreenState extends State<CompanionScreen> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final baseTheme = Theme.of(context);
-    final companionTheme = baseTheme.copyWith(
-      scaffoldBackgroundColor: Colors.transparent,
-      canvasColor: Colors.transparent,
-      colorScheme: baseTheme.colorScheme.copyWith(
-        primary: _blueHourPrimary,
-        onPrimary: _blueHourSurface,
-        primaryContainer: const Color(0xffd9e2ff),
-        onPrimaryContainer: _blueHourPrimary,
-        surface: _blueHourSurface,
-        onSurface: _blueHourInk,
-        surfaceContainerLowest: _blueHourSurface,
-        surfaceContainerLow: _blueHourSurface,
-        surfaceContainer: _blueHourSunken,
-        surfaceContainerHigh: _blueHourRaised,
-        surfaceContainerHighest: _blueHourRaised,
-        onSurfaceVariant: _blueHourMuted,
-        outline: _blueHourLine,
-        outlineVariant: _blueHourLine,
-      ),
-      textTheme: baseTheme.textTheme.apply(
-        bodyColor: _blueHourInk,
-        displayColor: _blueHourInk,
-      ),
-      extensions: const [_companionTokens],
-      appBarTheme: baseTheme.appBarTheme.copyWith(
-        backgroundColor: Colors.transparent,
-        foregroundColor: _blueHourInk,
-        systemOverlayStyle: const SystemUiOverlayStyle(
-          statusBarColor: Colors.transparent,
-          statusBarIconBrightness: Brightness.dark,
-          systemNavigationBarColor: Colors.transparent,
-          systemNavigationBarIconBrightness: Brightness.dark,
-        ),
-        surfaceTintColor: Colors.transparent,
-        titleTextStyle: baseTheme.textTheme.headlineSmall?.copyWith(
-          color: _blueHourInk,
-        ),
-        iconTheme: const IconThemeData(color: _blueHourInk),
-        actionsIconTheme: const IconThemeData(color: _blueHourInk),
-      ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          minimumSize: const Size(48, 48),
-          backgroundColor: _blueHourPrimary,
-          foregroundColor: _blueHourSurface,
-          shape: const RoundedRectangleBorder(
-            borderRadius: TianlaiRadii.control,
-          ),
-        ),
-      ),
-      inputDecorationTheme: baseTheme.inputDecorationTheme.copyWith(
-        hintStyle: baseTheme.textTheme.bodyMedium?.copyWith(
-          color: _blueHourMuted,
-        ),
-        prefixIconColor: _blueHourMuted,
-        suffixIconColor: _blueHourMuted,
-        enabledBorder: const UnderlineInputBorder(
-          borderSide: BorderSide(color: _blueHourLine),
-        ),
-        focusedBorder: const UnderlineInputBorder(
-          borderSide: BorderSide(color: _blueHourPrimary, width: 1.2),
-        ),
-      ),
-    );
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: const SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: Brightness.dark,
-        systemNavigationBarColor: Colors.transparent,
-        systemNavigationBarIconBrightness: Brightness.dark,
-      ),
-      child: Theme(
-        data: companionTheme,
-        child: DecoratedBox(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [_blueHourTop, _blueHourSurface, _blueHourDusk],
-              stops: [0, .48, 1],
-            ),
-          ),
-          child: Scaffold(
-            appBar: AppBar(
-              title: const Text('陪伴'),
-              actions: [
-                IconButton(
-                  tooltip: '搜索与备份恢复',
-                  icon: const AcousticIcon(AcousticGlyph.settings),
-                  onPressed: _openArchive,
-                ),
-                IconButton(
-                  tooltip: '陪伴记忆',
-                  icon: const Icon(Icons.bookmark_outline),
-                  onPressed: () => Navigator.push<void>(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          MemoryScreen(repository: widget.repository),
-                    ),
-                  ),
-                ),
-                IconButton(
-                  key: const Key('companion-voices'),
-                  onPressed: _openVoices,
-                  tooltip: '声音管理',
-                  icon: const AcousticIcon(AcousticGlyph.voice),
-                ),
-              ],
-            ),
-            body: SafeArea(
-              child: FutureBuilder<CompanionData>(
-                future: _content,
-                builder: (context, snapshot) {
-                  if (snapshot.hasError) {
-                    return LoadFailure(
-                      error: snapshot.error!,
-                      onRetry: _reload,
-                    );
-                  }
-                  if (!snapshot.hasData) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-                  final data = snapshot.requireData;
-                  final searching =
-                      snapshot.connectionState != ConnectionState.done &&
-                      (_controller.hasQuery || data.hasQuery);
-                  return _contentView(data, searching: searching);
-                },
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
+  void _focusSearch() {
+    _revealSearch();
+    _searchFocus.requestFocus();
   }
 
-  Widget _contentView(CompanionData data, {required bool searching}) {
+  void _revealSearch() {
+    final target = _searchAnchor.currentContext;
+    if (target != null) {
+      Scrollable.ensureVisible(
+        target,
+        alignment: .15,
+        duration: tianlaiMotionDuration(target),
+      );
+    }
+  }
+
+  Future<void> _dictate() async {
+    final result = await openAgentVoice(context);
+    if (!mounted || result == null) return;
+    if (result.isEmpty) {
+      _inputFocus.requestFocus();
+      return;
+    }
+    _input.text = result;
+    _inputType = AgentInputType.voice;
+    await _openAgentWorkbench();
+  }
+
+  @override
+  Widget build(BuildContext context) => TianlaiSpaceScaffold(
+    appBar: AppBar(
+      centerTitle: true,
+      leading: PopupMenuButton<String>(
+        tooltip: '陪伴设置',
+        icon: const Icon(Icons.menu_rounded),
+        onSelected: (action) {
+          switch (action) {
+            case 'search':
+              _focusSearch();
+            case 'archive':
+              _openArchive();
+            case 'voice':
+              _openVoices();
+          }
+        },
+        itemBuilder: (_) => const [
+          PopupMenuItem(value: 'search', child: Text('查找记录与照片')),
+          PopupMenuItem(value: 'archive', child: Text('搜索与备份恢复')),
+          PopupMenuItem(value: 'voice', child: Text('声音管理')),
+        ],
+      ),
+      title: TianlaiSpatialTap(
+        borderRadius: TianlaiRadii.pill,
+        onTap: _openAgentWorkbench,
+        child: const TianlaiGlassCard(
+          borderRadius: TianlaiRadii.pill,
+          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+          child: Text('继续对话', style: TextStyle(fontSize: 16)),
+        ),
+      ),
+      actions: [
+        IconButton(
+          tooltip: '记忆与待确认提议',
+          icon: const Icon(Icons.bookmark_outline_rounded),
+          onPressed: () async {
+            await Navigator.push<void>(
+              context,
+              MaterialPageRoute(
+                builder: (_) => MemoryScreen(repository: widget.repository),
+              ),
+            );
+            if (mounted) _reload();
+          },
+        ),
+      ],
+    ),
+    body: SafeArea(
+      top: false,
+      child: Column(
+        children: [
+          Expanded(
+            child: FutureBuilder<CompanionData>(
+              future: _content,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return LoadFailure(error: snapshot.error!, onRetry: _reload);
+                }
+                if (!snapshot.hasData) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                final data = snapshot.requireData;
+                final searching =
+                    snapshot.connectionState != ConnectionState.done &&
+                    (_controller.hasQuery || data.hasQuery);
+                return _contentView(context, data, searching: searching);
+              },
+            ),
+          ),
+          AgentComposer(
+            controller: _input,
+            focusNode: _inputFocus,
+            onChanged: (_) => _inputType = AgentInputType.text,
+            onCapture: () => openAgentCapture(context, widget.repository),
+            onVoice: _dictate,
+            onSend: () => _openAgentWorkbench(send: true),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _contentView(
+    BuildContext context,
+    CompanionData data, {
+    required bool searching,
+  }) {
     final hasQuery = _controller.hasQuery;
     final recordTitle = hasQuery ? '记录结果' : '最近记录';
     final photoTitle = hasQuery ? '照片结果' : '最近照片';
@@ -355,15 +313,14 @@ class _CompanionScreenState extends State<CompanionScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _agentWorkbenchIntro(data.agent),
-                const SizedBox(height: 16),
                 if (!hasQuery) ...[
+                  _welcome(data),
+                  const SizedBox(height: 24),
                   _todayLeads(data.agent, data.deferredLeadIds),
-                  const SizedBox(height: 20),
-                  _greeting(data.greeting),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 24),
                 ],
                 ConstrainedBox(
+                  key: _searchAnchor,
                   constraints: const BoxConstraints(minHeight: 50),
                   child: TextField(
                     key: const Key('companion-search'),
@@ -534,40 +491,7 @@ class _CompanionScreenState extends State<CompanionScreen> {
     );
   }
 
-  Widget _agentWorkbenchIntro(CompanionAgentData agent) {
-    final text = Theme.of(context).textTheme;
-    final status = agent.hasFailedMessage
-        ? '上一轮处理失败 · 可回到工作台重试'
-        : agent.providerConfigured
-        ? '${agent.providerName} 已配置 · 本地资料可用'
-        : '本地模式 · AI 未配置';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('陪伴工作台', style: text.headlineSmall),
-        const SizedBox(height: 4),
-        Text(
-          '今天可以继续的事，都会标明依据和下一步。',
-          style: text.bodyMedium?.copyWith(color: context.tianlai.muted),
-        ),
-        const SizedBox(height: 10),
-        Text(
-          status,
-          key: const Key('companion-agent-status'),
-          style: text.labelMedium?.copyWith(
-            color: agent.hasFailedMessage
-                ? context.tianlai.accentText
-                : context.tianlai.signal,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _todayLeads(
-    CompanionAgentData agent,
-    Set<String> deferredLeadIds,
-  ) {
+  Widget _todayLeads(CompanionAgentData agent, Set<String> deferredLeadIds) {
     final leads = agent.leads
         .where(
           (lead) =>
@@ -577,44 +501,24 @@ class _CompanionScreenState extends State<CompanionScreen> {
         )
         .toList();
     if (leads.isEmpty) {
-      return DecoratedBox(
+      return TianlaiGlassCard(
         key: const Key('companion-leads-empty'),
-        decoration: BoxDecoration(
-          color: _blueHourRaised,
-          border: Border.all(color: _blueHourLine),
-          borderRadius: const BorderRadius.all(Radius.circular(16)),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('今天还没有可核对的线索'),
-              const SizedBox(height: 6),
-              Text(
-                '先留下文字或语音，之后再由 Agent 根据真实资料整理。',
-                style: Theme.of(
-                  context,
-                ).textTheme.bodyMedium?.copyWith(color: context.tianlai.muted),
-              ),
-              const SizedBox(height: 8),
-              TextButton(
-                key: const Key('companion-capture-empty'),
-                onPressed: _createRecord,
-                child: const Text('留下今天'),
-              ),
-            ],
-          ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('今天还没有可核对的线索'),
+            TextButton(
+              key: const Key('companion-capture-empty'),
+              onPressed: _createRecord,
+              child: const Text('留下今天'),
+            ),
+          ],
         ),
       );
     }
-    return DecoratedBox(
+    return TianlaiGlassCard(
       key: const Key('companion-today-leads'),
-      decoration: BoxDecoration(
-        color: _blueHourRaised,
-        border: Border.all(color: _blueHourLine),
-        borderRadius: const BorderRadius.all(Radius.circular(16)),
-      ),
+      padding: EdgeInsets.zero,
       child: Column(
         children: [
           for (var index = 0; index < leads.length; index++) ...[
@@ -738,13 +642,36 @@ class _CompanionScreenState extends State<CompanionScreen> {
     }
   }
 
-  Future<void> _openAgentWorkbench() async {
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => AgentWorkbenchScreen(runtime: widget.repository.agent),
-      ),
-    );
-    if (mounted) _reload();
+  Future<void> _openAgentWorkbench({
+    bool send = false,
+    CompanionScene? scene,
+  }) async {
+    if (_openingConversation) return;
+    _openingConversation = true;
+    _inputFocus.unfocus();
+    _searchFocus.unfocus();
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => AgentWorkbenchScreen(
+            runtime: widget.repository.agent,
+            initialDraft: _input.text,
+            initialInputType: _inputType,
+            onDraftChanged: (text, type) {
+              if (!mounted) return;
+              _input.text = text;
+              _inputType = type;
+            },
+            sendInitialDraft: send,
+            scene: scene,
+            sceneEndDay: widget.now?.call(),
+          ),
+        ),
+      );
+      if (mounted) _reload();
+    } finally {
+      _openingConversation = false;
+    }
   }
 
   Future<void> _openRecordById(String id) async {
@@ -769,89 +696,103 @@ class _CompanionScreenState extends State<CompanionScreen> {
     if (mounted) _reload();
   }
 
-  Widget _greeting(CompanionGreeting greeting) => Padding(
-    padding: const EdgeInsets.only(top: 4, bottom: 4),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '把今天留下来',
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      color: context.tianlai.ink,
+  Widget _welcome(CompanionData data) => Builder(
+    builder: (context) {
+      final text = Theme.of(context).textTheme;
+      final greeting = data.greeting.text;
+      final greetingEnd = greeting.indexOf('。') + 1;
+      final executing = data.agent.tasks.any(
+        (task) => task.status == AgentTaskStatus.running,
+      );
+      return Column(
+        children: [
+          const SizedBox(height: 12),
+          Text(
+            greeting.substring(0, greetingEnd),
+            style: text.headlineLarge,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            greeting.substring(greetingEnd),
+            style: text.bodyMedium,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 14),
+          AgentOrb(
+            phase: executing ? AgentOrbPhase.executing : AgentOrbPhase.idle,
+          ),
+          if (executing)
+            Text(AgentOrbPhase.executing.label, style: text.labelMedium),
+          const SizedBox(height: 12),
+          for (final scene in CompanionScene.values) ...[
+            TianlaiSpatialTap(
+              borderRadius: TianlaiRadii.feature,
+              onTap: scene == CompanionScene.album
+                  ? _openAlbum
+                  : () => _openAgentWorkbench(scene: scene),
+              child: TianlaiGlassCard(
+                borderRadius: TianlaiRadii.feature,
+                padding: const EdgeInsets.fromLTRB(8, 4, 12, 4),
+                child: Row(
+                  children: [
+                    Image.asset(
+                      scene.asset,
+                      width: 74,
+                      height: 66,
+                      fit: BoxFit.contain,
+                      excludeFromSemantics: true,
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '把今天留给以后',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: context.tianlai.muted,
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(scene.title, style: text.titleMedium),
+                          Text(
+                            switch (scene) {
+                              CompanionScene.voice =>
+                                data.weekRecordings == 0
+                                    ? '近 7 天没有原音'
+                                    : '近 7 天有 ${data.weekRecordings} 条原音',
+                              CompanionScene.health =>
+                                data.healthDays == 0
+                                    ? '近 7 天没有身体记录'
+                                    : '近 7 天有 ${data.healthDays} 天留下数据',
+                              CompanionScene.album =>
+                                data.albumPhotoCount == 0
+                                    ? '还没有照片，打开相册添加'
+                                    : '${data.albumPhotoCount} 张照片 · 打开相册',
+                            },
+                            style: text.bodySmall?.copyWith(
+                              color: context.tianlai.muted,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    greeting.text,
-                    style: Theme.of(context).textTheme.bodyLarge,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            ClipRRect(
-              borderRadius: TianlaiRadii.small,
-              child: Image.asset(
-                'assets/editorial/cassette.webp',
-                width: 76,
-                height: 64,
-                fit: BoxFit.cover,
-                excludeFromSemantics: true,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        TianlaiRule(),
-        const SizedBox(height: 4),
-        Text('下一步', style: Theme.of(context).textTheme.labelSmall),
-        Wrap(
-          spacing: 8,
-          children: [
-            TextButton(
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) =>
-                      AgentWorkbenchScreen(runtime: widget.repository.agent),
+                    const Icon(Icons.chevron_right_rounded),
+                  ],
                 ),
               ),
-              child: const Text('接着聊'),
             ),
-            TextButton(onPressed: _revisit, child: const Text('去年今日')),
+            const SizedBox(height: 8),
           ],
-        ),
-        if (greeting.action == CompanionGreetingAction.createRecord) ...[
-          const SizedBox(height: 14),
-          FilledButton.icon(
-            key: const Key('companion-create-record'),
-            onPressed: _createRecord,
-            icon: const Icon(Icons.edit_outlined, size: 18),
-            label: const Text('写下今天'),
-          ),
-        ] else if (greeting.action == CompanionGreetingAction.openAlbum) ...[
-          const SizedBox(height: 4),
-          TextButton(
-            key: const Key('companion-open-album'),
-            onPressed: _openAlbum,
-            child: const Text('去相册添加照片'),
+          Wrap(
+            alignment: WrapAlignment.center,
+            children: [
+              if (data.greeting.action == CompanionGreetingAction.createRecord)
+                TextButton(
+                  key: const Key('companion-create-record'),
+                  onPressed: _createRecord,
+                  child: const Text('写下今天'),
+                ),
+              TextButton(onPressed: _revisit, child: const Text('去年今日')),
+            ],
           ),
         ],
-      ],
-    ),
+      );
+    },
   );
 
   Widget _rangeMenu<T extends Enum>({

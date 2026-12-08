@@ -205,9 +205,10 @@ void main() {
 
       await home('陪伴');
       await check('01');
-      await tester.tap(find.text('接着聊'));
+      await tester.tap(find.text('继续对话'));
       await settle();
       await tester.enterText(find.byType(TextField).last, '合成测试');
+      await tester.pump();
       await tester.tap(find.byTooltip('发送'));
       // SQLite runs in real time; under a parallel suite the reply may take
       // longer than a route animation. Wait for the actual cited reply.

@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../agent/agent_companion_controls.dart';
+import '../agent/agent_contract.dart';
+import '../records/record.dart';
 import '../records/record_detail.dart';
 import '../records/record_repository.dart';
 import '../ui/app_theme.dart';
@@ -12,12 +15,41 @@ class MemoryScreen extends StatefulWidget {
   State<MemoryScreen> createState() => _MemoryScreenState();
 }
 
+typedef _Proposal = ({AgentMemoryProposal proposal, AgentRecordResult? source});
+typedef _MemoryView = ({
+  List<CompanionMemory> memories,
+  List<_Proposal> proposals,
+});
+
 class _MemoryScreenState extends State<MemoryScreen> {
   late final store = CompanionMemoryStore(widget.repository.database);
-  late var items = store.list();
-  void reload() => setState(() {
-    items = store.list();
-  });
+  late var items = _load();
+  List<CompanionMemory>? _editing;
+  final _corrections = <String, String>{};
+  final _handling = <String>{};
+  bool _saving = false;
+
+  Future<_MemoryView> _load() async {
+    final proposals = <_Proposal>[];
+    final agent = widget.repository.agent;
+    for (final proposal in await agent.memoryProposals()) {
+      proposals.add((
+        proposal: proposal,
+        source: proposal.status == AgentMemoryProposalStatus.pending
+            ? await agent.memoryProposalSource(proposal)
+            : null,
+      ));
+    }
+    return (memories: await store.list(), proposals: proposals);
+  }
+
+  void reload() {
+    final next = _load();
+    setState(() {
+      items = next;
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -99,7 +131,7 @@ class _MemoryScreenState extends State<MemoryScreen> {
       );
       if (answer == null) return;
       await store.confirm(source, answer, original: original);
-      if (mounted) reload();
+      if (mounted) widget.repository.notifyChanged();
     } catch (e) {
       if (mounted) showFailure(context, e);
     }
@@ -126,102 +158,366 @@ class _MemoryScreenState extends State<MemoryScreen> {
     if (yes != true) return;
     try {
       await store.remove(m);
-      if (mounted) reload();
+      if (mounted) widget.repository.notifyChanged();
     } catch (e) {
       if (mounted) showFailure(context, e);
     }
   }
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('陪伴记忆'),
-      actions: [
-        IconButton(
-          tooltip: '从记录添加记忆',
-          onPressed: edit,
-          icon: const Icon(Icons.add),
-        ),
-      ],
-    ),
-    body: FutureBuilder<List<CompanionMemory>>(
-      future: items,
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return LoadFailure(error: snapshot.error!, onRetry: reload);
-        }
-        final memories = snapshot.data;
-        if (memories == null) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        if (memories.isEmpty) {
-          return Center(
-            child: TextButton(onPressed: edit, child: const Text('选择第一份来源记录')),
+  void _beginCorrection(List<CompanionMemory> active) {
+    setState(() {
+      _editing = active;
+      _corrections.clear();
+    });
+  }
+
+  void _cancelCorrection() {
+    setState(() {
+      _editing = null;
+      _corrections.clear();
+    });
+  }
+
+  Future<void> _saveCorrections() async {
+    final editing = _editing;
+    if (editing == null || _saving) return;
+    setState(() => _saving = true);
+    try {
+      await widget.repository.database.transaction((txn) async {
+        for (final memory in editing) {
+          final value = _corrections[memory.id]?.trim();
+          if (value == null || value == memory.text) continue;
+          await CompanionMemoryStore.confirmOn(
+            database: txn,
+            source: memory.source,
+            text: value,
+            original: memory,
           );
         }
-        return ListView.separated(
+      });
+      if (mounted) {
+        _cancelCorrection();
+        widget.repository.notifyChanged();
+      }
+    } catch (error) {
+      if (mounted) showFailure(context, error);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _change(String id, Future<void> Function() action) async {
+    if (_handling.contains(id)) return;
+    setState(() => _handling.add(id));
+    try {
+      await action();
+    } catch (error) {
+      if (mounted) showFailure(context, error);
+    } finally {
+      if (mounted) setState(() => _handling.remove(id));
+    }
+  }
+
+  void _openSource(String id) => Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      builder: (_) => RecordDetail(repository: widget.repository, entryId: id),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<_MemoryView>(
+    future: items,
+    builder: (context, snapshot) {
+      final view = snapshot.data;
+      final active =
+          view?.memories
+              .where((memory) => memory.enabled && memory.usable)
+              .toList() ??
+          const <CompanionMemory>[];
+      return TianlaiSpaceScaffold(
+        appBar: AppBar(
+          title: Text('记忆', style: Theme.of(context).textTheme.headlineMedium),
+          actions: [
+            if (_editing != null)
+              TextButton(
+                onPressed: _saving ? null : _saveCorrections,
+                child: const Text('完成'),
+              )
+            else ...[
+              IconButton(
+                tooltip: '从记录添加记忆',
+                onPressed: edit,
+                icon: const Icon(Icons.add_rounded),
+              ),
+              TextButton(
+                onPressed: active.isEmpty
+                    ? null
+                    : () => _beginCorrection(active),
+                child: const Text('纠正'),
+              ),
+            ],
+            const SizedBox(width: 12),
+          ],
+        ),
+        body: SafeArea(
+          top: false,
+          child: Builder(
+            builder: (context) {
+              if (snapshot.hasError) {
+                return LoadFailure(error: snapshot.error!, onRetry: reload);
+              }
+              if (view == null) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              return _memoryPage(context, active, view);
+            },
+          ),
+        ),
+      );
+    },
+  );
+
+  Widget _memoryPage(
+    BuildContext context,
+    List<CompanionMemory> active,
+    _MemoryView view,
+  ) {
+    final text = Theme.of(context).textTheme;
+    final memoriesById = {
+      for (final memory in view.memories) memory.id: memory,
+    };
+    final proposals = view.proposals.where(
+      (item) => switch (item.proposal.status) {
+        AgentMemoryProposalStatus.pending ||
+        AgentMemoryProposalStatus.rejected => true,
+        AgentMemoryProposalStatus.confirmed ||
+        AgentMemoryProposalStatus.cancelled => memoriesById.containsKey(
+          item.proposal.id,
+        ),
+      },
+    );
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
+      children: [
+        TianlaiGlassCard(
+          borderRadius: TianlaiRadii.feature,
           padding: const EdgeInsets.all(20),
-          itemCount: memories.length,
-          separatorBuilder: (_, _) => const Divider(),
-          itemBuilder: (_, i) {
-            final m = memories[i];
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(m.text, style: Theme.of(context).textTheme.titleMedium),
-                Text(
-                  !m.enabled
-                      ? '已停止使用'
-                      : m.usable
-                      ? '本人确认'
-                      : '来源已修订或撤回',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('我对你的了解', style: text.titleLarge),
+              const SizedBox(height: 12),
+              if (active.isEmpty && _editing == null) ...[
+                const Text('我还没有记住你的偏好。'),
+                TextButton(onPressed: edit, child: const Text('选择一份来源记录')),
+              ],
+              for (final memory in _editing ?? active)
+                Padding(
+                  key: ValueKey(memory.id),
+                  padding: const EdgeInsets.only(top: 6, bottom: 6),
+                  child: _editing == null
+                      ? Text(memory.text, style: text.bodyLarge)
+                      : TextFormField(
+                          initialValue: _corrections[memory.id] ?? memory.text,
+                          enabled: !_saving,
+                          maxLines: null,
+                          decoration: const InputDecoration(
+                            labelText: '纠正这条记忆',
+                            filled: false,
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                          ),
+                          onChanged: (value) => _corrections[memory.id] = value,
+                        ),
                 ),
+              if (_editing != null)
+                TextButton(
+                  onPressed: _saving ? null : _cancelCorrection,
+                  child: const Text('取消纠正'),
+                ),
+              if (active.isNotEmpty || _editing != null) ...[
+                const TianlaiRule(),
                 Wrap(
                   children: [
-                    TextButton(
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => RecordDetail(
-                            repository: widget.repository,
-                            entryId: m.source.id,
-                          ),
+                    for (final id
+                        in (_editing ?? active)
+                            .map((memory) => memory.source.id)
+                            .toSet())
+                      TextButton.icon(
+                        onPressed: () => _openSource(id),
+                        icon: const Icon(Icons.link_rounded, size: 18),
+                        label: FutureBuilder<RecordEntry>(
+                          future: widget.repository.get(id),
+                          builder: (context, snapshot) =>
+                              Text(snapshot.data?.displayTitle ?? '查看来源'),
                         ),
                       ),
-                      child: const Text('查看来源'),
-                    ),
-                    TextButton(
-                      onPressed: () => edit(m),
-                      child: const Text('修正'),
-                    ),
-                    if (m.enabled)
-                      TextButton(
-                        onPressed: () async {
-                          try {
-                            await store.stop(m);
-                            if (mounted) reload();
-                          } catch (e) {
-                            if (context.mounted) showFailure(context, e);
-                          }
-                        },
-                        child: const Text('停止使用'),
-                      )
-                    else
-                      TextButton(
-                        onPressed: () => edit(m),
-                        child: const Text('核对并恢复'),
-                      ),
-                    TextButton(
-                      onPressed: () => remove(m),
-                      child: const Text('删除'),
-                    ),
                   ],
                 ),
               ],
-            );
-          },
-        );
-      },
-    ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 24),
+        Text('待确认', style: text.titleLarge),
+        const SizedBox(height: 8),
+        if (proposals.isEmpty) const Text('目前没有待确认的提议。'),
+        for (final item in proposals)
+          _proposalCard(context, item, memoriesById[item.proposal.id]),
+        if (view.memories.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            childrenPadding: const EdgeInsets.only(bottom: 8),
+            shape: const Border(),
+            collapsedShape: const Border(),
+            title: const Text('管理已保存的记忆'),
+            children: [for (final memory in view.memories) _manage(memory)],
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _proposalCard(
+    BuildContext context,
+    _Proposal item,
+    CompanionMemory? memory,
+  ) {
+    final proposal = item.proposal;
+    final id = proposal.id;
+    final agent = widget.repository.agent;
+    final busy = _handling.contains(id);
+    final status = proposal.status;
+    final remembered =
+        status == AgentMemoryProposalStatus.confirmed &&
+        memory?.enabled == true;
+    return Padding(
+      key: ValueKey('memory-proposal:$id'),
+      padding: const EdgeInsets.only(bottom: 8),
+      child: AnimatedSize(
+        duration: tianlaiMotionDuration(context),
+        alignment: Alignment.topCenter,
+        child: status == AgentMemoryProposalStatus.pending
+            ? TianlaiGlassCard(
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.source != null
+                                ? proposal.text
+                                : '这份来源已变化，请重新核对。',
+                          ),
+                          if (item.source case final source?)
+                            TextButton(
+                              onPressed: () => _openSource(source.id),
+                              child: Text(
+                                source.title.isEmpty ? '查看来源' : source.title,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton.filledTonal(
+                      tooltip: '忽略提议',
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size.square(48),
+                        shape: const CircleBorder(),
+                      ),
+                      onPressed: busy
+                          ? null
+                          : () => _change(id, () => agent.rejectMemory(id)),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                    IconButton.filled(
+                      tooltip: '确认记住',
+                      style: IconButton.styleFrom(
+                        foregroundColor: context.tianlai.onAccent,
+                        backgroundColor: context.tianlai.accent,
+                        minimumSize: const Size.square(48),
+                        shape: const CircleBorder(),
+                      ),
+                      onPressed: busy || item.source == null
+                          ? null
+                          : () => _change(id, () => agent.confirmMemory(id)),
+                      icon: const Icon(Icons.check_rounded),
+                    ),
+                  ],
+                ),
+              )
+            : AgentDecisionStatus(
+                label: switch (status) {
+                  AgentMemoryProposalStatus.confirmed
+                      when remembered && memory?.usable == false =>
+                    '来源已变化',
+                  AgentMemoryProposalStatus.confirmed =>
+                    remembered ? '已记住' : '已停止使用',
+                  AgentMemoryProposalStatus.rejected => '已忽略',
+                  _ => '已撤回',
+                },
+                success: remembered && memory?.usable == true,
+                actionLabel: status == AgentMemoryProposalStatus.rejected
+                    ? '恢复'
+                    : '撤回',
+                onAction: busy
+                    ? null
+                    : switch (status) {
+                        AgentMemoryProposalStatus.rejected => () => _change(
+                          id,
+                          () => agent.restoreMemoryProposal(id),
+                        ),
+                        AgentMemoryProposalStatus.confirmed
+                            when memory?.enabled == true =>
+                          () => _change(id, () => agent.withdrawMemory(id)),
+                        _ => null,
+                      },
+              ),
+      ),
+    );
+  }
+
+  Widget _manage(CompanionMemory memory) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const TianlaiRule(),
+      const SizedBox(height: 8),
+      Text(memory.text, style: Theme.of(context).textTheme.titleMedium),
+      Text(
+        !memory.enabled
+            ? '已停止使用'
+            : memory.usable
+            ? '本人确认'
+            : '来源已修订或撤回',
+      ),
+      Wrap(
+        children: [
+          TextButton(
+            onPressed: () => _openSource(memory.source.id),
+            child: const Text('查看来源'),
+          ),
+          if (memory.enabled && memory.usable)
+            TextButton(onPressed: () => edit(memory), child: const Text('修正'))
+          else
+            TextButton(
+              onPressed: () => edit(memory),
+              child: const Text('核对并恢复'),
+            ),
+          if (memory.enabled)
+            TextButton(
+              onPressed: () => _change(memory.id, () async {
+                await store.stop(memory);
+                widget.repository.notifyChanged();
+              }),
+              child: const Text('停止使用'),
+            ),
+          TextButton(onPressed: () => remove(memory), child: const Text('删除')),
+        ],
+      ),
+    ],
   );
 }

@@ -97,6 +97,7 @@ class CompanionMemoryStore {
     required MemorySource source,
     required String text,
     CompanionMemory? original,
+    String? newId,
   }) async {
     if (source != await sourceOn(database, source.id)) {
       throw const RecordConflict('来源已修订，请重新阅读再确认。');
@@ -113,7 +114,7 @@ class CompanionMemoryStore {
     };
     if (original == null) {
       await database.insert('companion_memories', {
-        'id': const Uuid().v4(),
+        'id': newId ?? const Uuid().v4(),
         ...values,
       });
     } else {
@@ -135,6 +136,14 @@ class CompanionMemoryStore {
       whereArgs: [memory.id, memory.revision],
     );
     if (count == 0) throw const RecordConflict('记忆已变更，请重新打开。');
+  }
+
+  static Future<void> stopByIdOn(DatabaseExecutor db, String id) async {
+    final count = await db.rawUpdate(
+      'UPDATE companion_memories SET enabled = 0, revision = revision + 1 WHERE id = ? AND enabled = 1',
+      [id],
+    );
+    if (count == 0) throw const RecordConflict('这条记忆已停止使用或无法关联。');
   }
 
   Future<void> remove(CompanionMemory memory) async {

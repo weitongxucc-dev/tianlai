@@ -226,7 +226,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => TianlaiSpaceScaffold(
     appBar: AppBar(
       title: const Text('和记录助手聊聊'),
       actions: [
@@ -256,49 +256,47 @@ class _ChatScreenState extends State<ChatScreen> {
     final tokens = context.tianlai;
     return Padding(
       padding: const EdgeInsets.all(12),
-      child: Material(
-        shape: StadiumBorder(side: BorderSide(color: tokens.line)),
-        color: tokens.surfaceRaised,
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: Row(
-            children: [
-              IconButton(
-                tooltip: listening ? '正在听写' : '离线语音填词',
-                onPressed: listening || busy ? null : dictate,
-                icon: const AcousticIcon(AcousticGlyph.voice),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextField(
-                  controller: input,
-                  enabled: !busy,
-                  decoration: const InputDecoration(
-                    hintText: '找一句说过的话',
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                  ),
-                  onSubmitted: (_) => send(),
+      child: TianlaiGlassCard(
+        borderRadius: TianlaiRadii.pill,
+        padding: const EdgeInsets.all(8),
+        color: tokens.surfaceInput,
+        child: Row(
+          children: [
+            IconButton(
+              tooltip: listening ? '正在听写' : '离线语音填词',
+              onPressed: listening || busy ? null : dictate,
+              icon: const AcousticIcon(AcousticGlyph.voice),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextField(
+                controller: input,
+                enabled: !busy,
+                decoration: const InputDecoration(
+                  hintText: '找一句说过的话',
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
                 ),
+                onSubmitted: (_) => send(),
               ),
-              const SizedBox(width: 8),
-              IconButton.filled(
-                tooltip: '发送',
-                onPressed: busy ? null : send,
-                style: IconButton.styleFrom(
-                  foregroundColor: tokens.onAccent,
-                  backgroundColor: tokens.accent,
-                  disabledForegroundColor: tokens.muted,
-                  disabledBackgroundColor: tokens.surfaceSunken,
-                  fixedSize: const Size.square(48),
-                  padding: EdgeInsets.zero,
-                  shape: const CircleBorder(),
-                ),
-                icon: const Icon(Icons.arrow_upward),
+            ),
+            const SizedBox(width: 8),
+            IconButton.filled(
+              tooltip: '发送',
+              onPressed: busy ? null : send,
+              style: IconButton.styleFrom(
+                foregroundColor: tokens.onAccent,
+                backgroundColor: tokens.accent,
+                disabledForegroundColor: tokens.muted,
+                disabledBackgroundColor: tokens.surfaceSunken,
+                fixedSize: const Size.square(48),
+                padding: EdgeInsets.zero,
+                shape: const CircleBorder(),
               ),
-            ],
-          ),
+              icon: const Icon(Icons.arrow_upward),
+            ),
+          ],
         ),
       ),
     );
@@ -353,31 +351,35 @@ class _ChatScreenState extends State<ChatScreen> {
         children: [
           Align(
             alignment: Alignment.centerRight,
-            child: Card(
-              color: context.tianlai.accentSoft,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: context.tianlai.accent,
+                borderRadius: TianlaiRadii.feature,
+              ),
               child: Padding(
                 padding: const EdgeInsets.all(14),
-                child: Text(turn['question'] as String),
+                child: Text(
+                  turn['question'] as String,
+                  style: TextStyle(color: context.tianlai.onAccent),
+                ),
               ),
             ),
           ),
           const SizedBox(height: 8),
           if (turn['status'] == 'done')
-            TianlaiSurface(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (answer != null) ...[
-                    Text('记录助手 · ${turn['provider']}', style: text.labelMedium),
-                    SelectableText(answer),
-                    TextButton(
-                      onPressed: listening ? null : () => read(id),
-                      child: const Text('试听 · AI 朗读'),
-                    ),
-                  ],
-                  if (notice != null) Text(notice, style: text.bodySmall),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (answer != null) ...[
+                  Text('记录助手 · ${turn['provider']}', style: text.labelMedium),
+                  SelectableText(answer),
+                  TextButton(
+                    onPressed: listening ? null : () => read(id),
+                    child: const Text('试听 · AI 朗读'),
+                  ),
                 ],
-              ),
+                if (notice != null) Text(notice, style: text.bodySmall),
+              ],
             )
           else if (turn['status'] != 'cancelled')
             Wrap(

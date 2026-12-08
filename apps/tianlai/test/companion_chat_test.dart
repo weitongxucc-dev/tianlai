@@ -104,9 +104,7 @@ void main() {
     final arrow = find.byIcon(Icons.arrow_upward);
     final composer = find.ancestor(
       of: input,
-      matching: find.byWidgetPredicate(
-        (widget) => widget is Material && widget.shape is StadiumBorder,
-      ),
+      matching: find.byType(TianlaiGlassCard),
     );
     final button = find.ancestor(
       of: arrow,

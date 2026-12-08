@@ -42,7 +42,10 @@ Future<void> _back(WidgetTester tester) async {
 }
 
 Future<void> _openArchive(WidgetTester tester) async {
-  await tester.tap(find.byTooltip('搜索与备份恢复'));
+  await tester.tap(find.byTooltip('陪伴设置'));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400));
+  await tester.tap(find.text('搜索与备份恢复'));
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 400));
   expect(find.text(_archiveTitle), findsOneWidget);
@@ -96,6 +99,10 @@ void main() {
         locale: const Locale('zh', 'CN'),
         supportedLocales: const [Locale('zh', 'CN')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: child!,
+        ),
         home: CompanionScreen(
           repository: source ?? repository,
           now: () => DateTime(2026, 11, 29),
@@ -186,7 +193,7 @@ void main() {
     expect(find.text('小桐阅读视角预览'), findsNothing);
     await _back(tester);
     await _find(tester, _search);
-    expect(find.byTooltip('搜索与备份恢复'), findsOneWidget);
+    expect(find.byTooltip('陪伴设置'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -236,7 +243,15 @@ void main() {
     final photo = find.byKey(ValueKey('companion-photo:$photoId'));
     expect(record, findsNothing);
     expect(photo, findsNothing);
-    await tester.tap(find.text('进行中'));
+    final inProgress = find.text('进行中');
+    await tester.scrollUntilVisible(
+      inProgress,
+      220,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
+    await _find(tester, inProgress.hitTestable());
+    await tester.tap(inProgress);
     await _find(tester, find.text('没有进行中的任务'));
     await tester.enterText(_search, '蓝色纸船');
     await tester.testTextInput.receiveAction(TextInputAction.search);

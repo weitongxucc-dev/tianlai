@@ -64,7 +64,8 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => TianlaiSpaceScaffold(
+    space: TianlaiVisualSpace.tool,
     appBar: AppBar(
       toolbarHeight: MediaQuery.textScalerOf(context).scale(16) > 21 ? 88 : 64,
       title: const Text('数据、备份与未来交付', maxLines: 2),
@@ -73,91 +74,87 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
         children: [
-          Card(
-            clipBehavior: Clip.antiAlias,
-            child: ListTile(
-              leading: const AcousticIcon(AcousticGlyph.search, size: 20),
-              title: const Text('查找记录与照片'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: _busy ? null : () => Navigator.pop(context, true),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text('本机归档概览', style: Theme.of(context).textTheme.titleLarge),
-                  const SizedBox(height: 8),
-                  FutureBuilder<_ArchiveStats>(
-                    future: _stats,
-                    builder: (context, snapshot) {
-                      if (snapshot.hasError) {
-                        return LoadFailure(
-                          error: snapshot.error!,
-                          onRetry: _refresh,
-                        );
-                      }
-                      if (!snapshot.hasData) {
-                        return const LinearProgressIndicator();
-                      }
-                      return _usage(snapshot.requireData);
-                    },
-                  ),
-                ],
+          TianlaiToolGroup(
+            children: [
+              ListTile(
+                leading: const AcousticIcon(AcousticGlyph.search, size: 20),
+                title: const Text('查找记录与照片'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _busy ? null : () => Navigator.pop(context, true),
               ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    '带得走的完整归档',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    '生成含记录、相册与本机原件的 ZIP。恢复前先校验归档并显示可恢复的资料。',
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                  const SizedBox(height: 12),
-                  _archiveButtons(),
-                  if (_busy) ...[
-                    const SizedBox(height: 8),
-                    const LinearProgressIndicator(semanticsLabel: '正在处理归档'),
-                  ],
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Card(
-            clipBehavior: Clip.antiAlias,
-            child: ListTile(
-              title: const Text('留给小桐预览'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: _busy
-                  ? null
-                  : () => Navigator.of(context).push<void>(
-                      MaterialPageRoute(
-                        builder: (_) =>
-                            ReaderPreview(repository: widget.repository),
+              ListTile(
+                title: const Text('留给小桐预览'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _busy
+                    ? null
+                    : () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              ReaderPreview(repository: widget.repository),
+                        ),
                       ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          TianlaiToolGroup(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      '本机归档概览',
+                      style: Theme.of(context).textTheme.titleLarge,
                     ),
-            ),
+                    const SizedBox(height: 8),
+                    FutureBuilder<_ArchiveStats>(
+                      future: _stats,
+                      builder: (context, snapshot) {
+                        if (snapshot.hasError) {
+                          return LoadFailure(
+                            error: snapshot.error!,
+                            onRetry: _refresh,
+                          );
+                        }
+                        if (!snapshot.hasData) {
+                          return const LinearProgressIndicator();
+                        }
+                        return _usage(context, snapshot.requireData);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      '带得走的完整归档',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 6),
+                    const Text('生成含记录、相册与本机原件的 ZIP。恢复前会先校验并预览可恢复的资料。'),
+                    const SizedBox(height: 12),
+                    _archiveButtons(),
+                    if (_busy) ...[
+                      const SizedBox(height: 8),
+                      const LinearProgressIndicator(semanticsLabel: '正在处理归档'),
+                    ],
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
       ),
     ),
   );
 
-  Widget _usage(_ArchiveStats stats) {
+  Widget _usage(BuildContext context, _ArchiveStats stats) {
     final text = Theme.of(context).textTheme;
     final tokens = context.tianlai;
     final media = stats.mediaBytes.entries.toList();

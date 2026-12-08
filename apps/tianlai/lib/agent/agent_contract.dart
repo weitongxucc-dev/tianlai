@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 enum AgentThreadKind {
   general,
   object,
@@ -211,6 +213,31 @@ typedef AgentToolConfirmation = ({
   DateTime createdAt,
   DateTime updatedAt,
 });
+
+extension AgentToolConfirmationDetails on AgentToolConfirmation {
+  String? get taskTitle {
+    if (toolName != 'create_task') return null;
+    try {
+      if (jsonDecode(argumentsJson) case {'title': final String title}) {
+        return title.trim().isEmpty ? null : title.trim();
+      }
+    } on FormatException {
+      return null;
+    }
+    return null;
+  }
+
+  String? get resultId {
+    if (resultJson case final json?) {
+      try {
+        if (jsonDecode(json) case {'id': final String id}) return id;
+      } on FormatException {
+        return null;
+      }
+    }
+    return null;
+  }
+}
 
 typedef AgentRunAudit = ({
   String id,

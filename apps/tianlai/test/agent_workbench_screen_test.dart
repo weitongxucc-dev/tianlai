@@ -98,6 +98,7 @@ void main() {
     expect(find.text('本地模式 · 离线可用'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), '相机');
+    await pumpUntil(tester, find.byTooltip('发送'));
     await tester.tap(find.byTooltip('发送'));
     await pumpUntil(tester, find.text('来源：周末 · 回到记录'));
     expect(await repository.agent.audits(), isNotEmpty);
@@ -185,10 +186,17 @@ void main() {
       operationId: 'ui-confirmation-1',
     );
     await tester.pumpWidget(screen(repository));
-    await pumpUntil(tester, find.text('Agent 请求创建应用内任务'));
+    await pumpUntil(tester, find.text('要创建「确认后的任务」这个任务吗？'));
     expect(find.text('确认执行'), findsOneWidget);
     await tester.tap(find.text('确认执行'));
-    await pumpUntil(tester, find.textContaining('确认后的任务'));
+    await pumpUntil(tester, find.text('已创建任务'));
     expect((await repository.agent.tasks()).single.title, '确认后的任务');
+
+    await tester.tap(find.text('撤销'));
+    await pumpUntil(tester, find.text('已撤销'));
+    expect(
+      (await repository.agent.tasks()).single.status,
+      AgentTaskStatus.cancelled,
+    );
   });
 }

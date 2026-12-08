@@ -1,10 +1,14 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:tianlai/agent/agent_companion_controls.dart';
+import 'package:tianlai/agent/agent_workbench_screen.dart';
 import 'package:tianlai/companion/companion_screen.dart';
 import 'package:tianlai/records/record_detail.dart';
 import 'package:tianlai/records/record_repository.dart';
@@ -21,6 +25,10 @@ Widget wrap(
   locale: const Locale('zh', 'CN'),
   supportedLocales: const [Locale('zh', 'CN')],
   localizationsDelegates: GlobalMaterialLocalizations.delegates,
+  builder: (context, child) => MediaQuery(
+    data: MediaQuery.of(context).copyWith(disableAnimations: true),
+    child: child!,
+  ),
   home: CompanionScreen(key: key, repository: repository, now: now),
 );
 
@@ -92,6 +100,84 @@ void main() {
     expect(find.textContaining('早上好'), findsOneWidget);
     expect(find.byKey(const Key('companion-create-record')), findsOneWidget);
     expect(find.text('没有找到相关记录'), findsNothing);
+  });
+
+  testWidgets('390dp 减少动效下听写在深海打开，完成后只写入对话草稿', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const recording = MethodChannel('app.yanzhen.tianlai/recording');
+    const speech = MethodChannel('app.yanzhen.tianlai/local_speech');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final transcript = Completer<String>();
+    messenger.setMockMethodCallHandler(recording, (call) async {
+      expect(call.method, 'requestPermission');
+      return true;
+    });
+    messenger.setMockMethodCallHandler(speech, (call) {
+      expect(call.method, 'dictate');
+      return transcript.future;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(recording, null);
+      messenger.setMockMethodCallHandler(speech, null);
+    });
+
+    await tester.pumpWidget(
+      wrap(repository, now: () => DateTime(2026, 11, 16, 9)),
+    );
+    await waitFor(tester, find.text('早上好。'));
+    final orb = find.byType(AgentOrb);
+    expect(tester.getSize(orb), const Size.square(160));
+    expect(
+      find.descendant(of: orb, matching: find.byType(AnimatedBuilder)),
+      findsNothing,
+    );
+    expect(find.text('整理声音手札'), findsOneWidget);
+    expect(find.text('查看近期身体变化'), findsOneWidget);
+    expect(find.text('小桐成长相册'), findsOneWidget);
+    expect(find.textContaining('湖畔'), findsNothing);
+
+    await tester.tap(find.byTooltip('语音输入'));
+    await waitFor(tester, find.text('正在听'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      find.ancestor(
+        of: find.text('正在听'),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is TianlaiSpaceScaffold &&
+              widget.space == TianlaiVisualSpace.deepsea,
+        ),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: orb, matching: find.byType(AnimatedBuilder)),
+      findsNothing,
+    );
+
+    transcript.complete('今天写下这一句');
+    await waitFor(tester, find.text('今天写下这一句'));
+    await tester.tap(find.text('完成'));
+    final workbench = find.byType(AgentWorkbenchScreen);
+    await waitFor(tester, workbench);
+    await waitFor(
+      tester,
+      find.descendant(of: workbench, matching: find.byTooltip('发送')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('今天写下这一句'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.runAsync(() async {
+      final thread = await repository.agent.generalThread();
+      expect(await repository.agent.messages(thread.id), isEmpty);
+    });
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('今天写下这一句'), findsOneWidget);
   });
 
   testWidgets('首页先显示真实 Agent 线索、来源和下一步', (tester) async {
