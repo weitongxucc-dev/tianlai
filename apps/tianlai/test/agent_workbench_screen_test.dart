@@ -1,11 +1,16 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tianlai/agent/agent_contract.dart';
+import 'package:tianlai/agent/agent_voice_playback.dart';
 import 'package:tianlai/agent/agent_workbench_screen.dart';
+import 'package:tianlai/voice/voice_service.dart';
 import 'package:tianlai/records/record.dart';
 import 'package:tianlai/records/record_detail.dart';
 import 'package:tianlai/records/record_repository.dart';
@@ -29,25 +34,61 @@ void main() {
     await temporary.delete(recursive: true);
   });
 
-  Future<void> seedRecord({String body = '周末去看海，记得带相机。'}) => repository.save(
-    RecordDraft(
-      id: 'agent-ui-create',
-      scope: 'agent-ui',
-      entryId: 'agent-ui-source',
-      kind: DraftKind.create,
-      targetId: null,
-      baseRevision: null,
-      occurredAt: DateTime(2026, 12, 1),
-      title: '周末',
-      body: body,
-      allowAi: true,
+  Future<void> seedRecord({String body = '周末去看海，记得带相机。', SongSnapshot? song}) =>
+      repository.save(
+        RecordDraft(
+          id: 'agent-ui-create',
+          scope: 'agent-ui',
+          entryId: 'agent-ui-source',
+          kind: DraftKind.create,
+          targetId: null,
+          baseRevision: null,
+          occurredAt: DateTime(2026, 12, 1),
+          title: '周末',
+          body: body,
+          song: song,
+          allowAi: true,
+        ),
+      );
+
+  Widget screen(
+    RecordRepository value, {
+    AgentVoiceSynthesizer? synthesize,
+    AgentVoicePlayerFactory? createPlayer,
+    double scale = 1,
+  }) => MaterialApp(
+    theme: buildTheme(),
+    builder: (context, child) => MediaQuery(
+      data: MediaQuery.of(
+        context,
+      ).copyWith(textScaler: TextScaler.linear(scale)),
+      child: child!,
+    ),
+    home: AgentWorkbenchScreen(
+      runtime: value.agent,
+      synthesizeReply: synthesize,
+      createVoicePlayer: createPlayer,
     ),
   );
 
-  Widget screen(RecordRepository value) => MaterialApp(
-    theme: buildTheme(),
-    home: AgentWorkbenchScreen(runtime: value.agent),
-  );
+  Future<String> seedReply(
+    String text, {
+    List<Map<String, Object?>> artifacts = const [],
+  }) async {
+    final thread = await repository.agent.generalThread();
+    final user = await repository.agent.send(thread.id, '测试请求 $text');
+    final assistant = await repository.agent.answerLocally(user);
+    await repository.database.update(
+      'agent_messages',
+      {
+        'text': text,
+        'context_json': jsonEncode({'artifacts': artifacts}),
+      },
+      where: 'id = ?',
+      whereArgs: [assistant],
+    );
+    return assistant;
+  }
 
   Future<void> pumpUntil(WidgetTester tester, Finder finder) async {
     for (var attempt = 0; attempt < 12; attempt++) {
@@ -58,6 +99,15 @@ void main() {
       if (finder.evaluate().isNotEmpty) return;
     }
     expect(finder, findsWidgets);
+  }
+
+  Future<void> tapVisible(WidgetTester tester, Finder finder) async {
+    await pumpUntil(tester, finder);
+    await tester.ensureVisible(finder);
+    final target = finder.hitTestable();
+    await pumpUntil(tester, target);
+    await tester.tap(target);
+    await tester.pump();
   }
 
   testWidgets('来源撤回后工作台显示失效引用', (tester) async {
@@ -101,9 +151,28 @@ void main() {
     await pumpUntil(tester, find.byTooltip('发送'));
     await tester.tap(find.byTooltip('发送'));
     await pumpUntil(tester, find.text('来源：周末 · 回到记录'));
-    expect(await repository.agent.audits(), isNotEmpty);
+    final audit = (await repository.agent.audits()).single;
     expect(find.textContaining('周末去看海'), findsOneWidget);
-    expect(find.textContaining('审计：已完成'), findsOneWidget);
+    final auditRow = find.byKey(ValueKey('agent-audit:${audit.messageId}'));
+    final detail = find.textContaining('输入 ${audit.inputChars}');
+    expect(auditRow, findsOneWidget);
+    expect(detail, findsNothing);
+
+    await repository.database.update(
+      'agent_run_audits',
+      {'fallback_reason': '主用连接超时'},
+      where: 'id = ?',
+      whereArgs: [audit.id],
+    );
+    await tester.tap(find.byTooltip('重新读取工作台'));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 40)),
+    );
+    await tester.pump();
+    await tapVisible(tester, auditRow);
+    await pumpUntil(tester, detail);
+    expect(find.textContaining('切换原因：主用连接超时'), findsOneWidget);
+    expect(find.textContaining('耗时 ${audit.durationMs} ms'), findsOneWidget);
   });
 
   testWidgets('工作台从 runtime 读取任务和待确认记忆', (tester) async {
@@ -199,4 +268,267 @@ void main() {
       AgentTaskStatus.cancelled,
     );
   });
+
+  testWidgets('身体结果只显示客观数据，相册在缺图时仍显示日期和备注', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await seedReply(
+      '这些是近期记录。',
+      artifacts: [
+        {
+          'kind': 'life_metrics',
+          'days': 7,
+          'totalDietEntries': 3,
+          'latest': {
+            'bloodPressure': {
+              'date': '2026-12-08',
+              'systolic': 118,
+              'diastolic': 76,
+              'label': '高血压诊断，请立即用药',
+            },
+            'weight': {'date': '2026-12-07', 'weightKg': 62.5},
+            'steps': {'date': '2026-12-08', 'steps': 5400},
+          },
+          'items': [
+            {'date': '2026-12-07', 'pulse': 68, 'dietCount': 1},
+            {'date': '2026-12-08', 'dietCount': 2},
+          ],
+        },
+        {
+          'kind': 'album_photos',
+          'items': [
+            {
+              'mediaPath': path.join(temporary.path, 'missing.png'),
+              'capturedDate': '2026-12-06',
+              'caption': '已授权的相册备注',
+            },
+            {'capturedDate': '2026-12-05'},
+            {'capturedDate': '2026-12-04'},
+          ],
+        },
+      ],
+    );
+    await tester.pumpWidget(screen(repository, scale: 2));
+    await pumpUntil(tester, find.text('近 7 天的身体记录'));
+    expect(find.text('血压 · 118/76 mmHg · 2026-12-08'), findsOneWidget);
+    expect(find.text('心率 · 68 次/分 · 2026-12-07'), findsOneWidget);
+    expect(find.textContaining('62.5 kg'), findsOneWidget);
+    expect(find.textContaining('5400 步'), findsOneWidget);
+    expect(find.text('记录饮食 2 天 · 3 条'), findsOneWidget);
+    expect(find.textContaining(RegExp('诊断|告警|用药')), findsNothing);
+    final album = find.text('相册照片');
+    await tester.ensureVisible(album);
+    await pumpUntil(tester, find.text('已授权的相册备注'));
+    expect(find.text('2026-12-06'), findsOneWidget);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    await tester.pump();
+    expect(find.byIcon(Icons.image_not_supported_outlined), findsNWidgets(3));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('音乐随感显示工具返回的歌曲信息并可打开对应记录', (tester) async {
+    await seedRecord(
+      song: const SongSnapshot(
+        id: 's2-song',
+        title: '回声',
+        artist: '示例歌手',
+        positionMs: 68321,
+      ),
+    );
+    final result = await repository.agent.searchMusicNotes(query: '回声');
+    await seedReply(
+      '找到一条随感。',
+      artifacts: [
+        {'kind': 'music_notes', 'items': result.items},
+      ],
+    );
+    await tester.pumpWidget(screen(repository));
+    await pumpUntil(tester, find.text('回声'));
+    expect(find.text('示例歌手 · 01:08 · 2026-12-01'), findsOneWidget);
+    expect(find.text('周末去看海，记得带相机。'), findsOneWidget);
+    await tapVisible(tester, find.text('回声'));
+    await pumpUntil(tester, find.byType(RecordDetail));
+    expect(
+      tester.widget<RecordDetail>(find.byType(RecordDetail)).entryId,
+      'agent-ui-source',
+    );
+  });
+
+  for (final (tool, args, title, question)
+      in <(String, Map<String, Object?>, String, String)>[
+        (
+          'draft_growth_fragment',
+          {'title': '随记题目', 'body': '随记正文'},
+          '随记题目',
+          '要先把「随记题目」保存为随记草稿吗？',
+        ),
+        (
+          'propose_weekly_review',
+          {'days': 7, 'title': '回顾题目'},
+          '回顾题目',
+          '要把这份近 7 天的回顾存为草稿吗？',
+        ),
+      ]) {
+    testWidgets('$tool 的预览只确认一次，可撤销未转正的草稿', (tester) async {
+      final thread = await repository.agent.generalThread();
+      final result = await repository.agent.toolRegistry.execute(
+        name: tool,
+        arguments: args,
+        threadId: thread.id,
+        operationId: 'ui-$tool',
+      );
+      final artifact = result.artifact!;
+      await seedReply('先看看这份草稿。', artifacts: [artifact]);
+      await tester.pumpWidget(screen(repository));
+      await pumpUntil(tester, find.text(question));
+      expect(find.text(title), findsOneWidget);
+      expect(find.text(artifact['body'] as String), findsOneWidget);
+      if (tool == 'propose_weekly_review') {
+        expect(
+          find.textContaining('手札 0 条 · 音乐随感 0 条 · 生活记录 0 天'),
+          findsOneWidget,
+        );
+      }
+      final confirm = find.text('确认执行');
+      expect(confirm, findsOneWidget);
+      expect(await repository.listDrafts(), isEmpty);
+      await tapVisible(tester, confirm);
+      await pumpUntil(tester, find.text('已存为草稿'));
+      final draft = (await repository.listDrafts()).single;
+      expect(draft.title, title);
+      expect(draft.body, artifact['body']);
+      await tapVisible(tester, find.text('撤销'));
+      await pumpUntil(tester, find.text('已撤销'));
+      expect(await repository.listDrafts(), isEmpty);
+      expect(
+        (await repository.agent.toolConfirmations()).single.status,
+        'reverted',
+      );
+    });
+  }
+
+  testWidgets('转正式保存的草稿再打开时没有撤销入口', (tester) async {
+    final thread = await repository.agent.generalThread();
+    final id = await repository.agent.createToolConfirmation(
+      threadId: thread.id,
+      toolName: 'draft_growth_fragment',
+      arguments: {'title': '转正的随记', 'body': '记录正文'},
+      operationId: 'ui-promote',
+    );
+    await repository.agent.confirmTool(id);
+    final draft = (await repository.listDrafts()).single;
+    final entry = await repository.save(draft);
+    expect(await repository.listDrafts(), isEmpty);
+    await tester.pumpWidget(screen(repository));
+    await pumpUntil(tester, find.text('已存为草稿'));
+    expect(find.text('撤销'), findsNothing);
+    expect((await repository.get(entry.id)).title, '转正的随记');
+  });
+
+  testWidgets('朗读按条播放，可停止、重听，切换回复或开始发言即打断', (tester) async {
+    final first = await seedReply('第一条完整回复。');
+    final second = await seedReply('第二条完整回复。');
+    final players = <_FakeVoicePlayer>[];
+    final spoken = <String>[];
+    await tester.pumpWidget(
+      screen(
+        repository,
+        synthesize: (text) async {
+          spoken.add(text);
+          return Uint8List.fromList([42]);
+        },
+        createPlayer: () {
+          final player = _FakeVoicePlayer();
+          players.add(player);
+          return player;
+        },
+      ),
+    );
+    final firstButton = find.byKey(ValueKey('agent-read:$first'));
+    final secondButton = find.byKey(ValueKey('agent-read:$second'));
+    await tapVisible(tester, firstButton);
+    expect(tester.getSize(firstButton).height, greaterThanOrEqualTo(48));
+    expect(
+      find.descendant(of: firstButton, matching: find.text('停止')),
+      findsOneWidget,
+    );
+    expect(players.single.bytes, [42]);
+    await tapVisible(tester, firstButton);
+    expect(players.single.stopped, isTrue);
+    expect(
+      find.descendant(of: firstButton, matching: find.text('朗读')),
+      findsOneWidget,
+    );
+    await tapVisible(tester, firstButton);
+    expect(players, hasLength(2));
+    await tapVisible(tester, secondButton);
+    expect(players[1].stopped, isTrue);
+    expect(players[2].stopped, isFalse);
+    expect(spoken, ['第一条完整回复。', '第一条完整回复。', '第二条完整回复。']);
+    await tester.enterText(find.byType(TextField), '新的发言');
+    await tester.pump();
+    expect(players.last.stopped, isTrue);
+    expect(find.text('停止'), findsNothing);
+    expect(find.text('第二条完整回复。'), findsOneWidget);
+  });
+
+  testWidgets('打断合成后迟到的音频不播放，失败时仍保留完整原文', (tester) async {
+    const reply = '回复内容完整保留，可以直接阅读。\n这是第二段。';
+    final id = await seedReply(reply);
+    final delayed = Completer<Uint8List>();
+    var calls = 0;
+    var players = 0;
+    await tester.pumpWidget(
+      screen(
+        repository,
+        synthesize: (_) async {
+          switch (++calls) {
+            case 1:
+              return delayed.future;
+            case 2:
+              throw const VoiceNotConfigured();
+            default:
+              throw const VoiceFailure('合成测试失败');
+          }
+        },
+        createPlayer: () {
+          players++;
+          return _FakeVoicePlayer();
+        },
+      ),
+    );
+    final button = find.byKey(ValueKey('agent-read:$id'));
+    await tapVisible(tester, button);
+    await tapVisible(tester, button);
+    delayed.complete(Uint8List.fromList([1, 2, 3]));
+    await tester.pump();
+    expect(players, 0);
+    await tapVisible(tester, button);
+    expect(find.text('配置 MiniMax 后就可以朗读。'), findsOneWidget);
+    await tapVisible(tester, button);
+    expect(find.text('这次没能朗读，稍后可以再试。'), findsOneWidget);
+    expect(find.text(reply), findsOneWidget);
+    expect(find.text('朗读'), findsOneWidget);
+    expect(players, 0);
+  });
+}
+
+class _FakeVoicePlayer implements AgentVoicePlayer {
+  final _ended = Completer<void>();
+  Uint8List? bytes;
+  bool stopped = false;
+
+  @override
+  Future<void> play(Uint8List bytes) {
+    this.bytes = bytes;
+    return _ended.future;
+  }
+
+  @override
+  Future<void> stop() async {
+    stopped = true;
+    _ended.complete();
+  }
 }

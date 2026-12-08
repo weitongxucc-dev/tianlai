@@ -1,14 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
-import '../records/record_detail.dart';
 import '../companion/companion_memory.dart';
 import '../companion/companion_scenes.dart';
+import '../records/record_detail.dart';
 import '../ui/app_theme.dart';
+import 'agent_artifact_cards.dart';
 import 'agent_companion_controls.dart';
 import 'agent_contract.dart';
 import 'agent_provider.dart';
 import 'agent_runtime.dart';
 import 'agent_task_runner.dart';
+import 'agent_voice_playback.dart';
 
 /// Agent 的连续工作台。它只消费本地 runtime 已落盘的会话、来源、任务和
 /// 记忆提议，模型和外部连接器由 runtime 之外的适配层接入。
@@ -22,6 +26,8 @@ class AgentWorkbenchScreen extends StatefulWidget {
     this.sendInitialDraft = false,
     this.scene,
     this.sceneEndDay,
+    this.synthesizeReply,
+    this.createVoicePlayer,
   });
 
   final AgentRuntime runtime;
@@ -31,6 +37,8 @@ class AgentWorkbenchScreen extends StatefulWidget {
   final bool sendInitialDraft;
   final CompanionScene? scene;
   final DateTime? sceneEndDay;
+  final AgentVoiceSynthesizer? synthesizeReply;
+  final AgentVoicePlayerFactory? createVoicePlayer;
 
   @override
   State<AgentWorkbenchScreen> createState() => _AgentWorkbenchScreenState();
@@ -43,6 +51,9 @@ class _AgentWorkbenchState {
     required this.tasks,
     required this.proposals,
     required this.confirmations,
+    required this.artifacts,
+    required this.inlineConfirmations,
+    required this.draftIds,
     required this.memories,
     required this.proposalSources,
     required this.audits,
@@ -53,7 +64,10 @@ class _AgentWorkbenchState {
   final List<AgentMessage> messages;
   final List<AgentTask> tasks;
   final List<AgentMemoryProposal> proposals;
-  final List<AgentToolConfirmation> confirmations;
+  final Map<String, AgentToolConfirmation> confirmations;
+  final Map<String, List<Map<String, Object?>>> artifacts;
+  final Map<String, String> inlineConfirmations;
+  final Set<String> draftIds;
   final Map<String, CompanionMemory> memories;
   final Map<String, AgentRecordResult> proposalSources;
   final Map<String, List<AgentRunAudit>> audits;
@@ -66,6 +80,12 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
   final _inputFocus = FocusNode();
   final _scroll = ScrollController();
   final _handling = <String>{};
+  late final _voice = AgentVoicePlayback(
+    synthesize:
+        widget.synthesizeReply ??
+        (text) => synthesizeAgentReply(widget.runtime.repository.voices, text),
+    createPlayer: widget.createVoicePlayer ?? AndroidAgentVoicePlayer.new,
+  );
   String? _runningTaskId;
   bool _busy = false;
   bool _showLatestAfterLoad = false;
@@ -90,6 +110,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
   @override
   void dispose() {
     widget.runtime.repository.removeListener(_refresh);
+    _voice.dispose();
     _cancellation?.cancelled = true;
     _input.dispose();
     _inputFocus.dispose();
@@ -124,13 +145,42 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
     final providerStatus = provider.configured
         ? '${provider.name} 已配置 · 网络请求'
         : '本地模式 · 离线可用';
+    final confirmations = {
+      for (final item in await widget.runtime.toolConfirmations())
+        if (item.threadId == thread.id && _showsConfirmation(item))
+          item.id: item,
+    };
+    final artifacts = {
+      for (final message in messages)
+        if (message.role == AgentMessageRole.assistant)
+          message.id: message.artifacts,
+    };
+    final inlineConfirmations = <String, String>{};
+    for (final entry in artifacts.entries) {
+      for (final artifact in entry.value) {
+        if (artifact['confirmationId'] case final String id) {
+          if (confirmations.containsKey(id)) {
+            inlineConfirmations.putIfAbsent(id, () => entry.key);
+          }
+        }
+      }
+    }
     return _AgentWorkbenchState(
       thread: thread,
       messages: messages,
       tasks: await widget.runtime.tasks(includeFinished: false),
       proposals: proposals,
       proposalSources: proposalSources,
-      confirmations: await widget.runtime.toolConfirmations(),
+      confirmations: confirmations,
+      artifacts: artifacts,
+      inlineConfirmations: inlineConfirmations,
+      draftIds: {
+        if (confirmations.values.any(
+          (item) => item.status == 'confirmed' && _isDraftTool(item.toolName),
+        ))
+          for (final draft in await widget.runtime.repository.listDrafts())
+            draft.id,
+      },
       memories: {
         for (final memory in await CompanionMemoryStore(
           widget.runtime.database,
@@ -166,6 +216,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
   Future<void> _reply({String? messageId}) async {
     final draft = _input.text;
     if (_busy || (messageId == null && draft.trim().isEmpty)) return;
+    unawaited(_voice.stop());
     _inputFocus.unfocus();
     final cancellation = AgentCancellationToken();
     setState(() {
@@ -274,6 +325,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
               controller: _input,
               focusNode: _inputFocus,
               onChanged: (_) {
+                if (_voice.activeMessageId != null) unawaited(_voice.stop());
                 _inputType = AgentInputType.text;
                 _draftChanged();
               },
@@ -339,7 +391,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
               final audits = message.role == AgentMessageRole.assistant
                   ? state.audits[message.id] ?? const []
                   : const <AgentRunAudit>[];
-              return _message(context, message, audits);
+              return _message(context, state, message, audits);
             },
           ),
         ),
@@ -363,10 +415,10 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
                       state.memories[proposal.id],
                       state.proposalSources[proposal.id],
                     ),
-                for (final confirmation in state.confirmations.reversed)
-                  if (confirmation.status == 'pending' ||
-                      confirmation.status == 'confirmed' ||
-                      confirmation.status == 'reverted')
+                for (final confirmation
+                    in state.confirmations.values.toList().reversed)
+                  if (!state.inlineConfirmations.containsKey(confirmation.id) &&
+                      confirmation.status != 'rejected')
                     _toolAction(context, state, confirmation),
               ],
             ),
@@ -491,23 +543,25 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
   ) {
     final id = confirmation.id;
     final resultId = confirmation.resultId;
-    final isTask = confirmation.toolName == 'create_task';
+    final isDraft = _isDraftTool(confirmation.toolName);
     final canUndo =
         confirmation.status == 'confirmed' &&
-        (isTask
-            ? state.tasks.any(
-                (task) =>
-                    task.id == resultId &&
-                    task.currentStep == 0 &&
-                    (task.status == AgentTaskStatus.pending ||
-                        task.status == AgentTaskStatus.paused),
-              )
-            : state.proposals.any(
-                (proposal) =>
-                    proposal.id == resultId &&
-                    (proposal.status == AgentMemoryProposalStatus.pending ||
-                        proposal.status == AgentMemoryProposalStatus.rejected),
-              ));
+        switch (confirmation.toolName) {
+          'create_task' => state.tasks.any(
+            (task) =>
+                task.id == resultId &&
+                task.currentStep == 0 &&
+                (task.status == AgentTaskStatus.pending ||
+                    task.status == AgentTaskStatus.paused),
+          ),
+          'propose_memory' => state.proposals.any(
+            (proposal) =>
+                proposal.id == resultId &&
+                (proposal.status == AgentMemoryProposalStatus.pending ||
+                    proposal.status == AgentMemoryProposalStatus.rejected),
+          ),
+          _ => isDraft && state.draftIds.contains(resultId),
+        };
     return Padding(
       key: ValueKey('agent-confirmation:$id'),
       padding: const EdgeInsets.only(top: 10),
@@ -524,11 +578,13 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
                 onDecline: () => widget.runtime.rejectTool(id),
               )
             : AgentDecisionStatus(
-                label: confirmation.status == 'reverted'
-                    ? '已撤销'
-                    : isTask
-                    ? '已创建任务'
-                    : '已提出记忆候选',
+                label: switch ((confirmation.status, confirmation.toolName)) {
+                  ('reverted', _) => '已撤销',
+                  ('rejected', _) => '已跳过',
+                  ('confirmed', 'create_task') => '已创建任务',
+                  ('confirmed', 'propose_memory') => '已提出记忆候选',
+                  _ => '已存为草稿',
+                },
                 success: confirmation.status == 'confirmed',
                 actionLabel: '撤销',
                 onAction: canUndo && !_handling.contains(id)
@@ -608,12 +664,30 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
     }
   }
 
+  bool _showsConfirmation(AgentToolConfirmation confirmation) => const {
+    'pending',
+    'confirmed',
+    'reverted',
+    'rejected',
+  }.contains(confirmation.status);
+
+  bool _isDraftTool(String tool) =>
+      tool == 'draft_growth_fragment' || tool == 'propose_weekly_review';
+
   String _confirmationLabel(AgentToolConfirmation confirmation) {
     final title = confirmation.taskTitle;
     return switch (confirmation.toolName) {
       'create_task' => title == null ? '要为这件事建一个任务吗？' : '要创建「$title」这个任务吗？',
       'propose_memory' => '要把这条内容放到记忆里等你确认吗？',
-      _ => '要执行 ${confirmation.toolName} 吗？',
+      'draft_growth_fragment' => switch (confirmation.draftTitle) {
+        final String draftTitle => '要先把「$draftTitle」保存为随记草稿吗？',
+        null => '要先把这段随记存为草稿吗？',
+      },
+      'propose_weekly_review' => switch (confirmation.parsedArguments['days']) {
+        final int days => '要把这份近 $days 天的回顾存为草稿吗？',
+        _ => '要先把这份回顾存为草稿吗？',
+      },
+      _ => '要继续这项操作吗？',
     };
   }
 
@@ -630,10 +704,15 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
 
   Widget _message(
     BuildContext context,
+    _AgentWorkbenchState state,
     AgentMessage message,
     List<AgentRunAudit> audits,
   ) {
     final isUser = message.role == AgentMessageRole.user;
+    final artifacts = state.artifacts[message.id] ?? const [];
+    final citations = {
+      for (final citation in message.citations) citation.sourceId: citation,
+    };
     return Padding(
       padding: const EdgeInsets.only(bottom: 18),
       child: Column(
@@ -697,7 +776,41 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
                 ).textTheme.bodySmall?.copyWith(color: context.tianlai.muted),
               ),
             ),
-          if (audits.isNotEmpty) _auditSummary(audits),
+          for (final artifact in artifacts) ...[
+            AgentArtifactCard(
+              artifact: artifact,
+              musicSource: (id) {
+                final citation = citations[id];
+                return () => _openSource(
+                  id,
+                  citation?.sourceRevision,
+                  citation?.parentRevision,
+                );
+              },
+              hiddenMusicEntries: {
+                for (final citation in citations.values)
+                  if (!citation.valid) citation.sourceId,
+              },
+              showPhotoNotes: citations.values.every(
+                (citation) => citation.valid,
+              ),
+              memoryIsCurrent: (id, revision) {
+                final memory = state.memories[id];
+                return memory != null &&
+                    memory.enabled &&
+                    memory.usable &&
+                    memory.revision == revision;
+              },
+            ),
+            if (artifact['confirmationId'] case final String id
+                when state.inlineConfirmations[id] == message.id)
+              _toolAction(context, state, state.confirmations[id]!),
+          ],
+          if (message.role == AgentMessageRole.assistant &&
+              message.status == AgentMessageStatus.done &&
+              message.text.trim().isNotEmpty)
+            _voiceAction(message),
+          if (audits.isNotEmpty) _auditSummary(context, audits),
           for (final citation in message.citations)
             Padding(
               padding: const EdgeInsets.only(top: 6),
@@ -731,12 +844,18 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
     );
   }
 
-  Future<void> _openSource(String id, int revision, int? parentRevision) async {
+  Future<void> _openSource(
+    String id,
+    int? revision,
+    int? parentRevision,
+  ) async {
     try {
       final source = await widget.runtime.getRecord(id);
       if (!mounted) return;
-      if (source?.revision != revision ||
-          source?.parentRevision != parentRevision) {
+      if (source == null ||
+          (revision != null &&
+              (source.revision != revision ||
+                  source.parentRevision != parentRevision))) {
         _refresh();
         ScaffoldMessenger.of(
           context,
@@ -754,42 +873,94 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
     }
   }
 
-  Widget _auditSummary(List<AgentRunAudit> audits) {
+  Widget _voiceAction(AgentMessage message) => ListenableBuilder(
+    listenable: _voice,
+    builder: (context, _) {
+      final active = _voice.activeMessageId == message.id;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextButton(
+            key: ValueKey('agent-read:${message.id}'),
+            style: TextButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              padding: EdgeInsets.zero,
+              foregroundColor: context.tianlai.signal,
+            ),
+            onPressed: () => _voice.toggle(message.id, message.text),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  active ? Icons.stop_rounded : Icons.volume_up_outlined,
+                  size: 18,
+                ),
+                const SizedBox(width: 6),
+                Flexible(child: Text(active ? '停止' : '朗读')),
+              ],
+            ),
+          ),
+          if (_voice.failedMessageId == message.id)
+            Semantics(liveRegion: true, child: Text(_voice.failure!)),
+        ],
+      );
+    },
+  );
+
+  String _auditStatus(String status) => switch (status) {
+    'processing' => '处理中',
+    'succeeded' => '已完成',
+    'waiting_for_confirmation' => '等待确认',
+    'cancelled' => '已取消',
+    'failed' => '失败',
+    _ => status,
+  };
+
+  Widget _auditSummary(BuildContext context, List<AgentRunAudit> audits) {
     final latest = audits.last;
-    final status = switch (latest.status) {
-      'processing' => '处理中',
-      'succeeded' => '已完成',
-      'waiting_for_confirmation' => '等待确认',
-      'cancelled' => '已取消',
-      'failed' => '失败',
-      _ => latest.status,
-    };
-    final budget = latest.outputBudget > 0
-        ? '输出 ${latest.outputChars}/${latest.outputBudget}'
-        : '输出 ${latest.outputChars}';
-    final summary = [
-      '审计：$status',
-      latest.provider,
-      '重试 ${latest.retryCount} 次',
-      if (latest.durationMs != null) '${latest.durationMs} ms',
-      '输入 ${latest.inputChars}/${latest.inputBudget}',
-      budget,
-      if (audits.length > 1)
-        '工具 ${audits.where((item) => item.scope == 'tool').length} 次',
-    ].join(' · ');
-    return Padding(
-      padding: const EdgeInsets.only(top: 6),
-      child: Text(
-        summary,
-        key: ValueKey('agent-audit:${latest.messageId}'),
-        style: Theme.of(
-          context,
-        ).textTheme.bodySmall?.copyWith(color: context.tianlai.muted),
-      ),
+    final request = audits.lastWhere(
+      (audit) => audit.scope == 'request',
+      orElse: () => latest,
+    );
+    final provider = request.provider == 'local-v1' ? '本地' : request.provider;
+    final style = Theme.of(
+      context,
+    ).textTheme.bodySmall?.copyWith(color: context.tianlai.muted);
+    return ExpansionTile(
+      key: ValueKey('agent-audit:${latest.messageId}'),
+      tilePadding: EdgeInsets.zero,
+      shape: const Border(),
+      collapsedShape: const Border(),
+      childrenPadding: const EdgeInsets.only(bottom: 8),
+      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+      expandedAlignment: Alignment.centerLeft,
+      title: Text('$provider · ${_auditStatus(request.status)}', style: style),
+      children: [
+        for (final audit in audits)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: SelectableText(
+              [
+                '${audit.scope == 'tool' ? '工具' : '回复'} · ${audit.provider} · ${_auditStatus(audit.status)}',
+                '输入 ${audit.inputChars}/${audit.inputBudget} 字符 · 输出 ${audit.outputChars} 字符',
+                if (audit.outputBudget > 0) '输出上限 ${audit.outputBudget} token',
+                if (audit.toolResultBudget > 0)
+                  '工具结果 ${audit.toolResultChars}/${audit.toolResultBudget} 字符',
+                '重试 ${audit.retryCount} 次',
+                if (audit.durationMs case final duration?) '耗时 $duration ms',
+                if (audit.fallbackReason case final reason?) '切换原因：$reason',
+                if (audit.failureReason case final reason?) '失败原因：$reason',
+                if (audit.cancelReason case final reason?) '取消原因：$reason',
+              ].join('\n'),
+              style: style,
+            ),
+          ),
+      ],
     );
   }
 
   Future<void> _dictate() async {
+    unawaited(_voice.stop());
     final value = await openAgentVoice(context);
     if (!mounted || value == null) return;
     if (value.isEmpty) {
