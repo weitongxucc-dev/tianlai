@@ -62,14 +62,14 @@
 
 | 任务 | 读取入口 |
 | --- | --- |
-| 产品需求、模块规则、交付建议、验收与关键待定 | [PRD.md](PRD.md)，当前唯一产品需求依据；区分已确认、设计默认与待验证 |
-| 实现中的视觉、排版、组件、状态、动效与可访问性 | [DESIGN.md](DESIGN.md)，当前唯一视觉实现契约；原型和参考研究不覆盖此文件 |
+| 产品需求、模块规则、交付建议、验收与关键待定 | [PRD.md](PRD.md)，当前唯一产品需求依据（v1.4，2026-12-08 统一基线）；区分已确认、设计默认与待验证 |
+| 实现中的视觉、三空间配色、无框组件、动效与可访问性 | [DESIGN.md](DESIGN.md)，当前唯一视觉与交互实现契约（2026-12-08 三空间无框体系）；历史原型与研究不覆盖此文件 |
+| 当前权威交互原型与 3D 语义资产 | [三空间无框原型（v3）](designs/prototypes/tianlai-v3-daylight-deepsea/README.md)，源自 `ai.html`，演示文案不覆盖 PRD 业务红线 |
 | 简短产品定位与工作区阅读入口 | [PRODUCT.md](PRODUCT.md)、[README.md](README.md)，不重复维护需求 |
-| 开发分工、模块接入与当前工程入口 | [开发说明](docs/development.md)，共享接口与文件归属以该入口为准；产品行为仍以 PRD 为准 |
-| 页面目录、入口与返回、录音保存目标、关键使用路径 | [交互流程稿](docs/design/interaction-flows.md)，属于设计评审建议，不代表已实现或已确认的新规则 |
-| 一级、二级、三级页面关系与架构冻结 | [产品架构草案](docs/design/product-architecture-2026-12-07.md)，先用于评审，确认后合并回 PRD |
-| 低保真画面、OpenPencil 源文件与导出方法 | [低保真原型](designs/tianlai-wireframes/README.md)，静态设计评审稿，不代表真实功能或新增产品决策 |
-| 视觉参考、设计稿与可点击演示 | [四模块交互原型](designs/tianlai-v2/FLOW.md)、[第二版视觉方向](designs/tianlai-v2/README.md)；当前模块评审状态以 FLOW.md 开头为准，视觉认可不等于 Agent 方案或真实能力验收 |
+| 开发分工、模块接入、真机包隔离与当前工程入口 | [开发说明](docs/development.md)、[Issue Backlog](docs/development-backlog.md)，共享接口与文件归属以该入口为准；产品行为仍以 PRD 为准 |
+| 页面目录、入口与返回、录音保存目标、关键使用路径 | [交互流程稿](docs/design/interaction-flows.md)，细化 PRD §4–§12 与 4+1 外壳路径 |
+| 设计原则参考与历史架构草案 | [设计原则 V1.0](docs/design/experience-principles-v1.md)；[2026-12-07 架构草案](docs/design/product-architecture-2026-12-07.md) 与 [PRD 迭代提案](docs/design/prd-iteration-proposal-2026-12-07.md) 已归档，冲突处以 PRD/DESIGN 为准 |
+| 历史原型与视觉演变追溯 | [v2 四模块原型](designs/tianlai-v2/FLOW.md)、[12-07 标杆原型](designs/prototypes/benchmark-2026-12/README.md)、[低保真原型](designs/tianlai-wireframes/README.md)；仅作历史对照，不作为当前视觉开发依据 |
 | 音乐来源、下载途径、可用性与核验记录 | [音乐获取调研](docs/music-acquisition.md) |
 | 参考产品、原小桐信箱源码观察、Android／后端／AI 技术证据 | [参考与技术证据](docs/research/reference-and-technical-evidence.md)，仅作证据，不定义产品规则 |
 | 开源底座、组件、许可与接入成本候选 | [开源复用调研](docs/research/open-source-reuse.md)，选型建议不等于已采用或已验证 |

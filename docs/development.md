@@ -2,7 +2,9 @@
 
 产品依据为 [PRD](../PRD.md)，实现中的视觉与交互规范依据为 [DESIGN.md](../DESIGN.md)。原型与参考研究只用于追溯和评审，不覆盖当前契约。本文件维护工程入口、模块边界和当前执行安排，不另定义产品需求。
 
-截至 2026-12-05，手机端产品导航继续使用陪伴、记录、相册、生活四个内容入口，音乐通过底部中间的独立入口进入。当前代码已接入四项内容导航、独立音乐入口和播放状态分流，新的视觉目标是 Blue Hour 晨暮微光。陪伴首页、记录页、相册主入口和生活主入口已完成第一轮 Blue Hour 页面级迁移，并在小米 8 上完成截图回归；播放器、各主入口的二级页以及多数弹层仍需继续复核，不能把设计契约或原型写成已完成实现。成长片段和歌曲上下文真机收据见 [成长片段验收记录](development-tl016-growth-fragment-2026-12-05.md)，记录页与共享导航收据见 [TL-017](development-tl017-blue-hour-records-2026-12-05.md)，相册入口与空状态收据见 [TL-018](development-tl018-blue-hour-album-2026-12-05.md)，生活入口收据见 [TL-019](development-tl019-blue-hour-life-2026-12-05.md)。2026-12-05 小米 8 竞品实机观察形成新的跨 Issue 工作包 [主动陪伴与成长回声](development-agent-growth-loop-2026-12-05.md)，当前只完成产品规则和执行拆分，尚未写成已实现能力。
+截至 2026-12-08，总控已接管并完成三条并行开发线（音乐 `b52365e`、Agent 陪伴 `8db1a0d`、相册生活 `e67a170`）及原主控未提交成果的归档整合，并按用户确认的 [v3 三空间无框原型](../designs/prototypes/tianlai-v3-daylight-deepsea/README.md) 完成全项目文档体系统一收口：一级导航正式冻结为 **陪伴 · 生活 ·（中央进度环音乐按钮）· 记忆 · 我的** 4+1 外壳，视觉全面切换为 **清透日常 / 深海沉浸 / 中性工具** 三空间无框体系（见 [DESIGN.md](../DESIGN.md)）。当前代码层的核心技术债是全局 `apps/tianlai/lib/ui/app_theme.dart` 仍停留在旧暖纸方案、而相册/生活/记录模块各自维护了私有 `blue_hour.dart` 副本；本轮由总控优先重构唯一全局主题与 4+1 外壳，随后分模块派发各执行线收口并完成小米 8（`--flavor uitest`）真机门禁。
+
+> 2026-12-05 阶段收据归档：成长片段和歌曲上下文真机收据见 [TL-016](development-tl016-growth-fragment-2026-12-05.md)，记录页与旧共享导航收据见 [TL-017](development-tl017-blue-hour-records-2026-12-05.md)，相册入口与空状态收据见 [TL-018](development-tl018-blue-hour-album-2026-12-05.md)，生活入口收据见 [TL-019](development-tl019-blue-hour-life-2026-12-05.md)，主动陪伴与成长回声拆分见 [TL-020](development-agent-growth-loop-2026-12-05.md)。
 
 ## 2026-11-29 · 20 页宿主验收
 

@@ -16,21 +16,11 @@ Android 个人应用：音乐、独立日记、小桐相册、持续了解本人
 
 ## 当前交互设计
 
-实现中的视觉权威是 [DESIGN.md](DESIGN.md)：Blue Hour 晨暮微光设计契约。当前产品外壳基线为陪伴、记录、生活、我的四项底部入口，以及中央独立音乐动作。相册从陪伴首页和内容上下文进入。[当前标杆 HTML 原型](designs/prototypes/benchmark-2026-12/index.html)覆盖陪伴、播放器、生活时间线与记录工作区。下面的原型与参考图板用于追溯产品结构和评审来源，不能覆盖 DESIGN.md。
+实现中的视觉与交互唯一权威是 [DESIGN.md](DESIGN.md)：**三空间无框视觉与交互设计契约**（清透日常 / 深海沉浸 / 中性工具，去 AI 味、零旁白）。手机端一级导航正式冻结为 **陪伴 · 生活 ·（中央带进度环的悬浮音乐动作）· 记忆 · 我的** 4+1 结构；生活页融合 2×2 健康微型趋势与多模态生活时间轴（含独立手札），小桐相册从陪伴首页 3D 场景卡与生活入口直达，完整播放器全屏隐藏底栏并搭配无框深海书写面。
 
-[当前界面草图](designs/wireframes/app-wireframes-2026-12.html) 按模块查看 38 张草图，从图下可跳到相关操作或返回路径。
-
-[四模块完整交互原型](designs/tianlai-v2/FLOW.md)：保留页面结构、手势和内容关系的历史评审稿。音乐、记录、小桐相册的真实实现按 DESIGN.md 重新落地；AI／陪伴仍单独评审，不因原型演示而视为已接入。
-
-[页面结构与关键交互流程](docs/design/interaction-flows.md)：产品架构评审中的页面目录、关键路径、新建／追加／对话的保存目标，以及返回和中断规则。当前为流程评审稿。
-
-[OpenPencil 低保真原型](designs/tianlai-wireframes/README.md)：16 屏可编辑布局，包含三个页面的导出图片；用于评审入口与核心操作，陪伴模块已另行制作下方的高保真交互稿。
-
-[陪伴模块旧高保真与交互演示](designs/tianlai-companion/README.md)：用户已要求重新设计，不能作为视觉定稿或开发依据；保留用于交互试验与问题对照。
-
-[视觉参考图板与改稿建议](designs/tianlai-reference-study/index.html)：直接对照 Mobbin 可见截图、网易云音乐、Today 与 Mento 官方素材，包含来源、吸收点及取舍。研究建议不等于已确认设计。
-
-[UI/UX 深度研究与审计](docs/research/ui-ux-deep-review.md)：基于当前 Flutter 实现和小米 15 截图，整理 0.5/10 的具体原因、对标依据、语义 tokens、组件规则与页面改造优先级；Mobbin 受限页面未作为证据。
+- **[三空间无框交互原型（v3，当前基准）](designs/prototypes/tianlai-v3-daylight-deepsea/README.md)**：源自 2026-12-08 `ai.html`，包含完整可交互 390dp 原型与 3D 语义资产。
+- **[页面结构与关键交互流程](docs/design/interaction-flows.md)**：对应 4+1 外壳的页面目录、保存目标、返回与中断规则。
+- **历史设计演进归档（不覆盖 DESIGN.md）**：[2026-12-07 标杆原型](designs/prototypes/benchmark-2026-12/README.md)、[2026-12 界面草图](designs/wireframes/app-wireframes-2026-12.html)、[v2 四模块交互原型](designs/tianlai-v2/FLOW.md)、[OpenPencil 低保真原型](designs/tianlai-wireframes/README.md)、[陪伴旧高保真](designs/tianlai-companion/README.md)、[视觉参考图板](designs/tianlai-reference-study/index.html) 与 [早期 UI/UX 审计](docs/research/ui-ux-deep-review.md)。
 
 ## 参考资料
 
@@ -45,7 +35,7 @@ Android 个人应用：音乐、独立日记、小桐相册、持续了解本人
 
 ## 当前工作区状态
 
-截至 2026-12-07，[Android 工程](apps/tianlai/README.md)版本为 `0.2.16+28`。Blue Hour 晨暮微光已写入 PRD 与 DESIGN.md。产品架构正在收敛一级导航、陪伴首页状态和各模块二级／三级页面关系，HTML 原型与 Flutter 页面暂不视为最终契约。实现与 PRD 的逐模块差距见 [开发说明的当前差距清单](docs/development.md#2026-11-20-当前实现与-prd-差距)。
+截至 2026-12-08，[Android 工程](apps/tianlai/README.md)版本为 `0.2.16+28`。全项目文档体系（[PRD.md](PRD.md) v1.4、[DESIGN.md](DESIGN.md)）已统一收敛至 **三空间无框体系** 与 **陪伴 · 生活 ·（中央音乐）· 记忆 · 我的** 4+1 外壳。三条并行开发线（音乐、Agent 陪伴、相册生活）此前提交均已合入总控分支；当前进入总控统一收口阶段——优先迁移全局 `ui/app_theme.dart` 底座、消除模块私有主题副本，随后派发各子线增量适配并完成小米 8 真机验收。逐模块差距见 [开发说明](docs/development.md#2026-11-20-当前实现与-prd-差距)。
 
 2026-11-15：[Android 工程](apps/tianlai/README.md)已推进到 `0.2.6+18`。在附件闭环、ZIP 导出恢复、相册核心和音乐元数据基础上，加入三种照片金句 PNG 模板、1:1/3:4/9:16 比例、超长金句拒绝，以及 Android Keystore AI 配置入口。AI 保留原文／修正／待确认润色／已确认润色；MiniMax 中国区已按 `api.minimaxi.com` 的当前 ASR 与 OpenAI 兼容接口更新，DeepSeek 文本备用已用真实请求验证。同步队列支持离线重试、进程中断恢复和 Supabase REST 边界；本轮加入 Auth 会话（邮箱密码登录，Keystore 加密持久化、账号隔离与自动刷新），并用真实账号完成 `sync_operations` 的 RLS 写入与读回验证，错 owner 写入被 42501 拒绝；61 项以上 App 测试、静态分析通过。`0.2.6` debug APK 已构建并在小米 15 安装，App 内邮箱密码登录成功、owner 绑定与 Keystore 会话持久化生效；App 内新建记录后的真实队列写入与启动同步复验仍待完成；详见 `output/development/foundation/sync-v3/verification.md`。
 

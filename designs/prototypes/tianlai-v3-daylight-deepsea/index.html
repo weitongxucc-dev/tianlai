@@ -1,0 +1,1562 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>天籁之声 · 去 AI 味与无框化交互原型</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    :root {
+      --ink: #122033;
+      --ink-sub: #4D6075;
+      --ink-muted: #8496AA;
+      --brand-blue: #1B76D2;
+      --brand-cyan: #22A6C7;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      margin: 0;
+      font-family: "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Inter", system-ui, sans-serif;
+      background: #E8EEF5;
+      color: var(--ink);
+      min-height: 100vh;
+    }
+
+    .font-mono-num {
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Phone Shell */
+    .phone-frame {
+      width: 100%;
+      max-width: 394px;
+      height: 824px;
+      max-height: calc(100vh - 32px);
+      border-radius: 42px;
+      background: #0C1524;
+      padding: 10px;
+      box-shadow:
+        0 34px 74px -18px rgba(10, 26, 48, 0.30),
+        0 10px 26px -8px rgba(10, 26, 48, 0.16),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    .phone-screen {
+      flex: 1;
+      border-radius: 32px;
+      overflow: hidden;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      transition: background 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Three Visual Spaces */
+    .space-daylight {
+      background: linear-gradient(180deg, #D8EEFD 0%, #ECF6FE 32%, #F6FAFD 68%, #F8FBFD 100%);
+      color: var(--ink);
+    }
+    .space-deepsea {
+      background: linear-gradient(180deg, #0E2847 0%, #07172C 52%, #040C18 100%);
+      color: #E6F2FA;
+    }
+    .space-tool {
+      background: #F4F6F8;
+      color: var(--ink);
+    }
+
+    /* Surfaces — Restraint, no nested borders */
+    .glass-day {
+      background: rgba(255, 255, 255, 0.86);
+      box-shadow: 0 6px 20px -10px rgba(18, 56, 98, 0.10);
+      backdrop-filter: blur(14px);
+    }
+    .glass-input {
+      background: rgba(255, 255, 255, 0.94);
+      box-shadow: 0 10px 28px -10px rgba(18, 56, 98, 0.16);
+      backdrop-filter: blur(18px);
+    }
+    .tool-card {
+      background: #FFFFFF;
+      box-shadow: 0 1px 4px rgba(18, 32, 51, 0.04);
+    }
+
+    /* Borderless Deep-Sea Writing Sheet */
+    .deepsea-sheet {
+      position: absolute;
+      inset: 0;
+      z-index: 45;
+      background: linear-gradient(180deg, rgba(8, 22, 42, 0.86) 0%, rgba(5, 14, 28, 0.97) 34%, #040C18 100%);
+      backdrop-filter: blur(26px);
+      display: flex;
+      flex-direction: column;
+      animation: sheetRise 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    @keyframes sheetRise {
+      from { opacity: 0; transform: translateY(28px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* M3 Expressive Spatial Spring */
+    .m3-spatial {
+      transition: transform 0.34s cubic-bezier(0.34, 1.48, 0.64, 1),
+                  border-radius 0.28s cubic-bezier(0.34, 1.35, 0.64, 1),
+                  opacity 0.22s ease,
+                  background-color 0.22s ease;
+    }
+    .m3-spatial:active { transform: scale(0.92); }
+
+    /* Expressive FAB Menu */
+    .fab-menu-item {
+      opacity: 0;
+      transform: translateY(14px) scale(0.88);
+      pointer-events: none;
+      transition: transform 0.32s cubic-bezier(0.34, 1.45, 0.64, 1), opacity 0.2s ease;
+    }
+    .fab-menu-open .fab-menu-item {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      pointer-events: auto;
+    }
+    .fab-menu-open .fab-menu-item:nth-child(1) { transition-delay: 0.06s; }
+    .fab-menu-open .fab-menu-item:nth-child(2) { transition-delay: 0.03s; }
+    .fab-menu-open .fab-menu-item:nth-child(3) { transition-delay: 0s; }
+
+    /* Orb State Animations */
+    @keyframes orbIdle {
+      0%, 100% { transform: translateY(0) scale(1); }
+      50% { transform: translateY(-5px) scale(1.02); }
+    }
+    @keyframes orbListen {
+      0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(34, 166, 199, 0.36); }
+      50% { transform: scale(1.05); box-shadow: 0 0 0 20px rgba(34, 166, 199, 0); }
+    }
+    @keyframes orbThink {
+      0% { transform: rotate(0deg) scale(0.98); }
+      50% { transform: rotate(180deg) scale(1.03); }
+      100% { transform: rotate(360deg) scale(0.98); }
+    }
+    @keyframes orbSpeak {
+      0%, 100% { transform: scale(1); }
+      25% { transform: scale(1.06); }
+      60% { transform: scale(0.96); }
+      80% { transform: scale(1.03); }
+    }
+    .orb-idle { animation: orbIdle 3.8s ease-in-out infinite; }
+    .orb-listening { animation: orbListen 1.5s ease-in-out infinite; }
+    .orb-thinking { animation: orbThink 4.5s linear infinite; }
+    .orb-speaking { animation: orbSpeak 1.1s ease-in-out infinite; }
+    .orb-executing { animation: orbListen 2.2s ease-in-out infinite; }
+
+    /* Vinyl Spin */
+    @keyframes spinVinyl {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .vinyl-spin { animation: spinVinyl 22s linear infinite; }
+    .vinyl-paused { animation-play-state: paused; }
+
+    .phone-scroll { overflow-y: auto; scrollbar-width: none; }
+    .phone-scroll::-webkit-scrollbar { display: none; }
+
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .anim-in { animation: fadeSlideUp 0.24s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+    /* Toast */
+    .phone-toast {
+      position: absolute;
+      top: 52px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px);
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.22s ease;
+      z-index: 90;
+    }
+    .phone-toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    @keyframes recPulse {
+      0%, 100% { transform: scaleY(0.45); }
+      50% { transform: scaleY(1.35); }
+    }
+    .rec-bar {
+      width: 2.5px;
+      border-radius: 999px;
+      animation: recPulse 0.75s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body class="p-4 lg:p-6">
+  <div class="max-w-6xl mx-auto flex flex-col lg:flex-row items-center lg:items-start justify-center gap-7">
+
+    <!-- LEFT: 390dp Mobile App Prototype -->
+    <div class="phone-frame" aria-label="天籁之声移动端交互原型">
+      <div id="phoneScreen" class="phone-screen space-daylight">
+
+        <!-- Status Bar -->
+        <div id="statusBar" class="flex items-center justify-between px-6 pt-3 pb-1.5 text-[12px] font-medium select-none z-30 shrink-0">
+          <span class="font-mono-num">08:04</span>
+          <div class="flex items-center gap-1.5 opacity-80">
+            <span class="text-[10.5px] font-mono-num">5G</span>
+            <svg width="14" height="11" viewBox="0 0 15 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+              <path d="M1.5 9.5V11M5 7V11M8.5 4.5V11M12 2V11"/>
+            </svg>
+            <div class="w-5 h-2.5 rounded-[3px] border border-current p-[1.5px] flex items-center">
+              <div class="w-3.5 h-full bg-current rounded-[1px]"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Toast -->
+        <div id="phoneToast" class="phone-toast px-3.5 py-2 rounded-full text-[12px] font-medium shadow-lg whitespace-nowrap bg-[#122033] text-white">
+          已保存
+        </div>
+
+        <!-- Main Viewport -->
+        <div id="pageViewport" class="flex-1 phone-scroll relative"></div>
+
+        <!-- Adaptive Floating Input Capsule (Only on Companion) -->
+        <div id="adaptiveInputDock" class="hidden px-4 pb-2 pt-1 shrink-0 z-20">
+          <form id="chatForm" class="glass-input rounded-full pl-2 pr-2 py-1.5 flex items-center gap-2">
+            <button type="button" data-action="toggle-attach-hint" class="m3-spatial w-9 h-9 rounded-full bg-[#EAF6FD] text-[#1B76D2] flex items-center justify-center shrink-0" title="添加">
+              <i data-lucide="plus" class="w-4 h-4"></i>
+            </button>
+            <input
+              id="chatInput"
+              type="text"
+              placeholder="说点什么，或记下一件事"
+              class="flex-1 bg-transparent text-[13.5px] text-[#122033] placeholder-[#8496AA] outline-none min-w-0"
+              autocomplete="off"
+            />
+            <button type="button" id="adaptiveRightBtn" class="m3-spatial w-9 h-9 rounded-full bg-[#1B76D2] text-white flex items-center justify-center shrink-0" title="语音或发送">
+              <i data-lucide="mic" class="w-4 h-4"></i>
+            </button>
+          </form>
+        </div>
+
+        <!-- Bottom Navigation (Automatically HIDDEN in Full-Screen Deep-Sea Music Player!) -->
+        <nav id="bottomNav" class="shrink-0 px-3 pt-2 pb-4 z-20 transition-all duration-300" aria-label="主导航">
+          <div class="grid grid-cols-5 items-center">
+            <button type="button" data-nav="companion" class="nav-btn m3-spatial flex flex-col items-center justify-center gap-1 min-h-[46px]">
+              <i data-lucide="sparkles" class="w-[19px] h-[19px]"></i>
+              <span class="text-[11px]">陪伴</span>
+            </button>
+
+            <button type="button" data-nav="timeline" class="nav-btn m3-spatial flex flex-col items-center justify-center gap-1 min-h-[46px]">
+              <i data-lucide="clock-3" class="w-[19px] h-[19px]"></i>
+              <span class="text-[11px]">生活</span>
+            </button>
+
+            <div class="flex items-center justify-center">
+              <button type="button" data-nav="music" id="centerMusicBtn" class="m3-spatial relative w-12 h-12 rounded-full flex items-center justify-center shadow-md" style="background: linear-gradient(135deg, #2794E8 0%, #1B6BC2 100%);" title="音乐">
+                <svg id="miniRingSvg" class="absolute -inset-1 w-14 h-14 -rotate-90 pointer-events-none" viewBox="0 0 56 56">
+                  <circle cx="28" cy="28" r="25" fill="none" stroke="rgba(39,148,232,0.20)" stroke-width="2"></circle>
+                  <circle id="miniRingProgress" cx="28" cy="28" r="25" fill="none" stroke="#22A6C7" stroke-width="2" stroke-linecap="round" stroke-dasharray="157" stroke-dashoffset="90"></circle>
+                </svg>
+                <i data-lucide="music" class="w-5 h-5 text-white"></i>
+              </button>
+            </div>
+
+            <button type="button" data-nav="memory" class="nav-btn m3-spatial flex flex-col items-center justify-center gap-1 min-h-[46px]">
+              <i data-lucide="brain" class="w-[19px] h-[19px]"></i>
+              <span class="text-[11px]">记忆</span>
+            </button>
+
+            <button type="button" data-nav="settings" class="nav-btn m3-spatial flex flex-col items-center justify-center gap-1 min-h-[46px]">
+              <i data-lucide="sliders-horizontal" class="w-[19px] h-[19px]"></i>
+              <span class="text-[11px]">我的</span>
+            </button>
+          </div>
+        </nav>
+
+        <!-- Immersive Voice Overlay -->
+        <div id="voiceOverlay" class="hidden absolute inset-0 z-50 space-deepsea flex-col items-center justify-between px-6 pt-12 pb-10 anim-in">
+          <div class="w-full flex items-center justify-end">
+            <button type="button" data-action="close-voice" class="m3-spatial w-9 h-9 rounded-full bg-white/10 flex items-center justify-center text-[#E6F2FA]">
+              <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+          </div>
+          <div class="flex flex-col items-center text-center">
+            <div class="w-44 h-44 rounded-full overflow-hidden orb-listening mb-8">
+              <img src="assets/agent-orb.jpg" alt="天籁" class="w-full h-full object-cover scale-[1.62]" />
+            </div>
+            <p class="text-[17px] text-[#E6F2FA]/92 leading-relaxed max-w-[270px]">
+              “把今晚在湖边散步的感受和这首歌一起留下来。”
+            </p>
+          </div>
+          <button type="button" data-action="voice-to-workspace" class="m3-spatial px-6 py-3 rounded-full bg-white/92 text-[#07172C] text-[13.5px] font-semibold">
+            完成
+          </button>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- RIGHT: Design Critique & Refactor Studio Panel -->
+    <aside class="w-full max-w-xl lg:max-w-md flex flex-col gap-4">
+
+      <div class="bg-white/95 rounded-2xl p-5 border border-[#122033]/8 shadow-sm">
+        <div class="flex items-center justify-between gap-2 mb-1.5">
+          <span class="text-[11px] font-mono-num px-2 py-0.5 rounded bg-[#D9EEFC] text-[#155FA8] font-semibold">去 AI 味重构版</span>
+          <span class="text-[11.5px] text-[#4D6075] font-mono-num">无框书写 · 零旁白</span>
+        </div>
+        <h1 class="text-[19px] font-semibold text-[#122033] tracking-tight">天籁之声 · 消除方框与说明书文案</h1>
+        <p class="text-[13px] text-[#4D6075] leading-relaxed mt-1.5">
+          针对你标出的问题进行了彻底重写：去掉播放器里的嵌套描边方框与一切括号解释文案，改用<strong>全屏沉浸播放器 + 无边框深海书写面</strong>，用真实的唱片转动/静止状态代替文字说明。
+        </p>
+      </div>
+
+      <!-- Quick Space Switcher -->
+      <div class="bg-white/95 rounded-2xl p-4 border border-[#122033]/8 shadow-sm space-y-3">
+        <div class="text-[12.5px] font-semibold text-[#122033]">三种视觉空间验证</div>
+        <div class="grid grid-cols-3 gap-2">
+          <button type="button" data-jump-space="companion" class="space-btn px-2.5 py-2 rounded-xl text-[12px] font-medium border text-left transition">
+            <div class="font-semibold">A. 清透日常</div>
+            <div class="text-[10.5px] opacity-75 mt-0.5">陪伴/生活/记忆</div>
+          </button>
+          <button type="button" data-jump-space="music" class="space-btn px-2.5 py-2 rounded-xl text-[12px] font-medium border text-left transition">
+            <div class="font-semibold">B. 深海沉浸</div>
+            <div class="text-[10.5px] opacity-75 mt-0.5">全屏黑胶/无框记</div>
+          </button>
+          <button type="button" data-jump-space="settings" class="space-btn px-2.5 py-2 rounded-xl text-[12px] font-medium border text-left transition">
+            <div class="font-semibold">C. 中性工具</div>
+            <div class="text-[10.5px] opacity-75 mt-0.5">设置/连接器</div>
+          </button>
+        </div>
+
+        <div class="h-px bg-[#122033]/8"></div>
+
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-[12.5px] font-semibold text-[#122033]">Agent 状态（仅驱动光球，不贴死板标签）</span>
+            <span id="orbStateBadge" class="text-[11px] font-mono-num text-[#1B76D2]">待机</span>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" data-orb-state="idle" class="orb-state-btn px-2.5 py-1 rounded-lg text-[11.5px] font-medium transition">待机</button>
+            <button type="button" data-orb-state="listening" class="orb-state-btn px-2.5 py-1 rounded-lg text-[11.5px] font-medium transition">聆听</button>
+            <button type="button" data-orb-state="thinking" class="orb-state-btn px-2.5 py-1 rounded-lg text-[11.5px] font-medium transition">思考</button>
+            <button type="button" data-orb-state="speaking" class="orb-state-btn px-2.5 py-1 rounded-lg text-[11.5px] font-medium transition">说话</button>
+            <button type="button" data-orb-state="executing" class="orb-state-btn px-2.5 py-1 rounded-lg text-[11.5px] font-medium transition">执行中</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Dynamic Refactor Notes -->
+      <div id="principleCard" class="bg-white/95 rounded-2xl p-5 border border-[#122033]/8 shadow-sm"></div>
+
+      <!-- Semantic 3D Asset Strip -->
+      <div class="bg-white/95 rounded-2xl p-4 border border-[#122033]/8 shadow-sm">
+        <div class="flex items-center justify-between mb-2.5">
+          <span class="text-[12.5px] font-semibold text-[#122033]">语义 3D 物件</span>
+          <span class="text-[11px] text-[#8496AA]">陶瓷/树脂漫射光</span>
+        </div>
+        <div class="grid grid-cols-4 gap-2 text-center">
+          <div class="p-2 rounded-xl bg-[#F4F8FC]">
+            <img src="assets/agent-orb.jpg" alt="核心光球" class="w-12 h-12 mx-auto rounded-full object-cover scale-110" />
+            <div class="text-[10.5px] text-[#4D6075] mt-1.5">核心光球</div>
+          </div>
+          <div class="p-2 rounded-xl bg-[#F4F8FC]">
+            <img src="assets/object-voice-journal.jpg" alt="声音手札" class="w-12 h-12 mx-auto rounded-lg object-contain bg-white" />
+            <div class="text-[10.5px] text-[#4D6075] mt-1.5">声音手札</div>
+          </div>
+          <div class="p-2 rounded-xl bg-[#F4F8FC]">
+            <img src="assets/object-health-diet.jpg" alt="健康饮食" class="w-12 h-12 mx-auto rounded-lg object-contain bg-white" />
+            <div class="text-[10.5px] text-[#4D6075] mt-1.5">健康饮食</div>
+          </div>
+          <div class="p-2 rounded-xl bg-[#F4F8FC]">
+            <img src="assets/object-growth-album.jpg" alt="成长相册" class="w-12 h-12 mx-auto rounded-lg object-contain bg-white" />
+            <div class="text-[10.5px] text-[#4D6075] mt-1.5">成长相册</div>
+          </div>
+        </div>
+      </div>
+
+    </aside>
+  </div>
+
+  <script>
+    // =========================================================
+    // Assets & State
+    // =========================================================
+    const IMG_ORB = "assets/agent-orb.jpg";
+    const IMG_3D_VOICE = "assets/object-voice-journal.jpg";
+    const IMG_3D_HEALTH = "assets/object-health-diet.jpg";
+    const IMG_3D_ALBUM = "assets/object-growth-album.jpg";
+    const IMG_LAKESIDE = "assets/sample-lakeside.jpg";
+    const IMG_TEA = "assets/sample-tea.jpg";
+    const IMG_COVER = "assets/sample-cover.jpg";
+
+    const state = {
+      activeTab: 'music',     // Open directly on Deep-Sea Music so user immediately sees the fix!
+      companionMode: 'home',
+      orbState: 'idle',
+
+      approvalStatus: 'pending',
+      messages: [
+        {
+          id: 'm1',
+          role: 'user',
+          time: '08:06',
+          text: '帮我整理昨晚在湖边听歌时录的那段声音，顺便看看最近一周的身体状态。'
+        },
+        {
+          id: 'm2',
+          role: 'agent',
+          time: '08:06',
+          text: '昨晚 21:30 的原音已经转写好了，顺便帮你拉出了最近 7 天的血压和步数变化：',
+          artifact: 'voice_and_health'
+        },
+        {
+          id: 'm3',
+          role: 'agent',
+          time: '08:07',
+          text: '你已经连续 4 天在晚饭后散步了。要不要每周日晚上帮你把这一周的记录和健康变化整理成一份小结？',
+          artifact: 'approval'
+        }
+      ],
+
+      // Music Deep-Sea Player & Borderless Writing Sheet
+      isPlaying: true,
+      isLiked: false,
+      trackProgress: 119,
+      trackDuration: 265,
+      fabMenuOpen: false,
+      composerOpen: false,
+      isRecordingVoice: false,
+      recordSec: 0,
+      draftText: '',
+      draftHasVoice: false,
+      draftHasPhoto: false,
+      musicNotes: [
+        { time: '21:30', text: '走到木栈道尽头时刚好放到这一段，风很轻。', hasVoice: true }
+      ],
+
+      // Timeline
+      dietConfirmed: false,
+      timelineEvents: [
+        {
+          id: 'e1',
+          time: '07:30',
+          label: '早晨',
+          kind: 'note',
+          title: '晨间热茶',
+          body: '窗外起了一层薄雾，把今天最重要的三件事写下来，心里很静。',
+          img: IMG_TEA
+        },
+        {
+          id: 'e2',
+          time: '12:20',
+          label: '午餐',
+          kind: 'health',
+          title: '轻食沙拉与牛油果',
+          kcal: '520 kcal',
+          water: '350 ml',
+          img: IMG_3D_HEALTH
+        },
+        {
+          id: 'e3',
+          time: '18:40',
+          label: '散步',
+          kind: 'voice',
+          title: '沿着湖畔栈道走了 3 公里',
+          duration: '00:36',
+          img: IMG_LAKESIDE
+        },
+        {
+          id: 'e4',
+          time: '21:30',
+          label: '听歌',
+          kind: 'music',
+          title: '海岸线 · 林屿',
+          body: '想起去年夏天的旅行，留了一段原音。',
+          img: IMG_COVER
+        }
+      ],
+
+      // Memory
+      memoryCorrectionOpen: false,
+      memorySummary: '我认识你，是从你留下的声音和日常习惯开始的。你喜欢在清晨和傍晚蓝调时刻写下想法，常在湖边散步时听本地无损音乐；你希望把生活里的真实声音与成长照片整理留给小桐。',
+      memoryProposalState: 'pending',
+
+      // Settings
+      settings: {
+        feishuReadonly: true,
+        healthConnect: true,
+        localEncryptBackup: true,
+        reduceMotion: false
+      }
+    };
+
+    const orbLabels = {
+      idle: '待机',
+      listening: '正在聆听',
+      thinking: '思考中',
+      speaking: '回应中',
+      executing: '处理中'
+    };
+
+    const principleNotes = {
+      music: {
+        tag: '红框问题彻底重构 · 深海沉浸播放器',
+        title: '消灭双层方框与括号旁白，回归无框书写面',
+        items: [
+          '<strong>全屏沉浸</strong>：进入播放器自动隐藏底栏，顶部只留收起与更多图标，删掉「正在播放 / 深海沉浸空间 · FLAC / 已关联 1 条记录」等所有冗余旁白。',
+          '<strong>零解释文案</strong>：点击右下角羽毛图标展开 <code>写一句 / 录原音 / 加照片</code>，没有任何括号说明；音乐是否在播，直接通过顶部的微型旋转唱片与静止状态自然感知。',
+          '<strong>无框深海书写面</strong>：点「写一句」或「录原音」后，直接展开整面无边框磨砂书写画布——没有内嵌输入框描边、没有标题栏、没有大药丸按钮，落笔即写，底部仅留「麦克风 / 图片」与完成勾。'
+        ]
+      },
+      companion: {
+        tag: '清透日常空间 · 去说明书化',
+        title: '删掉死板状态标签与机械表单文案',
+        items: [
+          '待机时 Orb 下方不再贴“待机·呼吸态”胶囊标签，仅在聆听/思考等活跃态浮现极轻的一行字。',
+          '工作空间去掉「Artifact 视图」「将发生什么/涉及数据/影响范围」等评审说明书式文案，改用自然人话与干净的操作按钮。'
+        ]
+      },
+      timeline: {
+        tag: '生活时间轴 · 干净呈现',
+        title: '去掉副标题旁白，只留日期、趋势与真实事件',
+        items: [
+          '移除了右上角多余的「趋势 + 时间轴」标签，让日期、4 项微型健康趋势与多模态时间轴直接说话。'
+        ]
+      },
+      memory: {
+        tag: '记忆中心 · 整体理解优先',
+        title: '像读一封了解自己的短笺',
+        items: [
+          '去掉「可检查·可纠正·可撤回」等原则口号，直接把「我对你的了解」作为第一视觉主体呈现。'
+        ]
+      },
+      settings: {
+        tag: '中性工具空间',
+        title: '零装饰、高效率的分组列表',
+        items: [
+          '去掉「中性工具空间」标签，只保留干净的分组设置项与原生质感开关。'
+        ]
+      }
+    };
+
+    // =========================================================
+    // Helpers
+    // =========================================================
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('phoneToast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2000);
+    }
+
+    function fmtTime(sec) {
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return `${m}:${String(s).padStart(2, '0')}`;
+    }
+
+    // =========================================================
+    // Main Render
+    // =========================================================
+    function renderAll() {
+      const screen = document.getElementById('phoneScreen');
+      const statusBar = document.getElementById('statusBar');
+      const bottomNav = document.getElementById('bottomNav');
+      const inputDock = document.getElementById('adaptiveInputDock');
+      const vp = document.getElementById('pageViewport');
+
+      screen.classList.remove('space-daylight', 'space-deepsea', 'space-tool');
+      if (state.activeTab === 'music') {
+        screen.classList.add('space-deepsea');
+        statusBar.style.color = '#E6F2FA';
+        // Full-screen immersion: hide bottom nav inside music player!
+        bottomNav.classList.add('hidden');
+      } else if (state.activeTab === 'settings') {
+        screen.classList.add('space-tool');
+        statusBar.style.color = '#122033';
+        bottomNav.classList.remove('hidden');
+        bottomNav.style.background = 'rgba(255, 255, 255, 0.96)';
+        bottomNav.style.borderTop = '1px solid rgba(18, 32, 51, 0.06)';
+      } else {
+        screen.classList.add('space-daylight');
+        statusBar.style.color = '#122033';
+        bottomNav.classList.remove('hidden');
+        bottomNav.style.background = 'rgba(247, 250, 252, 0.92)';
+        bottomNav.style.borderTop = '1px solid rgba(18, 32, 51, 0.05)';
+      }
+
+      if (state.activeTab === 'companion') {
+        inputDock.classList.remove('hidden');
+      } else {
+        inputDock.classList.add('hidden');
+      }
+
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const key = btn.getAttribute('data-nav');
+        const active = key === state.activeTab;
+        btn.style.color = active ? '#1B76D2' : '#7B8FA3';
+        btn.style.fontWeight = active ? '600' : '400';
+      });
+
+      const pct = Math.min(1, state.trackProgress / state.trackDuration);
+      const ring = document.getElementById('miniRingProgress');
+      if (ring) ring.setAttribute('stroke-dashoffset', String((157 * (1 - pct)).toFixed(1)));
+
+      if (state.activeTab === 'companion') {
+        vp.innerHTML = state.companionMode === 'home' ? renderCompanionHome() : renderCompanionWorkspace();
+      } else if (state.activeTab === 'timeline') {
+        vp.innerHTML = renderLifeTimeline();
+      } else if (state.activeTab === 'music') {
+        vp.innerHTML = renderMusicDeepSea();
+      } else if (state.activeTab === 'memory') {
+        vp.innerHTML = renderMemoryCenter();
+      } else if (state.activeTab === 'settings') {
+        vp.innerHTML = renderNeutralSettings();
+      }
+
+      renderInspector();
+      lucide.createIcons();
+    }
+
+    // ---------------------------------------------------------
+    // 1. Deep-Sea Full-Screen Music Player + Borderless Writing Sheet
+    // ---------------------------------------------------------
+    function renderMusicDeepSea() {
+      const pct = Math.min(100, Math.round((state.trackProgress / state.trackDuration) * 100));
+      return `
+        <div class="h-full flex flex-col justify-between px-6 pt-2 pb-7 relative anim-in">
+          <!-- Minimal Top Bar: zero redundant text -->
+          <div class="flex items-center justify-between">
+            <button type="button" data-action="go-tab" data-val="companion" class="m3-spatial w-10 h-10 -ml-2 rounded-full flex items-center justify-center text-[#C9E2F5]/85">
+              <i data-lucide="chevron-down" class="w-5 h-5"></i>
+            </button>
+            <button type="button" data-action="show-music-notes" class="m3-spatial w-10 h-10 -mr-2 rounded-full flex items-center justify-center text-[#C9E2F5]/85" title="歌曲记录">
+              <i data-lucide="more-horizontal" class="w-5 h-5"></i>
+            </button>
+          </div>
+
+          <!-- Generous Vinyl Showcase (Full vertical breathing room) -->
+          <div class="flex flex-col items-center my-auto relative">
+            <div class="relative w-64 h-64 flex items-center justify-center">
+              <div class="w-60 h-60 rounded-full p-6 shadow-[0_28px_64px_rgba(0,0,0,0.68)] border border-[#67CCF2]/14 flex items-center justify-center vinyl-spin ${state.isPlaying ? '' : 'vinyl-paused'}"
+                   style="background: radial-gradient(circle, #182334 0%, #09101C 44%, #121E2E 68%, #070D17 100%);">
+                <div class="w-28 h-28 rounded-full overflow-hidden border border-white/20 relative">
+                  <img src="${IMG_COVER}" alt="海岸线" class="w-full h-full object-cover" />
+                  <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-[#07172C] border border-white/35"></div>
+                </div>
+              </div>
+              <svg class="absolute -top-2 right-0 w-16 h-40 pointer-events-none transition-transform duration-500 origin-top-right ${state.isPlaying ? 'rotate-0' : '-rotate-12'}" viewBox="0 0 60 140" fill="none">
+                <circle cx="44" cy="18" r="7.5" fill="#C4DFEF" fill-opacity="0.9"/>
+                <circle cx="44" cy="18" r="2.8" fill="#0D2542"/>
+                <path d="M44 22 L38 94 L24 116" stroke="#D2E8F7" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+                <rect x="17" y="110" width="8.5" height="15" rx="2.5" transform="rotate(28 17 110)" fill="#E6F2FA"/>
+              </svg>
+            </div>
+          </div>
+
+          <!-- Bottom Area: Song Title + Equal-Weight Actions + Expressive FAB Menu + Playback -->
+          <div class="relative">
+            <!-- Expressive FAB Menu: Pure short labels, ZERO parenthetical explanations -->
+            <div class="absolute right-0 bottom-[144px] flex flex-col items-end gap-2.5 z-30 ${state.fabMenuOpen ? 'fab-menu-open' : 'pointer-events-none'}">
+              <button type="button" data-action="open-composer-text" class="fab-menu-item m3-spatial flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-white/95 text-[#07172C] shadow-xl text-[13px] font-medium">
+                <i data-lucide="feather" class="w-4 h-4 text-[#1B76D2]"></i>
+                <span>写一句</span>
+              </button>
+              <button type="button" data-action="open-composer-voice" class="fab-menu-item m3-spatial flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-[#67CCF2] text-[#040C18] shadow-xl text-[13px] font-semibold">
+                <i data-lucide="mic" class="w-4 h-4"></i>
+                <span>录原音</span>
+              </button>
+              <button type="button" data-action="open-composer-photo" class="fab-menu-item m3-spatial flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-[#153152]/95 text-[#E6F2FA] shadow-xl text-[13px] font-medium backdrop-blur">
+                <i data-lucide="image" class="w-4 h-4 text-[#67CCF2]"></i>
+                <span>加照片</span>
+              </button>
+            </div>
+
+            <!-- Song Info + Equal-Weight Like & Record Buttons -->
+            <div class="flex items-center justify-between mb-5">
+              <div>
+                <div class="text-[22px] font-semibold text-[#F0F7FC] tracking-tight">海岸线</div>
+                <div class="text-[13.5px] text-[#8FB9D9]/85 mt-0.5">林屿</div>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button type="button" data-action="toggle-like" class="m3-spatial w-11 h-11 rounded-full flex items-center justify-center ${state.isLiked ? 'text-[#67CCF2]' : 'text-[#C9E2F5]/80 hover:text-white'}" title="收藏">
+                  <i data-lucide="heart" class="w-[21px] h-[21px] ${state.isLiked ? 'fill-current' : ''}"></i>
+                </button>
+                <button type="button" data-action="toggle-fab-menu" class="m3-spatial w-11 h-11 flex items-center justify-center ${state.fabMenuOpen ? 'rounded-2xl bg-white/92 text-[#07172C] rotate-90' : 'rounded-full text-[#C9E2F5]/80 hover:text-white'}" title="记录">
+                  <i data-lucide="${state.fabMenuOpen ? 'x' : 'feather'}" class="w-[21px] h-[21px]"></i>
+                </button>
+              </div>
+            </div>
+
+            <!-- Progress -->
+            <div class="mb-5">
+              <div class="w-full h-[3px] rounded-full bg-white/15 overflow-hidden">
+                <div class="h-full rounded-full transition-all duration-300" style="width:${pct}%; background: #E6F2FA;"></div>
+              </div>
+              <div class="flex justify-between font-mono-num text-[11px] text-[#8FB9D9]/70 mt-2">
+                <span>${fmtTime(state.trackProgress)}</span>
+                <span>${fmtTime(state.trackDuration)}</span>
+              </div>
+            </div>
+
+            <!-- Playback Controls -->
+            <div class="flex items-center justify-between px-1">
+              <button type="button" data-action="music-toast" data-val="随机播放" class="m3-spatial w-10 h-10 flex items-center justify-center text-[#8FB9D9]/75">
+                <i data-lucide="shuffle" class="w-[18px] h-[18px]"></i>
+              </button>
+              <button type="button" data-action="music-toast" data-val="上一首" class="m3-spatial w-11 h-11 flex items-center justify-center text-[#E6F2FA]">
+                <i data-lucide="skip-back" class="w-6 h-6"></i>
+              </button>
+              <button type="button" data-action="toggle-play" class="m3-spatial w-16 h-16 rounded-full bg-[#F0F7FC] text-[#07172C] flex items-center justify-center shadow-[0_10px_28px_rgba(0,0,0,0.35)]">
+                <i data-lucide="${state.isPlaying ? 'pause' : 'play'}" class="w-7 h-7"></i>
+              </button>
+              <button type="button" data-action="music-toast" data-val="下一首" class="m3-spatial w-11 h-11 flex items-center justify-center text-[#E6F2FA]">
+                <i data-lucide="skip-forward" class="w-6 h-6"></i>
+              </button>
+              <button type="button" data-action="show-music-notes" class="m3-spatial w-10 h-10 flex items-center justify-center text-[#8FB9D9]/75">
+                <i data-lucide="list-music" class="w-[18px] h-[18px]"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- BORDERLESS Deep-Sea Writing Sheet (ZERO boxes, ZERO explanatory copy!) -->
+          ${state.composerOpen ? `
+            <div class="deepsea-sheet px-6 pt-3 pb-7">
+              <!-- Drag handle -->
+              <div class="w-9 h-1 rounded-full bg-white/20 mx-auto mb-5"></div>
+
+              <!-- Mini Living Track Context (Spinning vinyl = still playing; Paused = paused. No text needed!) -->
+              <div class="flex items-center justify-between mb-6">
+                <button type="button" data-action="toggle-play" class="flex items-center gap-3 text-left">
+                  <div class="w-9 h-9 rounded-full overflow-hidden border border-white/20 vinyl-spin ${state.isPlaying ? '' : 'vinyl-paused'}">
+                    <img src="${IMG_COVER}" alt="海岸线" class="w-full h-full object-cover" />
+                  </div>
+                  <div>
+                    <div class="text-[14px] font-medium text-[#F0F7FC]">海岸线</div>
+                    <div class="font-mono-num text-[11px] text-[#8FB9D9]/75">${fmtTime(state.trackProgress)}</div>
+                  </div>
+                </button>
+                <button type="button" data-action="close-composer" class="m3-spatial w-9 h-9 rounded-full flex items-center justify-center text-[#8FB9D9]/80 hover:text-white">
+                  <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+              </div>
+
+              <!-- Completely Borderless Writing Canvas -->
+              <textarea
+                id="musicDraftInput"
+                placeholder="此刻的想法"
+                class="flex-1 w-full bg-transparent border-0 text-[17px] leading-[1.75] text-[#F0F7FC] placeholder-[#8FB9D9]/40 outline-none resize-none"
+                autofocus
+              >${state.draftText}</textarea>
+
+              <!-- Attached Media Strip (Only appears when active, zero borders) -->
+              <div class="space-y-3 mb-5">
+                ${state.isRecordingVoice ? `
+                  <div class="flex items-center justify-between py-2">
+                    <div class="flex items-center gap-3">
+                      <div class="flex items-center gap-1 h-5">
+                        <span class="rec-bar h-3 bg-[#67CCF2]" style="animation-delay:0s"></span>
+                        <span class="rec-bar h-5 bg-[#67CCF2]" style="animation-delay:0.12s"></span>
+                        <span class="rec-bar h-3.5 bg-[#67CCF2]" style="animation-delay:0.24s"></span>
+                        <span class="rec-bar h-4 bg-[#67CCF2]" style="animation-delay:0.36s"></span>
+                      </div>
+                      <span class="font-mono-num text-[13px] text-[#67CCF2]">0:${String(state.recordSec).padStart(2, '0')}</span>
+                    </div>
+                    <button type="button" data-action="stop-music-voice" class="m3-spatial w-8 h-8 rounded-full bg-white/15 text-white flex items-center justify-center" title="停止录音">
+                      <i data-lucide="square" class="w-3.5 h-3.5 fill-current"></i>
+                    </button>
+                  </div>
+                ` : state.draftHasVoice ? `
+                  <div class="flex items-center justify-between py-2 text-[#C9E2F5]">
+                    <div class="flex items-center gap-2.5 text-[13px]">
+                      <i data-lucide="audio-lines" class="w-4 h-4 text-[#67CCF2]"></i>
+                      <span class="font-mono-num">原音 0:${String(Math.max(1, state.recordSec)).padStart(2, '0')}</span>
+                    </div>
+                    <button type="button" data-action="remove-draft-voice" class="text-[#8FB9D9]/60 hover:text-white">
+                      <i data-lucide="x" class="w-4 h-4"></i>
+                    </button>
+                  </div>
+                ` : ''}
+
+                ${state.draftHasPhoto ? `
+                  <div class="relative w-20 h-20 rounded-xl overflow-hidden">
+                    <img src="${IMG_LAKESIDE}" alt="附图" class="w-full h-full object-cover" />
+                    <button type="button" data-action="remove-draft-photo" class="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/55 text-white flex items-center justify-center">
+                      <i data-lucide="x" class="w-3 h-3"></i>
+                    </button>
+                  </div>
+                ` : ''}
+              </div>
+
+              <!-- Ultra-Clean Icon Toolbar (No bulky pills!) -->
+              <div class="flex items-center justify-between pt-3 border-t border-white/10">
+                <div class="flex items-center gap-2">
+                  <button type="button" data-action="${state.isRecordingVoice ? 'stop-music-voice' : 'start-music-voice'}" class="m3-spatial w-10 h-10 rounded-full flex items-center justify-center ${state.isRecordingVoice ? 'bg-[#67CCF2] text-[#040C18]' : 'text-[#C9E2F5]/85 hover:bg-white/10'}" title="录音">
+                    <i data-lucide="mic" class="w-5 h-5"></i>
+                  </button>
+                  <button type="button" data-action="attach-draft-photo" class="m3-spatial w-10 h-10 rounded-full flex items-center justify-center text-[#C9E2F5]/85 hover:bg-white/10" title="照片">
+                    <i data-lucide="image" class="w-5 h-5"></i>
+                  </button>
+                </div>
+
+                <button type="button" data-action="save-music-note" class="m3-spatial w-11 h-11 rounded-full bg-[#F0F7FC] text-[#07172C] flex items-center justify-center shadow-lg" title="完成">
+                  <i data-lucide="check" class="w-5 h-5"></i>
+                </button>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    // ---------------------------------------------------------
+    // 2A. Companion Home (Clean, Zero Explanatory Badges)
+    // ---------------------------------------------------------
+    function renderCompanionHome() {
+      const orbAnim = state.settings.reduceMotion ? '' : `orb-${state.orbState}`;
+      const showSubtleStatus = state.orbState !== 'idle';
+      return `
+        <div class="px-5 pt-2 pb-5 anim-in">
+          <div class="flex items-center justify-between mb-3">
+            <button type="button" data-action="go-tab" data-val="settings" class="m3-spatial w-9 h-9 rounded-full glass-day flex items-center justify-center text-[#122033]">
+              <i data-lucide="menu" class="w-4 h-4"></i>
+            </button>
+            <button type="button" data-action="toggle-companion-mode" class="m3-spatial px-3 py-1.5 rounded-full glass-day text-[12px] font-medium text-[#155FA8]">
+              继续对话
+            </button>
+            <button type="button" data-action="go-tab" data-val="memory" class="m3-spatial w-9 h-9 rounded-full glass-day flex items-center justify-center text-[#122033]">
+              <i data-lucide="bell" class="w-4 h-4"></i>
+            </button>
+          </div>
+
+          <div class="text-center mb-2">
+            <h2 class="text-[22px] font-semibold text-[#122033] tracking-tight">早安，小桐</h2>
+            <p class="text-[13px] text-[#4D6075] mt-0.5">今天想一起做些什么？</p>
+          </div>
+
+          <div class="flex flex-col items-center my-5">
+            <button type="button" data-action="cycle-orb" class="relative w-40 h-40 rounded-full overflow-hidden ${orbAnim} cursor-pointer shadow-[0_18px_38px_-12px_rgba(27,118,210,0.26)]">
+              <img src="${IMG_ORB}" alt="天籁" class="w-full h-full object-cover scale-[1.62]" />
+            </button>
+            <div class="h-5 mt-2.5 text-[12px] font-medium text-[#1B76D2] transition-opacity ${showSubtleStatus ? 'opacity-100' : 'opacity-0'}">
+              ${orbLabels[state.orbState]}
+            </div>
+          </div>
+
+          <div class="mt-2 space-y-2.5">
+            <button type="button" data-action="launch-scenario" data-val="voice" class="m3-spatial w-full glass-day rounded-2xl p-3 flex items-center gap-3.5 text-left">
+              <img src="${IMG_3D_VOICE}" alt="整理声音" class="w-12 h-12 rounded-xl object-contain bg-white p-1 shrink-0" />
+              <div class="flex-1 min-w-0">
+                <div class="text-[14px] font-semibold text-[#122033]">整理我留下的那些声音</div>
+                <div class="text-[12px] text-[#4D6075] truncate mt-0.5">昨晚湖边录音已转写</div>
+              </div>
+              <i data-lucide="arrow-up-right" class="w-4 h-4 text-[#1B76D2] shrink-0"></i>
+            </button>
+
+            <button type="button" data-action="launch-scenario" data-val="health" class="m3-spatial w-full glass-day rounded-2xl p-3 flex items-center gap-3.5 text-left">
+              <img src="${IMG_3D_HEALTH}" alt="身体变化" class="w-12 h-12 rounded-xl object-contain bg-white p-1 shrink-0" />
+              <div class="flex-1 min-w-0">
+                <div class="text-[14px] font-semibold text-[#122033]">看看最近身体状态的变化</div>
+                <div class="text-[12px] text-[#4D6075] truncate mt-0.5">连续 4 天散步，血压平稳</div>
+              </div>
+              <i data-lucide="arrow-up-right" class="w-4 h-4 text-[#1B76D2] shrink-0"></i>
+            </button>
+
+            <button type="button" data-action="launch-scenario" data-val="album" class="m3-spatial w-full glass-day rounded-2xl p-3 flex items-center gap-3.5 text-left">
+              <img src="${IMG_3D_ALBUM}" alt="成长相册" class="w-12 h-12 rounded-xl object-contain bg-white p-1 shrink-0" />
+              <div class="flex-1 min-w-0">
+                <div class="text-[14px] font-semibold text-[#122033]">帮我整理一本成长册</div>
+                <div class="text-[12px] text-[#4D6075] truncate mt-0.5">把冬天的照片与金句串起来</div>
+              </div>
+              <i data-lucide="arrow-up-right" class="w-4 h-4 text-[#1B76D2] shrink-0"></i>
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    // ---------------------------------------------------------
+    // 2B. Companion Workspace (Natural human copy, no mechanical form headers)
+    // ---------------------------------------------------------
+    function renderCompanionWorkspace() {
+      return `
+        <div class="px-4 pt-2 pb-6 anim-in">
+          <div class="flex items-center justify-between mb-4 px-1">
+            <button type="button" data-action="toggle-companion-mode" class="m3-spatial flex items-center gap-1.5 text-[14px] font-medium text-[#122033]">
+              <i data-lucide="chevron-left" class="w-4 h-4"></i>
+              <img src="${IMG_ORB}" alt="天籁" class="w-6 h-6 rounded-full object-cover scale-125" />
+              <span>天籁</span>
+            </button>
+          </div>
+
+          <div class="space-y-4">
+            ${state.messages.map(m => `
+              <div>
+                ${m.role === 'user' ? `
+                  <div class="flex justify-end">
+                    <div class="max-w-[84%] rounded-2xl rounded-tr-sm px-3.5 py-2.5 bg-[#1B76D2] text-white text-[13.5px] leading-relaxed">
+                      ${m.text}
+                    </div>
+                  </div>
+                ` : `
+                  <div class="space-y-2.5">
+                    <p class="text-[14px] text-[#122033] leading-relaxed px-1">${m.text}</p>
+
+                    ${m.artifact === 'voice_and_health' ? `
+                      <div class="glass-day rounded-2xl p-3.5 space-y-3">
+                        <button type="button" data-action="go-tab" data-val="timeline" class="w-full flex items-center gap-3 text-left">
+                          <img src="${IMG_3D_VOICE}" alt="原音" class="w-10 h-10 rounded-xl bg-white p-1 object-contain shrink-0" />
+                          <div class="flex-1 min-w-0">
+                            <div class="text-[13px] font-medium text-[#122033] truncate">湖畔散步原音 · 00:36</div>
+                            <div class="text-[11.5px] text-[#4D6075] truncate">已关联《海岸线》</div>
+                          </div>
+                          <i data-lucide="chevron-right" class="w-4 h-4 text-[#8496AA]"></i>
+                        </button>
+
+                        <div class="h-px bg-[#122033]/6"></div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                          <div>
+                            <div class="text-[11px] text-[#8496AA]">7 日血压</div>
+                            <div class="font-mono-num text-[16px] font-semibold text-[#122033] mt-0.5">118/76</div>
+                            <div class="flex items-end gap-1 h-5 mt-1.5">
+                              ${[55, 62, 58, 60, 56, 54, 58].map(h => `<span class="flex-1 rounded-full bg-[#22A6C7]/75" style="height:${h}%"></span>`).join('')}
+                            </div>
+                          </div>
+                          <div>
+                            <div class="text-[11px] text-[#8496AA]">日均步数</div>
+                            <div class="font-mono-num text-[16px] font-semibold text-[#122033] mt-0.5">8,420</div>
+                            <div class="text-[11px] text-[#178A68] mt-1.5">较上周 +14%</div>
+                          </div>
+                        </div>
+                      </div>
+                    ` : ''}
+
+                    ${m.artifact === 'approval' ? renderApprovalArtifact() : ''}
+                  </div>
+                `}
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderApprovalArtifact() {
+      if (state.approvalStatus === 'allowed') {
+        return `
+          <div class="rounded-2xl px-3.5 py-2.5 bg-[#E6F6F1] flex items-center justify-between text-[12.5px] text-[#116A50] anim-in">
+            <span>已开启 · 每周日 19:00 生成周回顾</span>
+            <button type="button" data-action="approval-reset" class="underline text-[11.5px]">撤销</button>
+          </div>
+        `;
+      }
+      if (state.approvalStatus === 'denied') {
+        return `
+          <div class="rounded-2xl px-3.5 py-2.5 bg-black/[0.04] flex items-center justify-between text-[12px] text-[#8496AA] anim-in">
+            <span>暂不开启</span>
+            <button type="button" data-action="approval-reset" class="text-[#4D6075]">恢复</button>
+          </div>
+        `;
+      }
+      return `
+        <div class="glass-day rounded-2xl p-4 space-y-3">
+          <div>
+            <div class="text-[14px] font-semibold text-[#122033]">每周日 19:00 整理周度回顾</div>
+            <div class="text-[12px] text-[#4D6075] mt-1">仅读取本周记录与步数，仅自己可见</div>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <button type="button" data-action="approval-deny" class="m3-spatial py-2 rounded-xl bg-black/[0.04] text-[13px] font-medium text-[#4D6075]">暂不</button>
+            <button type="button" data-action="approval-allow" class="m3-spatial py-2 rounded-xl bg-[#1B76D2] text-white text-[13px] font-medium">开启</button>
+          </div>
+        </div>
+      `;
+    }
+
+    // ---------------------------------------------------------
+    // 3. Life Timeline + Mini Health Trends
+    // ---------------------------------------------------------
+    function renderLifeTimeline() {
+      return `
+        <div class="px-5 pt-2 pb-8 anim-in">
+          <div class="mb-4">
+            <div class="text-[12px] font-mono-num text-[#4D6075]">12月7日 · 周一</div>
+            <h2 class="text-[24px] font-semibold text-[#122033] tracking-tight">生活</h2>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5 mb-6">
+            <div class="glass-day rounded-2xl p-3">
+              <div class="text-[11.5px] text-[#4D6075] mb-1">血压</div>
+              <div class="flex items-end justify-between gap-1">
+                <div>
+                  <div class="font-mono-num text-[17px] font-semibold text-[#122033]">118/76</div>
+                  <div class="text-[10.5px] text-[#178A68] mt-0.5">平稳</div>
+                </div>
+                <div class="flex items-end gap-[3px] h-7">
+                  ${[45, 60, 52, 68, 58, 50, 56].map(h => `<span class="w-1 rounded-full bg-[#1B76D2]/70" style="height:${h}%"></span>`).join('')}
+                </div>
+              </div>
+            </div>
+
+            <div class="glass-day rounded-2xl p-3">
+              <div class="text-[11.5px] text-[#4D6075] mb-1">心率</div>
+              <div class="flex items-end justify-between gap-1">
+                <div>
+                  <div class="font-mono-num text-[17px] font-semibold text-[#122033]">68 <span class="text-[11px] font-normal">bpm</span></div>
+                  <div class="text-[10.5px] text-[#4D6075] mt-0.5">静息</div>
+                </div>
+                <svg width="46" height="26" viewBox="0 0 46 26" class="shrink-0">
+                  <polyline fill="none" stroke="#E05A6D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" points="2,14 9,10 16,16 23,12 30,15 37,9 44,11" />
+                </svg>
+              </div>
+            </div>
+
+            <div class="glass-day rounded-2xl p-3">
+              <div class="text-[11.5px] text-[#4D6075] mb-1">体重</div>
+              <div class="flex items-end justify-between gap-1">
+                <div>
+                  <div class="font-mono-num text-[17px] font-semibold text-[#122033]">68.4 <span class="text-[11px] font-normal">kg</span></div>
+                  <div class="text-[10.5px] text-[#4D6075] mt-0.5">稳定</div>
+                </div>
+                <div class="flex items-end gap-[3px] h-7">
+                  ${[64, 62, 65, 63, 60, 58, 59].map(h => `<span class="w-1 rounded-full bg-[#4D6075]/60" style="height:${h}%"></span>`).join('')}
+                </div>
+              </div>
+            </div>
+
+            <div class="glass-day rounded-2xl p-3">
+              <div class="text-[11.5px] text-[#4D6075] mb-1">步数</div>
+              <div class="flex items-end justify-between gap-1">
+                <div>
+                  <div class="font-mono-num text-[17px] font-semibold text-[#122033]">8,420</div>
+                  <div class="text-[10.5px] text-[#155FA8] mt-0.5">84%</div>
+                </div>
+                <div class="flex items-end gap-[3px] h-7">
+                  ${[40, 52, 74, 66, 82, 70, 86].map(h => `<span class="w-1 rounded-full bg-[#22A6C7]" style="height:${h}%"></span>`).join('')}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="relative pl-5 border-l border-[#1B76D2]/20 space-y-5">
+            ${state.timelineEvents.map(ev => `
+              <div class="relative">
+                <span class="absolute -left-[25px] top-1 w-2.5 h-2.5 rounded-full bg-[#1B76D2] ring-4 ring-[#ECF6FE]"></span>
+                <div class="flex items-center gap-2 text-[11.5px] mb-1.5">
+                  <span class="font-mono-num font-semibold text-[#155FA8]">${ev.time}</span>
+                  <span class="text-[#8496AA]">· ${ev.label}</span>
+                </div>
+
+                ${ev.kind === 'note' ? `
+                  <div class="space-y-2">
+                    <div class="text-[14.5px] font-semibold text-[#122033]">${ev.title}</div>
+                    <p class="text-[13px] text-[#4D6075] leading-relaxed">${ev.body}</p>
+                    <img src="${ev.img}" alt="${ev.title}" class="w-full h-32 rounded-2xl object-cover" />
+                  </div>
+                ` : ev.kind === 'health' ? `
+                  <div class="glass-day rounded-2xl p-3 flex items-center gap-3">
+                    <img src="${ev.img}" alt="${ev.title}" class="w-12 h-12 rounded-xl bg-white p-1 object-contain shrink-0" />
+                    <div class="flex-1 min-w-0">
+                      <div class="text-[13.5px] font-semibold text-[#122033]">${ev.title}</div>
+                      <div class="flex items-center gap-3 font-mono-num text-[11.5px] text-[#4D6075] mt-1">
+                        <span>${ev.kcal}</span>
+                        <span>${ev.water}</span>
+                      </div>
+                    </div>
+                    ${!state.dietConfirmed ? `
+                      <button type="button" data-action="confirm-diet" class="m3-spatial px-2.5 py-1 rounded-full bg-[#1B76D2] text-white text-[11.5px] font-medium shrink-0">确认</button>
+                    ` : `<span class="text-[11px] text-[#178A68] font-medium shrink-0">已入账</span>`}
+                  </div>
+                ` : ev.kind === 'voice' ? `
+                  <div class="relative rounded-2xl overflow-hidden h-28 flex items-end p-3">
+                    <img src="${ev.img}" alt="${ev.title}" class="absolute inset-0 w-full h-full object-cover" />
+                    <div class="absolute inset-0 bg-gradient-to-t from-[#07172C]/80 via-[#07172C]/20 to-transparent"></div>
+                    <div class="relative z-10 w-full flex items-center justify-between text-white">
+                      <div>
+                        <div class="text-[13.5px] font-semibold">${ev.title}</div>
+                        <div class="text-[11px] font-mono-num opacity-80">${ev.duration}</div>
+                      </div>
+                      <button type="button" data-action="play-timeline-voice" class="m3-spatial w-8 h-8 rounded-full bg-white/25 backdrop-blur flex items-center justify-center">
+                        <i data-lucide="play" class="w-3.5 h-3.5 text-white"></i>
+                      </button>
+                    </div>
+                  </div>
+                ` : `
+                  <button type="button" data-action="go-tab" data-val="music" class="m3-spatial w-full rounded-2xl p-3 flex items-center gap-3 text-left text-[#E6F2FA]" style="background: linear-gradient(135deg, #0E2A4A 0%, #07182E 100%);">
+                    <img src="${ev.img}" alt="${ev.title}" class="w-11 h-11 rounded-full object-cover shrink-0" />
+                    <div class="flex-1 min-w-0">
+                      <div class="text-[13.5px] font-semibold truncate">${ev.title}</div>
+                      <div class="text-[11.5px] text-[#9AD6F5]/80 truncate mt-0.5">${ev.body}</div>
+                    </div>
+                    <i data-lucide="chevron-right" class="w-4 h-4 text-[#67CCF2]"></i>
+                  </button>
+                `}
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    // ---------------------------------------------------------
+    // 4. Memory Center
+    // ---------------------------------------------------------
+    function renderMemoryCenter() {
+      return `
+        <div class="px-5 pt-2 pb-8 anim-in">
+          <div class="flex items-end justify-between mb-4">
+            <h2 class="text-[24px] font-semibold text-[#122033] tracking-tight">记忆</h2>
+            <button type="button" data-action="toggle-memory-edit" class="m3-spatial text-[12.5px] font-medium text-[#155FA8]">
+              ${state.memoryCorrectionOpen ? '完成' : '纠正'}
+            </button>
+          </div>
+
+          <div class="glass-day rounded-3xl mb-5" style="padding: 18px;">
+            <div class="flex items-center gap-2 mb-2.5">
+              <img src="${IMG_ORB}" alt="天籁" class="w-6 h-6 rounded-full object-cover scale-125" />
+              <span class="text-[15px] font-semibold text-[#122033]">我对你的了解</span>
+            </div>
+
+            ${state.memoryCorrectionOpen ? `
+              <textarea id="memoryEditInput" rows="5" class="w-full bg-transparent border-0 text-[13.5px] text-[#122033] leading-[1.75] outline-none resize-none">${state.memorySummary}</textarea>
+            ` : `
+              <p class="text-[13.5px] text-[#283B50] leading-[1.75]">${state.memorySummary}</p>
+            `}
+
+            <div class="flex flex-wrap gap-1.5 mt-3.5 pt-3 border-t border-[#122033]/6 text-[11px] text-[#4D6075]">
+              <span>12.06 湖畔原音</span>
+              <span>·</span>
+              <span>本地曲库偏好</span>
+              <span>·</span>
+              <span>Health Connect</span>
+            </div>
+          </div>
+
+          <div>
+            <div class="text-[12px] font-medium text-[#4D6075] mb-2 px-1">待确认</div>
+            ${state.memoryProposalState === 'accepted' ? `
+              <div class="rounded-2xl px-3.5 py-2.5 bg-[#E6F6F1] flex items-center justify-between text-[12.5px] text-[#116A50]">
+                <span>已记住 · 晚饭散步后提醒测血压</span>
+                <button type="button" data-action="mem-prop-reset" class="underline text-[11.5px]">撤回</button>
+              </div>
+            ` : state.memoryProposalState === 'dismissed' ? `
+              <div class="rounded-2xl px-3.5 py-2.5 bg-black/[0.04] flex items-center justify-between text-[12px] text-[#8496AA]">
+                <span>已忽略</span>
+                <button type="button" data-action="mem-prop-reset" class="text-[#4D6075]">恢复</button>
+              </div>
+            ` : `
+              <div class="glass-day rounded-2xl p-3.5 flex items-center justify-between gap-3">
+                <p class="text-[13px] text-[#122033] leading-relaxed">晚饭散步超过 30 分钟时，提醒测一次晚间血压。</p>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button type="button" data-action="mem-prop-dismiss" class="m3-spatial w-9 h-9 rounded-full bg-black/[0.04] flex items-center justify-center text-[#4D6075]">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                  </button>
+                  <button type="button" data-action="mem-prop-accept" class="m3-spatial w-9 h-9 rounded-full bg-[#1B76D2] text-white flex items-center justify-center">
+                    <i data-lucide="check" class="w-4 h-4"></i>
+                  </button>
+                </div>
+              </div>
+            `}
+          </div>
+        </div>
+      `;
+    }
+
+    // ---------------------------------------------------------
+    // 5. Neutral Tool Settings
+    // ---------------------------------------------------------
+    function renderNeutralSettings() {
+      return `
+        <div class="px-4 pt-2 pb-8 anim-in">
+          <h2 class="text-[22px] font-semibold text-[#122033] mb-4 px-1">设置</h2>
+
+          <div class="tool-card rounded-2xl px-4 py-3.5 mb-4 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-full bg-[#E8EEF5] flex items-center justify-center text-[#122033]">
+                <i data-lucide="user" class="w-5 h-5"></i>
+              </div>
+              <div>
+                <div class="text-[14.5px] font-semibold text-[#122033]">小桐家长</div>
+                <div class="text-[12px] font-mono-num text-[#8496AA]">本地加密库 · 已同步</div>
+              </div>
+            </div>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-[#8496AA]"></i>
+          </div>
+
+          <div class="text-[12px] text-[#8496AA] px-2 mb-1.5">模型与用量</div>
+          <div class="tool-card rounded-2xl divide-y divide-[#122033]/6 mb-4">
+            <div class="px-4 py-3 flex items-center justify-between text-[13.5px]">
+              <span class="text-[#122033]">语音与对话模型</span>
+              <span class="font-mono-num text-[12.5px] text-[#4D6075]">MiniMax / DeepSeek</span>
+            </div>
+            <div class="px-4 py-3 flex items-center justify-between text-[13.5px]">
+              <span class="text-[#122033]">本月余量</span>
+              <div class="flex items-center gap-2">
+                <span class="font-mono-num text-[12px] text-[#4D6075]">94%</span>
+                <div class="w-12 h-1.5 rounded-full bg-[#E8EEF5] overflow-hidden">
+                  <div class="w-11 h-full bg-[#122033] rounded-full"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="text-[12px] text-[#8496AA] px-2 mb-1.5">连接器与隐私</div>
+          <div class="tool-card rounded-2xl divide-y divide-[#122033]/6">
+            ${renderToggleRow('healthConnect', 'Health Connect', '同步步数与基础指标')}
+            ${renderToggleRow('feishuReadonly', '飞书只读连接', '仅检索资料，不对外发送')}
+            ${renderToggleRow('localEncryptBackup', '本地加密备份', '留给小桐的资料定期打包')}
+            ${renderToggleRow('reduceMotion', '减少动态效果', '暂停光球与唱片动画')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderToggleRow(key, title, desc) {
+      const on = state.settings[key];
+      return `
+        <div class="px-4 py-3 flex items-center justify-between gap-3">
+          <div>
+            <div class="text-[13.5px] font-medium text-[#122033]">${title}</div>
+            <div class="text-[11.5px] text-[#8496AA] mt-0.5">${desc}</div>
+          </div>
+          <button type="button" data-action="toggle-setting" data-val="${key}" class="w-11 h-6 rounded-full p-0.5 transition-colors duration-200 shrink-0 ${on ? 'bg-[#1B76D2]' : 'bg-[#CBD5E1]'}">
+            <span class="block w-5 h-5 rounded-full bg-white shadow transition-transform duration-200 ${on ? 'translate-x-5' : 'translate-x-0'}"></span>
+          </button>
+        </div>
+      `;
+    }
+
+    // ---------------------------------------------------------
+    // Right Inspector
+    // ---------------------------------------------------------
+    function renderInspector() {
+      document.querySelectorAll('.space-btn').forEach(btn => {
+        const target = btn.getAttribute('data-jump-space');
+        const active = (target === 'companion' && ['companion', 'timeline', 'memory'].includes(state.activeTab))
+          || (target === 'music' && state.activeTab === 'music')
+          || (target === 'settings' && state.activeTab === 'settings');
+        btn.className = `space-btn px-2.5 py-2 rounded-xl text-[12px] font-medium border text-left transition ${
+          active ? 'bg-[#1B76D2] text-white border-[#1B76D2]' : 'bg-[#F4F7FA] text-[#122033] border-[#122033]/8 hover:bg-[#E8F1FA]'
+        }`;
+      });
+
+      document.getElementById('orbStateBadge').textContent = orbLabels[state.orbState];
+      document.querySelectorAll('.orb-state-btn').forEach(btn => {
+        const active = btn.getAttribute('data-orb-state') === state.orbState;
+        btn.className = `orb-state-btn px-2.5 py-1 rounded-lg text-[11.5px] font-medium transition ${
+          active ? 'bg-[#1B76D2] text-white' : 'bg-[#F0F5FA] text-[#4D6075] hover:bg-[#E1EEF9]'
+        }`;
+      });
+
+      const info = principleNotes[state.activeTab];
+      document.getElementById('principleCard').innerHTML = `
+        <div class="inline-block text-[11px] font-medium px-2 py-0.5 rounded bg-[#D9EEFC] text-[#155FA8] mb-2">${info.tag}</div>
+        <h3 class="text-[14.5px] font-semibold text-[#122033] mb-2.5">${info.title}</h3>
+        <ul class="space-y-2 text-[12.5px] text-[#4D6075] leading-relaxed">
+          ${info.items.map(it => `<li class="flex gap-2"><span class="text-[#1B76D2] font-bold">·</span><span>${it}</span></li>`).join('')}
+        </ul>
+      `;
+    }
+
+    // =========================================================
+    // Event Delegation
+    // =========================================================
+    let recInterval = null;
+    function stopRecTimer() {
+      if (recInterval) { clearInterval(recInterval); recInterval = null; }
+    }
+
+    document.addEventListener('click', (e) => {
+      const nav = e.target.closest('[data-nav]');
+      if (nav) {
+        state.activeTab = nav.getAttribute('data-nav');
+        state.fabMenuOpen = false;
+        state.composerOpen = false;
+        renderAll();
+        return;
+      }
+
+      const spaceBtn = e.target.closest('[data-jump-space]');
+      if (spaceBtn) {
+        state.activeTab = spaceBtn.getAttribute('data-jump-space');
+        state.fabMenuOpen = false;
+        state.composerOpen = false;
+        renderAll();
+        return;
+      }
+
+      const orbBtn = e.target.closest('[data-orb-state]');
+      if (orbBtn) {
+        state.orbState = orbBtn.getAttribute('data-orb-state');
+        state.activeTab = 'companion';
+        state.companionMode = 'home';
+        renderAll();
+        return;
+      }
+
+      if (e.target.closest('#adaptiveRightBtn')) {
+        const input = document.getElementById('chatInput');
+        if (input && input.value.trim()) {
+          document.getElementById('chatForm').requestSubmit();
+        } else {
+          document.getElementById('voiceOverlay').classList.remove('hidden');
+          document.getElementById('voiceOverlay').classList.add('flex');
+          lucide.createIcons();
+        }
+        return;
+      }
+
+      const actEl = e.target.closest('[data-action]');
+      if (!actEl) return;
+      const action = actEl.getAttribute('data-action');
+      const val = actEl.getAttribute('data-val');
+
+      switch (action) {
+        case 'go-tab':
+          state.activeTab = val;
+          state.fabMenuOpen = false;
+          state.composerOpen = false;
+          renderAll();
+          break;
+        case 'toggle-companion-mode':
+          state.companionMode = state.companionMode === 'home' ? 'workspace' : 'home';
+          renderAll();
+          break;
+        case 'cycle-orb': {
+          const order = ['idle', 'listening', 'thinking', 'speaking', 'executing'];
+          state.orbState = order[(order.indexOf(state.orbState) + 1) % order.length];
+          renderAll();
+          break;
+        }
+        case 'launch-scenario':
+          state.companionMode = 'workspace';
+          renderAll();
+          break;
+        case 'toggle-attach-hint':
+          showToast('选择照片、录音或文件');
+          break;
+        case 'close-voice':
+          document.getElementById('voiceOverlay').classList.add('hidden');
+          document.getElementById('voiceOverlay').classList.remove('flex');
+          break;
+        case 'voice-to-workspace':
+          document.getElementById('voiceOverlay').classList.add('hidden');
+          document.getElementById('voiceOverlay').classList.remove('flex');
+          state.activeTab = 'companion';
+          state.companionMode = 'workspace';
+          state.messages.push({ id: 'v_' + Date.now(), role: 'user', time: '刚刚', text: '把今晚在湖边散步的感受和这首歌一起留下来。' });
+          state.messages.push({ id: 'va_' + (Date.now() + 1), role: 'agent', time: '刚刚', text: '已经收进今晚的生活时间轴，并保留了原音和歌曲关联。' });
+          renderAll();
+          break;
+        case 'approval-allow':
+          state.approvalStatus = 'allowed';
+          renderAll();
+          break;
+        case 'approval-deny':
+          state.approvalStatus = 'denied';
+          renderAll();
+          break;
+        case 'approval-reset':
+          state.approvalStatus = 'pending';
+          renderAll();
+          break;
+        case 'confirm-diet':
+          state.dietConfirmed = true;
+          renderAll();
+          showToast('已入账');
+          break;
+        case 'play-timeline-voice':
+          showToast('播放 00:36 原音');
+          break;
+
+        // Music Player & Borderless Writing Sheet
+        case 'toggle-like':
+          state.isLiked = !state.isLiked;
+          renderAll();
+          break;
+        case 'toggle-play':
+          state.isPlaying = !state.isPlaying;
+          renderAll();
+          break;
+        case 'toggle-fab-menu':
+          state.fabMenuOpen = !state.fabMenuOpen;
+          renderAll();
+          break;
+        case 'open-composer-text':
+          state.fabMenuOpen = false;
+          state.composerOpen = true;
+          // Music naturally continues spinning
+          renderAll();
+          break;
+        case 'open-composer-voice':
+          state.fabMenuOpen = false;
+          state.composerOpen = true;
+          // Music naturally pauses when recording starts
+          state.isPlaying = false;
+          state.isRecordingVoice = true;
+          state.recordSec = 0;
+          stopRecTimer();
+          recInterval = setInterval(() => {
+            state.recordSec += 1;
+            if (state.activeTab === 'music' && state.isRecordingVoice) renderAll();
+          }, 1000);
+          renderAll();
+          break;
+        case 'open-composer-photo':
+          state.fabMenuOpen = false;
+          state.composerOpen = true;
+          state.draftHasPhoto = true;
+          renderAll();
+          break;
+        case 'start-music-voice':
+          state.isPlaying = false;
+          state.isRecordingVoice = true;
+          state.recordSec = 0;
+          stopRecTimer();
+          recInterval = setInterval(() => {
+            state.recordSec += 1;
+            if (state.activeTab === 'music' && state.isRecordingVoice) renderAll();
+          }, 1000);
+          renderAll();
+          break;
+        case 'stop-music-voice':
+          stopRecTimer();
+          state.isRecordingVoice = false;
+          state.draftHasVoice = true;
+          renderAll();
+          break;
+        case 'remove-draft-voice':
+          state.draftHasVoice = false;
+          renderAll();
+          break;
+        case 'attach-draft-photo':
+          state.draftHasPhoto = true;
+          renderAll();
+          break;
+        case 'remove-draft-photo':
+          state.draftHasPhoto = false;
+          renderAll();
+          break;
+        case 'save-music-note': {
+          stopRecTimer();
+          const txtEl = document.getElementById('musicDraftInput');
+          const txt = (txtEl ? txtEl.value : state.draftText).trim() || '听《海岸线》时留下的片段';
+          state.musicNotes.unshift({ time: '刚刚', text: txt, hasVoice: state.draftHasVoice });
+          state.composerOpen = false;
+          state.isRecordingVoice = false;
+          state.draftText = '';
+          state.draftHasVoice = false;
+          state.draftHasPhoto = false;
+          renderAll();
+          showToast('已记入《海岸线》');
+          break;
+        }
+        case 'close-composer':
+          stopRecTimer();
+          state.composerOpen = false;
+          state.isRecordingVoice = false;
+          renderAll();
+          break;
+        case 'show-music-notes':
+          showToast(`《海岸线》· ${state.musicNotes.length} 条记录`);
+          break;
+        case 'music-toast':
+          showToast(val);
+          break;
+
+        // Memory
+        case 'toggle-memory-edit':
+          if (state.memoryCorrectionOpen) {
+            const ta = document.getElementById('memoryEditInput');
+            if (ta && ta.value.trim()) state.memorySummary = ta.value.trim();
+            state.memoryCorrectionOpen = false;
+            showToast('已更新');
+          } else {
+            state.memoryCorrectionOpen = true;
+          }
+          renderAll();
+          break;
+        case 'mem-prop-accept':
+          state.memoryProposalState = 'accepted';
+          renderAll();
+          break;
+        case 'mem-prop-dismiss':
+          state.memoryProposalState = 'dismissed';
+          renderAll();
+          break;
+        case 'mem-prop-reset':
+          state.memoryProposalState = 'pending';
+          renderAll();
+          break;
+
+        // Settings
+        case 'toggle-setting':
+          state.settings[val] = !state.settings[val];
+          renderAll();
+          break;
+      }
+    });
+
+    document.addEventListener('input', (e) => {
+      if (e.target.id === 'chatInput') {
+        const hasText = e.target.value.trim().length > 0;
+        const btn = document.getElementById('adaptiveRightBtn');
+        if (btn) {
+          btn.innerHTML = `<i data-lucide="${hasText ? 'arrow-up' : 'mic'}" class="w-4 h-4"></i>`;
+          btn.style.borderRadius = hasText ? '14px' : '9999px';
+          lucide.createIcons();
+        }
+      }
+      if (e.target.id === 'musicDraftInput') {
+        state.draftText = e.target.value;
+      }
+    });
+
+    document.addEventListener('submit', (e) => {
+      if (e.target.id === 'chatForm') {
+        e.preventDefault();
+        const input = document.getElementById('chatInput');
+        const txt = input.value.trim();
+        if (!txt) return;
+        state.companionMode = 'workspace';
+        state.messages.push({ id: 'u_' + Date.now(), role: 'user', time: '刚刚', text: txt });
+        state.messages.push({ id: 'a_' + (Date.now() + 1), role: 'agent', time: '刚刚', text: `收到，已经帮你收进今天的记录里。` });
+        input.value = '';
+        const btn = document.getElementById('adaptiveRightBtn');
+        if (btn) {
+          btn.innerHTML = `<i data-lucide="mic" class="w-4 h-4"></i>`;
+          btn.style.borderRadius = '9999px';
+        }
+        renderAll();
+        const vp = document.getElementById('pageViewport');
+        vp.scrollTop = vp.scrollHeight;
+      }
+    });
+
+    setInterval(() => {
+      if (state.isPlaying) {
+        state.trackProgress = (state.trackProgress + 1) % state.trackDuration;
+        const ring = document.getElementById('miniRingProgress');
+        if (ring) {
+          const pct = Math.min(1, state.trackProgress / state.trackDuration);
+          ring.setAttribute('stroke-dashoffset', String((157 * (1 - pct)).toFixed(1)));
+        }
+      }
+    }, 1000);
+
+    renderAll();
+  </script>
+</body>
+</html>
