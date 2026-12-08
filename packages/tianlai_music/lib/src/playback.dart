@@ -66,6 +66,8 @@ class _PublicRecordingPause implements MusicRecordingPause {
 
   @override
   SongReference? get song => inner?.song;
+  @override
+  Duration? get position => inner?.position;
 
   @override
   Future<void> release({bool resumeIfUnchanged = true}) =>
@@ -289,7 +291,13 @@ class MusicAudioHandler extends BaseAudioHandler
         : null;
     final wasPlaying = playing;
     _intentChanged();
-    final pause = _RecordingPause(this, song, wasPlaying, _intentVersion);
+    final pause = _RecordingPause(
+      this,
+      song,
+      song == null ? null : position,
+      wasPlaying,
+      _intentVersion,
+    );
     _recordingPause = pause;
     return _enqueue(() async {
       await _focusReady;
@@ -640,10 +648,18 @@ class MusicAudioHandler extends BaseAudioHandler
 }
 
 class _RecordingPause implements MusicRecordingPause {
-  _RecordingPause(this.owner, this.song, this.wasPlaying, this.version);
+  _RecordingPause(
+    this.owner,
+    this.song,
+    this.position,
+    this.wasPlaying,
+    this.version,
+  );
   final MusicAudioHandler owner;
   @override
   final SongReference? song;
+  @override
+  final Duration? position;
   final bool wasPlaying;
   final int version;
   bool resuming = false;

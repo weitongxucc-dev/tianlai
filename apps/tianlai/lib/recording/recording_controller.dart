@@ -139,15 +139,21 @@ class RecordingController extends ChangeNotifier {
       _music = await pauseMusic();
       if (_disposed) throw const RecordConflict('录音页面已关闭，未启动麦克风。');
       final captured = _music!.song;
-      final snapshot = parent != null
-          ? parent!.song
-          : (captured == null
-                ? song
-                : SongSnapshot(
-                    id: captured.id,
-                    title: captured.title,
-                    artist: captured.artist,
-                  ));
+      // A recording opened for a specific song stays there even if the queue changes.
+      final SongSnapshot? snapshot;
+      if (parent != null) {
+        snapshot = parent!.song;
+      } else if (captured != null &&
+          (song == null || captured.id == song!.id)) {
+        snapshot = SongSnapshot(
+          id: captured.id,
+          title: captured.title,
+          artist: captured.artist,
+          positionMs: _music!.position?.inMilliseconds ?? song?.positionMs,
+        );
+      } else {
+        snapshot = song;
+      }
       final id = const Uuid().v4();
       final record = RecordDraft(
         id: 'audio-$id',

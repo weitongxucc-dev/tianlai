@@ -151,6 +151,7 @@ void main() {
     () async {
       const song = SongSnapshot(
         id: 'backup-song',
+        positionMs: 86000,
         title: '备份歌曲',
         artist: '合成作者',
       );
@@ -316,6 +317,7 @@ void main() {
       expect(await restored.sync.boundOwner(), 'fixture-owner');
       final root = await restored.get('backup-entry');
       expect(root.body, '第二版正文');
+      expect(root.song?.positionMs, 86000);
       expect(root.song!.toJson(), song.toJson());
       expect(root.forXiaotong, isFalse);
       expect(root.allowAi, isFalse);

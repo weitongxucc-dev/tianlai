@@ -13,6 +13,7 @@ import '../ai/ai_config_device.dart';
 import '../ai/ai_config_screen.dart';
 import '../media/original_audio_player.dart';
 import '../recording/recording_screen.dart';
+import 'blue_hour.dart';
 import 'record.dart';
 import 'record_editor.dart';
 import 'record_repository.dart';
@@ -119,6 +120,10 @@ class _RecordDetailState extends State<RecordDetail> {
 
   @override
   Widget build(BuildContext context) {
+    return recordsBlueHourPage(context, _buildScaffold(context));
+  }
+
+  Widget _buildScaffold(BuildContext context) {
     final entry = _entry;
     return Scaffold(
       appBar: AppBar(
@@ -255,9 +260,7 @@ class _RecordDetailState extends State<RecordDetail> {
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
-                                  song.artist.isEmpty
-                                      ? song.title
-                                      : '${song.title} · ${song.artist}',
+                                  song.label,
                                   style: TextStyle(
                                     color: context.tianlai.muted,
                                   ),
@@ -400,7 +403,10 @@ class TranscriptionScreen extends StatelessWidget {
   final RecordRepository repository;
   final RecordEntry entry;
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) =>
+      recordsBlueHourPage(context, _buildScaffold(context));
+
+  Widget _buildScaffold(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('录音与转写对照')),
     body: ListView(
       padding: const EdgeInsets.all(20),
@@ -1182,7 +1188,10 @@ class _RevisionHistoryState extends State<RevisionHistory> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) =>
+      recordsBlueHourPage(context, _buildScaffold(context));
+
+  Widget _buildScaffold(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('修订记录')),
     body: FutureBuilder<List<RecordRevision>>(
       future: _history,

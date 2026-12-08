@@ -171,7 +171,7 @@ class _RecordingDraftReviewState extends State<RecordingDraftReview> {
       error.replaceFirst(RegExp(r'^\w*Exception:\s*'), '');
 
   Future<void> _save(String body) async {
-    if (_saving || body.trim().isEmpty || _draft.segments.isEmpty) return;
+    if (_saving || _draft.segments.isEmpty) return;
     setState(() {
       _saving = true;
       _saveError = null;
@@ -233,6 +233,14 @@ class _RecordingDraftReviewState extends State<RecordingDraftReview> {
                     children: [
                       _draftHeader(context),
                       OriginalAudioPlayer(recording: _draft),
+                      if (original == null && _draft.segments.isNotEmpty)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton(
+                            onPressed: _saving ? null : () => _save(''),
+                            child: const Text('只保存原音'),
+                          ),
+                        ),
                       const SizedBox(height: 8),
                       _stage(
                         context,
@@ -702,9 +710,7 @@ class _RecordingScreenState extends State<RecordingScreen> {
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
-                            savedSong.artist.isEmpty
-                                ? savedSong.title
-                                : '${savedSong.title} · ${savedSong.artist}',
+                            savedSong.label,
                             style: TextStyle(color: context.tianlai.muted),
                           ),
                         ),

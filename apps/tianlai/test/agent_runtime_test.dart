@@ -418,7 +418,7 @@ void main() {
     expect(audits.last.status, 'succeeded');
   });
 
-  test('schema 14 升级到 17 时创建工具、确认、审计和成长片段表', () async {
+  test('schema 14 升级到 18 时创建工具、确认、审计、成长片段和陪伴表', () async {
     await repository.database.execute('DROP TABLE agent_tool_confirmations');
     await repository.database.execute('DROP TABLE agent_tool_calls');
     await repository.database.execute('PRAGMA user_version = 14');
@@ -428,12 +428,12 @@ void main() {
       factory: databaseFactoryFfiNoIsolate,
     );
     agent = repository.agent;
-    expect(await repository.database.getVersion(), 17);
+    expect(await repository.database.getVersion(), 18);
     expect(
       await repository.database.rawQuery(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('agent_tool_calls', 'agent_tool_confirmations', 'agent_run_audits', 'growth_fragments')",
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('agent_tool_calls', 'agent_tool_confirmations', 'agent_run_audits', 'growth_fragments', 'companion_deferred_leads')",
       ),
-      hasLength(4),
+      hasLength(5),
     );
   });
 

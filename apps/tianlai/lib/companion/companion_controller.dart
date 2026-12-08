@@ -141,6 +141,7 @@ class CompanionData {
     required this.photos,
     required this.query,
     required this.agent,
+    required this.deferredLeadIds,
   });
 
   final CompanionGreeting greeting;
@@ -148,6 +149,7 @@ class CompanionData {
   final List<AlbumPhotoHit> photos;
   final String query;
   final CompanionAgentData agent;
+  final Set<String> deferredLeadIds;
 
   bool get hasQuery => query.trim().isNotEmpty;
 }
@@ -239,6 +241,7 @@ class CompanionController {
       from: photoRange.start(now),
       until: photoRange.end(now),
     );
+    final deferredLeadIds = await repository.deferredCompanionLeadIds(now);
     return CompanionData(
       greeting: buildCompanionGreeting(
         now: now,
@@ -250,6 +253,7 @@ class CompanionController {
       photos: photos,
       query: query.trim(),
       agent: await _loadAgent(records: weekRecords, photos: photos),
+      deferredLeadIds: deferredLeadIds,
     );
   }
 
@@ -352,6 +356,7 @@ class CompanionController {
       );
     }
     for (final task in tasks) {
+      if (task.status == AgentTaskStatus.paused) continue;
       final steps = taskSteps[task.id] ?? const <AgentTaskStep>[];
       final step = steps.where((item) => item.position >= task.currentStep).firstOrNull;
       leads.add(

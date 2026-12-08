@@ -150,6 +150,29 @@ void main() {
     );
   });
 
+  testWidgets('失败消息显示重试并可恢复本地回答', (tester) async {
+    await seedRecord();
+    final thread = await repository.agent.generalThread();
+    final messageId = await repository.agent.send(thread.id, '相机');
+    await repository.database.update(
+      'agent_messages',
+      {'status': AgentMessageStatus.failed.name, 'error': '临时失败'},
+      where: 'id = ?',
+      whereArgs: [messageId],
+    );
+
+    await tester.pumpWidget(screen(repository));
+    await pumpUntil(tester, find.byKey(ValueKey('agent-retry:$messageId')));
+    expect(find.text('处理失败，可重新发送'), findsOneWidget);
+
+    await tester.tap(find.byKey(ValueKey('agent-retry:$messageId')));
+    await pumpUntil(tester, find.text('来源：周末 · 回到记录'));
+    expect(
+      (await repository.agent.messages(thread.id)).last.status,
+      AgentMessageStatus.done,
+    );
+  });
+
   testWidgets('工作台显示工具确认卡并在确认后创建任务', (tester) async {
     final thread = await repository.agent.generalThread();
     await repository.agent.createToolConfirmation(

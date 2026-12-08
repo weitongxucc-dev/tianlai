@@ -5,18 +5,42 @@ class SongSnapshot {
     required this.id,
     required this.title,
     required this.artist,
-  });
+    this.positionMs,
+  }) : assert(positionMs == null || positionMs >= 0);
 
   final String id;
   final String title;
   final String artist;
 
-  Map<String, Object?> toJson() => {'id': id, 'title': title, 'artist': artist};
+  final int? positionMs;
+
+  String get label {
+    final value = positionMs;
+    final parts = [title, if (artist.isNotEmpty) artist];
+    if (value != null) {
+      final seconds = value ~/ 1000;
+      parts.add(
+        '${(seconds ~/ 60).toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}',
+      );
+    }
+    return parts.join(' · ');
+  }
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'title': title,
+    'artist': artist,
+    if (positionMs != null) 'positionMs': positionMs,
+  };
 
   factory SongSnapshot.fromJson(Map<String, dynamic> value) => SongSnapshot(
     id: value['id'] as String,
     title: value['title'] as String,
     artist: value['artist'] as String,
+    positionMs: switch (value['positionMs']) {
+      int n when n >= 0 => n,
+      _ => null,
+    },
   );
 }
 

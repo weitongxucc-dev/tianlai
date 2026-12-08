@@ -11,6 +11,7 @@ import 'package:tianlai/media/audio_stop_recovery.dart';
 import 'package:tianlai/recording/recording_controller.dart';
 import 'package:tianlai/recording/recording_screen.dart';
 import 'package:tianlai/records/record_repository.dart';
+import 'package:tianlai/records/record.dart';
 import 'package:tianlai_music/tianlai_music.dart';
 
 class TestDevice implements RecordingDevice {
@@ -62,6 +63,8 @@ class TestDevice implements RecordingDevice {
 
 class TestPause implements MusicRecordingPause {
   final releases = <bool>[];
+  @override
+  Duration? get position => const Duration(seconds: 86);
   @override
   SongReference? get song =>
       const SongReference(id: 'playing', title: '当前测试歌', artist: '合成音频');
@@ -120,10 +123,32 @@ void main() {
     device.allowed = true;
     await controller.start();
     expect(controller.draft!.record.song!.id, 'playing');
+    expect(controller.draft!.record.song!.positionMs, 86000);
     await controller.change('stop');
     expect(lease.releases, [true]);
     await controller.leave();
     expect(lease.releases, [true]);
+    controller.dispose();
+  });
+
+  test('从指定歌曲打开后切歌，录音保留入口的歌曲和位置', () async {
+    controller.dispose();
+    const original = SongSnapshot(
+      id: 'first',
+      title: '第一首',
+      artist: '',
+      positionMs: 86000,
+    );
+    controller = RecordingController(
+      store: repository.recordings,
+      song: original,
+      device: device,
+      pauseMusic: () async => lease,
+    );
+    await controller.initialize();
+    await controller.start();
+    expect(controller.draft!.record.song!.toJson(), original.toJson());
+    await controller.change('stop');
     controller.dispose();
   });
 

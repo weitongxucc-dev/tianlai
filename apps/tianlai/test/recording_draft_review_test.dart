@@ -40,6 +40,7 @@ Future<void> writeReviewWav(String directory) async {
 Future<RecordingDraft> seedDraft(
   RecordRepository repository, {
   required String id,
+  SongSnapshot? song,
   String? original,
   String? pending,
   bool allowAi = true,
@@ -56,6 +57,7 @@ Future<RecordingDraft> seedDraft(
     baseRevision: null,
     occurredAt: DateTime(2026, 11, 29, 20),
     allowAi: allowAi,
+    song: song,
     recordingIds: [id],
   );
   await repository.recordings.create(id, record);
@@ -124,6 +126,56 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('录音草稿与润色对照'), findsOneWidget);
   }
+
+  testWidgets('重开资料库后，待确认的录音可以直接保存原音并恢复歌曲时间点', (tester) async {
+    await tester.runAsync(() async {
+      await seedDraft(
+        repository,
+        id: 'anchor',
+        song: const SongSnapshot(
+          id: 'song-a',
+          title: '海岸线',
+          artist: '',
+          positionMs: 86000,
+        ),
+      );
+      await repository.close();
+      repository = await RecordRepository.open(
+        path.join(temporary.path, 'records.sqlite'),
+        factory: databaseFactoryFfiNoIsolate,
+      );
+    });
+    final recovered = (await tester.runAsync(
+      () => repository.recordings.pending(),
+    ))!.single;
+    await openReview(tester, recovered);
+    final action = find.text('只保存原音');
+    await tester.ensureVisible(action);
+    await tester.tap(action);
+    for (var attempt = 0; attempt < 50; attempt++) {
+      await tester.pump();
+      final rows = await tester.runAsync(
+        () => repository.list(songId: 'song-a'),
+      );
+      if (rows!.isNotEmpty) break;
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+    }
+    final saved = (await tester.runAsync(
+      () => repository.get('entry-anchor'),
+    ))!;
+    expect(saved.song!.positionMs, 86000);
+    expect(saved.body, isEmpty);
+    await tester.runAsync(() async {
+      expect((await repository.save(recovered.record)).id, saved.id);
+      expect(await repository.list(songId: 'song-a'), hasLength(1));
+      expect(
+        (await repository.recordings.forEntry(saved.id)).single.segments,
+        isNotEmpty,
+      );
+    });
+  });
 
   testWidgets('390dp 显示真实原音、原始转写和待确认润色，采用原文保存并保留音频', (tester) async {
     final draft = (await tester.runAsync(

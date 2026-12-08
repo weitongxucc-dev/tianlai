@@ -602,12 +602,7 @@ class _RecordsScreenState extends State<RecordsScreen> {
                               style: text.labelSmall,
                             ),
                             if (entry.song case final song?)
-                              Text(
-                                song.artist.isEmpty
-                                    ? song.title
-                                    : '${song.title} · ${song.artist}',
-                                style: text.labelSmall,
-                              ),
+                              Text(song.label, style: text.labelSmall),
                             if (entry.additionCount > 0)
                               Text(
                                 '${entry.additionCount} 条补充',

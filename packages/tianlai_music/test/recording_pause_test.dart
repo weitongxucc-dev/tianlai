@@ -76,10 +76,13 @@ void main() {
   test(
     'previously paused track stays paused and snapshot is immutable',
     () async {
+      const anchor = Duration(seconds: 2);
+      await handler.seek(anchor);
       final pause = await handler.pauseForRecording();
       expect(pause.song!.id, 'one');
       await handler.select(1);
       expect(pause.song!.id, 'one');
+      expect(pause.position, anchor);
       await pause.release();
       expect(handler.playing, isFalse);
       expect(focus.activations, 0);

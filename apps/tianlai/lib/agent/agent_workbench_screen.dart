@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../records/record_detail.dart';
+import '../records/blue_hour.dart';
 import '../ui/app_theme.dart';
+import '../ai/ai_config_device.dart';
 import 'agent_contract.dart';
 import 'agent_provider.dart';
 import 'agent_runtime.dart';
@@ -28,6 +30,7 @@ class _AgentWorkbenchState {
     required this.proposals,
     required this.confirmations,
     required this.audits,
+    required this.providerStatus,
   });
 
   final AgentThread thread;
@@ -36,6 +39,7 @@ class _AgentWorkbenchState {
   final List<AgentMemoryProposal> proposals;
   final List<AgentToolConfirmation> confirmations;
   final Map<String, List<AgentRunAudit>> audits;
+  final String providerStatus;
 }
 
 class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
@@ -74,6 +78,10 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
         if (related != null) auditsByMessage[message.id] = related;
       }
     }
+    final config = await AiConfigDevice.read();
+    final providerStatus = config.deepseekConfigured
+        ? 'DeepSeek 已配置 · 网络请求'
+        : '本地模式 · 离线可用';
     return _AgentWorkbenchState(
       thread: thread,
       messages: messages,
@@ -83,6 +91,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
       ),
       confirmations: await widget.runtime.toolConfirmations(pendingOnly: true),
       audits: auditsByMessage,
+      providerStatus: providerStatus,
     );
   }
 
@@ -187,7 +196,10 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) =>
+      recordsBlueHourPage(context, _buildScaffold(context));
+
+  Widget _buildScaffold(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: const Text('陪伴'),
       actions: [
@@ -239,7 +251,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
                 Text('本地资料 · 来源可核对 · 记忆由你确认', style: text.bodySmall),
                 const SizedBox(height: 4),
                 Text(
-                  '本地模式 · 离线可用',
+                  state.providerStatus,
                   key: const Key('agent-offline-status'),
                   style: text.labelSmall?.copyWith(
                     color: context.tianlai.signal,
@@ -499,7 +511,8 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
           const SizedBox(height: 5),
           Text(message.text, style: Theme.of(context).textTheme.bodyLarge),
           if (message.role == AgentMessageRole.user &&
-              message.status == AgentMessageStatus.cancelled)
+              (message.status == AgentMessageStatus.failed ||
+                  message.status == AgentMessageStatus.cancelled))
             TextButton(
               key: ValueKey('agent-retry:${message.id}'),
               onPressed: () => _retryMessage(message.id),

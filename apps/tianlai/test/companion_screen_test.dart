@@ -12,14 +12,17 @@ import 'package:tianlai/ui/app_theme.dart';
 
 import 'companion_test_support.dart';
 
-Widget wrap(RecordRepository repository, {DateTime Function()? now}) =>
-    MaterialApp(
-      theme: buildTheme(),
-      locale: const Locale('zh', 'CN'),
-      supportedLocales: const [Locale('zh', 'CN')],
-      localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      home: CompanionScreen(repository: repository, now: now),
-    );
+Widget wrap(
+  RecordRepository repository, {
+  DateTime Function()? now,
+  Key? key,
+}) => MaterialApp(
+  theme: buildTheme(),
+  locale: const Locale('zh', 'CN'),
+  supportedLocales: const [Locale('zh', 'CN')],
+  localizationsDelegates: GlobalMaterialLocalizations.delegates,
+  home: CompanionScreen(key: key, repository: repository, now: now),
+);
 
 void useTallViewport(WidgetTester tester) {
   tester.view.physicalSize = const Size(1080, 3000);
@@ -120,6 +123,86 @@ void main() {
       find.byKey(ValueKey('companion-lead:task:$taskId:close')),
       findsOneWidget,
     );
+  });
+
+  testWidgets('任务稍后会暂停任务并暂时移除首页线索', (tester) async {
+    useTallViewport(tester);
+    late String threadId;
+    late String taskId;
+    await tester.runAsync(() async {
+      threadId = (await repository.agent.generalThread()).id;
+      taskId = await repository.agent.createTask(
+        title: '稍后处理的任务',
+        steps: ['先留一个线索'],
+        threadId: threadId,
+      );
+    });
+
+    await tester.pumpWidget(
+      wrap(repository, now: () => DateTime(2026, 11, 16, 20)),
+    );
+    await pumpUi(tester);
+    await waitFor(tester, find.text('稍后处理的任务'));
+
+    await tester.tap(find.byKey(ValueKey('companion-lead:task:$taskId:defer')));
+    await pumpUi(tester);
+
+    expect(find.text('稍后处理的任务'), findsNothing);
+    late String status;
+    await tester.runAsync(() async {
+      status = (await repository.agent.task(taskId)).status.name;
+    });
+    expect(status, 'paused');
+
+    await tester.pumpWidget(
+      wrap(repository, now: () => DateTime(2026, 11, 16, 20), key: UniqueKey()),
+    );
+    await pumpUi(tester);
+    await waitFor(tester, find.byKey(const Key('companion-leads-empty')));
+
+    expect(find.text('稍后处理的任务'), findsNothing);
+  });
+
+  testWidgets('普通记录线索稍后会跨重启隐藏并在次日恢复', (tester) async {
+    useTallViewport(tester);
+    await seed(tester, () async {
+      await insertRecord(
+        repository,
+        id: 'deferred-record',
+        createdAt: DateTime(2026, 11, 16, 10),
+        title: '稍后再看的记录',
+        body: '先留在这里，明天再看。',
+      );
+    });
+
+    await tester.pumpWidget(
+      wrap(repository, now: () => DateTime(2026, 11, 16, 20)),
+    );
+    await pumpUi(tester);
+    await waitFor(tester, find.text('今天留下的内容可以回看'));
+
+    final defer = find.byKey(
+      const ValueKey('companion-lead:record:deferred-record:defer'),
+    );
+    await tester.tap(defer);
+    await pumpUi(tester);
+    expect(
+      find.byKey(const ValueKey('companion-lead:record:deferred-record:defer')),
+      findsNothing,
+    );
+
+    await tester.pumpWidget(
+      wrap(repository, now: () => DateTime(2026, 11, 16, 20), key: UniqueKey()),
+    );
+    await pumpUi(tester);
+    await waitFor(tester, find.byKey(const Key('companion-leads-empty')));
+    expect(find.text('今天留下的内容可以回看'), findsNothing);
+
+    await tester.pumpWidget(
+      wrap(repository, now: () => DateTime(2026, 11, 17, 9), key: UniqueKey()),
+    );
+    await pumpUi(tester);
+    await waitFor(tester, find.text('今天留下的内容可以回看'));
   });
 
   testWidgets('没有 Agent 线索时提供真实捕捉入口', (tester) async {

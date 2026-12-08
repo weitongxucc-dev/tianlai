@@ -18,6 +18,7 @@ import 'records/growth_fragment_editor.dart';
 import 'records/record_repository.dart';
 import 'records/records_screen.dart';
 import 'recording/recording_controller.dart';
+import 'recording/recording_screen.dart';
 import 'share/share_inbox.dart';
 import 'sync/cloud_sync.dart';
 import 'ui/app_theme.dart';
@@ -230,8 +231,13 @@ class _TianlaiHomeState extends State<TianlaiHome> {
     });
   }
 
-  SongSnapshot _snapshot(SongReference song) =>
-      SongSnapshot(id: song.id, title: song.title, artist: song.artist);
+  SongSnapshot _snapshot(SongReference song, {Duration? position}) =>
+      SongSnapshot(
+        id: song.id,
+        title: song.title,
+        artist: song.artist,
+        positionMs: position?.inMilliseconds,
+      );
 
   /// 「我的音乐」里「留下过记录的歌」：按歌聚合主记录条数与最近一次时间。
   Future<List<SongRecordLink>> _loadRecordLinks() async {
@@ -260,12 +266,38 @@ class _TianlaiHomeState extends State<TianlaiHome> {
   }
 
   Future<void> _fromSong(SongReference song) async {
-    final captured = _snapshot(song);
-    final result = await openGrowthFragmentEditor(
-      context,
-      widget.repository,
-      song: captured,
+    final host = context;
+    final session = _musicSession;
+    final captured = _snapshot(
+      song,
+      position: session != null && session.current?.reference.id == song.id
+          ? session.playback.position
+          : null,
     );
+    final voice = await showModalBottomSheet<bool>(
+      context: host,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.edit_outlined),
+              title: const Text('写文字'),
+              onTap: () => Navigator.pop(sheet, false),
+            ),
+            ListTile(
+              leading: const Icon(Icons.mic_none),
+              title: const Text('录原音'),
+              onTap: () => Navigator.pop(sheet, true),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (voice == null) return;
+    if (!host.mounted) return;
+    final editor = voice ? openRecording : openGrowthFragmentEditor;
+    final result = await editor(host, widget.repository, song: captured);
     if (result != null && mounted) {
       await Navigator.of(context).push(
         MaterialPageRoute(

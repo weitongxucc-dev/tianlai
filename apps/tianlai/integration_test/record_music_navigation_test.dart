@@ -286,7 +286,7 @@ void main() {
     await capture('05-music-error-injected');
     await tester.tap(find.text('重新读取'));
     await waitFor(find.byType(MusicScreen));
-    await waitFor(find.text('本地曲库'));
+    await waitFor(find.text('导入').hitTestable());
     await capture('06-library-empty');
     expect(attempts, 2);
     await tester.binding.handlePopRoute();
@@ -325,7 +325,7 @@ void main() {
     await tester.binding.handlePopRoute();
     await settle();
     await tester.tap(find.byTooltip('音乐'));
-    await waitFor(find.text('本地曲库'));
+    await waitFor(find.text('导入').hitTestable());
     await tester.pumpWidget(const SizedBox.shrink());
     scale.dispose();
     await repo.close();

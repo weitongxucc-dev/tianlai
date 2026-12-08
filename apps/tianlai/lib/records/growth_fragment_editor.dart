@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 import '../ai/ai_config_device.dart';
 import '../ai/ai_services.dart';
 import '../ui/app_theme.dart';
+import 'blue_hour.dart';
 import 'record.dart';
 import 'record_repository.dart';
 
@@ -217,7 +218,10 @@ class _GrowthFragmentEditorState extends State<GrowthFragmentEditor> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) =>
+      recordsBlueHourPage(context, _buildScaffold(context));
+
+  Widget _buildScaffold(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: const Text('留下一个成长片段'),
       leading: IconButton(
@@ -299,7 +303,8 @@ class _GrowthFragmentEditorState extends State<GrowthFragmentEditor> {
     padding: const EdgeInsets.all(16),
     decoration: BoxDecoration(
       color: context.tianlai.surfaceRaised,
-      borderRadius: TianlaiRadii.surface,
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: context.tianlai.line.withValues(alpha: .7)),
     ),
     child: Row(
       children: [
@@ -309,12 +314,10 @@ class _GrowthFragmentEditorState extends State<GrowthFragmentEditor> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(song.title, style: Theme.of(context).textTheme.titleMedium),
-              if (song.artist.isNotEmpty) Text(song.artist),
+              Text(song.label, style: Theme.of(context).textTheme.titleMedium),
             ],
           ),
         ),
-        const Text('正在播放'),
       ],
     ),
   );
@@ -323,8 +326,8 @@ class _GrowthFragmentEditorState extends State<GrowthFragmentEditor> {
     padding: const EdgeInsets.all(16),
     decoration: BoxDecoration(
       color: context.tianlai.surfaceRaised,
-      borderRadius: TianlaiRadii.surface,
-      border: Border.all(color: context.tianlai.line),
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: context.tianlai.line.withValues(alpha: .7)),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,

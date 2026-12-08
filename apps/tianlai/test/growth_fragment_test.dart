@@ -79,6 +79,14 @@ void main() {
     expect(restored.growthKeywords, suggestion.keywords);
   });
 
+  test('旧歌曲快照维持原载荷，开头与未知位置可区分', () {
+    final old = {'id': 'song', 'title': '回声', 'artist': ''};
+    expect(SongSnapshot.fromJson(old).toJson(), old);
+    final start = SongSnapshot.fromJson({...old, 'positionMs': 0});
+    expect(start.label, '回声 · 00:00');
+    expect(start.toJson()['positionMs'], 0);
+  });
+
   test('未配置 AI 时保留原文并返回可见状态', () async {
     final coordinator = AiCoordinator(repository);
     await expectLater(

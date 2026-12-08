@@ -47,6 +47,8 @@ class NativeTestPlayer implements OriginalAudioDevice {
 class PlaybackTestPause implements MusicRecordingPause {
   final releases = <bool>[];
   @override
+  Duration? get position => null;
+  @override
   SongReference? get song => null;
   @override
   Future<void> release({bool resumeIfUnchanged = true}) async {

@@ -358,7 +358,7 @@ class _CompanionScreenState extends State<CompanionScreen> {
                 _agentWorkbenchIntro(data.agent),
                 const SizedBox(height: 16),
                 if (!hasQuery) ...[
-                  _todayLeads(data.agent),
+                  _todayLeads(data.agent, data.deferredLeadIds),
                   const SizedBox(height: 20),
                   _greeting(data.greeting),
                   const SizedBox(height: 18),
@@ -564,11 +564,15 @@ class _CompanionScreenState extends State<CompanionScreen> {
     );
   }
 
-  Widget _todayLeads(CompanionAgentData agent) {
+  Widget _todayLeads(
+    CompanionAgentData agent,
+    Set<String> deferredLeadIds,
+  ) {
     final leads = agent.leads
         .where(
           (lead) =>
               !_deferredLeadIds.contains(lead.id) &&
+              !deferredLeadIds.contains(lead.id) &&
               !_closedLeadIds.contains(lead.id),
         )
         .toList();
@@ -589,9 +593,9 @@ class _CompanionScreenState extends State<CompanionScreen> {
               const SizedBox(height: 6),
               Text(
                 '先留下文字或语音，之后再由 Agent 根据真实资料整理。',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: context.tianlai.muted,
-                ),
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyMedium?.copyWith(color: context.tianlai.muted),
               ),
               const SizedBox(height: 8),
               TextButton(
@@ -707,8 +711,15 @@ class _CompanionScreenState extends State<CompanionScreen> {
         case CompanionLeadAction.defer:
           if (lead.taskId != null) {
             await widget.repository.agent.pauseTask(lead.taskId!);
-            if (mounted) _reload();
+            if (mounted) {
+              setState(() => _deferredLeadIds.add(lead.id));
+              _reload();
+            }
           } else {
+            await widget.repository.deferCompanionLead(
+              lead.id,
+              (widget.now ?? DateTime.now)(),
+            );
             if (mounted) setState(() => _deferredLeadIds.add(lead.id));
           }
         case CompanionLeadAction.close:
@@ -740,7 +751,8 @@ class _CompanionScreenState extends State<CompanionScreen> {
     _searchFocus.unfocus();
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) => RecordDetail(repository: widget.repository, entryId: id),
+        builder: (_) =>
+            RecordDetail(repository: widget.repository, entryId: id),
       ),
     );
     if (mounted) _reload();
@@ -750,10 +762,8 @@ class _CompanionScreenState extends State<CompanionScreen> {
     _searchFocus.unfocus();
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) => AlbumPhotoDetail(
-          repository: widget.repository,
-          photoId: id,
-        ),
+        builder: (_) =>
+            AlbumPhotoDetail(repository: widget.repository, photoId: id),
       ),
     );
     if (mounted) _reload();
