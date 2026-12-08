@@ -57,7 +57,7 @@ void main() {
     await root.delete(recursive: true);
   });
 
-  testWidgets('暖黑进度轨可辨，常规和减少动效模式的拖动均下发定位', (tester) async {
+  testWidgets('深海进度轨可辨，常规和减少动效模式的拖动均下发定位', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -89,12 +89,14 @@ void main() {
         ),
       );
       await tester.pump();
-      final theme = SliderTheme.of(tester.element(slider));
+      final context = tester.element(slider);
+      final theme = SliderTheme.of(context);
       final contrast =
           (theme.inactiveTrackColor!.computeLuminance() + .05) /
-          (scheme.surface.computeLuminance() + .05);
+          (Theme.of(context).colorScheme.surface.computeLuminance() + .05);
       expect(contrast, greaterThanOrEqualTo(3));
-      expect(theme.activeTrackColor, scheme.primary);
+      expect(theme.activeTrackColor, const Color(0xff67ccf2));
+      expect(theme.trackHeight, 3);
       expect(tester.widget<Slider>(slider).max, duration.inMilliseconds);
 
       native.seekRequests.clear();

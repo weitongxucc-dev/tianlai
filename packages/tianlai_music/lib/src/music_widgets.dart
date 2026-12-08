@@ -26,7 +26,7 @@ class MusicCover extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(2),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Icon(
         active ? Icons.graphic_eq_rounded : Icons.music_note_rounded,
@@ -35,7 +35,7 @@ class MusicCover extends StatelessWidget {
     );
     if (file == null) return fallback;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(2),
+      borderRadius: BorderRadius.circular(12),
       child: Image.file(
         file!,
         width: size,
@@ -48,9 +48,8 @@ class MusicCover extends StatelessWidget {
 }
 
 class MusicStatus extends StatelessWidget {
-  const MusicStatus({super.key, required this.session, this.dark = false});
+  const MusicStatus({super.key, required this.session});
   final MusicSession session;
-  final bool dark;
 
   @override
   Widget build(BuildContext context) {
@@ -168,14 +167,7 @@ Future<void> showMusicQueue(
                               '队列为空',
                               style: Theme.of(context).textTheme.titleLarge,
                             ),
-                            const SizedBox(height: 10),
-                            Container(
-                              height: 1,
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.outlineVariant,
-                            ),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: 12),
                             Text(
                               '从曲库或歌单选择歌曲后，会在这里按顺序播放。',
                               style: Theme.of(context).textTheme.bodyMedium,
@@ -243,6 +235,7 @@ Future<void> showMusicQueue(
                                                 session.removeFromQueue(index),
                                       icon: const Icon(Icons.close_rounded),
                                     ),
+                                    const SizedBox(width: 8),
                                     ReorderableDragStartListener(
                                       index: index,
                                       child: const Padding(

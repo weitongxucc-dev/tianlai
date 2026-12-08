@@ -14,38 +14,25 @@ import 'package:tianlai_music/src/song.dart';
 import 'support/fake_playback.dart';
 import 'support/synthetic_audio.dart';
 
-/// 与 DESIGN.md 暗色 tokens 对齐的宿主主题副本。
-///
-/// 音乐包不依赖 app_theme：这里重复一次验收值，用来验证音乐页面在真实
-/// 暗色角色下的可读性；颜色值变化时应同步 app_theme 与 DESIGN。
-ColorScheme darkTianlaiScheme() {
-  final base = ColorScheme.fromSeed(
-    seedColor: const Color(0xffd93b33),
-    brightness: Brightness.dark,
-  );
-  return base.copyWith(
-    primary: const Color(0xffd93b33),
-    onPrimary: const Color(0xffffffff),
-    primaryContainer: const Color(0xff331715),
-    onPrimaryContainer: const Color(0xffff7a6e),
-    secondary: const Color(0xffe39b88),
-    onSecondary: const Color(0xff2a1512),
-    secondaryContainer: const Color(0xff331715),
-    onSecondaryContainer: const Color(0xffff7a6e),
-    surface: const Color(0xff0d1014),
-    onSurface: const Color(0xffe4e7eb),
-    surfaceContainerLowest: const Color(0xff0d1014),
-    surfaceContainerLow: const Color(0xff0d1014),
-    surfaceContainer: const Color(0xff090b0e),
-    surfaceContainerHigh: const Color(0xff171b21),
-    surfaceContainerHighest: const Color(0xff171b21),
-    onSurfaceVariant: const Color(0xff98a0ab),
-    outline: const Color(0xff262c34),
-    outlineVariant: const Color(0xff262c34),
-    error: const Color(0xffff897d),
-    surfaceTint: Colors.transparent,
-  );
-}
+/// 宿主深海主题传给播放器的 ColorScheme 角色。
+const _hostDeepSea = ColorScheme.dark(
+  primary: Color(0xff67ccf2),
+  onPrimary: Color(0xff040c18),
+  primaryContainer: Color(0xff153152),
+  onPrimaryContainer: Color(0xff67ccf2),
+  surface: Color(0xff07172c),
+  onSurface: Color(0xfff0f7fc),
+  surfaceContainerLowest: Color(0xff07172c),
+  surfaceContainerLow: Color(0xff07172c),
+  surfaceContainer: Color(0xff040c18),
+  surfaceContainerHigh: Color(0xff0e2847),
+  surfaceContainerHighest: Color(0xff0e2847),
+  onSurfaceVariant: Color(0xff8fb9d9),
+  outline: Color(0x1affffff),
+  outlineVariant: Color(0x1affffff),
+  error: Color(0xffffb4ab),
+  surfaceTint: Colors.transparent,
+);
 
 double _contrast(Color a, Color b) {
   final la = a.computeLuminance();
@@ -100,9 +87,10 @@ void main() {
     Widget child, {
     double textScale = 1,
     bool reduceMotion = false,
+    bool deepSea = false,
   }) => MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: ThemeData(useMaterial3: true, colorScheme: darkTianlaiScheme()),
+    theme: ThemeData(colorScheme: deepSea ? _hostDeepSea : null),
     builder: (context, inner) => MediaQuery(
       data: MediaQuery.of(context).copyWith(
         textScaler: TextScaler.linear(textScale),
@@ -177,6 +165,8 @@ void main() {
 
   testWidgets('播放器在 1.3 与 2 倍字体下关键操作可达', (tester) async {
     await size(tester);
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
+    addTearDown(tester.view.resetPadding);
     await tester.runAsync(() async {
       await session.importFiles([await writeSyntheticWave(root, '字体歌')]);
       await session.select(0, play: true);
@@ -191,6 +181,7 @@ void main() {
             recordsBuilder: records,
           ),
           textScale: scale,
+          deepSea: true,
         ),
       );
       // 播放中圆盘持续旋转，不能用 pumpAndSettle。
@@ -204,6 +195,24 @@ void main() {
         reason: 'textScale $scale',
       );
       expect(find.byType(Slider).hitTestable(), findsOneWidget);
+      expect(
+        tester.getBottomLeft(find.widgetWithText(TextButton, '歌词')).dy,
+        lessThanOrEqualTo(820),
+      );
+      await tester.tap(find.byTooltip('为这首歌记一笔'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      for (final label in ['写一句', '录原音', '加照片']) {
+        expect(
+          find.widgetWithText(FilledButton, label).hitTestable(),
+          findsOneWidget,
+          reason: 'textScale $scale',
+        );
+      }
+      expect(tester.takeException(), isNull, reason: 'textScale $scale');
+      await tester.tap(find.byTooltip('关闭捕捉菜单'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
     }
   });
 
@@ -297,7 +306,14 @@ void main() {
 
     expect(find.byType(ImageFiltered), findsNothing);
     expect(find.text('静态歌'), findsWidgets);
-    expect(find.byTooltip('为这首歌记一笔').hitTestable(), findsOneWidget);
+    await tester.tap(find.byTooltip('为这首歌记一笔'));
+    await tester.pump();
+    expect(find.text('写一句').hitTestable(), findsOneWidget);
+    expect(find.text('录原音').hitTestable(), findsOneWidget);
+    expect(find.text('加照片').hitTestable(), findsOneWidget);
+    await tester.tap(find.byTooltip('关闭捕捉菜单'));
+    await tester.pump();
+    expect(find.text('写一句'), findsNothing);
     final tab = find.widgetWithText(TextButton, '记录');
     expect(tester.getSize(tab).height, greaterThanOrEqualTo(48));
     await tester.tap(tab);
@@ -313,40 +329,22 @@ void main() {
     expect(joinMeta(['艺人', '专辑']), '艺人 · 专辑');
   });
 
-  test('暗色正文、辅助文字、冷色系统状态与红色动作满足对比度', () {
-    final scheme = darkTianlaiScheme();
-    // 冷色只用于宿主同步/网络状态，音乐页面不直接引用；这里保留同一验收值，
-    // 确认它在两级暗色表面上都能读。
-    const signal = Color(0xffa9bbff);
-
-    expect(
-      _contrast(scheme.onSurface, scheme.surface),
-      greaterThanOrEqualTo(7),
-    );
-    expect(
-      _contrast(scheme.onSurfaceVariant, scheme.surface),
-      greaterThanOrEqualTo(4.5),
-    );
-    expect(
-      _contrast(scheme.onSurface, scheme.surfaceContainerHigh),
-      greaterThanOrEqualTo(7),
-    );
-    expect(
-      _contrast(scheme.onSurfaceVariant, scheme.surfaceContainerHigh),
-      greaterThanOrEqualTo(4.5),
-    );
+  test('深海正文、辅助文字、错误和捕捉按钮达到对比度目标', () {
+    const scheme = _hostDeepSea;
+    for (final surface in [scheme.surface, scheme.surfaceContainerHigh]) {
+      expect(_contrast(scheme.onSurface, surface), greaterThanOrEqualTo(7));
+      expect(
+        _contrast(scheme.onSurfaceVariant, surface),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(_contrast(scheme.error, surface), greaterThanOrEqualTo(4.5));
+    }
     expect(
       _contrast(scheme.onPrimary, scheme.primary),
       greaterThanOrEqualTo(4.5),
     );
-    expect(_contrast(scheme.error, scheme.surface), greaterThanOrEqualTo(4.5));
     expect(
-      _contrast(scheme.error, scheme.surfaceContainerHigh),
-      greaterThanOrEqualTo(4.5),
-    );
-    expect(_contrast(signal, scheme.surface), greaterThanOrEqualTo(4.5));
-    expect(
-      _contrast(signal, scheme.surfaceContainerHigh),
+      _contrast(scheme.onSurface, scheme.primaryContainer),
       greaterThanOrEqualTo(4.5),
     );
   });

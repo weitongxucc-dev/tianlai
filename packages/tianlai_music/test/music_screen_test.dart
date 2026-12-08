@@ -10,7 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:tianlai_music/src/music_library.dart';
 import 'package:tianlai_music/src/music_screen.dart';
-import 'package:tianlai_music/src/player_screen.dart' show VinylDisc;
+import 'package:tianlai_music/src/player_screen.dart'
+    show CoverBackdrop, VinylDisc;
 import 'package:tianlai_music/tianlai_music.dart';
 
 import 'support/fake_playback.dart';
@@ -59,12 +60,27 @@ void main() {
       TextButton(onPressed: () {}, child: const Text('全部记录')),
     ],
   );
-  Widget wrap(Widget child) => MaterialApp(
-    theme: ThemeData(fontFamily: 'EvidenceChinese'),
-    builder: (context, child) =>
-        RepaintBoundary(key: boundaryKey, child: child!),
-    home: Scaffold(body: child),
-  );
+  Widget wrap(Widget child, {Brightness brightness = Brightness.light}) =>
+      MaterialApp(
+        theme: ThemeData(
+          brightness: brightness,
+          colorScheme: brightness == Brightness.light
+              ? ColorScheme.fromSeed(
+                  seedColor: const Color(0xff1b76d2),
+                ).copyWith(
+                  primary: const Color(0xff1b76d2),
+                  onSurface: const Color(0xff122033),
+                  onSurfaceVariant: const Color(0xff4d6075),
+                  surface: const Color(0xfff6fafd),
+                  surfaceContainerHighest: const Color(0xffffffff),
+                )
+              : null,
+          fontFamily: 'EvidenceChinese',
+        ),
+        builder: (context, child) =>
+            RepaintBoundary(key: boundaryKey, child: child!),
+        home: Scaffold(body: child),
+      );
 
   Future<void> size(WidgetTester tester) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -339,24 +355,46 @@ void main() {
     },
   );
 
-  testWidgets('播放器在浅色宿主主题下自动使用深色 Blue Hour 主题', (tester) async {
+  testWidgets('浅色与深色宿主均显示深海画布和亮青进度', (tester) async {
     await size(tester);
     await importSamples(tester);
-    await tester.pumpWidget(
-      wrap(
-        MusicPlayerScreen(
-          session: session,
-          onCreateRecord: captured.add,
-          recordsBuilder: records,
+    for (final brightness in Brightness.values) {
+      await tester.pumpWidget(
+        wrap(
+          MusicPlayerScreen(
+            session: session,
+            onCreateRecord: captured.add,
+            recordsBuilder: records,
+          ),
+          brightness: brightness,
         ),
-      ),
-    );
-    await settleIo(tester);
-
-    final themes = tester.widgetList<Theme>(find.byType(Theme)).toList();
-    expect(themes.last.data.brightness, Brightness.dark);
-    expect(themes.last.data.colorScheme.onSurface, const Color(0xffdae2fc));
-    expect(tester.takeException(), isNull);
+      );
+      await tester.pump();
+      final scheme = Theme.of(tester.element(find.byType(Slider))).colorScheme;
+      expect(scheme.brightness, Brightness.dark);
+      expect(scheme.onSurface, const Color(0xfff0f7fc));
+      expect(scheme.onSurfaceVariant, const Color(0xff8fb9d9));
+      expect(scheme.primary, const Color(0xff67ccf2));
+      final background = tester.widget<DecoratedBox>(
+        find
+            .descendant(
+              of: find.byType(CoverBackdrop),
+              matching: find.byType(DecoratedBox),
+            )
+            .first,
+      );
+      final gradient =
+          (background.decoration as BoxDecoration).gradient as LinearGradient;
+      expect(gradient.colors, const [
+        Color(0xff0e2847),
+        Color(0xff07172c),
+        Color(0xff040c18),
+      ]);
+      expect(gradient.stops, const [0, .52, 1]);
+      expect(tester.getSize(find.byType(VinylDisc)), const Size.square(240));
+      expect(tester.getSize(find.byTooltip('播放')), const Size.square(64));
+      expect(tester.takeException(), isNull);
+    }
   });
 
   testWidgets(
@@ -375,11 +413,21 @@ void main() {
       );
       await settleIo(tester);
       await tester.tap(find.byTooltip('为这首歌记一笔'));
+      await tester.pumpAndSettle();
+      expect(captured, isEmpty);
+      await tester.tap(find.text('写一句'));
+      await tester.pump();
       final firstId = captured.single.id;
       await tester.runAsync(() => session.select(1));
       await settleIo(tester);
       await tester.tap(find.byTooltip('为这首歌记一笔'));
-      expect(captured.length, 2);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('录原音'));
+      await tester.pump();
+      await tester.tap(find.byTooltip('为这首歌记一笔'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('加照片'));
+      expect(captured.length, 3);
       expect(captured.first.id, firstId);
       expect(captured.first.title, '合成测试音 · 440Hz');
       expect(captured.last.id, session.current!.reference.id);
@@ -387,6 +435,119 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('曲库打开的羽毛菜单交错展开并交付动作与当时进度', (tester) async {
+    await size(tester);
+    await importSamples(tester);
+    final actions = <(SongReference, SongCaptureMode, Duration?)>[];
+    await tester.pumpWidget(
+      wrap(
+        MusicScreen(
+          storageDirectory: root,
+          sessionOpener: (_) async => session,
+          onCreateRecord: captured.add,
+          onCapture: (song, mode, position) =>
+              actions.add((song, mode, position)),
+          recordsBuilder: records,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(session.songs.first.reference.title).last);
+    await settleIo(tester);
+    final feather = find.byTooltip('为这首歌记一笔');
+    final close = find.byTooltip('关闭捕捉菜单');
+    const labels = ['写一句', '录原音', '加照片'];
+    final modes = SongCaptureMode.values;
+
+    expect(tester.getSize(feather), const Size.square(48));
+    await tester.tap(feather);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(
+      find.widgetWithText(FilledButton, labels.first).hitTestable(),
+      findsOneWidget,
+    );
+    expect(
+      find.widgetWithText(FilledButton, labels[1]).hitTestable(),
+      findsNothing,
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(close, findsOneWidget);
+    for (final label in labels) {
+      expect(
+        tester.getSize(find.widgetWithText(FilledButton, label)).height,
+        greaterThanOrEqualTo(48),
+      );
+    }
+    await capture(tester, 'player-capture-widget');
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(milliseconds: 240));
+    await tester.pump(const Duration(milliseconds: 240));
+    expect(close, findsNothing);
+    expect(find.byType(MusicPlayerScreen), findsOneWidget);
+    expect(actions, isEmpty);
+
+    for (final (index, label) in labels.indexed) {
+      final position = Duration(milliseconds: 400 + index * 200);
+      playback.position = position;
+      playback.notifyListeners();
+      await tester.tap(feather);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.widgetWithText(FilledButton, label));
+      await tester.pump();
+      expect(actions.last, (
+        session.current!.reference,
+        modes[index],
+        position,
+      ));
+      expect(close, findsNothing);
+    }
+    expect(captured, isEmpty);
+    expect(actions, hasLength(3));
+
+    await tester.tap(feather);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.runAsync(() => session.select(1));
+    await tester.pump();
+    expect(close, findsNothing);
+    expect(find.text('写一句'), findsNothing);
+    expect(actions.first.$1.title, '合成测试音 · 440Hz');
+    expect(session.current!.reference.title, '合成测试音 · 880Hz');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('收藏按歌曲保存，重新打开曲库仍能读取', (tester) async {
+    await size(tester);
+    await importSamples(tester);
+    final id = session.current!.reference.id;
+    final originalQueue = session.library.snapshot.queue;
+    await tester.pumpWidget(
+      wrap(
+        MusicPlayerScreen(
+          session: session,
+          onCreateRecord: captured.add,
+          recordsBuilder: records,
+        ),
+      ),
+    );
+    await tester.tap(find.byTooltip('收藏'));
+    await settleIo(tester);
+    expect(find.byTooltip('取消收藏'), findsOneWidget);
+    final restored = MusicLibrary(Directory('${root.path}/persistent'));
+    await tester.runAsync(restored.open);
+    expect(restored.isFavorite(id), isTrue);
+    expect(restored.isFavorite(session.songs.last.reference.id), isFalse);
+    expect(restored.snapshot.queue, originalQueue);
+    await tester.tap(find.byTooltip('取消收藏'));
+    await settleIo(tester);
+    expect(find.byTooltip('收藏'), findsOneWidget);
+    final reopened = MusicLibrary(Directory('${root.path}/persistent'));
+    await tester.runAsync(reopened.open);
+    expect(reopened.isFavorite(id), isFalse);
+  });
 
   testWidgets(
     'disposing and rebuilding music page retains session and current playback',

@@ -274,6 +274,9 @@ class MusicLibrary {
   /// 内置歌单只由曲库维护，不参与用户歌单的创建、改名和删除。
   static const systemPlaylistId = 'all';
 
+  // 与用户歌单生成的 playlist-* 分开，且满足旧索引的 ID 校验。
+  static const _favoritesId = 'system-favorites-v1';
+
   /// 最近播放保留条数。
   static const recentLimit = 20;
 
@@ -704,16 +707,24 @@ class MusicLibrary {
 
   List<MusicPlaylist> get customPlaylists => [
     for (final playlist in snapshot.playlists)
-      if (playlist.id != systemPlaylistId) playlist,
+      if (playlist.id != systemPlaylistId && playlist.id != _favoritesId)
+        playlist,
   ];
 
   MusicPlaylist? playlistById(String id) =>
       snapshot.playlists.where((playlist) => playlist.id == id).firstOrNull;
 
-  MusicPlaylist _requireCustomPlaylist(String id) {
+  void _requireEditablePlaylistId(String id) {
     if (id == systemPlaylistId) {
       throw const MusicFailure('“全部歌曲”由曲库维护，不能修改');
     }
+    if (id == _favoritesId) {
+      throw const MusicFailure('请在播放器中添加或取消收藏');
+    }
+  }
+
+  MusicPlaylist _requireCustomPlaylist(String id) {
+    _requireEditablePlaylistId(id);
     final playlist = playlistById(id);
     if (playlist == null) throw const MusicFailure('歌单不存在');
     return playlist;
@@ -729,6 +740,7 @@ class MusicLibrary {
     if (snapshot.playlists.any(
       (playlist) =>
           playlist.id != ignoreId &&
+          playlist.id != _favoritesId &&
           playlist.name.trim().toLowerCase() == folded,
     )) {
       throw const MusicFailure('已有同名歌单，请换一个名字');
@@ -916,9 +928,7 @@ class MusicLibrary {
 
   Future<void> savePlaylist(MusicPlaylist playlist) => _exclusive(() async {
     _requireOpen();
-    if (playlist.id == systemPlaylistId) {
-      throw const MusicFailure('“全部歌曲”由曲库维护，不能修改');
-    }
+    _requireEditablePlaylistId(playlist.id);
     if (!RegExp(r'^[a-z0-9-]{1,64}$').hasMatch(playlist.id)) {
       throw const MusicFailure('歌单编号无效');
     }
@@ -1171,6 +1181,35 @@ class MusicLibrary {
           snapshot.copyWith(songs: [...snapshot.songs]..[index] = updated),
         );
         return updated;
+      });
+
+  bool isFavorite(String songId) =>
+      playlistById(_favoritesId)?.songIds.contains(songId) ?? false;
+
+  /// 收藏使用现有歌单关系，备份可按同一规则合并歌曲身份。
+  Future<void> setFavorite(String songId, bool favorite) =>
+      _exclusive(() async {
+        _requireOpen();
+        if (!snapshot.songs.any((song) => song.reference.id == songId)) {
+          throw const MusicFailure('这首歌已不在曲库');
+        }
+        if (isFavorite(songId) == favorite) return;
+        final current = playlistById(_favoritesId);
+        final songIds = {...?current?.songIds};
+        if (favorite) {
+          songIds.add(songId);
+        } else {
+          songIds.remove(songId);
+        }
+        await _commit(
+          snapshot.copyWith(
+            playlists: [
+              for (final playlist in snapshot.playlists)
+                if (playlist.id != _favoritesId) playlist,
+              MusicPlaylist(id: _favoritesId, name: '收藏', songIds: songIds),
+            ],
+          ),
+        );
       });
 
   Future<void> importLyrics(String songId, File source) => _exclusive(() async {

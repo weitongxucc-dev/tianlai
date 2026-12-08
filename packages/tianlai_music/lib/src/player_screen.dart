@@ -12,6 +12,8 @@ import 'music_widgets.dart';
 import 'music_session.dart';
 import 'song.dart';
 
+part 'player_capture.dart';
+
 /// 进出播放器的统一转场：280–360ms 淡入上滑；减少动效时立即切换。
 PageRoute<void> musicPlayerRoute(BuildContext context, WidgetBuilder builder) {
   final reduce = MediaQuery.disableAnimationsOf(context);
@@ -69,48 +71,49 @@ List<double> _desaturation(double strength) {
   ];
 }
 
-const _blueHourBackdrop = BoxDecoration(
-  gradient: LinearGradient(
-    begin: Alignment.topCenter,
-    end: Alignment.bottomCenter,
-    colors: [Color(0xff1e2a5a), Color(0xff0a1325), Color(0xff060e20)],
-    stops: [0, .56, 1],
-  ),
+// Standalone players may inherit a generic light or dark Material theme.
+const _deepSeaScheme = ColorScheme.dark(
+  primary: Color(0xff67ccf2),
+  onPrimary: Color(0xff040c18),
+  primaryContainer: Color(0xff153152),
+  onPrimaryContainer: Color(0xff67ccf2),
+  surface: Color(0xff07172c),
+  onSurface: Color(0xfff0f7fc),
+  surfaceContainerLow: Color(0xff07172c),
+  surfaceContainer: Color(0xff040c18),
+  surfaceContainerHigh: Color(0xff0e2847),
+  surfaceContainerHighest: Color(0xff0e2847),
+  onSurfaceVariant: Color(0xff8fb9d9),
+  outline: Color(0x1affffff),
+  outlineVariant: Color(0x1affffff),
+  error: Color(0xffffb4ab),
+  surfaceTint: Colors.transparent,
 );
+const _secondaryInk = Color(0xffc9e2f5);
 
-ThemeData _blueHourPlayerTheme(ThemeData source) {
-  final scheme = const ColorScheme.dark().copyWith(
-    primary: const Color(0xffb8c4fe),
-    onPrimary: const Color(0xff14204b),
-    primaryContainer: const Color(0xff1e2a5a),
-    onPrimaryContainer: const Color(0xffdae2fc),
-    surface: const Color(0xff0a1325),
-    onSurface: const Color(0xffdae2fc),
-    surfaceContainerLowest: const Color(0xff060e20),
-    surfaceContainerLow: const Color(0xff0a1325),
-    surfaceContainer: const Color(0xff0f1b32),
-    surfaceContainerHigh: const Color(0xff131b2e),
-    surfaceContainerHighest: const Color(0xff131b2e),
-    onSurfaceVariant: const Color(0xffc6c5d0),
-    outline: const Color(0xff45464f),
-    outlineVariant: const Color(0xff45464f),
-    error: const Color(0xffffb4ab),
-    onError: const Color(0xff690005),
-    surfaceTint: Colors.transparent,
-  );
+ThemeData _deepSeaPlayerTheme(ThemeData source) {
+  final existing = source.colorScheme;
+  if (existing.brightness == Brightness.dark &&
+      existing.primary == _deepSeaScheme.primary &&
+      existing.surface == _deepSeaScheme.surface &&
+      existing.onSurface == _deepSeaScheme.onSurface) {
+    return source;
+  }
   return source.copyWith(
     brightness: Brightness.dark,
-    colorScheme: scheme,
-    iconTheme: source.iconTheme.copyWith(color: scheme.onSurface),
-    primaryIconTheme: source.primaryIconTheme.copyWith(color: scheme.onSurface),
+    colorScheme: _deepSeaScheme,
+    iconTheme: source.iconTheme.copyWith(color: _deepSeaScheme.onSurface),
+    primaryIconTheme: source.primaryIconTheme.copyWith(
+      color: _deepSeaScheme.onSurface,
+    ),
     textTheme: source.textTheme.apply(
-      bodyColor: scheme.onSurface,
-      displayColor: scheme.onSurface,
+      bodyColor: _deepSeaScheme.onSurface,
+      displayColor: _deepSeaScheme.onSurface,
     ),
   );
 }
 
-/// 封面光晕背景：封面放大模糊 + 去饱和，再压一层 Blue Hour 深色声场。
+/// 深海画布上只保留轻微的封面色晕；减少动效时用静态渐变。
 class CoverBackdrop extends StatefulWidget {
   const CoverBackdrop({super.key, this.cover});
   final File? cover;
@@ -126,14 +129,24 @@ class _CoverBackdropState extends State<CoverBackdrop>
     duration: const Duration(seconds: 14),
   );
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
+  void _syncDrift() {
+    if (widget.cover == null || MediaQuery.disableAnimationsOf(context)) {
       _drift.stop();
     } else if (!_drift.isAnimating) {
       _drift.repeat();
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncDrift();
+  }
+
+  @override
+  void didUpdateWidget(CoverBackdrop oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.cover != widget.cover) _syncDrift();
   }
 
   @override
@@ -144,45 +157,39 @@ class _CoverBackdropState extends State<CoverBackdrop>
 
   @override
   Widget build(BuildContext context) {
-    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    final scheme = Theme.of(context).colorScheme;
     final file = widget.cover;
-    if (reducedMotion) {
-      return DecoratedBox(
-        decoration: _blueHourBackdrop,
-        child: file == null
-            ? const SizedBox.expand()
-            : ColorFiltered(
-                colorFilter: ColorFilter.matrix(_desaturation(.45)),
-                child: Image.file(
-                  file,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                ),
-              ),
-      );
-    }
     return DecoratedBox(
-      decoration: _blueHourBackdrop,
-      child: file == null
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            scheme.surfaceContainerHigh,
+            scheme.surface,
+            scheme.surfaceContainer,
+          ],
+          stops: const [0, .52, 1],
+        ),
+      ),
+      child: file == null || MediaQuery.disableAnimationsOf(context)
           ? const SizedBox.expand()
-          : AnimatedBuilder(
-              animation: _drift,
-              builder: (context, child) {
-                final phase = reducedMotion ? 0.0 : _drift.value * math.pi * 2;
-                return Transform.scale(
-                  scale: reducedMotion ? 1.0 : 1.08,
-                  child: Transform.translate(
-                    offset: reducedMotion
-                        ? Offset.zero
-                        : Offset(math.sin(phase) * 7, math.cos(phase) * 4),
-                    child: child,
-                  ),
-                );
-              },
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  ImageFiltered(
+          : ClipRect(
+              child: AnimatedBuilder(
+                animation: _drift,
+                builder: (context, child) {
+                  final phase = _drift.value * math.pi * 2;
+                  return Transform.scale(
+                    scale: 1.08,
+                    child: Transform.translate(
+                      offset: Offset(math.sin(phase) * 7, math.cos(phase) * 4),
+                      child: child,
+                    ),
+                  );
+                },
+                child: Opacity(
+                  opacity: .12,
+                  child: ImageFiltered(
                     imageFilter: ui.ImageFilter.blur(sigmaX: 44, sigmaY: 44),
                     child: ColorFiltered(
                       colorFilter: ColorFilter.matrix(_desaturation(.45)),
@@ -193,21 +200,7 @@ class _CoverBackdropState extends State<CoverBackdrop>
                       ),
                     ),
                   ),
-                  const DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Color(0x8f1e2a5a),
-                          Color(0xd90a1325),
-                          Color(0xf5060e20),
-                        ],
-                        stops: [0, .58, 1],
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
     );
@@ -219,24 +212,111 @@ class MusicPlayerScreen extends StatefulWidget {
     super.key,
     required this.session,
     required this.onCreateRecord,
+    this.onCapture,
     required this.recordsBuilder,
   });
 
   final MusicSession session;
   final ValueChanged<SongReference> onCreateRecord;
+  final SongCaptureCallback? onCapture;
   final Widget Function(BuildContext, SongReference) recordsBuilder;
 
   @override
   State<MusicPlayerScreen> createState() => _MusicPlayerScreenState();
 }
 
-class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
+class _MusicPlayerScreenState extends State<MusicPlayerScreen>
+    with SingleTickerProviderStateMixin {
   final PageController _pages = PageController(initialPage: 1);
   int _page = 1;
   ({String songId, double value})? _drag;
+  String? _captureSongId;
+  late final AnimationController _captureAnimation;
+
+  bool get _captureOpen => _captureSongId != null;
+
+  @override
+  void initState() {
+    super.initState();
+    _captureAnimation = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 400),
+      reverseDuration: const Duration(milliseconds: 200),
+    );
+    widget.session.addListener(_closeCaptureOnSongChange);
+  }
+
+  @override
+  void didUpdateWidget(MusicPlayerScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.session == oldWidget.session) return;
+    oldWidget.session.removeListener(_closeCaptureOnSongChange);
+    widget.session.addListener(_closeCaptureOnSongChange);
+    _captureSongId = null;
+    _captureAnimation.value = 0;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _captureAnimation.value = _captureOpen ? 1 : 0;
+    }
+  }
+
+  void _closeCaptureOnSongChange() {
+    if (_captureOpen &&
+        _captureSongId != widget.session.current?.reference.id) {
+      _setCapture(null, immediate: true);
+    }
+  }
+
+  void _setCapture(String? songId, {bool immediate = false}) {
+    setState(() => _captureSongId = songId);
+    if (immediate || MediaQuery.disableAnimationsOf(context)) {
+      _captureAnimation.value = _captureOpen ? 1 : 0;
+    } else if (_captureOpen) {
+      _captureAnimation.forward();
+    } else {
+      _captureAnimation.reverse();
+    }
+  }
+
+  void _capture(SongCaptureMode mode) {
+    final current = widget.session.current;
+    if (!_captureOpen ||
+        current == null ||
+        current.reference.id != _captureSongId) {
+      return;
+    }
+    final song = current.reference;
+    final position = musicProgress(widget.session, current).position;
+    _setCapture(null, immediate: true);
+    final callback = widget.onCapture;
+    if (callback == null) {
+      widget.onCreateRecord(song);
+    } else {
+      callback(song, mode, position);
+    }
+  }
+
+  void _showPage(int index) {
+    if (_captureOpen) _setCapture(null);
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _pages.jumpToPage(index);
+    } else {
+      _pages.animateToPage(
+        index,
+        duration: const Duration(milliseconds: 320),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
 
   @override
   void dispose() {
+    widget.session.removeListener(_closeCaptureOnSongChange);
+    _captureAnimation.dispose();
     _pages.dispose();
     super.dispose();
   }
@@ -263,16 +343,25 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    if (theme.brightness == Brightness.dark) return _buildPlayer(context);
-    return Theme(
-      data: _blueHourPlayerTheme(theme),
-      child: Builder(builder: _buildPlayer),
-    );
-  }
+  Widget build(BuildContext context) => Theme(
+    data: _deepSeaPlayerTheme(Theme.of(context)),
+    child: AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light.copyWith(
+        statusBarColor: Colors.transparent,
+        systemNavigationBarColor: Colors.transparent,
+      ),
+      child: PopScope<void>(
+        canPop: !_captureOpen,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && _captureOpen) _setCapture(null);
+        },
+        child: Builder(builder: _buildPlayer),
+      ),
+    ),
+  );
 
   Widget _buildPlayer(BuildContext context) => Scaffold(
+    backgroundColor: Theme.of(context).colorScheme.surface,
     body: AnimatedBuilder(
       animation: widget.session,
       builder: (context, _) {
@@ -283,22 +372,30 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
             : session.library.coverFileFor(current);
         if (current == null) {
           _drag = null;
-          return SafeArea(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                IconButton(
-                  tooltip: '收起播放器',
-                  onPressed: () => Navigator.of(context).maybePop(),
-                  icon: const TianlaiIcon(TianlaiGlyph.collapse, size: 24),
-                ),
-                Expanded(
-                  child: Center(
-                    child: Text(session.songs.isEmpty ? '请先导入音乐' : '播放队列为空'),
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              const CoverBackdrop(),
+              SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _collapseButton(context),
+                      Expanded(
+                        child: Center(
+                          child: Text(
+                            session.songs.isEmpty ? '请先导入音乐' : '播放队列为空',
+                          ),
+                        ),
+                      ),
+                      MusicStatus(session: session),
+                    ],
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           );
         }
         final playback = session.playback;
@@ -324,15 +421,15 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
             ? playback.index + 1
             : (playback.repeat && queueLength > 1 ? 0 : null);
         final scheme = Theme.of(context).colorScheme;
-        final unplayedTrackColor = Color.lerp(
+        final unplayedTrackColor = Color.alphaBlend(
+          scheme.onSurfaceVariant.withValues(alpha: .55),
           scheme.surface,
-          scheme.onSurfaceVariant,
-          .8,
-        )!;
-        final unplayedTickColor = progress == null
-            ? scheme.outlineVariant
-            : unplayedTrackColor;
+        );
         final text = Theme.of(context).textTheme;
+        final timeStyle = text.labelSmall?.copyWith(
+          color: scheme.onSurfaceVariant,
+          fontFeatures: const [ui.FontFeature.tabularFigures()],
+        );
         return Stack(
           children: [
             Positioned.fill(child: CoverBackdrop(cover: cover)),
@@ -340,203 +437,128 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
               child: Column(
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
                     child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
+                        _collapseButton(context),
                         IconButton(
-                          tooltip: '收起播放器',
-                          onPressed: () => Navigator.of(context).maybePop(),
-                          icon: const TianlaiIcon(
-                            TianlaiGlyph.collapse,
-                            size: 24,
-                          ),
+                          tooltip: '歌曲记录',
+                          style: _actionStyle,
+                          onPressed: () => _showPage(_page == 0 ? 1 : 0),
+                          icon: const TianlaiIcon(TianlaiGlyph.more),
                         ),
-                        Expanded(
-                          child: Column(
-                            children: [
-                              Text(
-                                current.reference.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                textAlign: TextAlign.center,
-                                style: text.labelLarge?.copyWith(
-                                  fontSize: 18.5,
-                                  fontWeight: FontWeight.w600,
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        PageView(
+                          controller: _pages,
+                          onPageChanged: (page) {
+                            if (_captureOpen) _setCapture(null);
+                            setState(() => _page = page);
+                          },
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                              child: KeyedSubtree(
+                                key: ValueKey(current.reference.id),
+                                child: widget.recordsBuilder(
+                                  context,
+                                  current.reference,
                                 ),
                               ),
-                              if (joinMeta([
-                                    current.reference.artist,
-                                    current.album,
-                                  ])
-                                  case final detail when detail.isNotEmpty) ...[
-                                const SizedBox(height: 2),
-                                Text(
-                                  detail,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.center,
-                                  style: text.bodySmall?.copyWith(fontSize: 13),
+                            ),
+                            Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(20),
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 240,
+                                    maxHeight: 240,
+                                  ),
+                                  child: AspectRatio(
+                                    aspectRatio: 1,
+                                    child: Stack(
+                                      clipBehavior: Clip.none,
+                                      children: [
+                                        Positioned.fill(
+                                          child: VinylDisc(
+                                            playing: playback.playing,
+                                            cover: cover,
+                                          ),
+                                        ),
+                                        Positioned.fill(
+                                          child: IgnorePointer(
+                                            child: AnimatedRotation(
+                                              turns: playback.playing
+                                                  ? 0
+                                                  : -12 / 360,
+                                              alignment: _TonearmPainter
+                                                  .pivotAlignment,
+                                              duration:
+                                                  MediaQuery.disableAnimationsOf(
+                                                    context,
+                                                  )
+                                                  ? Duration.zero
+                                                  : const Duration(
+                                                      milliseconds: 320,
+                                                    ),
+                                              child: CustomPaint(
+                                                painter: _TonearmPainter(
+                                                  arm: scheme.onSurface
+                                                      .withValues(alpha: .92),
+                                                  joint: scheme.surface
+                                                      .withValues(alpha: .7),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
-                              ],
-                            ],
-                          ),
+                              ),
+                            ),
+                            LyricsPane(
+                              key: ValueKey(current.reference.id),
+                              source: current.lyrics,
+                              position: playback.position,
+                              offset: current.lyricsOffset,
+                              visible: _page == 2,
+                              onSeek: session.seek,
+                              onOffsetChanged: session.busy
+                                  ? null
+                                  : (value) => session.setLyricsOffset(
+                                      current.reference.id,
+                                      value,
+                                    ),
+                              onImport: session.busy
+                                  ? null
+                                  : () => _lyrics(current.reference.id),
+                            ),
+                          ],
                         ),
-                        IconButton(
-                          tooltip: '为这首歌记一笔',
-                          onPressed: () {
-                            final captured = session.current?.reference;
-                            if (captured != null) {
-                              widget.onCreateRecord(captured);
-                            }
-                          },
-                          icon: const TianlaiIcon(TianlaiGlyph.pen, size: 24),
+                        Positioned(
+                          top: 0,
+                          right: 20,
+                          bottom: 8,
+                          child: _CaptureMenu(
+                            animation: _captureAnimation,
+                            open: _captureOpen,
+                            onCapture: _capture,
+                          ),
                         ),
                       ],
                     ),
                   ),
                   Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        for (var index = 0; index < 3; index++)
-                          Semantics(
-                            button: true,
-                            selected: _page == index,
-                            label: '${const ['记录', '播放', '歌词'][index]}页',
-                            child: TextButton(
-                              onPressed: () {
-                                if (MediaQuery.disableAnimationsOf(context)) {
-                                  _pages.jumpToPage(index);
-                                } else {
-                                  _pages.animateToPage(
-                                    index,
-                                    duration: const Duration(milliseconds: 320),
-                                    curve: Curves.easeOutCubic,
-                                  );
-                                }
-                              },
-                              style: TextButton.styleFrom(
-                                foregroundColor: _page == index
-                                    ? scheme.onSurface
-                                    : scheme.onSurfaceVariant,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 15,
-                                  vertical: 6,
-                                ),
-                                minimumSize: const Size(48, 48),
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              ),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    const ['记录', '播放', '歌词'][index],
-                                    style: text.labelLarge?.copyWith(
-                                      fontSize: 13.5,
-                                      fontWeight: _page == index
-                                          ? FontWeight.w600
-                                          : FontWeight.w500,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  AnimatedContainer(
-                                    duration:
-                                        MediaQuery.disableAnimationsOf(context)
-                                        ? Duration.zero
-                                        : const Duration(milliseconds: 280),
-                                    curve: Curves.easeOutCubic,
-                                    height: 2,
-                                    width: _page == index ? 18 : 0,
-                                    decoration: BoxDecoration(
-                                      color: scheme.primary,
-                                      borderRadius: BorderRadius.circular(2),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  Expanded(
-                    child: PageView(
-                      controller: _pages,
-                      onPageChanged: (value) => setState(() => _page = value),
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-                          child: KeyedSubtree(
-                            key: ValueKey(current.reference.id),
-                            child: widget.recordsBuilder(
-                              context,
-                              current.reference,
-                            ),
-                          ),
-                        ),
-                        Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: AspectRatio(
-                              aspectRatio: 1,
-                              child: Stack(
-                                clipBehavior: Clip.none,
-                                children: [
-                                  Positioned.fill(
-                                    child: VinylDisc(
-                                      playing: playback.playing,
-                                      cover: cover,
-                                    ),
-                                  ),
-                                  Positioned.fill(
-                                    child: IgnorePointer(
-                                      child: AnimatedRotation(
-                                        turns: playback.playing ? 0 : -.055,
-                                        alignment: const Alignment(0, -.89),
-                                        duration:
-                                            MediaQuery.disableAnimationsOf(
-                                              context,
-                                            )
-                                            ? Duration.zero
-                                            : const Duration(milliseconds: 320),
-                                        child: CustomPaint(
-                                          painter: _TonearmPainter(
-                                            arm: scheme.onSurface.withValues(
-                                              alpha: .92,
-                                            ),
-                                            joint: scheme.surface.withValues(
-                                              alpha: .7,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        LyricsPane(
-                          key: ValueKey(current.reference.id),
-                          source: current.lyrics,
-                          position: playback.position,
-                          offset: current.lyricsOffset,
-                          visible: _page == 2,
-                          onSeek: session.seek,
-                          onOffsetChanged: session.busy
-                              ? null
-                              : (value) => session.setLyricsOffset(
-                                  current.reference.id,
-                                  value,
-                                ),
-                          onImport: session.busy
-                              ? null
-                              : () => _lyrics(current.reference.id),
-                        ),
-                      ],
-                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: _songActions(context, current),
                   ),
                   if (session.failure != null ||
                       playback.error != null ||
@@ -546,101 +568,73 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxHeight: 64),
                         child: SingleChildScrollView(
-                          child: MusicStatus(session: session, dark: true),
+                          child: MusicStatus(session: session),
                         ),
                       ),
                     ),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Column(
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 24),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: List.generate(
-                              13,
-                              (index) => Container(
-                                width: 1,
-                                height: index % 3 == 0 ? 6 : 3,
-                                color:
-                                    progress != null &&
-                                        index > 0 &&
-                                        index / 12 <= progress / maximum
-                                    ? scheme.primary
-                                    : unplayedTickColor,
-                              ),
-                            ),
-                          ),
+                    child: SliderTheme(
+                      data: SliderTheme.of(context).copyWith(
+                        activeTrackColor: scheme.primary,
+                        thumbColor: scheme.primary,
+                        overlayColor: scheme.primary.withValues(alpha: .16),
+                        inactiveTrackColor: unplayedTrackColor,
+                        trackHeight: 3,
+                        thumbShape: const RoundSliderThumbShape(
+                          enabledThumbRadius: 6,
                         ),
-                        SliderTheme(
-                          data: SliderTheme.of(context).copyWith(
-                            activeTrackColor: scheme.primary,
-                            thumbColor: scheme.primary,
-                            overlayColor: scheme.primary.withValues(alpha: .16),
-                            inactiveTrackColor: unplayedTrackColor,
-                            trackHeight: 3,
-                            thumbShape: const RoundSliderThumbShape(
-                              enabledThumbRadius: 6,
-                            ),
-                          ),
-                          child: Semantics(
-                            label: '播放进度',
-                            child: Slider(
-                              key: ValueKey(songId),
-                              label: progressLabel,
-                              semanticFormatterCallback: (value) =>
-                                  progress == null
-                                  ? '进度不可用'
-                                  : formatTime(
-                                      Duration(milliseconds: value.toInt()),
-                                    ),
-                              max: maximum,
-                              value: progress ?? 0,
-                              onChanged: session.busy || progress == null
-                                  ? null
-                                  : (value) => setState(
-                                      () => _drag = (
-                                        songId: songId,
-                                        value: value,
-                                      ),
-                                    ),
-                              onChangeEnd: (value) async {
-                                try {
-                                  if (session.current?.reference.id == songId) {
-                                    await session.seek(
-                                      Duration(milliseconds: value.round()),
-                                    );
-                                  }
-                                } finally {
-                                  if (mounted && _drag?.songId == songId) {
-                                    setState(() => _drag = null);
-                                  }
-                                }
-                              },
-                            ),
-                          ),
+                      ),
+                      child: Semantics(
+                        label: '播放进度',
+                        child: Slider(
+                          key: ValueKey(songId),
+                          label: progressLabel,
+                          semanticFormatterCallback: (value) => progress == null
+                              ? '进度不可用'
+                              : formatTime(
+                                  Duration(milliseconds: value.toInt()),
+                                ),
+                          max: maximum,
+                          value: progress ?? 0,
+                          onChanged: session.busy || progress == null
+                              ? null
+                              : (value) => setState(
+                                  () => _drag = (songId: songId, value: value),
+                                ),
+                          onChangeEnd: (value) async {
+                            try {
+                              if (session.current?.reference.id == songId) {
+                                await session.seek(
+                                  Duration(milliseconds: value.round()),
+                                );
+                              }
+                            } finally {
+                              if (mounted && _drag?.songId == songId) {
+                                setState(() => _drag = null);
+                              }
+                            }
+                          },
                         ),
-                      ],
+                      ),
                     ),
                   ),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 28),
                     child: Row(
                       children: [
-                        Text(progressLabel, style: text.labelSmall),
+                        Text(progressLabel, style: timeStyle),
                         const Spacer(),
-                        Text(
-                          formatTime(timeline.duration),
-                          style: text.labelSmall,
-                        ),
+                        Text(formatTime(timeline.duration), style: timeStyle),
                       ],
                     ),
                   ),
+                  const SizedBox(height: 12),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [
                       IconButton(
+                        style: _actionStyle,
                         tooltip: playback.repeat
                             ? '列表循环，点击改为顺序播放'
                             : '顺序播放，点击改为列表循环',
@@ -651,6 +645,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                         ),
                       ),
                       IconButton(
+                        style: _actionStyle,
                         tooltip: '上一首',
                         iconSize: 30,
                         onPressed: session.busy || previous == null
@@ -658,12 +653,20 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                             : () => session.select(previous),
                         icon: const Icon(Icons.skip_previous),
                       ),
-                      SizedBox(
-                        width: 76,
-                        height: 72,
-                        child: IconButton(
+                      SizedBox.square(
+                        dimension: 64,
+                        child: IconButton.filled(
+                          style: IconButton.styleFrom(
+                            backgroundColor: scheme.onSurface,
+                            foregroundColor: scheme.surfaceContainer,
+                            disabledBackgroundColor: scheme.onSurface
+                                .withValues(alpha: .7),
+                            disabledForegroundColor: scheme.surfaceContainer,
+                            shape: const CircleBorder(),
+                            padding: EdgeInsets.zero,
+                          ),
                           tooltip: playback.playing ? '暂停' : '播放',
-                          iconSize: 46,
+                          iconSize: 30,
                           onPressed: session.busy
                               ? null
                               : () {
@@ -676,19 +679,21 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                                   height: 26,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
-                                    color: scheme.onSurface,
+                                    color: scheme.surfaceContainer,
                                   ),
                                 )
                               : TianlaiIcon(
                                   playback.playing
                                       ? TianlaiGlyph.pause
                                       : TianlaiGlyph.playStamped,
-                                  size: 46,
-                                  carveColor: scheme.surface,
+                                  size: 30,
+                                  color: scheme.surfaceContainer,
+                                  carveColor: scheme.onSurface,
                                 ),
                         ),
                       ),
                       IconButton(
+                        style: _actionStyle,
                         tooltip: '下一首',
                         iconSize: 30,
                         onPressed: session.busy || next == null
@@ -697,6 +702,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                         icon: const Icon(Icons.skip_next),
                       ),
                       IconButton(
+                        style: _actionStyle,
                         tooltip: '播放队列',
                         iconSize: 27,
                         onPressed: () => showMusicQueue(context, session),
@@ -705,6 +711,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                     ],
                   ),
                   const SizedBox(height: 8),
+                  _pageSelector(context),
                 ],
               ),
             ),
@@ -713,7 +720,125 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
       },
     ),
   );
+
+  Widget _collapseButton(BuildContext context) => IconButton(
+    tooltip: '收起播放器',
+    style: _actionStyle,
+    onPressed: () {
+      if (_captureOpen) {
+        _setCapture(null);
+      } else {
+        Navigator.of(context).maybePop();
+      }
+    },
+    icon: const TianlaiIcon(TianlaiGlyph.collapse),
+  );
+
+  Widget _songActions(BuildContext context, LocalSong song) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final session = widget.session;
+    final favorite = session.library.isFavorite(song.reference.id);
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                song.reference.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w600,
+                  height: 30 / 22,
+                  color: scheme.onSurface,
+                ),
+              ),
+              if (song.reference.artist.isNotEmpty)
+                Text(
+                  song.reference.artist,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: _secondaryInk,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        IconButton(
+          style: _actionStyle,
+          tooltip: favorite ? '取消收藏' : '收藏',
+          isSelected: favorite,
+          onPressed: session.busy
+              ? null
+              : () => session.setFavorite(song.reference.id, !favorite),
+          icon: const Icon(Icons.favorite_border_rounded),
+          selectedIcon: Icon(Icons.favorite_rounded, color: scheme.primary),
+        ),
+        const SizedBox(width: 8),
+        _CaptureButton(
+          animation: _captureAnimation,
+          open: _captureOpen,
+          onPressed: () => _setCapture(_captureOpen ? null : song.reference.id),
+        ),
+      ],
+    );
+  }
+
+  Widget _pageSelector(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    const labels = ['记录', '播放', '歌词'];
+    return Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 8,
+      children: [
+        for (var index = 0; index < labels.length; index++)
+          Semantics(
+            selected: _page == index,
+            child: TextButton(
+              onPressed: () => _showPage(index),
+              style: TextButton.styleFrom(
+                foregroundColor: _page == index
+                    ? scheme.onSurface
+                    : scheme.onSurfaceVariant,
+                minimumSize: const Size(48, 48),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(labels[index]),
+                  const SizedBox(height: 3),
+                  SizedBox(
+                    width: 16,
+                    height: 2,
+                    child: ColoredBox(
+                      color: _page == index
+                          ? scheme.primary
+                          : Colors.transparent,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 }
+
+final _actionStyle = IconButton.styleFrom(
+  minimumSize: const Size(48, 48),
+  visualDensity: VisualDensity.standard,
+);
 
 class VinylDisc extends StatefulWidget {
   const VinylDisc({super.key, required this.playing, this.cover});
@@ -727,7 +852,7 @@ class _VinylDiscState extends State<VinylDisc>
     with SingleTickerProviderStateMixin {
   late final AnimationController _rotation = AnimationController(
     vsync: this,
-    duration: const Duration(seconds: 20),
+    duration: const Duration(seconds: 22),
   );
 
   void _sync() {
@@ -766,7 +891,7 @@ class _VinylDiscState extends State<VinylDisc>
           turns: _rotation,
           child: CustomPaint(
             painter: _VinylPainter(
-              base: scheme.surfaceContainerHighest,
+              base: scheme.surfaceContainer,
               groove: scheme.outlineVariant,
               label: scheme.surfaceContainerLow,
               centerColor: scheme.onSurfaceVariant,
@@ -814,14 +939,30 @@ class _VinylPainter extends CustomPainter {
   final Color label;
   final Color centerColor;
 
-  /// 播放中的红色细环；暂停时为 null。
+  /// 播放中的强调色细环；暂停时为 null。
   final Color? playingRing;
 
   @override
   void paint(Canvas canvas, Size size) {
     final center = size.center(Offset.zero);
     final radius = math.min(size.width, size.height) / 2;
-    canvas.drawCircle(center, radius, Paint()..color = base);
+    final disc = Rect.fromCircle(center: center, radius: radius);
+    final surface = RadialGradient(
+      colors: [
+        Color.lerp(base, centerColor, .12)!,
+        base,
+        Color.lerp(base, centerColor, .10)!,
+        Color.lerp(base, Colors.black, .32)!,
+      ],
+      stops: const [0, .44, .68, 1],
+    ).createShader(disc);
+    canvas.drawShadow(
+      Path()..addOval(disc),
+      Colors.black.withValues(alpha: .68),
+      14,
+      false,
+    );
+    canvas.drawCircle(center, radius, Paint()..shader = surface);
     for (var ring = 1; ring < 14; ring++) {
       canvas.drawCircle(
         center,
@@ -1127,22 +1268,25 @@ class _LyricsPaneState extends State<LyricsPane> {
 class _TonearmPainter extends CustomPainter {
   const _TonearmPainter({required this.arm, required this.joint});
 
+  static const pivotAlignment = Alignment(.83, -.86);
   final Color arm;
   final Color joint;
 
   @override
   void paint(Canvas canvas, Size size) {
     final s = math.min(size.width, size.height);
-    final pivot = Offset(s * .5, s * .055);
-    final end = Offset(s * .70, s * .28);
+    final pivot = pivotAlignment.alongSize(size);
+    final end = Offset(s * .77, s * .49);
     final armPaint = Paint()
       ..color = arm
       ..style = PaintingStyle.stroke
       ..strokeWidth = math.max(2.0, s * .011)
-      ..strokeCap = StrokeCap.round;
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
     final path = Path()
       ..moveTo(pivot.dx, pivot.dy)
-      ..quadraticBezierTo(s * .53, s * .15, end.dx, end.dy);
+      ..lineTo(s * .86, s * .36)
+      ..lineTo(end.dx, end.dy);
     canvas.drawPath(path, armPaint);
 
     // 支点：外圈留一点底色，读得出转轴。
@@ -1160,12 +1304,12 @@ class _TonearmPainter extends CustomPainter {
     // 唱头沿唱臂方向落到唱片上。
     canvas.save();
     canvas.translate(end.dx, end.dy);
-    canvas.rotate(-.78);
+    canvas.rotate(.55);
     final head = RRect.fromRectAndRadius(
       Rect.fromCenter(
-        center: Offset(0, s * .032),
-        width: s * .05,
-        height: s * .11,
+        center: Offset(0, s * .012),
+        width: s * .038,
+        height: s * .074,
       ),
       Radius.circular(s * .018),
     );

@@ -539,6 +539,9 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
     await checkpoint();
   });
 
+  Future<void> setFavorite(String songId, bool favorite) =>
+      run(() => library.setFavorite(songId, favorite));
+
   Future<void> addLyrics(String songId, File file) => run(() async {
     await library.importLyrics(songId, file);
     message = '歌词已保存在本机';
