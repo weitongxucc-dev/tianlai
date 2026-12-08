@@ -81,13 +81,21 @@ class AgentMemoryGovernance {
             OR OLD.parent_id IS NOT NEW.parent_id)) OR
           (e.parent_id = NEW.id AND (NEW.allow_ai = 0 OR m.parent_revision IS NOT NEW.revision))
         )''';
-    await db.execute(
-      '''CREATE TRIGGER IF NOT EXISTS agent_memory_merge_source_update
-      AFTER UPDATE OF allow_ai, revision, parent_id ON entries
-      WHEN OLD.allow_ai IS NOT NEW.allow_ai OR OLD.revision IS NOT NEW.revision
-        OR OLD.parent_id IS NOT NEW.parent_id
-      BEGIN ${_stopMergeDescendants(invalidated)} END''',
-    );
+    final hasEntries = (await db.query(
+      'sqlite_master',
+      columns: ['name'],
+      where: "type = 'table' AND name = 'entries'",
+      limit: 1,
+    )).isNotEmpty;
+    if (hasEntries) {
+      await db.execute(
+        '''CREATE TRIGGER IF NOT EXISTS agent_memory_merge_source_update
+        AFTER UPDATE OF allow_ai, revision, parent_id ON entries
+        WHEN OLD.allow_ai IS NOT NEW.allow_ai OR OLD.revision IS NOT NEW.revision
+          OR OLD.parent_id IS NOT NEW.parent_id
+        BEGIN ${_stopMergeDescendants(invalidated)} END''',
+      );
+    }
     await db.execute(
       '''CREATE TRIGGER IF NOT EXISTS agent_memory_merge_link_delete
       BEFORE DELETE ON agent_memory_conflicts

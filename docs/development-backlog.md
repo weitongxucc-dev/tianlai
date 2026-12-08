@@ -18,7 +18,7 @@
    - **[TL-021（#17）](https://github.com/weitongxucc-dev/tianlai/issues/17)（S2 上层 UI，已合入 `6d52379`）**：Agent 工作台 Muse 风格结构化 Artifact 卡片、草稿确认/撤销、审计收折与回复朗读/打断/文本兜底（宿主 42 项回归全绿，真机扬声器待补）；
    - **[TL-022（#18）](https://github.com/weitongxucc-dev/tianlai/issues/18)（S3，已合入 `bcfb55a` 并接入 `schemaVersion = 19`）**：结构化长期记忆分类/置信度/冲突仲裁与源撤权递归触发器 + 持久化 `agent_schedules` 定时触发与 22:00–09:00 静默时段；
    - **[TL-023（#19）](https://github.com/weitongxucc-dev/tianlai/issues/19)（S4，已合入 `7056147` 并接入 `schemaVersion = 19`）**：Personal Agent 连接器框架（零明文密钥、默认只读、脱敏审计）与飞书只读首接；
-   - **[TL-024（#20）](https://github.com/weitongxucc-dev/tianlai/issues/20)（S5，已拆单派发，关联 TL-006/007/008）**：Supabase 云端全量同步迁移（记录 + 生活 + Agent + RLS 隔离）、Supabase Storage 选择性原件云存，以及 Supabase Edge Functions 云端 Agent/连接器网关骨架。
+   - **[TL-024（#20）](https://github.com/weitongxucc-dev/tianlai/issues/20)（S5，已合入 `efecd3c`，关联 TL-006/007/008）**：Supabase 云端全量同步迁移（8 类 Agent/生活云表 + RLS 隔离 + 连接器零密钥触发器校验）、Storage 私有桶与选择性原件同步客户端，以及 Supabase Edge Functions 云端 Agent/连接器网关骨架。
 4. **P3（全量门禁与小米 8 真机验收）**：全量回归测试、390dp 标杆对比截图、`--flavor uitest` 小米 8 真机验收与 Issue 回填。
 
 > 以下按日期排列的 2026-12-07 / 12-05 / 11-30 / 11-29 章节均保留为**历史阶段证据档案**，仅用于追溯过往实机测试收据，**不得覆盖上方 2026-12-08 现行导航、视觉与执行口径**。
@@ -114,7 +114,7 @@ GitHub 上 TL-001 至 TL-012 当前均保持 OPEN；本节把 Issue 状态与当
 | [TL-021](https://github.com/weitongxucc-dev/tianlai/issues/17) | P1 | Agent 工作台 UI | 工作台 Muse 风格 Artifact 卡片、审计收折与回复朗读/打断/文本兜底 | TL-020 | Implemented pending device · 已合入主线 `6d52379`（宿主 42 项通过），真机朗读待验 |
 | [TL-022](https://github.com/weitongxucc-dev/tianlai/issues/18) | P1 | 记忆治理与定时调度 | 结构化长期记忆分类/冲突仲裁 + 持久化定时触发与 22:00–09:00 静默时段 | TL-008, TL-020 | Implemented pending UI/bg · 已合入 `bcfb55a` 并接入 schema v19（宿主 73 项集成通过） |
 | [TL-023](https://github.com/weitongxucc-dev/tianlai/issues/19) | P1 | 外部连接器 | 默认只读 `ConnectorRegistry`、零明文凭据存储与飞书只读首接 | TL-008 | Implemented pending real tenant · 已合入 `7056147` 并接入 schema v19（Mock 全绿） |
-| [TL-024](https://github.com/weitongxucc-dev/tianlai/issues/20) | P1 | Supabase 云端化 | 全模块云端迁移 + RLS、双向同步扩展、Storage 选择性原件云存与 Edge Function 网关 | TL-006, TL-007, TL-008 | In progress · 独立 `supabase/` + `lib/sync/` 开发 |
+| [TL-024](https://github.com/weitongxucc-dev/tianlai/issues/20) | P1 | Supabase 云端化 | 全模块云端迁移 + RLS、双向同步扩展、Storage 选择性原件云存与 Edge Function 网关 | TL-006, TL-007, TL-008 | Implemented pending cloud project · 已合入 `efecd3c`（宿主全量回归 + PGlite RLS + Deno 校验通过，待真实项目联调） |
 
 ## 2026-11-29 设计差距与开发安排
 
