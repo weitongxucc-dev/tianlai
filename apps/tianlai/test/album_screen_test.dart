@@ -616,7 +616,10 @@ void main() {
     await waitFor(tester, find.text('2024年3月1日'));
     final tile = tester.getRect(
       find
-          .ancestor(of: find.text('2024年3月1日'), matching: find.byType(InkWell))
+          .ancestor(
+            of: find.text('2024年3月1日'),
+            matching: find.byType(TianlaiGlassCard),
+          )
           .first,
     );
     final band = tester.getRect(find.byKey(const Key('album-photo-caption')));

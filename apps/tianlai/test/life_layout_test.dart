@@ -45,7 +45,7 @@ Future<void> waitFor(WidgetTester tester, Finder finder) async {
 Future<void> scrollThrough(WidgetTester tester, {int steps = 6}) async {
   for (var index = 0; index < steps; index++) {
     expect(tester.takeException(), isNull);
-    await tester.drag(find.byType(ListView).first, const Offset(0, -400));
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -400));
     await tester.pump(const Duration(milliseconds: 100));
   }
   expect(tester.takeException(), isNull);
@@ -81,7 +81,7 @@ void main() {
         LifeScreen(repository: repository, sources: FakeHealthSources(reader)),
       ),
     );
-    await waitFor(tester, find.text('录入'));
+    await waitFor(tester, find.text('待记录'));
     expect(tester.takeException(), isNull);
 
     final authorize = find.text('健康数据未授权');
@@ -135,31 +135,34 @@ void main() {
       ),
     );
     await waitFor(tester, find.text('8,200'));
-    final ring = find.byKey(const ValueKey('life-step-ring'));
-    expect(tester.getSemantics(ring).value, '82%');
-    expect(ring, paintsExactlyCountTimes(#drawArc, 1));
     expect(tester.takeException(), isNull);
-
     final pressure = find.text('198/116');
-    await tester.ensureVisible(pressure);
-    await tester.pump();
     expect(pressure.hitTestable(), findsOneWidget);
     final steps = find.text('8,200');
     await tester.ensureVisible(steps);
     await tester.pump();
     await tester.tap(steps);
+    await waitFor(tester, find.text('录入步数'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).first, '100000');
+    await tester.tap(find.text('录入步数'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('life-steps-input')), '100000');
     await tester.ensureVisible(find.text('保存'));
     await tester.tap(find.text('保存'));
+    await waitFor(tester, find.text('100,000 步'));
+    await tester.pageBack();
     await waitFor(tester, find.text('100,000'));
-    expect(tester.getSemantics(ring).value, '1000%');
-    await tester.ensureVisible(find.byTooltip('自动来源'));
-    expect(find.byTooltip('自动来源').hitTestable(), findsOneWidget);
+    final meal = find.text('番茄炒蛋');
+    await tester.scrollUntilVisible(
+      meal,
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(meal.hitTestable(), findsOneWidget);
     await scrollThrough(tester, steps: 8);
   });
 
-  testWidgets('390dp：双列矩阵、7 日缺测与 30 日切换使用本地数据', (tester) async {
+  testWidgets('390dp：双列矩阵、7 日缺测与单项 30 日趋势使用本地数据', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -191,29 +194,36 @@ void main() {
         ),
       ),
     );
-    await waitFor(tester, find.text('记今日'));
+    await waitFor(tester, find.text('时间轴'));
 
     Finder keyed(String key) => find.byKey(ValueKey(key));
     final steps = keyed('life-metric-steps');
     final weight = keyed('life-metric-weight');
     final pressure = keyed('life-metric-pressure');
-    final diet = keyed('life-metric-diet');
+    final pulse = keyed('life-metric-pulse');
     expect(tester.getTopLeft(steps).dy, tester.getTopLeft(weight).dy);
-    expect(tester.getTopLeft(pressure).dy, tester.getTopLeft(diet).dy);
-    expect(tester.getTopLeft(steps).dx, lessThan(tester.getTopLeft(weight).dx));
+    expect(tester.getTopLeft(pressure).dy, tester.getTopLeft(pulse).dy);
+    expect(
+      tester.getTopLeft(pressure).dx,
+      lessThan(tester.getTopLeft(pulse).dx),
+    );
+    expect(tester.getTopLeft(weight).dx, lessThan(tester.getTopLeft(steps).dx));
     expect(
       tester.getTopLeft(pressure).dy,
-      greaterThan(tester.getTopLeft(steps).dy),
+      lessThan(tester.getTopLeft(steps).dy),
     );
     expect(
-      find.descendant(of: steps, matching: find.text('—')),
+      find.descendant(of: steps, matching: find.text('2,000')),
       findsOneWidget,
     );
-    expect(find.text('-0.3 kg'), findsOneWidget);
-    expect(find.text('昨日记录'), findsOneWidget);
-    expect(find.text('今日待录入'), findsOneWidget);
-    final ring = keyed('life-step-ring');
-    expect(tester.getSemantics(ring).value, '今天未记录');
+    expect(
+      find.descendant(of: pulse, matching: find.text('待记录')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: pressure, matching: find.text('昨天')),
+      findsOneWidget,
+    );
     expect(
       tester.getSemantics(keyed('life-micro-steps')).label,
       contains('已记录 3 天'),
@@ -232,18 +242,8 @@ void main() {
       matching: find.byType(CustomPaint),
     );
     expect(weightMicro, paintsExactlyCountTimes(#drawPath, 0));
-
-    final segment = find.widgetWithText(SegmentedButton<bool>, '步数');
-    await tester.scrollUntilVisible(
-      segment,
-      230,
-      scrollable: find.byType(Scrollable).first,
-    );
-    final stepTab = find.descendant(of: segment, matching: find.text('步数'));
-    await tester.ensureVisible(stepTab);
-    await tester.pumpAndSettle();
-    expect(stepTab.hitTestable(), findsOneWidget);
-    await tester.tap(stepTab);
+    await tester.tap(steps);
+    await waitFor(tester, find.text('近 30 天步数趋势'));
     await tester.pumpAndSettle();
     expect(find.text('已记录 3/30 天'), findsOneWidget);
     expect(find.text('1,167'), findsOneWidget);
@@ -277,14 +277,14 @@ void main() {
         ),
       ),
     );
-    await waitFor(tester, find.text('记今日'));
+    await waitFor(tester, find.text('时间轴'));
     final stepsCard = find.byKey(const ValueKey('life-metric-steps'));
     final weightCard = find.byKey(const ValueKey('life-metric-weight'));
-    expect(tester.getTopLeft(stepsCard).dx, tester.getTopLeft(weightCard).dx);
     expect(
-      tester.getTopLeft(stepsCard).dy,
-      lessThan(tester.getTopLeft(weightCard).dy),
+      tester.getTopLeft(stepsCard).dx,
+      greaterThan(tester.getTopLeft(weightCard).dx),
     );
+    expect(tester.getTopLeft(stepsCard).dy, tester.getTopLeft(weightCard).dy);
     await tester.tap(find.byTooltip('指标录入'));
     await tester.pumpAndSettle();
     expect(find.text('今日生活录入'), findsOneWidget);
@@ -307,7 +307,11 @@ void main() {
     await tester.enterText(meal, '番茄炒蛋');
     expect(tester.takeException(), isNull);
     await tester.tap(save);
-    await waitFor(tester, find.text('步数达成 0% · 饮食 1 条已计入'));
+    await waitFor(tester, find.text('118/76'));
+    expect(
+      find.descendant(of: stepsCard, matching: find.text('0')),
+      findsOneWidget,
+    );
     final stored = (await tester.runAsync(() => store.day(today)))!;
     expect(stored.steps?.value, 0);
     expect(stored.weight?.source, LifeMetricSource.healthConnect);

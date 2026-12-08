@@ -726,6 +726,32 @@ Future<LifeMetricWriteResult?> lifeEditBloodPressure(
   );
 }
 
+Future<LifeMetricWriteResult?> lifeEditHealthMetric(
+  BuildContext context,
+  LifeStore store,
+  LifeHealthMetric metric,
+  LifeDailyMetrics initial,
+) => switch (metric) {
+  LifeHealthMetric.weight => lifeEditWeight(
+    context,
+    store,
+    initial.day,
+    initial: initial.weight?.value,
+  ),
+  LifeHealthMetric.steps => lifeEditSteps(
+    context,
+    store,
+    initial.day,
+    initial: initial.steps?.value,
+  ),
+  LifeHealthMetric.pressure || LifeHealthMetric.pulse => lifeEditBloodPressure(
+    context,
+    store,
+    initial.day,
+    initial: initial.bloodPressure?.value,
+  ),
+};
+
 /// 新增一条饮食记录，照片已在面板内落到本机原件目录。
 Future<LifeDietEntry?> lifeAddDiet(
   BuildContext context,

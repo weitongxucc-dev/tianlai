@@ -29,6 +29,48 @@ enum LifeMetricKind {
   };
 }
 
+/// 首页可展示的健康指标。心率沿用血压记录的可选脉搏及其来源。
+enum LifeHealthMetric {
+  pressure('血压', 'mmHg'),
+  pulse('心率', '次/分'),
+  weight('体重', 'kg'),
+  steps('步数', '步');
+
+  const LifeHealthMetric(this.label, this.unit);
+
+  final String label;
+  final String unit;
+
+  LifeMetricKind get sourceKind => switch (this) {
+    pressure || pulse => LifeMetricKind.bloodPressure,
+    weight => LifeMetricKind.weight,
+    steps => LifeMetricKind.steps,
+  };
+
+  LifeMetricReading<Object>? readingOf(LifeDailyMetrics day) => switch (this) {
+    pressure => day.bloodPressure,
+    pulse => day.bloodPressure?.value.pulse == null ? null : day.bloodPressure,
+    weight => day.weight,
+    steps => day.steps,
+  };
+
+  double? chartValue(LifeDailyMetrics day) => switch (this) {
+    pressure => day.bloodPressure?.value.systolic.toDouble(),
+    pulse => day.bloodPressure?.value.pulse?.toDouble(),
+    weight => day.weight?.value,
+    steps => day.steps?.value.toDouble(),
+  };
+
+  String? valueLabel(LifeDailyMetrics day) => switch (this) {
+    pressure => day.bloodPressure?.value.valueLabel,
+    pulse => day.bloodPressure?.value.pulse?.toString(),
+    weight => day.weight?.value.toStringAsFixed(1),
+    steps => day.steps == null ? null : lifeStepsDigits(day.steps!.value),
+  };
+
+  String get chartLabel => this == pressure ? '收缩压' : label;
+}
+
 /// 数值来源。自动来源（Health Connect、蓝牙秤）与 AI 识别的写入都通过这里区分，
 /// 即使本轮还没有真正接入，表结构与来源标记已经固定。
 enum LifeMetricSource {

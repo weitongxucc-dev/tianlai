@@ -926,6 +926,27 @@ class LifeStore {
   static String _caloriesText(int? calories) =>
       calories == null ? '（留空）' : '$calories 千卡';
 
+  /// 只在近期没有该指标时补查最近的一条历史值。
+  Future<LifeDailyMetrics?> latestHealthMetric(
+    LifeHealthMetric metric, {
+    required DateTime endDay,
+  }) async {
+    final column = switch (metric) {
+      LifeHealthMetric.pressure => 'systolic',
+      LifeHealthMetric.pulse => 'pulse',
+      LifeHealthMetric.weight => 'weight_kg',
+      LifeHealthMetric.steps => 'steps',
+    };
+    final rows = await database.query(
+      'life_daily_metrics',
+      where: 'day <= ? AND $column IS NOT NULL',
+      whereArgs: [lifeDayKey(endDay)],
+      orderBy: 'day DESC',
+      limit: 1,
+    );
+    return rows.isEmpty ? null : _fromRow(rows.single);
+  }
+
   /// 近 [days] 天（含今天）的按日数据，按日期升序；没有数据的日期不占位。
   Future<List<LifeDaySummary>> history({
     int days = 30,

@@ -5,12 +5,19 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:tianlai/life/health_connect.dart';
 import 'package:tianlai/life/life_models.dart';
 import 'package:tianlai/life/life_sources.dart';
 import 'package:tianlai/life/life_screen.dart';
 import 'package:tianlai/life/life_store.dart';
+import 'package:tianlai/life/life_timeline.dart';
+import 'package:tianlai/records/record.dart';
+import 'package:tianlai/records/record_detail.dart';
 import 'package:tianlai/records/record_repository.dart';
 import 'package:tianlai/ui/app_theme.dart';
+
+import 'life_health_support.dart';
+import 'recording_store_test.dart' show writeTestWav;
 
 Widget wrap(RecordRepository repository, {LifeSources? sources}) => MaterialApp(
   theme: buildTheme(),
@@ -115,12 +122,10 @@ void main() {
   testWidgets('没有数据时给出可执行的下一步，不出现空卡或报错', (tester) async {
     useTallViewport(tester);
     await tester.pumpWidget(wrap(repository));
-    await waitFor(tester, find.text('今天还没有记录'));
-    // 空数值用破折号占位，不再每张卡重复一遍「还没有记录」。
-    expect(find.text('—'), findsNWidgets(3));
-    expect(find.text('录入'), findsNWidgets(3));
-    expect(find.text('还没有可画的趋势'), findsOneWidget);
-    expect(find.text('这 30 天还没有记录'), findsOneWidget);
+    await waitFor(tester, find.text('当天还没有记录'));
+    expect(find.text('待记录'), findsNWidgets(4));
+    expect(find.byTooltip('指标录入').hitTestable(), findsOneWidget);
+    expect(find.text('记录一餐').hitTestable(), findsOneWidget);
     // 自动来源只留一个状态入口，不写长说明。
     expect(find.text('暂时无法读取'), findsNothing);
   });
@@ -151,9 +156,14 @@ void main() {
 
     expect(find.text('7,200'), findsOneWidget);
     expect(find.text('120/80'), findsOneWidget);
-    expect(find.text('1 条已计入'), findsOneWidget);
+    expect(find.text('72'), findsOneWidget);
+    expect(find.text('次/分'), findsOneWidget);
+    expect(find.text('已入账'), findsOneWidget);
+    for (final diagnosis in ['偏高', '偏低', '正常', '异常', '平稳']) {
+      expect(find.textContaining(diagnosis), findsNothing);
+    }
     expect(find.text('番茄炒蛋'), findsOneWidget);
-    expect(find.text('今天还没有记录'), findsNothing);
+    expect(find.text('当天还没有记录'), findsNothing);
   });
 
   testWidgets('照片权限被拒绝时给可操作说明，不显示技术错误', (tester) async {
@@ -200,17 +210,18 @@ void main() {
     });
 
     await tester.pumpWidget(wrap(repository));
-    await waitFor(tester, find.textContaining('1 条待确认'));
-    expect(find.text('0 条已计入 · 1 条待确认'), findsOneWidget);
-    expect(find.text('去确认'), findsOneWidget);
-
-    await tester.tap(find.text('去确认'));
-    await waitFor(tester, find.text('确认'));
-    // 等页面切换动画结束，否则点在新页面还停在屏幕外的位置。
-    await tester.pump(const Duration(milliseconds: 400));
+    await waitFor(tester, find.text('待确认'));
+    expect((await tester.runAsync(() => store.dietSummary(now)))?.counted, 0);
     await tester.tap(find.text('确认'));
-    await waitFor(tester, find.text('已确认，这一条计入今日汇总。'));
-    await waitFor(tester, find.textContaining('已确认'));
+    await waitFor(tester, find.text('已入账'));
+    expect(find.text('待确认'), findsNothing);
+    expect((await tester.runAsync(() => store.dietSummary(now)))?.counted, 1);
+    expect(
+      (await tester.runAsync(
+        () => store.dietRevisions(day: now),
+      ))?.single.field,
+      'status',
+    );
   });
 
   testWidgets('未授权时给出「授权」入口，来源仍显示手动可用', (tester) async {
@@ -227,13 +238,12 @@ void main() {
   testWidgets('体重越界时留在面板里说明范围，合法后再写入', (tester) async {
     useTallViewport(tester);
     await tester.pumpWidget(wrap(repository));
-    await waitFor(tester, find.text('录入'));
-
-    final weightEntry = find.descendant(
-      of: find.byKey(const ValueKey('life-metric-weight')),
-      matching: find.text('录入'),
-    );
+    final weightEntry = find.byKey(const ValueKey('life-metric-weight'));
+    await waitFor(tester, weightEntry);
     await tester.tap(weightEntry);
+    await waitFor(tester, find.text('录入体重'));
+    await pumpUi(tester);
+    await tester.tap(find.text('录入体重'));
     await pumpUi(tester);
     expect(find.byKey(const Key('life-weight-input')), findsOneWidget);
 
@@ -245,7 +255,10 @@ void main() {
     await tester.enterText(find.byKey(const Key('life-weight-input')), '68.4');
     await tester.tap(find.text('保存'));
     await waitUntilGone(tester, find.byKey(const Key('life-weight-input')));
-    await waitFor(tester, find.text('修改'));
+    await waitFor(tester, find.text('68.4 kg'));
+    await tester.pageBack();
+    await pumpUi(tester);
+    await waitFor(tester, find.text('68.4'));
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('life-metric-weight')),
@@ -253,6 +266,107 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('时间轴按发生时间混排，原音和手札详情可达', (tester) async {
+    useTallViewport(tester);
+    final day = lifeDay(DateTime.now());
+    final yesterday = DateTime(day.year, day.month, day.day - 1);
+    DateTime at(int hour) => DateTime(day.year, day.month, day.day, hour);
+    RecordDraft draft(
+      String id,
+      DateTime when, {
+      SongSnapshot? song,
+      List<String> audio = const [],
+    }) => RecordDraft(
+      id: id,
+      scope: id,
+      kind: DraftKind.create,
+      entryId: id,
+      targetId: null,
+      baseRevision: null,
+      occurredAt: when,
+      title: id,
+      body: '隔离测试正文',
+      song: song,
+      recordingIds: audio,
+    );
+    await tester.runAsync(() async {
+      await repository.save(
+        draft(
+          '深夜手札',
+          at(21),
+          song: const SongSnapshot(
+            id: 'song',
+            title: '测试曲目',
+            artist: '测试作者',
+            positionMs: 12000,
+          ),
+        ),
+      );
+      await repository.save(draft('晨间手札', at(9)));
+      await repository.save(draft('昨天发生的补记', yesterday));
+      final audio = draft('原音手札', at(10), audio: ['fixture-audio']);
+      await repository.recordings.create('fixture-audio', audio);
+      await writeTestWav(repository.recordings.sessionPath('fixture-audio'));
+      await repository.recordings.setStatus('fixture-audio', 'ready');
+      await repository.recordings.reconcile('fixture-audio');
+      await repository.save(audio);
+      await LifeStore.of(repository).addDiet(eatenAt: at(8), name: '测试早餐');
+      expect(
+        (await loadLifeTimelineRecords(
+          repository,
+          yesterday,
+        )).single.entry.title,
+        '昨天发生的补记',
+      );
+    });
+
+    await tester.pumpWidget(
+      wrap(
+        repository,
+        sources: FakeHealthSources(
+          FakeHealthReader(
+            snapshot: HealthConnectDay(
+              availability: HealthConnectAvailability.available,
+              granted: {LifeMetricKind.steps},
+              steps: 3200,
+              stepsAt: at(11),
+            ),
+          ),
+        ),
+      ),
+    );
+    await waitFor(tester, find.text('测试曲目 · 测试作者 · 00:12'));
+    await waitFor(tester, find.byTooltip('回听原音'));
+    expect(find.text('昨天发生的补记'), findsNothing);
+    final positions = [
+      for (final label in ['测试早餐', '晨间手札', '原音手札', '3,200 步', '深夜手札'])
+        tester.getTopLeft(find.text(label)).dy,
+    ];
+    expect(positions, orderedEquals([...positions]..sort()));
+    expect(positions.toSet(), hasLength(5));
+    for (final hour in ['08:00', '09:00', '10:00', '11:00', '21:00']) {
+      expect(find.text(hour), findsOneWidget);
+    }
+    await tester.tap(find.byTooltip('生活选项'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.ancestor(
+        of: find.text('仅看手札'),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is CheckedPopupMenuItem,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('测试早餐'), findsNothing);
+    expect(find.byKey(const ValueKey('life-metric-pressure')), findsNothing);
+    await tester.tap(find.text('晨间手札'));
+    await waitFor(tester, find.byType(RecordDetail));
+    await tester.pumpAndSettle();
+    await waitFor(tester, find.text('晨间手札'));
+    expect(find.text('隔离测试正文'), findsOneWidget);
   });
 
   testWidgets('读取失败时显示重试而不是空白页', (tester) async {

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../records/record_repository.dart';
 import '../ui/app_theme.dart';
-import 'blue_hour.dart';
 import 'health_connect.dart';
 import 'life_health_rationale_screen.dart';
 import 'life_models.dart';
@@ -81,34 +80,32 @@ class _LifeSourcesScreenState extends State<LifeSourcesScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => lifeBlueHourPage(
-    context,
-    Scaffold(
-      appBar: AppBar(title: const Text('自动来源')),
-      body: FutureBuilder<LifeSourceStatus?>(
-        future: _status,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return LoadFailure(error: snapshot.error!, onRetry: _reload);
-          }
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final status = snapshot.data;
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
-            children: [
-              if (status == null) _noSource() else _sourceCard(status),
-              const SizedBox(height: 12),
-              TextButton.icon(
-                onPressed: _openRationale,
-                icon: const Icon(Icons.privacy_tip_outlined),
-                label: const Text('查看权限说明'),
-              ),
-            ],
-          );
-        },
-      ),
+  Widget build(BuildContext context) => TianlaiSpaceScaffold(
+    space: TianlaiVisualSpace.daylight,
+    appBar: AppBar(title: const Text('自动来源')),
+    body: FutureBuilder<LifeSourceStatus?>(
+      future: _status,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return LoadFailure(error: snapshot.error!, onRetry: _reload);
+        }
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final status = snapshot.data;
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+          children: [
+            if (status == null) _noSource() else _sourceCard(status),
+            const SizedBox(height: 12),
+            TextButton.icon(
+              onPressed: _openRationale,
+              icon: const Icon(Icons.privacy_tip_outlined),
+              label: const Text('查看权限说明'),
+            ),
+          ],
+        );
+      },
     ),
   );
 

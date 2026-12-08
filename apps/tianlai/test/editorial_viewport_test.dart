@@ -319,9 +319,8 @@ void main() {
       await settle();
       await show(AlbumPhotoDetail(repository: db, photoId: photo.id));
       await check('3.2');
-      await tester.tap(find.text('白昼'));
-      await tester.pump();
-      expect(find.text('暗房'), findsOneWidget);
+      expect(find.text('白昼'), findsNothing);
+      expect(find.text('暗房'), findsNothing);
       await tester.tap(find.byKey(const Key('make-quote-card')));
       await settle();
       await check('3.3');

@@ -43,7 +43,7 @@ Future<void> settle(WidgetTester tester, Finder finder) async {
 
 /// 五种自动来源状态共用的检查：没有 0 值、没有技术异常、手动录入仍在。
 void expectManualEntryAvailable(WidgetTester tester) {
-  expect(find.text('录入'), findsNWidgets(3));
+  expect(find.byTooltip('指标录入').hitTestable(), findsOneWidget);
   expect(find.text('记录一餐'), findsOneWidget);
   expect(find.textContaining('Exception'), findsNothing);
   expect(find.text('0 步'), findsNothing);
@@ -53,7 +53,7 @@ void expectManualEntryAvailable(WidgetTester tester) {
     findsNothing,
   );
   expect(
-    find.descendant(of: stepsCard, matching: find.text('—')),
+    find.descendant(of: stepsCard, matching: find.text('待记录')),
     findsOneWidget,
   );
   expect(find.textContaining('0.0 kg'), findsNothing);
@@ -90,7 +90,7 @@ void main() {
     await settle(tester, find.text('未安装 Health Connect'));
 
     // 页面只留状态入口；安装与授权的细节在「自动来源」页里。
-    expect(find.byTooltip('自动来源'), findsOneWidget);
+    expect(find.text('未安装 Health Connect').hitTestable(), findsOneWidget);
     expect(find.text('授权'), findsNothing);
     expectManualEntryAvailable(tester);
   });
@@ -169,14 +169,13 @@ void main() {
       ),
     );
     await tester.pumpWidget(wrap(repository, FakeHealthSources(reader)));
-    await settle(tester, find.text('录入'));
-
-    final weightEntry = find.descendant(
-      of: find.byKey(const ValueKey('life-metric-weight')),
-      matching: find.text('录入'),
-    );
+    final weightEntry = find.byKey(const ValueKey('life-metric-weight'));
+    await settle(tester, weightEntry);
     await tester.ensureVisible(weightEntry);
     await tester.tap(weightEntry);
+    await settle(tester, find.text('录入体重'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('录入体重'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const Key('life-weight-input')), findsOneWidget);

@@ -6,7 +6,6 @@ import '../records/record_repository.dart';
 import '../records/record_detail.dart';
 import '../ui/app_theme.dart';
 import 'album_store.dart';
-import 'blue_hour.dart';
 import 'album_stories.dart';
 import 'growth_book_export.dart';
 import '../export/backup_device.dart';
@@ -84,73 +83,67 @@ class _StoryScreenState extends State<StoryScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => albumBlueHourPage(
-    context,
-    Scaffold(
-      appBar: AppBar(title: const Text('成长故事')),
-      body:
-          FutureBuilder<({List<AlbumStory> stories, List<AlbumPhoto> photos})>(
-            future: content,
-            builder: (context, snapshot) {
-              if (snapshot.hasError) {
-                return LoadFailure(error: snapshot.error!, onRetry: reload);
-              }
-              final data = snapshot.data;
-              if (data == null) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              final pending = data.photos.where(isPendingAlbumPhoto).toList();
-              return ListView(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 88),
-                children: [
-                  Text(
-                    '待整理与成长册',
-                    style: Theme.of(context).textTheme.headlineSmall,
+  Widget build(BuildContext context) => TianlaiSpaceScaffold(
+    space: TianlaiVisualSpace.daylight,
+    appBar: AppBar(title: const Text('成长故事')),
+    body: FutureBuilder<({List<AlbumStory> stories, List<AlbumPhoto> photos})>(
+      future: content,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return LoadFailure(error: snapshot.error!, onRetry: reload);
+        }
+        final data = snapshot.data;
+        if (data == null) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final pending = data.photos.where(isPendingAlbumPhoto).toList();
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 88),
+          children: [
+            Text('待整理与成长册', style: Theme.of(context).textTheme.headlineSmall),
+            const SizedBox(height: 6),
+            Text(
+              '原图已保管，缺少拍摄日期的照片先放在这里。确认日期后再归入年龄相册。',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 20),
+            Text('待整理照片', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 8),
+            if (pending.isEmpty)
+              const Text('暂无待整理照片')
+            else
+              for (final photo in pending)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: _photoThumb(photo),
+                  title: Text(photo.media.displayName),
+                  subtitle: const Text('拍摄日期待确认 · 原图已保管'),
+                  onTap: () => _openPhoto(photo),
+                ),
+            const Divider(height: 36),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '成长册草稿',
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    '原图已保管，缺少拍摄日期的照片先放在这里。确认日期后再归入年龄相册。',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 20),
-                  Text('待整理照片', style: Theme.of(context).textTheme.titleLarge),
-                  const SizedBox(height: 8),
-                  if (pending.isEmpty)
-                    const Text('暂无待整理照片')
-                  else
-                    for (final photo in pending)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: _photoThumb(photo),
-                        title: Text(photo.media.displayName),
-                        subtitle: const Text('拍摄日期待确认 · 原图已保管'),
-                        onTap: () => _openPhoto(photo),
-                      ),
-                  const Divider(height: 36),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '成长册草稿',
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                      ),
-                      TextButton(onPressed: edit, child: const Text('新建')),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  if (data.stories.isEmpty)
-                    TextButton.icon(
-                      onPressed: edit,
-                      icon: const Icon(Icons.auto_stories_outlined),
-                      label: const Text('创建第一个成长册'),
-                    )
-                  else
-                    for (final story in data.stories) _storyTile(story),
-                ],
-              );
-            },
-          ),
+                ),
+                TextButton(onPressed: edit, child: const Text('新建')),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (data.stories.isEmpty)
+              TextButton.icon(
+                onPressed: edit,
+                icon: const Icon(Icons.auto_stories_outlined),
+                label: const Text('创建第一个成长册'),
+              )
+            else
+              for (final story in data.stories) _storyTile(story),
+          ],
+        );
+      },
     ),
   );
 
@@ -338,136 +331,134 @@ class _StoryEditorState extends State<_StoryEditor> {
   }
 
   @override
-  Widget build(BuildContext context) => albumBlueHourPage(
-    context,
-    Scaffold(
-      appBar: AppBar(
-        title: Text(widget.story == null ? '新建故事' : '编辑故事'),
-        actions: [
-          TextButton(
-            onPressed: busy ? null : () => finish(),
-            child: const Text('保存'),
+  Widget build(BuildContext context) => TianlaiSpaceScaffold(
+    space: TianlaiVisualSpace.daylight,
+    appBar: AppBar(
+      title: Text(widget.story == null ? '新建故事' : '编辑故事'),
+      actions: [
+        TextButton(
+          onPressed: busy ? null : () => finish(),
+          child: const Text('保存'),
+        ),
+      ],
+    ),
+    body: AbsorbPointer(
+      absorbing: busy,
+      child: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          TextFormField(
+            initialValue: title,
+            decoration: const InputDecoration(labelText: '故事标题'),
+            onChanged: (v) => title = v,
           ),
-        ],
-      ),
-      body: AbsorbPointer(
-        absorbing: busy,
-        child: ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            TextFormField(
-              initialValue: title,
-              decoration: const InputDecoration(labelText: '故事标题'),
-              onChanged: (v) => title = v,
-            ),
-            Wrap(
-              children: [
-                TextButton(
-                  onPressed: pickEvent,
-                  child: Text(
-                    eventDate == null
-                        ? '标记重要时刻'
-                        : '事件日期 · ${dateLabel(eventDate!)}',
-                  ),
+          Wrap(
+            children: [
+              TextButton(
+                onPressed: pickEvent,
+                child: Text(
+                  eventDate == null
+                      ? '标记重要时刻'
+                      : '事件日期 · ${dateLabel(eventDate!)}',
                 ),
-                if (eventDate != null)
-                  TextButton(
-                    onPressed: () => setState(() => eventDate = null),
-                    child: const Text('移除事件日期'),
-                  ),
-              ],
-            ),
-            if (eventDate != null && widget.story != null)
-              Text('建档于 ${dateLabel(widget.story!.createdAt, time: true)}'),
-            Wrap(
-              children: [
+              ),
+              if (eventDate != null)
                 TextButton(
-                  onPressed: pickEntry,
-                  child: Text(entryId == null ? '关联日记或原音' : '更换关联记录'),
+                  onPressed: () => setState(() => eventDate = null),
+                  child: const Text('移除事件日期'),
                 ),
-                if (entryId != null) ...[
-                  TextButton(
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => RecordDetail(
-                          repository: widget.repository,
-                          entryId: entryId!,
-                        ),
+            ],
+          ),
+          if (eventDate != null && widget.story != null)
+            Text('建档于 ${dateLabel(widget.story!.createdAt, time: true)}'),
+          Wrap(
+            children: [
+              TextButton(
+                onPressed: pickEntry,
+                child: Text(entryId == null ? '关联日记或原音' : '更换关联记录'),
+              ),
+              if (entryId != null) ...[
+                TextButton(
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => RecordDetail(
+                        repository: widget.repository,
+                        entryId: entryId!,
                       ),
                     ),
-                    child: const Text('打开关联记录'),
                   ),
-                  TextButton(
-                    onPressed: () => setState(() => entryId = null),
-                    child: const Text('移除关联'),
-                  ),
-                ],
+                  child: const Text('打开关联记录'),
+                ),
+                TextButton(
+                  onPressed: () => setState(() => entryId = null),
+                  child: const Text('移除关联'),
+                ),
+              ],
+            ],
+          ),
+          for (var i = 0; i < pages.length; i++)
+            Column(
+              key: ValueKey(pages[i].photoId),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Divider(),
+                Row(
+                  children: [
+                    thumbnail(photos[pages[i].photoId]!),
+                    const Spacer(),
+                    IconButton(
+                      tooltip: '上移',
+                      onPressed: i == 0
+                          ? null
+                          : () => setState(
+                              () => pages.insert(i - 1, pages.removeAt(i)),
+                            ),
+                      icon: const Icon(Icons.arrow_upward),
+                    ),
+                    IconButton(
+                      tooltip: '下移',
+                      onPressed: i + 1 == pages.length
+                          ? null
+                          : () => setState(
+                              () => pages.insert(i + 1, pages.removeAt(i)),
+                            ),
+                      icon: const Icon(Icons.arrow_downward),
+                    ),
+                    IconButton(
+                      tooltip: '从故事移除',
+                      onPressed: () => setState(() => pages.removeAt(i)),
+                      icon: const Icon(Icons.remove_circle_outline),
+                    ),
+                  ],
+                ),
+                if (i == 0)
+                  Text('成长册封面', style: Theme.of(context).textTheme.bodySmall),
+                TextFormField(
+                  initialValue: chapters[pages[i].photoId],
+                  decoration: const InputDecoration(labelText: '章节（可选）'),
+                  onChanged: (text) => chapters[pages[i].photoId] = text,
+                ),
+                TextFormField(
+                  initialValue: pages[i].caption,
+                  decoration: const InputDecoration(labelText: '照片配文'),
+                  maxLines: null,
+                  onChanged: (text) =>
+                      pages[i] = (photoId: pages[i].photoId, caption: text),
+                ),
               ],
             ),
-            for (var i = 0; i < pages.length; i++)
-              Column(
-                key: ValueKey(pages[i].photoId),
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Divider(),
-                  Row(
-                    children: [
-                      thumbnail(photos[pages[i].photoId]!),
-                      const Spacer(),
-                      IconButton(
-                        tooltip: '上移',
-                        onPressed: i == 0
-                            ? null
-                            : () => setState(
-                                () => pages.insert(i - 1, pages.removeAt(i)),
-                              ),
-                        icon: const Icon(Icons.arrow_upward),
-                      ),
-                      IconButton(
-                        tooltip: '下移',
-                        onPressed: i + 1 == pages.length
-                            ? null
-                            : () => setState(
-                                () => pages.insert(i + 1, pages.removeAt(i)),
-                              ),
-                        icon: const Icon(Icons.arrow_downward),
-                      ),
-                      IconButton(
-                        tooltip: '从故事移除',
-                        onPressed: () => setState(() => pages.removeAt(i)),
-                        icon: const Icon(Icons.remove_circle_outline),
-                      ),
-                    ],
-                  ),
-                  if (i == 0)
-                    Text('成长册封面', style: Theme.of(context).textTheme.bodySmall),
-                  TextFormField(
-                    initialValue: chapters[pages[i].photoId],
-                    decoration: const InputDecoration(labelText: '章节（可选）'),
-                    onChanged: (text) => chapters[pages[i].photoId] = text,
-                  ),
-                  TextFormField(
-                    initialValue: pages[i].caption,
-                    decoration: const InputDecoration(labelText: '照片配文'),
-                    maxLines: null,
-                    onChanged: (text) =>
-                        pages[i] = (photoId: pages[i].photoId, caption: text),
-                  ),
-                ],
-              ),
-            TextButton.icon(
-              onPressed: pages.length == photos.length ? null : pickPhoto,
-              icon: const Icon(Icons.add_photo_alternate_outlined),
-              label: const Text('选入照片'),
+          TextButton.icon(
+            onPressed: pages.length == photos.length ? null : pickPhoto,
+            icon: const Icon(Icons.add_photo_alternate_outlined),
+            label: const Text('选入照片'),
+          ),
+          if (widget.story != null)
+            TextButton(
+              onPressed: () => finish(dissolve: true),
+              child: const Text('解散故事'),
             ),
-            if (widget.story != null)
-              TextButton(
-                onPressed: () => finish(dissolve: true),
-                child: const Text('解散故事'),
-              ),
-          ],
-        ),
+        ],
       ),
     ),
   );

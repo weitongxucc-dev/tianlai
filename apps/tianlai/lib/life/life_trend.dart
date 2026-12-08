@@ -4,7 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../ui/app_theme.dart';
+import 'life_editors.dart';
 import 'life_models.dart';
+import 'life_store.dart';
 
 DateTime lifeHistoryDay(DateTime endDay, int daysAgo) =>
     DateTime(endDay.year, endDay.month, endDay.day - daysAgo);
@@ -28,112 +30,66 @@ class LifeTrend extends StatelessWidget {
     super.key,
     required this.days,
     required this.endDay,
-    required this.steps,
-    required this.onMetricChanged,
+    required this.metric,
   });
 
   final List<LifeDaySummary> days;
   final DateTime endDay;
-  final bool steps;
-  final ValueChanged<bool> onMetricChanged;
+  final LifeHealthMetric metric;
+  bool get steps => metric == LifeHealthMetric.steps;
   static const _span = 30;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tianlai;
     final text = Theme.of(context).textTheme;
-    final values = lifeMetricSlots(
-      days,
-      endDay,
-      _span,
-      (day) => steps ? day.steps?.value.toDouble() : day.weight?.value,
-    );
+    final values = lifeMetricSlots(days, endDay, _span, metric.chartValue);
     final present = values.whereType<double>().toList();
-    final name = steps ? '步数' : '体重';
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+    final name = metric.chartLabel;
+    return TianlaiGlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('近 30 天$name趋势', style: text.titleMedium),
+          const SizedBox(height: 12),
+          if (present.isEmpty) ...[
+            Text('还没有可画的趋势', style: text.titleMedium),
+            const SizedBox(height: 4),
+            Text('这 30 天没有$name记录', style: text.bodySmall),
+          ] else ...[
+            _stats(context, present, values.last),
+            const SizedBox(height: 12),
+            Semantics(
+              image: true,
+              label:
+                  '近 30 天$name面积折线图，已记录 ${present.length} 天，'
+                  '缺测 ${_span - present.length} 天',
+              child: CustomPaint(
+                key: ValueKey('life-trend-$name'),
+                painter: _SeriesPainter(
+                  values: values,
+                  tokens: tokens,
+                  steps: steps,
+                  micro: false,
+                ),
+                size: const Size(double.infinity, 112),
+              ),
+            ),
+            const SizedBox(height: 4),
             Wrap(
               alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
-              runSpacing: 8,
+              spacing: 12,
               children: [
-                Text('近 30 天趋势', style: text.titleLarge),
-                SegmentedButton<bool>(
-                  segments: const [
-                    ButtonSegment(value: false, label: Text('体重')),
-                    ButtonSegment(value: true, label: Text('步数')),
-                  ],
-                  selected: {steps},
-                  showSelectedIcon: false,
-                  onSelectionChanged: (selection) =>
-                      onMetricChanged(selection.single),
-                  style: ButtonStyle(
-                    minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
-                    padding: const WidgetStatePropertyAll(
-                      EdgeInsets.symmetric(horizontal: 12),
-                    ),
-                    side: WidgetStatePropertyAll(
-                      BorderSide(color: tokens.line),
-                    ),
-                    backgroundColor: WidgetStateProperty.resolveWith(
-                      (states) => states.contains(WidgetState.selected)
-                          ? tokens.ink
-                          : tokens.surfaceSunken,
-                    ),
-                    foregroundColor: WidgetStateProperty.resolveWith(
-                      (states) => states.contains(WidgetState.selected)
-                          ? tokens.surface
-                          : tokens.ink,
-                    ),
-                  ),
+                Text(
+                  _date(lifeHistoryDay(endDay, _span - 1)),
+                  style: text.bodySmall,
                 ),
+                Text('已记录 ${present.length}/$_span 天', style: text.bodySmall),
+                Text(_date(endDay), style: text.bodySmall),
               ],
             ),
-            const SizedBox(height: 12),
-            if (present.isEmpty) ...[
-              Text('还没有可画的趋势', style: text.titleMedium),
-              const SizedBox(height: 4),
-              Text('这 30 天没有$name记录', style: text.bodySmall),
-            ] else ...[
-              _stats(context, present, values.last),
-              const SizedBox(height: 12),
-              Semantics(
-                image: true,
-                label:
-                    '近 30 天$name面积折线图，已记录 ${present.length} 天，'
-                    '缺测 ${_span - present.length} 天',
-                child: CustomPaint(
-                  key: ValueKey('life-trend-$name'),
-                  painter: _SeriesPainter(
-                    values: values,
-                    tokens: tokens,
-                    steps: steps,
-                    micro: false,
-                  ),
-                  size: const Size(double.infinity, 112),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                spacing: 12,
-                children: [
-                  Text(
-                    _date(lifeHistoryDay(endDay, _span - 1)),
-                    style: text.bodySmall,
-                  ),
-                  Text('已记录 ${present.length}/$_span 天', style: text.bodySmall),
-                  Text(_date(endDay), style: text.bodySmall),
-                ],
-              ),
-            ],
           ],
-        ),
+        ],
       ),
     );
   }
@@ -155,7 +111,9 @@ class LifeTrend extends StatelessWidget {
         ? '—'
         : steps
         ? lifeStepsDigits(value.round())
-        : value.toStringAsFixed(1);
+        : metric == LifeHealthMetric.weight
+        ? value.toStringAsFixed(1)
+        : value.round().toString();
     return LayoutBuilder(
       builder: (context, box) {
         final stacked =
@@ -200,30 +158,126 @@ class LifeTrend extends StatelessWidget {
   }
 }
 
+class LifeMetricHistoryScreen extends StatefulWidget {
+  const LifeMetricHistoryScreen({
+    super.key,
+    required this.store,
+    required this.day,
+    required this.metric,
+  });
+
+  final LifeStore store;
+  final DateTime day;
+  final LifeHealthMetric metric;
+
+  @override
+  State<LifeMetricHistoryScreen> createState() =>
+      _LifeMetricHistoryScreenState();
+}
+
+class _LifeMetricHistoryScreenState extends State<LifeMetricHistoryScreen> {
+  late Future<List<LifeDaySummary>> _history = _load();
+
+  Future<List<LifeDaySummary>> _load() =>
+      widget.store.history(endDay: widget.day);
+
+  void _reload() {
+    final history = _load();
+    setState(() {
+      _history = history;
+    });
+  }
+
+  Future<void> _edit(BuildContext context, List<LifeDaySummary> history) async {
+    final latest = history.lastOrNull?.metrics;
+    final initial = latest?.day == widget.day
+        ? latest!
+        : LifeDailyMetrics(day: widget.day);
+    final outcome = await lifeEditHealthMetric(
+      context,
+      widget.store,
+      widget.metric,
+      initial,
+    );
+    if (outcome != null && mounted) _reload();
+  }
+
+  @override
+  Widget build(BuildContext context) => TianlaiSpaceScaffold(
+    space: TianlaiVisualSpace.daylight,
+    appBar: AppBar(title: Text('${widget.metric.label}历史')),
+    body: SafeArea(
+      top: false,
+      child: FutureBuilder<List<LifeDaySummary>>(
+        future: _history,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return LoadFailure(error: snapshot.error!, onRetry: _reload);
+          }
+          final history = snapshot.data;
+          if (history == null) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final metric = widget.metric;
+          final text = Theme.of(context).textTheme;
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+            children: [
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: TextButton.icon(
+                  onPressed: () => _edit(context, history),
+                  icon: const Icon(Icons.add),
+                  label: Text('录入${metric.label}'),
+                ),
+              ),
+              LifeTrend(days: history, endDay: widget.day, metric: metric),
+              const SizedBox(height: 16),
+              for (final day in history.reversed)
+                if (metric.readingOf(day.metrics) case final reading?)
+                  ListTile(
+                    title: Text(
+                      '${metric.valueLabel(day.metrics)} ${metric.unit}',
+                      style: numerals(
+                        text.titleMedium!,
+                      ).copyWith(fontFamilyFallback: const ['Noto Sans SC']),
+                    ),
+                    subtitle: Text(
+                      '${dateLabel(day.day)} · ${reading.source.label}',
+                    ),
+                  ),
+            ],
+          );
+        },
+      ),
+    ),
+  );
+}
+
 class LifeMetricMicrochart extends StatelessWidget {
   const LifeMetricMicrochart({
     super.key,
+    required this.metric,
     required this.values,
-    required this.steps,
   });
 
+  final LifeHealthMetric metric;
   final List<double?> values;
-  final bool steps;
 
   @override
   Widget build(BuildContext context) => Semantics(
     image: true,
     label:
-        '近 ${values.length} 天${steps ? '步数' : '体重'}，'
+        '近 ${values.length} 天${metric.chartLabel}趋势，'
         '已记录 ${values.whereType<double>().length} 天',
     child: CustomPaint(
       painter: _SeriesPainter(
         values: values,
         tokens: context.tianlai,
-        steps: steps,
+        steps: metric == LifeHealthMetric.steps,
         micro: true,
       ),
-      size: const Size(double.infinity, 24),
+      size: const Size(0, 24),
     ),
   );
 }
