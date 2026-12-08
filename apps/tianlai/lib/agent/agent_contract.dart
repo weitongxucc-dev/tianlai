@@ -214,16 +214,48 @@ typedef AgentToolConfirmation = ({
   DateTime updatedAt,
 });
 
+extension AgentMessageDetails on AgentMessage {
+  List<Map<String, Object?>> get artifacts {
+    try {
+      final decoded = jsonDecode(contextJson);
+      if (decoded is! Map) return const [];
+      final raw = decoded['artifacts'];
+      if (raw is! List) return const [];
+      return [
+        for (final item in raw)
+          if (item is Map) Map<String, Object?>.from(item),
+      ];
+    } on FormatException {
+      return const [];
+    }
+  }
+}
+
 extension AgentToolConfirmationDetails on AgentToolConfirmation {
+  Map<String, Object?> get parsedArguments {
+    try {
+      final decoded = jsonDecode(argumentsJson);
+      if (decoded is Map) return Map<String, Object?>.from(decoded);
+    } on FormatException {
+      return const {};
+    }
+    return const {};
+  }
+
   String? get taskTitle {
     if (toolName != 'create_task') return null;
-    try {
-      if (jsonDecode(argumentsJson) case {'title': final String title}) {
-        return title.trim().isEmpty ? null : title.trim();
-      }
-    } on FormatException {
+    final title = parsedArguments['title'];
+    if (title is String && title.trim().isNotEmpty) return title.trim();
+    return null;
+  }
+
+  String? get draftTitle {
+    if (toolName != 'draft_growth_fragment' &&
+        toolName != 'propose_weekly_review') {
       return null;
     }
+    final title = parsedArguments['title'];
+    if (title is String && title.trim().isNotEmpty) return title.trim();
     return null;
   }
 

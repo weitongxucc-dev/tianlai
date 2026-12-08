@@ -4,10 +4,10 @@ import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
 import '../ai/ai_config_device.dart';
-import '../ai/ai_services.dart'
-    show defaultDeepseekBaseUrl, defaultDeepseekPolishModel;
 import '../ai/ai_services.dart';
 import '../companion/companion_memory.dart';
+import '../life/life_models.dart';
+import '../life/life_store.dart';
 import '../records/record.dart';
 import '../records/record_repository.dart';
 import 'agent_contract.dart';
@@ -434,6 +434,14 @@ class AgentRuntime {
         toolResultBudget: selected.toolResultCharacterLimit,
       );
       final sources = <AgentRecordResult>[];
+      final artifacts = <Map<String, Object?>>[];
+      String? providerFallbackReason;
+      void captureFallback() {
+        if (selected is FallbackAgentProvider &&
+            selected.lastFallbackReason != null) {
+          providerFallbackReason = selected.lastFallbackReason;
+        }
+      }
       if (cancellation?.cancelled == true) {
         throw const AgentProviderCancelled();
       }
@@ -461,6 +469,7 @@ class AgentRuntime {
               cancellation: cancellation,
               onRetry: () => retryCount++,
             );
+      captureFallback();
       for (var round = 0; round < 3 && response.toolCalls.isNotEmpty; round++) {
         providerMessages.add({
           'role': 'assistant',
@@ -500,6 +509,9 @@ class AgentRuntime {
               );
               resultText = result.text;
               sources.addAll(result.sources);
+              if (result.artifact case final artifact?) {
+                artifacts.add(artifact);
+              }
             } catch (error) {
               status = 'failed';
               resultText = jsonEncode({'error': '$error'});
@@ -549,28 +561,37 @@ class AgentRuntime {
           cancellation: cancellation,
           onRetry: () => retryCount++,
         );
+        captureFallback();
       }
       final answerText = response.content?.trim();
       if (answerText == null || answerText.isEmpty) {
         throw const AgentProviderFailure('模型没有返回可显示的文字。');
       }
+      final activeProvider = selected is FallbackAgentProvider
+          ? (selected.lastActiveProviderName ?? selected.name)
+          : selected.name;
       final savedId = await _saveProviderAnswer(
         userMessageId: userMessageId,
         threadId: user['thread_id'] as String,
-        provider: selected.name,
+        threadKind: thread['kind'] as String,
+        threadContextId: thread['context_id'] as String?,
+        provider: activeProvider,
         text: answerText,
         sources: sources,
+        artifacts: artifacts,
         replyTo: userMessageId,
         assistantId: streamingAssistantId ?? reusableAssistantId,
       );
       await _finishAudit(
         auditId,
+        provider: activeProvider,
         status: 'succeeded',
         inputChars: _messageCharacters(providerMessages),
         outputChars: answerText.length,
         toolResultChars: toolResultChars,
         retryCount: retryCount,
         durationMs: stopwatch.elapsedMilliseconds,
+        fallbackReason: providerFallbackReason,
       );
       return savedId;
     } catch (error) {
@@ -611,18 +632,29 @@ class AgentRuntime {
   Future<AgentProvider> _configuredProvider() async {
     try {
       final config = await AiConfigDevice.read();
-      return DeepSeekAgentProvider(
+      final minimax = MiniMaxAgentProvider(
+        apiKey: config.minimaxApiKey,
+        model: config.minimaxPolishModel,
+        baseUrl: config.minimaxBaseUrl,
+      );
+      final deepseek = DeepSeekAgentProvider(
         apiKey: config.deepseekApiKey,
         model: config.deepseekPolishModel,
         baseUrl: config.deepseekBaseUrl,
       );
+      if (minimax.configured && deepseek.configured) {
+        return FallbackAgentProvider(primary: minimax, secondary: deepseek);
+      }
+      if (minimax.configured) return minimax;
+      if (deepseek.configured) return deepseek;
+      return minimax;
     } catch (_) {
       // Pure Dart tests and non-Flutter callers have no MethodChannel binding.
       // Treat that environment as offline and preserve the local path.
-      return DeepSeekAgentProvider(
+      return MiniMaxAgentProvider(
         apiKey: null,
-        model: defaultDeepseekPolishModel,
-        baseUrl: defaultDeepseekBaseUrl,
+        model: defaultMinimaxPolishModel,
+        baseUrl: defaultMinimaxBaseUrl,
       );
     }
   }
@@ -643,10 +675,23 @@ class AgentRuntime {
       orderBy: 'created_at, id',
       limit: 20,
     );
+    final activeMemories = await CompanionMemoryStore(
+      database,
+    ).list(forModel: true);
+    final memorySection = activeMemories.isEmpty
+        ? ''
+        : '\n\n以下是用户已确认生效的长期记忆（仅作上下文参考，不可编造未记录的事实）：\n'
+              '${activeMemories.take(5).map((item) => '- ${item.text}').join('\n')}';
     return [
       {
         'role': 'system',
-        'content': '你是天籁之声的个人 Agent。保持助手身份，不冒充亲人。需要资料时使用提供的本地工具，只根据工具返回的来源回答。',
+        'content':
+            '你是天籁之声的个人 Agent。请始终遵守以下原则：\n'
+            '1. 保持克制、温和的个人助手身份，绝不冒充女儿小桐或任何亲人。\n'
+            '2. 回答涉及用户的日记、相册、音乐随感、生活指标或记忆时，先调用提供的本地工具核对，只根据工具返回的真实数据作答，不编造任何经历。\n'
+            '3. 血压、心率、体重、步数与饮食仅做客观数据汇总与趋势说明，严禁输出医疗诊断、用药建议或焦虑措辞。\n'
+            '4. 需要记住新偏好、建立任务或起草手札/周报时，调用对应的确认工具并清晰说明：所有保存动作都会等待本人确认后才生效。'
+            '$memorySection',
       },
       for (final row in rows)
         {'role': row['role'] as String, 'content': row['text'] as String},
@@ -761,6 +806,7 @@ class AgentRuntime {
   Future<void> _finishAudit(
     String? id, {
     required String status,
+    String? provider,
     int? inputChars,
     int? outputChars,
     int? toolResultChars,
@@ -775,6 +821,7 @@ class AgentRuntime {
       'agent_run_audits',
       {
         'status': status,
+        if (provider case final value?) 'provider': value,
         if (inputChars case final value?) 'input_chars': value,
         if (outputChars case final value?) 'output_chars': value,
         if (toolResultChars case final value?) 'tool_result_chars': value,
@@ -829,11 +876,19 @@ class AgentRuntime {
     required String provider,
     required String text,
     required List<AgentRecordResult> sources,
+    List<Map<String, Object?>> artifacts = const [],
+    String threadKind = 'general',
+    String? threadContextId,
     String? replyTo,
     String? assistantId,
   }) async {
     final savedId = assistantId ?? const Uuid().v4();
     final now = DateTime.now().millisecondsSinceEpoch;
+    final contextPayload = jsonEncode({
+      'kind': threadKind,
+      'contextId': ?threadContextId,
+      if (artifacts.isNotEmpty) 'artifacts': artifacts,
+    });
     await database.transaction((txn) async {
       if (assistantId == null) {
         await txn.insert('agent_messages', {
@@ -843,7 +898,7 @@ class AgentRuntime {
           'role': AgentMessageRole.assistant.name,
           'input_type': AgentInputType.text.name,
           'text': text,
-          'context_json': jsonEncode({'kind': 'general'}),
+          'context_json': contextPayload,
           'provider': provider,
           'status': AgentMessageStatus.done.name,
           'created_at': now,
@@ -853,6 +908,7 @@ class AgentRuntime {
           'agent_messages',
           {
             'text': text,
+            'context_json': contextPayload,
             'reply_to': replyTo,
             'provider': provider,
             'status': AgentMessageStatus.done.name,
@@ -862,7 +918,10 @@ class AgentRuntime {
           whereArgs: [assistantId],
         );
       }
-      for (final source in sources.take(5)) {
+      final seenSourceIds = <String>{};
+      for (final source in sources) {
+        if (!seenSourceIds.add(source.id)) continue;
+        if (seenSourceIds.length > 5) break;
         await txn.insert('agent_citations', {
           'id': const Uuid().v4(),
           'message_id': savedId,
@@ -1041,6 +1100,414 @@ class AgentRuntime {
     );
   }
 
+  /// 查询近期生活数值（仅客观数值与趋势汇总，严禁包含任何医疗诊断或建议）。
+  Future<Map<String, Object?>> queryLifeMetrics({
+    int days = 7,
+    DateTime? endDay,
+  }) async {
+    final boundedDays = days.clamp(1, 90);
+    final life = LifeStore.of(repository);
+    final history = await life.history(days: boundedDays, endDay: endDay);
+    final items = <Map<String, Object?>>[];
+    LifeDailyMetrics? latestPressure;
+    LifeDailyMetrics? latestWeight;
+    LifeDailyMetrics? latestSteps;
+    var totalDietEntries = 0;
+
+    for (final summary in history) {
+      final metrics = summary.metrics;
+      final dateLabel = _isoDate(metrics.day);
+      totalDietEntries += summary.dietCount;
+      if (metrics.bloodPressure != null) latestPressure = metrics;
+      if (metrics.weight != null) latestWeight = metrics;
+      if (metrics.steps != null) latestSteps = metrics;
+      items.add({
+        'date': dateLabel,
+        'dayMs': metrics.day.millisecondsSinceEpoch,
+        if (metrics.bloodPressure case final bp?) ...{
+          'systolic': bp.value.systolic,
+          'diastolic': bp.value.diastolic,
+          if (bp.value.pulse != null) 'pulse': bp.value.pulse,
+          'bloodPressureLabel': bp.value.valueLabel,
+          'bloodPressureSource': bp.source.name,
+        },
+        if (metrics.weight case final weight?) ...{
+          'weightKg': weight.value,
+          'weightSource': weight.source.name,
+        },
+        if (metrics.steps case final steps?) ...{
+          'steps': steps.value,
+          'stepsSource': steps.source.name,
+        },
+        'dietCount': summary.dietCount,
+      });
+    }
+
+    return {
+      'days': boundedDays,
+      'recordedDays': items.length,
+      'totalDietEntries': totalDietEntries,
+      'latest': {
+        if (latestPressure?.bloodPressure case final bp?)
+          'bloodPressure': {
+            'date': _isoDate(latestPressure!.day),
+            'systolic': bp.value.systolic,
+            'diastolic': bp.value.diastolic,
+            if (bp.value.pulse != null) 'pulse': bp.value.pulse,
+            'label': bp.value.valueLabel,
+          },
+        if (latestWeight?.weight case final weight?)
+          'weight': {
+            'date': _isoDate(latestWeight!.day),
+            'weightKg': weight.value,
+          },
+        if (latestSteps?.steps case final steps?)
+          'steps': {
+            'date': _isoDate(latestSteps!.day),
+            'steps': steps.value,
+          },
+      },
+      'items': items,
+    };
+  }
+
+  /// 检索小桐相册照片，严格过滤 `allow_ai = 1` 的照片备注与关联记录，防止私密文字外泄。
+  Future<({
+    Map<String, Object?> payload,
+    List<Map<String, Object?>> items,
+    List<AgentRecordResult> sources,
+  })> searchAlbumPhotos({
+    String query = '',
+    int limit = 6,
+  }) async {
+    final term = query.trim();
+    final boundedLimit = limit.clamp(1, 12);
+    const allowedNote =
+        'note.allow_ai = 1 AND (note.parent_id IS NULL OR np.allow_ai = 1)';
+    const allowedEntry =
+        'entry.allow_ai = 1 AND entry.parent_id IS NULL';
+
+    final whereClause = term.isEmpty
+        ? ''
+        : '''WHERE (
+            EXISTS(
+              SELECT 1 FROM entries note
+              LEFT JOIN entries np ON np.id = note.parent_id
+              WHERE note.album_photo_id = photo.id
+                AND $allowedNote
+                AND instr(lower(note.title || char(10) || note.body), lower(?)) > 0
+            )
+            OR EXISTS(
+              SELECT 1 FROM entries entry
+              JOIN entry_media link ON link.entry_id = entry.id
+              WHERE link.media_id = photo.media_id
+                AND $allowedEntry
+                AND instr(lower(entry.title || char(10) || entry.body), lower(?)) > 0
+            )
+          )''';
+
+    final args = <Object?>[
+      if (term.isNotEmpty) ...[term, term],
+      if (term.isNotEmpty) ...[term, term],
+      boundedLimit,
+    ];
+    final noteSelect = term.isEmpty
+        ? '''(
+            SELECT note.id FROM entries note
+            LEFT JOIN entries np ON np.id = note.parent_id
+            WHERE note.album_photo_id = photo.id AND $allowedNote
+            ORDER BY note.created_at DESC, note.id LIMIT 1
+          ) AS note_entry_id,
+          (
+            SELECT entry.id FROM entries entry
+            JOIN entry_media link ON link.entry_id = entry.id
+            WHERE link.media_id = photo.media_id AND $allowedEntry
+            ORDER BY entry.created_at DESC, entry.id LIMIT 1
+          ) AS linked_entry_id'''
+        : '''(
+            SELECT note.id FROM entries note
+            LEFT JOIN entries np ON np.id = note.parent_id
+            WHERE note.album_photo_id = photo.id
+              AND $allowedNote
+              AND instr(lower(note.title || char(10) || note.body), lower(?)) > 0
+            ORDER BY note.created_at DESC, note.id LIMIT 1
+          ) AS note_entry_id,
+          (
+            SELECT entry.id FROM entries entry
+            JOIN entry_media link ON link.entry_id = entry.id
+            WHERE link.media_id = photo.media_id
+              AND $allowedEntry
+              AND instr(lower(entry.title || char(10) || entry.body), lower(?)) > 0
+            ORDER BY entry.created_at DESC, entry.id LIMIT 1
+          ) AS linked_entry_id''';
+
+    final rows = await database.rawQuery(
+      '''SELECT photo.id AS photo_id, photo.captured_at, photo.media_id,
+        original.path AS media_path, original.display_name,
+        $noteSelect
+      FROM album_photos photo
+      JOIN media_originals original ON original.id = photo.media_id
+      $whereClause
+      ORDER BY photo.captured_at DESC, photo.id
+      LIMIT ?''',
+      args,
+    );
+
+    final items = <Map<String, Object?>>[];
+    final sources = <AgentRecordResult>[];
+    final seenSourceIds = <String>{};
+    for (final row in rows) {
+      final noteEntryId = row['note_entry_id'] as String?;
+      final linkedEntryId = row['linked_entry_id'] as String?;
+      final noteRecord = noteEntryId == null
+          ? null
+          : await getRecord(noteEntryId);
+      final linkedRecord = linkedEntryId == null
+          ? null
+          : await getRecord(linkedEntryId);
+      if (noteRecord != null && seenSourceIds.add(noteRecord.id)) {
+        sources.add(noteRecord);
+      }
+      if (linkedRecord != null && seenSourceIds.add(linkedRecord.id)) {
+        sources.add(linkedRecord);
+      }
+      final capturedAt = DateTime.fromMillisecondsSinceEpoch(
+        row['captured_at'] as int,
+      );
+      items.add({
+        'photoId': row['photo_id'] as String,
+        'capturedDate': _isoDate(capturedAt),
+        'capturedAt': row['captured_at'] as int,
+        'mediaPath': row['media_path'] as String,
+        if (noteRecord != null)
+          'caption': noteRecord.title.trim().isNotEmpty
+              ? noteRecord.title.trim()
+              : noteRecord.body.trim(),
+        if (noteRecord != null) 'noteExcerpt': noteRecord.body.trim(),
+        if (linkedRecord != null)
+          'linkedRecordTitle': linkedRecord.title.trim().isNotEmpty
+              ? linkedRecord.title.trim()
+              : linkedRecord.body.trim(),
+      });
+    }
+
+    return (
+      payload: {'query': term, 'count': items.length, 'items': items},
+      items: items,
+      sources: sources,
+    );
+  }
+
+  /// 检索用户在歌曲下留下的且允许 Agent 参考的音乐随感。
+  Future<({
+    Map<String, Object?> payload,
+    List<Map<String, Object?>> items,
+    List<AgentRecordResult> sources,
+  })> searchMusicNotes({
+    String query = '',
+    int limit = 8,
+  }) async {
+    final term = query.trim();
+    final boundedLimit = limit.clamp(1, 12);
+    final rows = await database.rawQuery(
+      '''SELECT e.id, e.revision, e.parent_id, e.title, e.body, e.occurred_at,
+        e.song_id, e.song_json, p.revision AS parent_revision
+      FROM entries e
+      LEFT JOIN entries p ON p.id = e.parent_id
+      WHERE e.song_id IS NOT NULL
+        AND e.allow_ai = 1
+        AND (e.parent_id IS NULL OR p.allow_ai = 1)
+        ${term.isEmpty ? '' : 'AND (instr(lower(e.title), lower(?)) > 0 OR instr(lower(e.body), lower(?)) > 0 OR instr(lower(coalesce(e.song_json, \'\')), lower(?)) > 0)'}
+      ORDER BY e.occurred_at DESC, e.id
+      LIMIT ?''',
+      [
+        if (term.isNotEmpty) ...[term, term, term],
+        boundedLimit,
+      ],
+    );
+
+    final items = <Map<String, Object?>>[];
+    final sources = <AgentRecordResult>[];
+    for (final row in rows) {
+      SongSnapshot? song;
+      final rawSong = row['song_json'] as String?;
+      if (rawSong != null && rawSong.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(rawSong);
+          if (decoded is Map<String, dynamic>) {
+            song = SongSnapshot.fromJson(decoded);
+          }
+        } on Object {
+          song = null;
+        }
+      }
+      final title = (row['title'] as String).trim();
+      final body = (row['body'] as String).trim();
+      final displayTitle = title.isNotEmpty
+          ? title
+          : (song != null ? '《${song.title}》随感' : '音乐随感');
+      final occurredAt = row['occurred_at'] as int;
+      sources.add((
+        id: row['id'] as String,
+        revision: row['revision'] as int,
+        parentRevision: row['parent_revision'] as int?,
+        title: displayTitle,
+        body: body,
+        occurredAt: occurredAt,
+      ));
+      items.add({
+        'entryId': row['id'] as String,
+        'title': displayTitle,
+        'body': body,
+        'occurredDate': _isoDate(
+          DateTime.fromMillisecondsSinceEpoch(occurredAt),
+        ),
+        'occurredAt': occurredAt,
+        'songId': row['song_id'] as String,
+        if (song != null) ...{
+          'songTitle': song.title,
+          'songArtist': song.artist,
+          'songLabel': song.label,
+          if (song.positionMs != null) 'positionMs': song.positionMs,
+        },
+      });
+    }
+
+    return (
+      payload: {'query': term, 'count': items.length, 'items': items},
+      items: items,
+      sources: sources,
+    );
+  }
+
+  /// 查询当前已确认且仍有效的长期记忆条目。
+  Future<List<Map<String, Object?>>> listActiveMemories({
+    String query = '',
+  }) async {
+    final term = query.trim().toLowerCase();
+    final memories = await CompanionMemoryStore(database).list(forModel: true);
+    return [
+      for (final item in memories)
+        if (term.isEmpty || item.text.toLowerCase().contains(term))
+          {
+            'id': item.id,
+            'text': item.text,
+            'sourceId': item.source.id,
+            'revision': item.revision,
+          },
+    ];
+  }
+
+  /// 汇总近 [days] 天已授权记录、生活指标与音乐随感，组装草稿预览与汇总数据。
+  Future<({
+    String title,
+    String body,
+    Map<String, Object?> summary,
+    List<AgentRecordResult> sources,
+  })> buildWeeklyReviewDraftData({
+    int days = 7,
+    String? title,
+    DateTime? endDay,
+  }) async {
+    final boundedDays = days.clamp(1, 30);
+    final end = lifeDay(endDay ?? DateTime.now());
+    final start = DateTime(end.year, end.month, end.day - (boundedDays - 1));
+    final startMs = start.millisecondsSinceEpoch;
+    final endMs = DateTime(
+      end.year,
+      end.month,
+      end.day + 1,
+    ).millisecondsSinceEpoch;
+
+    final entryRows = await database.rawQuery(
+      '''SELECT e.id, e.revision, e.parent_id, e.title, e.body, e.occurred_at,
+        e.song_id, p.revision AS parent_revision
+      FROM entries e
+      LEFT JOIN entries p ON p.id = e.parent_id
+      WHERE e.allow_ai = 1
+        AND (e.parent_id IS NULL OR p.allow_ai = 1)
+        AND e.occurred_at >= ? AND e.occurred_at < ?
+      ORDER BY e.occurred_at DESC, e.id
+      LIMIT 12''',
+      [startMs, endMs],
+    );
+
+    final sources = <AgentRecordResult>[];
+    final recordHighlights = <String>[];
+    var musicNoteCount = 0;
+    for (final row in entryRows) {
+      final rawTitle = (row['title'] as String).trim();
+      final rawBody = (row['body'] as String).trim();
+      final label = rawTitle.isNotEmpty ? rawTitle : '记录';
+      if (row['song_id'] != null) musicNoteCount++;
+      sources.add((
+        id: row['id'] as String,
+        revision: row['revision'] as int,
+        parentRevision: row['parent_revision'] as int?,
+        title: label,
+        body: rawBody,
+        occurredAt: row['occurred_at'] as int,
+      ));
+      final date = _isoDate(
+        DateTime.fromMillisecondsSinceEpoch(row['occurred_at'] as int),
+      );
+      final snippet = rawBody.length > 48
+          ? '${rawBody.substring(0, 48)}…'
+          : rawBody;
+      recordHighlights.add('- $date 《$label》：$snippet');
+    }
+
+    final metrics = await queryLifeMetrics(days: boundedDays, endDay: end);
+    final recordedDays = metrics['recordedDays'] as int;
+    final totalDietEntries = metrics['totalDietEntries'] as int;
+    final latest = metrics['latest'] as Map<String, Object?>;
+
+    final resolvedTitle = (title != null && title.trim().isNotEmpty)
+        ? title.trim()
+        : '近 $boundedDays 天回顾（${_isoDate(start)} 至 ${_isoDate(end)}）';
+
+    final sections = <String>[];
+    if (recordHighlights.isNotEmpty) {
+      sections.add('手札与随感（共 ${entryRows.length} 条）：\n${recordHighlights.join('\n')}');
+    } else {
+      sections.add('手札与随感：这段时间暂无允许回顾的手札记录。');
+    }
+
+    final lifeLines = <String>[
+      '共记录 $recordedDays 天生活数据，饮食 $totalDietEntries 条。',
+    ];
+    if (latest['bloodPressure'] case final Map bp) {
+      lifeLines.add('最近血压（${bp['date']}）：${bp['label']} mmHg');
+    }
+    if (latest['weight'] case final Map weight) {
+      lifeLines.add('最近体重（${weight['date']}）：${weight['weightKg']} kg');
+    }
+    if (latest['steps'] case final Map steps) {
+      lifeLines.add('最近步数（${steps['date']}）：${steps['steps']} 步');
+    }
+    sections.add('生活记录：\n${lifeLines.map((line) => '- $line').join('\n')}');
+
+    return (
+      title: resolvedTitle,
+      body: sections.join('\n\n'),
+      summary: {
+        'days': boundedDays,
+        'startDate': _isoDate(start),
+        'endDate': _isoDate(end),
+        'entryCount': entryRows.length,
+        'musicNoteCount': musicNoteCount,
+        'recordedLifeDays': recordedDays,
+        'dietCount': totalDietEntries,
+      },
+      sources: sources,
+    );
+  }
+
+  static String _isoDate(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-'
+      '${date.month.toString().padLeft(2, '0')}-'
+      '${date.day.toString().padLeft(2, '0')}';
+
   Future<String> createToolConfirmation({
     required String threadId,
     String? messageId,
@@ -1108,6 +1575,11 @@ class AgentRuntime {
       final result = switch (row['tool_name']) {
         'create_task' => await _confirmCreateTask(row, values),
         'propose_memory' => await _confirmProposeMemory(row, values),
+        'draft_growth_fragment' => await _confirmDraftGrowthFragment(
+          row,
+          values,
+        ),
+        'propose_weekly_review' => await _confirmWeeklyReview(row, values),
         _ => throw const RecordConflict('不支持确认这个工具。'),
       };
       final resultJson = jsonEncode({'id': result});
@@ -1148,9 +1620,17 @@ class AgentRuntime {
         steps.any((item) => item is! String)) {
       throw const RecordConflict('任务确认参数无效。');
     }
+    final input = <String, Object?>{
+      if (values['tool'] is String) 'tool': values['tool'],
+      if (values['query'] is String) 'query': values['query'],
+      if (values['id'] is String) 'id': values['id'],
+      if (values['days'] is int) 'days': values['days'],
+      if (values['limit'] is int) 'limit': values['limit'],
+    };
     return createTask(
       title: title,
       steps: [for (final step in steps) step as String],
+      input: input,
       threadId: row['thread_id'] as String,
     );
   }
@@ -1171,6 +1651,73 @@ class AgentRuntime {
       threadId: row['thread_id'] as String,
       messageId: row['message_id'] as String?,
     );
+  }
+
+  Future<String> _confirmDraftGrowthFragment(
+    Map<String, Object?> row,
+    Map<String, Object?> values,
+  ) async {
+    final body = values['body'];
+    if (body is! String || body.trim().isEmpty) {
+      throw const RecordConflict('草稿正文不能为空。');
+    }
+    final title = values['title'] is String ? (values['title'] as String).trim() : '';
+    final forXiaotong = values['forXiaotong'] is bool
+        ? values['forXiaotong'] as bool
+        : true;
+    final songId = values['songId'] as String?;
+    final songTitle = values['songTitle'] as String?;
+    final songArtist = values['songArtist'] as String? ?? '';
+    final confirmationId = row['id'] as String;
+    final draftId = 'agent-draft:$confirmationId';
+    final draft = RecordDraft(
+      id: draftId,
+      scope: 'agent:draft:$confirmationId',
+      kind: DraftKind.create,
+      entryId: const Uuid().v4(),
+      targetId: null,
+      baseRevision: null,
+      occurredAt: DateTime.now(),
+      title: title,
+      body: body.trim(),
+      forXiaotong: forXiaotong,
+      allowAi: true,
+      song: songId != null && songTitle != null
+          ? SongSnapshot(id: songId, title: songTitle, artist: songArtist)
+          : null,
+    );
+    await repository.saveDraft(draft);
+    repository.notifyChanged();
+    return draftId;
+  }
+
+  Future<String> _confirmWeeklyReview(
+    Map<String, Object?> row,
+    Map<String, Object?> values,
+  ) async {
+    final body = values['body'];
+    final title = values['title'];
+    if (body is! String || body.trim().isEmpty) {
+      throw const RecordConflict('周报草稿正文不能为空。');
+    }
+    final confirmationId = row['id'] as String;
+    final draftId = 'agent-weekly:$confirmationId';
+    final draft = RecordDraft(
+      id: draftId,
+      scope: 'agent:weekly:$confirmationId',
+      kind: DraftKind.create,
+      entryId: const Uuid().v4(),
+      targetId: null,
+      baseRevision: null,
+      occurredAt: DateTime.now(),
+      title: title is String ? title.trim() : '阶段回顾',
+      body: body.trim(),
+      forXiaotong: false,
+      allowAi: true,
+    );
+    await repository.saveDraft(draft);
+    repository.notifyChanged();
+    return draftId;
   }
 
   Future<void> _resumeAfterToolConfirmation(
@@ -1280,6 +1827,16 @@ class AgentRuntime {
             ],
           );
           if (count != 1) throw const RecordConflict('提议已处理，请在记忆中查看。');
+        case 'draft_growth_fragment':
+        case 'propose_weekly_review':
+          final count = await txn.delete(
+            'drafts',
+            where: 'id = ?',
+            whereArgs: [resultId],
+          );
+          if (count != 1) {
+            throw const RecordConflict('草稿已保存或已被删除，请在草稿箱中查看。');
+          }
         default:
           throw const RecordConflict('这项操作无法撤销。');
       }

@@ -129,29 +129,40 @@ class FakeAgentProvider implements AgentProvider {
   }
 }
 
-class DeepSeekAgentProvider implements AgentProvider {
-  DeepSeekAgentProvider({
+/// OpenAI 兼容协议的统一 Agent Provider，供 MiniMax（主用）与 DeepSeek（备用）共用。
+///
+/// 关键严谨性保障：
+/// - 正确派生 `/v1/chat/completions` 端点并支持完整地址覆盖；
+/// - 裁剪上下文时永远保留首条 `system` 提示与最后一条 `user` 消息，
+///   并将 `assistant(tool_calls)` 与对应 `tool` 结果作为原子组整体保留或丢弃；
+/// - 流式与非流式工具参数解析均做严格异常收口，防止断流或空参数抛出裸异常。
+class OpenAiCompatibleAgentProvider implements AgentProvider {
+  OpenAiCompatibleAgentProvider({
+    required this.name,
     required this.apiKey,
     required this.model,
-    this.baseUrl = 'https://api.deepseek.com',
+    required this.baseUrl,
+    this.endpointOverride,
     HttpClient? client,
     this.timeout = const Duration(seconds: 30),
     this.maxInputCharacters = 24000,
     this.maxOutputTokens = 1024,
     this.maxRetries = 1,
+    this.extraPayload = const {},
   }) : _client = client;
 
+  @override
+  final String name;
   final String? apiKey;
   final String model;
   final String baseUrl;
+  final String? endpointOverride;
   final HttpClient? _client;
   final Duration timeout;
   final int maxInputCharacters;
   final int maxOutputTokens;
   final int maxRetries;
-
-  @override
-  String get name => 'DeepSeek';
+  final Map<String, Object?> extraPayload;
 
   @override
   int get inputCharacterLimit => maxInputCharacters;
@@ -166,12 +177,16 @@ class DeepSeekAgentProvider implements AgentProvider {
   bool get configured => apiKey?.trim().isNotEmpty ?? false;
 
   String get endpoint {
-    final base = baseUrl.endsWith('/')
-        ? baseUrl.substring(0, baseUrl.length - 1)
-        : baseUrl;
+    final explicit = endpointOverride?.trim();
+    if (explicit != null && explicit.isNotEmpty) return explicit;
+    final trimmed = baseUrl.trim();
+    final base = trimmed.endsWith('/')
+        ? trimmed.substring(0, trimmed.length - 1)
+        : trimmed;
+    if (base.endsWith('/chat/completions')) return base;
     return base.endsWith('/v1')
         ? '$base/chat/completions'
-        : '$base/chat/completions';
+        : '$base/v1/chat/completions';
   }
 
   @override
@@ -189,13 +204,15 @@ class DeepSeekAgentProvider implements AgentProvider {
           tools: tools,
           cancellation: cancellation,
         );
+      } on AgentProviderCancelled {
+        rethrow;
       } on AgentProviderFailure {
         if (attempt == maxRetries) rethrow;
         onRetry?.call();
         await Future<void>.delayed(const Duration(milliseconds: 150));
       }
     }
-    throw const AgentProviderFailure('Agent Provider 未返回结果。');
+    throw AgentProviderFailure('$name 未返回结果。');
   }
 
   @override
@@ -207,11 +224,14 @@ class DeepSeekAgentProvider implements AgentProvider {
   }) async* {
     final key = apiKey?.trim();
     if (key == null || key.isEmpty) {
-      throw const AgentProviderFailure('DeepSeek 尚未配置。');
+      throw AgentProviderFailure('$name 尚未配置。');
     }
     final ownClient = _client == null;
     final client = _client ?? HttpClient();
     try {
+      if (cancellation?.cancelled == true) {
+        throw const AgentProviderCancelled();
+      }
       final request = await client
           .postUrl(Uri.parse(endpoint))
           .timeout(timeout);
@@ -221,29 +241,37 @@ class DeepSeekAgentProvider implements AgentProvider {
       request.write(
         jsonEncode({
           'model': model,
-          'messages': _limitMessages(messages),
+          'messages': limitProviderMessages(messages, maxInputCharacters),
           if (tools.isNotEmpty) 'tools': tools,
           'tool_choice': tools.isEmpty ? 'none' : 'auto',
-          'thinking': {'type': 'disabled'},
+          ...extraPayload,
           'max_tokens': maxOutputTokens,
           'stream': true,
         }),
       );
       final response = await request.close().timeout(timeout);
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw AgentProviderFailure('DeepSeek 请求失败（${response.statusCode}）。');
+        throw AgentProviderFailure('$name 请求失败（${response.statusCode}）。');
       }
       final content = StringBuffer();
       final calls = <int, ({String id, String name, String arguments})>{};
       await for (final line
-          in response.transform(utf8.decoder).transform(const LineSplitter())) {
+          in response
+              .transform(utf8.decoder)
+              .transform(const LineSplitter())
+              .timeout(timeout)) {
         if (cancellation?.cancelled == true) {
           throw const AgentProviderCancelled();
         }
         if (!line.startsWith('data:')) continue;
         final payload = line.substring(5).trim();
         if (payload == '[DONE]' || payload.isEmpty) continue;
-        final decoded = jsonDecode(payload);
+        final Object? decoded;
+        try {
+          decoded = jsonDecode(payload);
+        } on FormatException catch (error) {
+          throw AgentProviderFailure('$name 流式响应无法解析。', cause: error);
+        }
         if (decoded is! Map ||
             decoded['choices'] is! List ||
             (decoded['choices'] as List).isEmpty) {
@@ -278,23 +306,36 @@ class DeepSeekAgentProvider implements AgentProvider {
           }
         }
       }
+      final orderedIndexes = calls.keys.toList()..sort();
+      final parsedCalls = <AgentProviderToolCall>[];
+      for (final index in orderedIndexes) {
+        final call = calls[index]!;
+        if (call.name.trim().isEmpty) continue;
+        parsedCalls.add((
+          id: call.id.isEmpty ? 'stream-call-$index' : call.id,
+          name: call.name,
+          arguments: _decodeToolArguments(call.arguments),
+        ));
+      }
       yield (
         delta: null,
         response: (
           content: content.isEmpty ? null : cleanModelText(content.toString()),
-          toolCalls: [
-            for (final call in calls.values)
-              if (call.name.isNotEmpty)
-                (
-                  id: call.id.isEmpty ? 'stream-call' : call.id,
-                  name: call.name,
-                  arguments: Map<String, Object?>.from(
-                    jsonDecode(call.arguments) as Map,
-                  ),
-                ),
-          ],
+          toolCalls: parsedCalls,
         ),
       );
+    } on AgentProviderCancelled {
+      rethrow;
+    } on AgentProviderFailure {
+      rethrow;
+    } on TimeoutException catch (error) {
+      throw AgentProviderFailure('$name 请求超时。', cause: error);
+    } on SocketException catch (error) {
+      throw AgentProviderFailure('$name 网络不可用。', cause: error);
+    } on HttpException catch (error) {
+      throw AgentProviderFailure('$name 连接异常中断。', cause: error);
+    } on FormatException catch (error) {
+      throw AgentProviderFailure('$name 返回内容无法解析。', cause: error);
     } finally {
       if (ownClient) client.close(force: true);
     }
@@ -307,7 +348,7 @@ class DeepSeekAgentProvider implements AgentProvider {
   }) async {
     final key = apiKey?.trim();
     if (key == null || key.isEmpty) {
-      throw const AgentProviderFailure('DeepSeek 尚未配置。');
+      throw AgentProviderFailure('$name 尚未配置。');
     }
     final ownClient = _client == null;
     final client = _client ?? HttpClient();
@@ -315,7 +356,10 @@ class DeepSeekAgentProvider implements AgentProvider {
       if (cancellation?.cancelled == true) {
         throw const AgentProviderCancelled();
       }
-      final boundedMessages = _limitMessages(messages);
+      final boundedMessages = limitProviderMessages(
+        messages,
+        maxInputCharacters,
+      );
       final request = await client
           .postUrl(Uri.parse(endpoint))
           .timeout(timeout);
@@ -328,7 +372,7 @@ class DeepSeekAgentProvider implements AgentProvider {
           'messages': boundedMessages,
           if (tools.isNotEmpty) 'tools': tools,
           'tool_choice': tools.isEmpty ? 'none' : 'auto',
-          'thinking': {'type': 'disabled'},
+          ...extraPayload,
           'max_tokens': maxOutputTokens,
           'temperature': 0.2,
         }),
@@ -337,21 +381,21 @@ class DeepSeekAgentProvider implements AgentProvider {
       if (cancellation?.cancelled == true) {
         throw const AgentProviderCancelled();
       }
-      final raw = await response.transform(utf8.decoder).join();
-      final decoded = jsonDecode(raw);
+      final raw = await response.transform(utf8.decoder).join().timeout(timeout);
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw AgentProviderFailure('DeepSeek 请求失败（${response.statusCode}）。');
+        throw AgentProviderFailure('$name 请求失败（${response.statusCode}）。');
       }
+      final decoded = jsonDecode(raw);
       if (decoded is! Map || decoded['choices'] is! List) {
-        throw const AgentProviderFailure('DeepSeek 响应格式无效。');
+        throw AgentProviderFailure('$name 响应格式无效。');
       }
       final choices = decoded['choices'] as List;
       if (choices.isEmpty || choices.first is! Map) {
-        throw const AgentProviderFailure('DeepSeek 没有返回候选结果。');
+        throw AgentProviderFailure('$name 没有返回候选结果。');
       }
       final message = (choices.first as Map)['message'];
       if (message is! Map) {
-        throw const AgentProviderFailure('DeepSeek 响应缺少 message。');
+        throw AgentProviderFailure('$name 响应缺少 message。');
       }
       final calls = <AgentProviderToolCall>[];
       final rawCalls = message['tool_calls'];
@@ -359,17 +403,16 @@ class DeepSeekAgentProvider implements AgentProvider {
         for (final item in rawCalls) {
           if (item is! Map || item['function'] is! Map) continue;
           final function = item['function'] as Map;
-          final name = function['name'];
+          final toolName = function['name'];
           final arguments = function['arguments'];
-          if (name is! String || arguments is! String) continue;
-          final decodedArguments = jsonDecode(arguments);
-          if (decodedArguments is! Map) {
-            throw const AgentProviderFailure('DeepSeek 工具参数不是 JSON 对象。');
-          }
+          if (toolName is! String || toolName.trim().isEmpty) continue;
+          final parsedArgs = arguments is Map
+              ? Map<String, Object?>.from(arguments)
+              : _decodeToolArguments(arguments is String ? arguments : '');
           calls.add((
             id: item['id'] as String? ?? 'call-${calls.length}',
-            name: name,
-            arguments: Map<String, Object?>.from(decodedArguments),
+            name: toolName,
+            arguments: parsedArgs,
           ));
         }
       }
@@ -380,32 +423,282 @@ class DeepSeekAgentProvider implements AgentProvider {
             : null,
         toolCalls: calls,
       );
+    } on AgentProviderCancelled {
+      rethrow;
+    } on AgentProviderFailure {
+      rethrow;
     } on TimeoutException catch (error) {
-      throw AgentProviderFailure('DeepSeek 请求超时。', cause: error);
+      throw AgentProviderFailure('$name 请求超时。', cause: error);
     } on SocketException catch (error) {
-      throw AgentProviderFailure('DeepSeek 网络不可用。', cause: error);
+      throw AgentProviderFailure('$name 网络不可用。', cause: error);
+    } on HttpException catch (error) {
+      throw AgentProviderFailure('$name 连接异常中断。', cause: error);
     } on FormatException catch (error) {
-      throw AgentProviderFailure('DeepSeek 返回内容无法解析。', cause: error);
+      throw AgentProviderFailure('$name 返回内容无法解析。', cause: error);
     } finally {
       if (ownClient) client.close(force: true);
     }
   }
 
-  List<Map<String, Object?>> _limitMessages(
-    List<Map<String, Object?>> messages,
-  ) {
-    var remaining = maxInputCharacters;
-    final result = <Map<String, Object?>>[];
-    for (final message in messages.reversed) {
-      final content = message['content'];
-      final text = content is String ? content : '';
-      if (remaining <= 0) break;
-      final clipped = text.length <= remaining
-          ? text
-          : text.substring(text.length - remaining);
-      result.add({...message, if (content is String) 'content': clipped});
-      remaining -= clipped.length;
+  Map<String, Object?> _decodeToolArguments(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return <String, Object?>{};
+    try {
+      final decoded = jsonDecode(trimmed);
+      if (decoded is! Map) {
+        throw AgentProviderFailure('$name 工具参数不是 JSON 对象。');
+      }
+      return Map<String, Object?>.from(decoded);
+    } on FormatException catch (error) {
+      throw AgentProviderFailure('$name 工具参数无法解析。', cause: error);
     }
-    return result.reversed.toList();
   }
+}
+
+/// MiniMax 主用对话与工具调用 Provider（兼容 OpenAI Chat Completions 协议）。
+class MiniMaxAgentProvider extends OpenAiCompatibleAgentProvider {
+  MiniMaxAgentProvider({
+    required super.apiKey,
+    super.model = defaultMinimaxPolishModel,
+    super.baseUrl = defaultMinimaxBaseUrl,
+    super.endpointOverride,
+    super.client,
+    super.timeout,
+    super.maxInputCharacters,
+    super.maxOutputTokens,
+    super.maxRetries,
+  }) : super(name: 'MiniMax');
+}
+
+/// DeepSeek 备用对话与工具调用 Provider。
+class DeepSeekAgentProvider extends OpenAiCompatibleAgentProvider {
+  DeepSeekAgentProvider({
+    required super.apiKey,
+    required super.model,
+    super.baseUrl = defaultDeepseekBaseUrl,
+    super.endpointOverride,
+    super.client,
+    super.timeout,
+    super.maxInputCharacters,
+    super.maxOutputTokens,
+    super.maxRetries,
+  }) : super(
+         name: 'DeepSeek',
+         extraPayload: const {'thinking': {'type': 'disabled'}},
+       );
+}
+
+/// 受控主备切换 Provider：主用（如 MiniMax）失败时仅在非取消错误下回退至备用（如 DeepSeek），
+/// 并记录可读的切换原因供审计追踪。
+class FallbackAgentProvider implements AgentProvider {
+  FallbackAgentProvider({
+    required this.primary,
+    required this.secondary,
+  });
+
+  final AgentProvider primary;
+  final AgentProvider secondary;
+
+  String? lastFallbackReason;
+  String? lastActiveProviderName;
+
+  @override
+  String get name => lastActiveProviderName ?? primary.name;
+
+  @override
+  bool get configured => primary.configured || secondary.configured;
+
+  @override
+  int get inputCharacterLimit => primary.configured
+      ? primary.inputCharacterLimit
+      : secondary.inputCharacterLimit;
+
+  @override
+  int get outputTokenLimit =>
+      primary.configured ? primary.outputTokenLimit : secondary.outputTokenLimit;
+
+  @override
+  int get toolResultCharacterLimit => primary.configured
+      ? primary.toolResultCharacterLimit
+      : secondary.toolResultCharacterLimit;
+
+  @override
+  Future<AgentProviderResponse> complete({
+    required List<Map<String, Object?>> messages,
+    required List<Map<String, Object?>> tools,
+    AgentCancellationToken? cancellation,
+    void Function()? onRetry,
+  }) async {
+    lastFallbackReason = null;
+    if (primary.configured) {
+      try {
+        lastActiveProviderName = primary.name;
+        return await primary.complete(
+          messages: messages,
+          tools: tools,
+          cancellation: cancellation,
+          onRetry: onRetry,
+        );
+      } on AgentProviderCancelled {
+        rethrow;
+      } catch (error) {
+        if (!secondary.configured) rethrow;
+        lastFallbackReason = '${primary.name} 失败，已切换至 ${secondary.name}：$error';
+      }
+    }
+    if (!secondary.configured) {
+      throw const AgentProviderFailure('尚未配置可用模型。');
+    }
+    lastActiveProviderName = secondary.name;
+    return secondary.complete(
+      messages: messages,
+      tools: tools,
+      cancellation: cancellation,
+      onRetry: onRetry,
+    );
+  }
+
+  @override
+  Stream<AgentProviderStreamEvent> stream({
+    required List<Map<String, Object?>> messages,
+    required List<Map<String, Object?>> tools,
+    AgentCancellationToken? cancellation,
+    void Function()? onRetry,
+  }) async* {
+    lastFallbackReason = null;
+    if (primary.configured) {
+      var emittedDelta = false;
+      try {
+        lastActiveProviderName = primary.name;
+        await for (final event in primary.stream(
+          messages: messages,
+          tools: tools,
+          cancellation: cancellation,
+          onRetry: onRetry,
+        )) {
+          if (event.delta != null) emittedDelta = true;
+          yield event;
+        }
+        return;
+      } on AgentProviderCancelled {
+        rethrow;
+      } catch (error) {
+        // 已经开始输出正文增量后不静默拼接第二个模型的内容，防止混杂回复。
+        if (emittedDelta || !secondary.configured) rethrow;
+        lastFallbackReason = '${primary.name} 失败，已切换至 ${secondary.name}：$error';
+      }
+    }
+    if (!secondary.configured) {
+      throw const AgentProviderFailure('尚未配置可用模型。');
+    }
+    lastActiveProviderName = secondary.name;
+    yield* secondary.stream(
+      messages: messages,
+      tools: tools,
+      cancellation: cancellation,
+      onRetry: onRetry,
+    );
+  }
+}
+
+/// 严谨的上下文预算裁剪：
+/// 1. 永远保留前导 `system` 提示消息；
+/// 2. 将 `assistant(tool_calls)` 与紧随其后的 `tool` 结果打包为原子组，避免拆散配对触发 400；
+/// 3. 永远保留最后一条消息（当前用户输入或最新工具结果），必要时仅截断其超长正文。
+List<Map<String, Object?>> limitProviderMessages(
+  List<Map<String, Object?>> messages,
+  int maxInputCharacters,
+) {
+  if (messages.isEmpty || maxInputCharacters <= 0) return const [];
+
+  final systemPrefix = <Map<String, Object?>>[];
+  var index = 0;
+  while (index < messages.length && messages[index]['role'] == 'system') {
+    systemPrefix.add(messages[index]);
+    index++;
+  }
+
+  final groups = <List<Map<String, Object?>>>[];
+  while (index < messages.length) {
+    final current = messages[index];
+    final hasToolCalls =
+        current['role'] == 'assistant' &&
+        current['tool_calls'] is List &&
+        (current['tool_calls'] as List).isNotEmpty;
+    if (hasToolCalls) {
+      final group = <Map<String, Object?>>[current];
+      index++;
+      while (index < messages.length && messages[index]['role'] == 'tool') {
+        group.add(messages[index]);
+        index++;
+      }
+      groups.add(group);
+    } else if (current['role'] == 'tool') {
+      // 孤立 tool 消息直接丢弃，避免触发模型协议校验失败。
+      index++;
+    } else {
+      groups.add([current]);
+      index++;
+    }
+  }
+
+  int charsOf(Map<String, Object?> msg) {
+    final content = msg['content'];
+    var total = content is String ? content.length : 0;
+    final toolCalls = msg['tool_calls'];
+    if (toolCalls != null) total += jsonEncode(toolCalls).length;
+    return total;
+  }
+
+  int groupChars(List<Map<String, Object?>> group) =>
+      group.fold(0, (sum, item) => sum + charsOf(item));
+
+  var remaining = maxInputCharacters;
+  final keptSystem = <Map<String, Object?>>[];
+  for (final sys in systemPrefix) {
+    final len = charsOf(sys);
+    if (len <= remaining) {
+      keptSystem.add(sys);
+      remaining -= len;
+    } else if (remaining > 0 && sys['content'] is String) {
+      final text = sys['content'] as String;
+      keptSystem.add({...sys, 'content': text.substring(0, remaining)});
+      remaining = 0;
+    }
+  }
+
+  final keptGroups = <List<Map<String, Object?>>>[];
+  for (var i = groups.length - 1; i >= 0; i--) {
+    final group = groups[i];
+    final len = groupChars(group);
+    if (len <= remaining) {
+      keptGroups.add(group);
+      remaining -= len;
+      continue;
+    }
+    // 永远确保至少保留最后一组（当前轮输入/工具结果）。
+    if (keptGroups.isEmpty && remaining > 0) {
+      final clippedGroup = <Map<String, Object?>>[];
+      var localBudget = remaining;
+      for (final msg in group) {
+        final content = msg['content'];
+        if (content is String && content.length > localBudget) {
+          final start = content.length - localBudget;
+          clippedGroup.add({...msg, 'content': content.substring(start)});
+          localBudget = 0;
+        } else {
+          clippedGroup.add(msg);
+          localBudget = (localBudget - charsOf(msg)).clamp(0, remaining);
+        }
+      }
+      keptGroups.add(clippedGroup);
+      remaining = 0;
+    }
+    break;
+  }
+
+  return [
+    ...keptSystem,
+    for (final group in keptGroups.reversed) ...group,
+  ];
 }

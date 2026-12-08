@@ -20,6 +20,9 @@ class AiConfigDevice {
       value = null;
     }
     final map = value ?? const <Object?, Object?>{};
+    const envMinimaxApiKey = String.fromEnvironment('MINIMAX_API_KEY');
+    const envMinimaxBaseUrl = String.fromEnvironment('MINIMAX_BASE_URL');
+    const envMinimaxModel = String.fromEnvironment('MINIMAX_MODEL');
     const envDeepseekApiKey = String.fromEnvironment('DEEPSEEK_API_KEY');
     const envDeepseekBaseUrl = String.fromEnvironment('DEEPSEEK_BASE_URL');
     const envDeepseekModel = String.fromEnvironment('DEEPSEEK_MODEL');
@@ -36,6 +39,21 @@ class AiConfigDevice {
       return raw.trim();
     }
 
+    final minimaxApiKey =
+        key('minimaxApiKey') ??
+        (envMinimaxApiKey.trim().isEmpty ? null : envMinimaxApiKey.trim());
+    final minimaxBaseUrl = setting(
+      'minimaxBaseUrl',
+      envMinimaxBaseUrl.trim().isEmpty
+          ? defaultMinimaxBaseUrl
+          : envMinimaxBaseUrl.trim(),
+    );
+    final minimaxModel = setting(
+      'minimaxPolishModel',
+      envMinimaxModel.trim().isEmpty
+          ? defaultMinimaxPolishModel
+          : envMinimaxModel.trim(),
+    );
     final deepseekApiKey =
         key('deepseekApiKey') ??
         (envDeepseekApiKey.trim().isEmpty ? null : envDeepseekApiKey.trim());
@@ -53,20 +71,17 @@ class AiConfigDevice {
     );
 
     final config = AiProviderConfig(
-      minimaxApiKey: key('minimaxApiKey'),
+      minimaxApiKey: minimaxApiKey,
       minimaxCloneApiKey: key('minimaxCloneApiKey'),
       deepseekApiKey: deepseekApiKey,
-      minimaxBaseUrl: setting('minimaxBaseUrl', defaultMinimaxBaseUrl),
+      minimaxBaseUrl: minimaxBaseUrl,
       deepseekBaseUrl: deepseekBaseUrl,
       minimaxEndpoint: key('transcriptionEndpoint'),
       minimaxTranscriptionModel: setting(
         'transcriptionModel',
         defaultTranscriptionModel,
       ),
-      minimaxPolishModel: setting(
-        'minimaxPolishModel',
-        defaultMinimaxPolishModel,
-      ),
+      minimaxPolishModel: minimaxModel,
       deepseekPolishModel: deepseekModel,
       minimaxTtsModel: setting('ttsModel', defaultTtsModel),
     );

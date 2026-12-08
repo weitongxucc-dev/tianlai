@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,9 @@ import 'package:tianlai/agent/agent_provider.dart';
 import 'package:tianlai/agent/agent_runtime.dart';
 import 'package:tianlai/agent/agent_task_runner.dart';
 import 'package:tianlai/export/local_backup.dart';
+import 'package:tianlai/life/life_models.dart';
+import 'package:tianlai/life/life_store.dart';
+import 'package:tianlai/media/attachment_store.dart';
 import 'package:tianlai/records/record.dart';
 import 'package:tianlai/records/record_repository.dart';
 
@@ -582,6 +586,398 @@ void main() {
       hasLength(1),
     );
   });
+
+  test('query_life_metrics 返回纯客观数值并持久化 life_metrics artifact', () async {
+    final life = LifeStore.of(repository);
+    final today = lifeDay(DateTime.now());
+    await life.saveBloodPressure(today, systolic: 122, diastolic: 78, pulse: 68);
+    await life.saveWeight(today, 64.5);
+    await life.saveSteps(today, 6820);
+
+    final runtime = AgentRuntime(
+      repository,
+      provider: FakeAgentProvider([
+        (
+          content: null,
+          toolCalls: [
+            (
+              id: 'life-1',
+              name: 'query_life_metrics',
+              arguments: {'days': 7},
+            ),
+          ],
+        ),
+        (content: '今天记录了血压 122/78 mmHg、体重 64.5 kg 和 6820 步。', toolCalls: const []),
+      ]),
+    );
+    final thread = await runtime.generalThread();
+    final userId = await runtime.send(thread.id, '帮我看看最近的生活指标');
+    await runtime.answer(userId);
+
+    final assistant = (await runtime.messages(thread.id)).last;
+    expect(assistant.artifacts, hasLength(1));
+    final artifact = assistant.artifacts.single;
+    expect(artifact['kind'], 'life_metrics');
+    expect(artifact['recordedDays'], 1);
+    final latest = artifact['latest'] as Map<String, Object?>;
+    expect((latest['bloodPressure'] as Map)['label'], '122/78');
+    expect(jsonEncode(artifact), isNot(contains('诊断')));
+    expect(jsonEncode(artifact), isNot(contains('用药')));
+  });
+
+  test('search_album_photos 严格隔离 allow_ai=0 的照片备注，仅返回允许参考的内容', () async {
+    final originals = await repository.attachments.originalsDirectory.create(
+      recursive: true,
+    );
+    final allowedFile = File(path.join(originals.path, 'allowed.jpg'))
+      ..writeAsBytesSync([0xFF, 0xD8, 0xFF, 0xD9]);
+    final privateFile = File(path.join(originals.path, 'private.jpg'))
+      ..writeAsBytesSync([0xFF, 0xD8, 0xFF, 0xD9]);
+    final allowedMedia = await repository.attachments.registerCopied(
+      id: 'media-allowed',
+      filePath: allowedFile.path,
+      kind: AttachmentKind.image,
+      mime: 'image/jpeg',
+      displayName: 'allowed.jpg',
+      width: 400,
+      height: 300,
+      durationMs: 0,
+    );
+    final privateMedia = await repository.attachments.registerCopied(
+      id: 'media-private',
+      filePath: privateFile.path,
+      kind: AttachmentKind.image,
+      mime: 'image/jpeg',
+      displayName: 'private.jpg',
+      width: 400,
+      height: 300,
+      durationMs: 0,
+    );
+    final allowedPhoto = await repository.album.addPhoto(
+      mediaId: allowedMedia.id,
+      capturedAt: DateTime(2026, 12, 5),
+    );
+    final privatePhoto = await repository.album.addPhoto(
+      mediaId: privateMedia.id,
+      capturedAt: DateTime(2026, 12, 6),
+    );
+    await repository.save(
+      RecordDraft(
+        id: 'photo-note-allowed',
+        scope: 'photo-note-allowed',
+        entryId: 'note-allowed',
+        kind: DraftKind.create,
+        targetId: null,
+        baseRevision: null,
+        occurredAt: DateTime(2026, 12, 5),
+        title: '公园晒太阳',
+        body: '小桐在草坪追泡泡。',
+        allowAi: true,
+        albumPhotoId: allowedPhoto.id,
+      ),
+    );
+    await repository.save(
+      RecordDraft(
+        id: 'photo-note-private',
+        scope: 'photo-note-private',
+        entryId: 'note-private',
+        kind: DraftKind.create,
+        targetId: null,
+        baseRevision: null,
+        occurredAt: DateTime(2026, 12, 6),
+        title: '私密备注',
+        body: '银行卡秘密草坪备注',
+        allowAi: false,
+        albumPhotoId: privatePhoto.id,
+      ),
+    );
+
+    final hits = await agent.searchAlbumPhotos(query: '草坪');
+    expect(hits.items, hasLength(1));
+    expect(hits.items.single['photoId'], allowedPhoto.id);
+    expect(hits.sources.single.id, 'note-allowed');
+
+    // 空关键词也不得泄露私密照片的文字备注
+    final recent = await agent.searchAlbumPhotos();
+    final privateHit = recent.items.firstWhere(
+      (item) => item['photoId'] == privatePhoto.id,
+    );
+    expect(privateHit.containsKey('caption'), isFalse);
+    expect(privateHit.containsKey('noteExcerpt'), isFalse);
+  });
+
+  test('search_music_notes 仅返回 allow_ai=1 的歌曲随感并生成引用与 artifact', () async {
+    await repository.save(
+      RecordDraft(
+        id: 'music-note-ok',
+        scope: 'music-note-ok',
+        entryId: 'music-1',
+        kind: DraftKind.create,
+        targetId: null,
+        baseRevision: null,
+        occurredAt: DateTime(2026, 12, 4),
+        title: '夜听稻香',
+        body: '在阳台听着稻香很平静。',
+        allowAi: true,
+        song: const SongSnapshot(
+          id: 'song-daoxiang',
+          title: '稻香',
+          artist: '周杰伦',
+          positionMs: 42000,
+        ),
+      ),
+    );
+    await repository.save(
+      RecordDraft(
+        id: 'music-note-private',
+        scope: 'music-note-private',
+        entryId: 'music-2',
+        kind: DraftKind.create,
+        targetId: null,
+        baseRevision: null,
+        occurredAt: DateTime(2026, 12, 4),
+        title: '私密稻香',
+        body: '不给 AI 看的稻香随感。',
+        allowAi: false,
+        song: const SongSnapshot(
+          id: 'song-daoxiang',
+          title: '稻香',
+          artist: '周杰伦',
+        ),
+      ),
+    );
+
+    final runtime = AgentRuntime(
+      repository,
+      provider: FakeAgentProvider([
+        (
+          content: null,
+          toolCalls: [
+            (
+              id: 'music-call',
+              name: 'search_music_notes',
+              arguments: {'query': '稻香'},
+            ),
+          ],
+        ),
+        (content: '你听《稻香》时写过在阳台很平静。', toolCalls: const []),
+      ]),
+    );
+    final thread = await runtime.generalThread();
+    final userId = await runtime.send(thread.id, '我听稻香时写过什么');
+    await runtime.answer(userId);
+
+    final assistant = (await runtime.messages(thread.id)).last;
+    expect(assistant.citations, hasLength(1));
+    expect(assistant.citations.single.sourceId, 'music-1');
+    expect(assistant.artifacts.single['kind'], 'music_notes');
+    expect(assistant.artifacts.single['count'], 1);
+  });
+
+  test('已确认长期记忆自动注入系统提示并支持 list_active_memories 查询', () async {
+    await save('mem-src', '我习惯每天晚饭后散步二十分钟。');
+    final proposalId = await agent.proposeMemory(
+      sourceId: 'mem-src',
+      text: '每天晚饭后散步二十分钟',
+    );
+    await agent.confirmMemory(proposalId);
+
+    final memories = await agent.listActiveMemories(query: '散步');
+    expect(memories, hasLength(1));
+    expect(memories.single['text'], '每天晚饭后散步二十分钟');
+
+    List<Map<String, Object?>>? capturedMessages;
+    final runtime = AgentRuntime(
+      repository,
+      provider: _CapturingProvider((messages) {
+        capturedMessages = messages;
+        return (content: '好的，我记着你的节奏。', toolCalls: const []);
+      }),
+    );
+    final thread = await runtime.generalThread();
+    final userId = await runtime.send(thread.id, '今晚安排什么好');
+    await runtime.answer(userId);
+
+    expect(capturedMessages, isNotNull);
+    final systemPrompt = capturedMessages!.first['content'] as String;
+    expect(systemPrompt, contains('每天晚饭后散步二十分钟'));
+    expect(systemPrompt, contains('绝不冒充女儿小桐'));
+    expect(systemPrompt, contains('严禁输出医疗诊断'));
+  });
+
+  test('draft_growth_fragment 与 propose_weekly_review 确认仅落草稿且支持事务撤销', () async {
+    await save('week-note', '这周去湖边走了走，风很轻。');
+    final life = LifeStore.of(repository);
+    await life.saveSteps(lifeDay(DateTime.now()), 5400);
+
+    final runtime = AgentRuntime(
+      repository,
+      provider: FakeAgentProvider([
+        (
+          content: null,
+          toolCalls: [
+            (
+              id: 'draft-1',
+              name: 'draft_growth_fragment',
+              arguments: {
+                'title': '湖边微风',
+                'body': '今天想起去湖边散步的那天。',
+                'forXiaotong': true,
+              },
+            ),
+            (
+              id: 'weekly-1',
+              name: 'propose_weekly_review',
+              arguments: {'days': 7},
+            ),
+          ],
+        ),
+        (content: '已为你准备好两份草稿，确认后才会保存。', toolCalls: const []),
+        (content: '第一份草稿已保存。', toolCalls: const []),
+        (content: '第二份草稿已保存。', toolCalls: const []),
+      ]),
+    );
+
+    final thread = await runtime.generalThread();
+    final userId = await runtime.send(thread.id, '帮我起草一条随记和本周回顾');
+    await runtime.answer(userId);
+
+    final assistant = (await runtime.messages(thread.id)).last;
+    expect(assistant.artifacts.map((item) => item['kind']), [
+      'draft_preview',
+      'weekly_review_preview',
+    ]);
+
+    final pending = await runtime.toolConfirmations(pendingOnly: true);
+    expect(pending, hasLength(2));
+    // 确认前不写入 drafts，更不会写入 entries
+    expect(await repository.listDrafts(), isEmpty);
+    final entryCountBefore = (await repository.database.query('entries')).length;
+
+    for (final item in pending) {
+      await runtime.confirmTool(item.id);
+    }
+    expect(await repository.listDrafts(), hasLength(2));
+    expect((await repository.database.query('entries')).length, entryCountBefore);
+
+    // 事务撤销：两条草稿均被删除且确认状态变为 reverted
+    for (final item in pending) {
+      await runtime.undoToolConfirmation(item.id);
+    }
+    expect(await repository.listDrafts(), isEmpty);
+    final all = await runtime.toolConfirmations();
+    expect(all.every((item) => item.status == 'reverted'), isTrue);
+  });
+
+  test('AgentTaskRunner 支持执行跨模块只读工具，且 FallbackAgentProvider 切换写入审计', () async {
+    final life = LifeStore.of(repository);
+    await life.saveWeight(lifeDay(DateTime.now()), 63.8);
+
+    final taskId = await agent.createTask(
+      title: '回顾近一周体重',
+      steps: const ['读取近 7 天生活数据'],
+      input: const {'tool': 'query_life_metrics', 'days': 7},
+    );
+    final finished = await AgentTaskRunner(agent).run(taskId);
+    expect(finished.status, AgentTaskStatus.succeeded);
+    expect(finished.resultJson, contains('63.8'));
+
+    final fallback = FallbackAgentProvider(
+      primary: _FailingProvider('MiniMax'),
+      secondary: FakeAgentProvider(
+        [(content: '由 DeepSeek 接管回答', toolCalls: const [])],
+        name: 'DeepSeek',
+      ),
+    );
+    final runtime = AgentRuntime(repository, provider: fallback);
+    final thread = await runtime.generalThread();
+    final userId = await runtime.send(thread.id, '打个招呼');
+    await runtime.answer(userId);
+
+    final assistant = (await runtime.messages(thread.id)).last;
+    expect(assistant.provider, 'DeepSeek');
+    final requestAudit = (await runtime.audits(messageId: userId)).single;
+    expect(requestAudit.provider, 'DeepSeek');
+    expect(requestAudit.status, 'succeeded');
+    expect(requestAudit.fallbackReason, contains('MiniMax'));
+  });
+}
+
+class _CapturingProvider implements AgentProvider {
+  _CapturingProvider(this._handler);
+
+  final AgentProviderResponse Function(List<Map<String, Object?>> messages)
+  _handler;
+
+  @override
+  bool get configured => true;
+
+  @override
+  String get name => 'capturing';
+
+  @override
+  int get inputCharacterLimit => 24000;
+
+  @override
+  int get outputTokenLimit => 1024;
+
+  @override
+  int get toolResultCharacterLimit => 8000;
+
+  @override
+  Future<AgentProviderResponse> complete({
+    required List<Map<String, Object?>> messages,
+    required List<Map<String, Object?>> tools,
+    AgentCancellationToken? cancellation,
+    void Function()? onRetry,
+  }) async => _handler(messages);
+
+  @override
+  Stream<AgentProviderStreamEvent> stream({
+    required List<Map<String, Object?>> messages,
+    required List<Map<String, Object?>> tools,
+    AgentCancellationToken? cancellation,
+    void Function()? onRetry,
+  }) async* {
+    yield (delta: null, response: _handler(messages));
+  }
+}
+
+class _FailingProvider implements AgentProvider {
+  _FailingProvider(this.name);
+
+  @override
+  final String name;
+
+  @override
+  bool get configured => true;
+
+  @override
+  int get inputCharacterLimit => 24000;
+
+  @override
+  int get outputTokenLimit => 1024;
+
+  @override
+  int get toolResultCharacterLimit => 8000;
+
+  @override
+  Future<AgentProviderResponse> complete({
+    required List<Map<String, Object?>> messages,
+    required List<Map<String, Object?>> tools,
+    AgentCancellationToken? cancellation,
+    void Function()? onRetry,
+  }) async => throw AgentProviderFailure('$name 暂时超时');
+
+  @override
+  Stream<AgentProviderStreamEvent> stream({
+    required List<Map<String, Object?>> messages,
+    required List<Map<String, Object?>> tools,
+    AgentCancellationToken? cancellation,
+    void Function()? onRetry,
+  }) async* {
+    throw AgentProviderFailure('$name 暂时超时');
+  }
 }
 
 extension on RecordRepository {
