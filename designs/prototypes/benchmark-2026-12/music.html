@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#071020">
+  <title>天籁之声 · 音乐</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="music">
+  <a class="visually-hidden" href="#main">跳转到主要内容</a>
+  <div class="prototype-stage">
+    <header class="topbar">
+      <button class="icon-button" type="button" data-back aria-label="返回">‹</button><h1>正在播放</h1>
+      <button class="icon-button" type="button" aria-label="打开播放队列" data-queue><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="m17 16 2 2 2-2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    </header>
+
+    <main id="main">
+      <section class="player-hero" aria-label="唱片展示"><img class="record-art" data-record-art src="../../../art/standards/blue-hour-v1/vinyl-record-v1.png" alt="深靛蓝黑胶唱片"></section>
+      <section class="player-meta" aria-labelledby="song-title">
+        <p>本地音乐 · 4:25</p>
+        <h2 id="song-title">海岸线</h2>
+        <div class="track-tools"><button type="button" data-favorite aria-label="收藏歌曲" aria-pressed="false">♡</button><button type="button" data-new-capture aria-label="记录此刻" aria-expanded="false" aria-controls="capture-menu">＋</button></div>
+        <div id="capture-menu" hidden><button data-medium="文字">文字</button><button data-medium="语音">语音</button><button data-medium="照片">照片</button></div>
+        <dialog id="queue"><form method="dialog"><button autofocus aria-label="关闭">×</button></form><h2>播放队列</h2><p>海岸线 · 本地音乐</p></dialog>
+        <div class="progress-track" aria-label="播放进度 36%"><span></span></div>
+        <div class="time-row"><span>01:26</span><span>04:25</span></div>
+        <div class="player-actions">
+          <button class="round-action" type="button" disabled aria-label="上一首"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m16 6-7 6 7 6V6ZM6 6v12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button class="round-action primary" type="button" data-play aria-label="开始播放"><svg data-play-icon viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 5v14l10-7L8 5Z" fill="currentColor"/></svg></button>
+          <button class="round-action" type="button" disabled aria-label="下一首"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m8 6 7 6-7 6V6Zm10 0v12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="context-heading">
+        <h2 id="context-heading" class="visually-hidden">歌曲上下文</h2>
+        <div class="segment" role="tablist" aria-label="歌曲上下文">
+          <button class="segment-button" type="button" data-view-tab="notes" aria-selected="true" role="tab">记录</button>
+          <button class="segment-button" type="button" data-view-tab="disc" aria-selected="false" role="tab">唱片</button>
+          <button class="segment-button" type="button" data-view-tab="lyrics" aria-selected="false" role="tab">歌词</button>
+        </div>
+        <div class="view-panel is-active" data-view-panel="notes" role="tabpanel"><div class="song-note"><p>01:26 · 一段声音还没有整理</p><button class="text-button" type="button" data-marker="01:26">打开记录</button></div></div>
+        <div class="view-panel" data-view-panel="disc" role="tabpanel"><div class="song-note"><p>深靛蓝黑胶 · 2026</p></div></div>
+        <div class="view-panel" data-view-panel="lyrics" role="tabpanel"><div class="lyrics"><div>潮声把夜色推远</div><div class="current">我在这一刻听见自己</div><div>灯光落在水面</div></div></div>
+      </section>
+
+      <section class="section" aria-labelledby="timeline-heading">
+        <div class="section-heading"><h2 id="timeline-heading">捕捉</h2></div>
+        <div class="timeline-wrap">
+          <div class="timeline" aria-label="歌曲记忆时间轴">
+            <div class="timeline-progress"></div>
+            <button class="marker" style="left:36%" type="button" data-marker="01:26" aria-label="打开 01:26 的记录"></button><span class="marker-label" style="left:36%">01:26</span>
+            <button class="marker" style="left:71%; background:#8bd4e5" type="button" data-marker="03:04" aria-label="打开 03:04 的记录"></button><span class="marker-label" style="left:71%">03:04</span>
+          </div>
+        </div>
+        <div class="capture-sheet" data-capture-sheet>
+          <header><h3 data-capture-title>01:26 · 海岸线</h3><span class="source-line">草稿</span></header>
+          <textarea data-capture-text aria-label="记录这一刻" placeholder="写下这一刻"></textarea>
+          <input type="file" data-capture-photo hidden accept="image/*"><div class="capture-options"><button class="chip" type="button" data-capture-mode="text" aria-pressed="true">文字</button><button class="chip" type="button" data-capture-mode="voice" aria-pressed="false">语音</button></div>
+          <p class="editor-status" data-capture-status>文字</p>
+          <button class="capture-button" type="button" data-capture-save>保存</button>
+        </div>
+      </section>
+      <div data-live aria-live="polite" class="visually-hidden"></div>
+    </main>
+
+    
+  </div>
+  <script src="app.js" defer></script>
+</body>
+</html>

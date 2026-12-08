@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#dbe5ff">
+  <title>天籁之声 · 陪伴</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="companion">
+  <a class="visually-hidden" href="#main">跳转到主要内容</a>
+  <div class="companion-stage">
+    <header class="companion-topbar">
+      <button class="circle-control" type="button" data-activity aria-label="最近活动"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
+      <div class="companion-identity"><span class="identity-mark">天</span><strong>天籁</strong></div>
+      <button class="circle-control" type="button" data-nav="my.html" aria-label="打开设置"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="12" r="4.3" stroke="currentColor" stroke-width="1.7"/></svg></button>
+    </header>
+
+    <main id="main" class="companion-main">
+      <div class="home-content" data-home-content>
+        <section class="home-welcome" data-welcome-state aria-labelledby="welcome-title">
+          <h1 id="welcome-title">你好，今天想留下些什么？</h1>
+          <button class="ambient-orb" type="button" data-orb aria-label="唤醒 Agent"><img src="../../../art/standards/blue-hour-v1/agent-orb-v1.png" alt="天籁 Agent"><span class="ambient-state visually-hidden" data-orb-state aria-live="polite">待机</span></button>
+        </section>
+
+        <section class="quick-actions" data-quick-actions aria-label="快捷动作">
+          <a href="record.html#new"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18H6z M9 8h6 M9 12h5"/></svg><span>写一笔</span></a>
+          <a href="album.html"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18v14H3z M4 17l5-5 4 3 3-4 5 6"/></svg><span>翻相册</span></a>
+          <a href="life.html"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13h4l3-7 4 12 3-7h4"/></svg><span>看今天</span></a>
+          <a href="music.html"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 17V6l10-2v11 M9 16c-5-2-7 5-2 4q2 0 2-3 M19 14c-5-2-7 5-2 4q2 0 2-3"/></svg><span>听首歌</span></a>
+        </section>
+
+
+      </div>
+
+      <section class="conversation-state" data-conversation-state hidden aria-label="当前对话">
+        <div class="conversation-agent"><button class="conversation-orb" type="button" data-orb aria-label="切换 Agent 状态"><img src="../../../art/standards/blue-hour-v1/agent-orb-v1.png" alt="天籁 Agent"></button><span class="conversation-state-label" data-orb-state>聆听</span></div>
+        <div data-thread aria-live="polite"></div>
+        <details data-task hidden><summary>回顾最近的记录</summary><p>已整理 · 1 条记录</p><button type="button" data-task-source>查看步骤与来源</button></details>
+        <dialog id="task-source"><form method="dialog"><button autofocus aria-label="关闭">×</button></form><h2>步骤与来源</h2><ol><li>读取所选记录</li><li>按发生时间汇总</li></ol><p>来源 · 《海岸线》的听歌手记</p></dialog>
+      </section>
+
+        <dialog id="activities"><form method="dialog"><button autofocus aria-label="关闭">×</button></form><h2>最近活动</h2><button type="button" class="task-link" data-open-task>回顾最近的记录 <span>查看任务 ›</span></button></dialog>
+      <div data-live aria-live="polite" class="visually-hidden"></div>
+    </main>
+
+    <form class="companion-composer" data-composer-form>
+      <button class="composer-add" type="button" aria-label="添加内容">＋</button>
+      <input type="file" data-attachment hidden>
+      <input data-composer-input aria-label="和 Agent 说话" placeholder="和我说说吧">
+      <button class="composer-mic" type="button" data-mic aria-label="开始录音"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5a3 3 0 0 0-3 3v4a3 3 0 0 0 6 0V8a3 3 0 0 0-3-3Z" stroke="currentColor" stroke-width="1.7"/><path d="M6.5 12a5.5 5.5 0 0 0 11 0M12 17.5V20M9.5 20h5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
+      <button class="composer-send" type="submit" aria-label="发送消息">→</button>
+    </form>
+
+    <nav class="bottom-nav" aria-label="主要导航">
+      <a class="nav-button" href="companion.html" aria-current="page"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8 M6 10v10h12V10"/></svg><span>陪伴</span></a>
+      <a class="nav-button" href="record.html"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18H6z M9 8h6 M9 12h5"/></svg><span>记录</span></a>
+      <a class="nav-button nav-music" href="music.html"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 17V6l10-2v11 M9 16c-5-2-7 5-2 4q2 0 2-3 M19 14c-5-2-7 5-2 4q2 0 2-3"/></svg><span>音乐</span></a>
+      <a class="nav-button" href="life.html"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13h4l3-7 4 12 3-7h4"/></svg><span>生活</span></a>
+      <a class="nav-button" href="my.html"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4 21c1-8 15-8 16 0"/></svg><span>我的</span></a>
+    </nav>
+  </div>
+  <script src="app.js" defer></script>
+</body>
+</html>

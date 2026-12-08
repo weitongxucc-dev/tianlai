@@ -4,7 +4,7 @@
 
 Android 个人应用：音乐、独立日记、小桐相册、持续了解本人的个人 Agent，以及熟悉声音的陪伴。
 
-代码仓库：[weitongxucc-dev/tianlai](https://github.com/weitongxucc-dev/tianlai)（私有）。
+代码仓库：[weitongxucc-dev/tianlai](https://github.com/weitongxucc-dev/tianlai)（公开）。
 
 ## 从哪里开始
 
@@ -16,11 +16,13 @@ Android 个人应用：音乐、独立日记、小桐相册、持续了解本人
 
 ## 当前交互设计
 
-实现中的视觉权威是 [DESIGN.md](DESIGN.md)：Blue Hour 晨暮微光设计契约。手机端以陪伴、记录、相册、生活为四个内容入口，音乐从底部中间的独立入口进入；日常页面使用蓝雾渐变和轻透阅读面，音乐、歌词与金句分享使用深靛 Blue Hour 声场。下面的原型与参考图板用于追溯产品结构和评审来源，不能覆盖 DESIGN.md。
+实现中的视觉权威是 [DESIGN.md](DESIGN.md)：Blue Hour 晨暮微光设计契约。当前产品外壳基线为陪伴、记录、生活、我的四项底部入口，以及中央独立音乐动作。相册从陪伴首页和内容上下文进入。[当前标杆 HTML 原型](designs/prototypes/benchmark-2026-12/index.html)覆盖陪伴、播放器、生活时间线与记录工作区。下面的原型与参考图板用于追溯产品结构和评审来源，不能覆盖 DESIGN.md。
+
+[当前界面草图](designs/wireframes/app-wireframes-2026-12.html) 按模块查看 38 张草图，从图下可跳到相关操作或返回路径。
 
 [四模块完整交互原型](designs/tianlai-v2/FLOW.md)：保留页面结构、手势和内容关系的历史评审稿。音乐、记录、小桐相册的真实实现按 DESIGN.md 重新落地；AI／陪伴仍单独评审，不因原型演示而视为已接入。
 
-[页面结构与关键交互流程](docs/design/interaction-flows.md)：四个模块的页面目录、六条关键路径、新建／追加／对话的保存目标，以及返回和中断规则。当前为流程评审稿。
+[页面结构与关键交互流程](docs/design/interaction-flows.md)：产品架构评审中的页面目录、关键路径、新建／追加／对话的保存目标，以及返回和中断规则。当前为流程评审稿。
 
 [OpenPencil 低保真原型](designs/tianlai-wireframes/README.md)：16 屏可编辑布局，包含三个页面的导出图片；用于评审入口与核心操作，陪伴模块已另行制作下方的高保真交互稿。
 
@@ -43,7 +45,7 @@ Android 个人应用：音乐、独立日记、小桐相册、持续了解本人
 
 ## 当前工作区状态
 
-截至 2026-12-03，[Android 工程](apps/tianlai/README.md)版本为 `0.2.16+28`。当前生效的产品与设计决策是：手机端使用陪伴、记录、相册、生活四个一级内容入口，音乐由底部中间的独立入口打开；Blue Hour 晨暮微光已写入 PRD 与 DESIGN.md。四项导航和音乐入口已接入当前代码，视觉 token 与页面重排尚待实现，生活、相册、陪伴、播放器及二级页面仍需按新契约收口。实现与 PRD 的逐模块差距见 [开发说明的当前差距清单](docs/development.md#2026-11-20-当前实现与-prd-差距)。
+截至 2026-12-07，[Android 工程](apps/tianlai/README.md)版本为 `0.2.16+28`。Blue Hour 晨暮微光已写入 PRD 与 DESIGN.md。产品架构正在收敛一级导航、陪伴首页状态和各模块二级／三级页面关系，HTML 原型与 Flutter 页面暂不视为最终契约。实现与 PRD 的逐模块差距见 [开发说明的当前差距清单](docs/development.md#2026-11-20-当前实现与-prd-差距)。
 
 2026-11-15：[Android 工程](apps/tianlai/README.md)已推进到 `0.2.6+18`。在附件闭环、ZIP 导出恢复、相册核心和音乐元数据基础上，加入三种照片金句 PNG 模板、1:1/3:4/9:16 比例、超长金句拒绝，以及 Android Keystore AI 配置入口。AI 保留原文／修正／待确认润色／已确认润色；MiniMax 中国区已按 `api.minimaxi.com` 的当前 ASR 与 OpenAI 兼容接口更新，DeepSeek 文本备用已用真实请求验证。同步队列支持离线重试、进程中断恢复和 Supabase REST 边界；本轮加入 Auth 会话（邮箱密码登录，Keystore 加密持久化、账号隔离与自动刷新），并用真实账号完成 `sync_operations` 的 RLS 写入与读回验证，错 owner 写入被 42501 拒绝；61 项以上 App 测试、静态分析通过。`0.2.6` debug APK 已构建并在小米 15 安装，App 内邮箱密码登录成功、owner 绑定与 Keystore 会话持久化生效；App 内新建记录后的真实队列写入与启动同步复验仍待完成；详见 `output/development/foundation/sync-v3/verification.md`。
 

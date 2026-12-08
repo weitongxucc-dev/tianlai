@@ -1,0 +1,24 @@
+{
+  "version": "blue-hour-v1",
+  "generatedAt": "2026-12-06",
+  "assets": [
+    {
+      "file": "agent-orb-v1.png",
+      "role": "Agent 核心形象标准样本",
+      "dimensions": "1312x1199",
+      "format": "PNG RGBA",
+      "style": "非写实风格化三维插画、柔性雕塑、磨砂树脂、内部流体",
+      "states": ["待机", "聆听", "思考", "说话", "执行任务", "等待确认", "离线"],
+      "prompt": "A single abstract companion orb for a private voice-and-memory app, refined non-photorealistic stylized 3D illustration, soft sculptural silhouette, frosted resin, translucent ceramic, layered internal fluid ribbons, diffuse dawn light, sky blue aqua pearl white deep ocean blue, transparent background, no face, no robot parts, no text, no watermark."
+    },
+    {
+      "file": "vinyl-record-v1.png",
+      "role": "音乐播放器唱片标准样本",
+      "dimensions": "1312x1199",
+      "format": "PNG RGBA",
+      "style": "非写实风格化三维插画、深靛黑胶、细密沟槽、Blue Hour 边缘光",
+      "states": ["播放", "暂停", "捕捉瞬间"],
+      "prompt": "A single black vinyl record with a deep navy-blue center label and restrained pearl-blue edge highlight, refined non-photorealistic stylized 3D illustration, transparent background, no sleeve, no text, no logo, no watermark, no scenery, no neon purple."
+    }
+  ]
+}

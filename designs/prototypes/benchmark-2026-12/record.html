@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#dbe5ff">
+  <title>天籁之声 · 记录</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="record">
+  <a class="visually-hidden" href="#main">跳转到主要内容</a>
+  <div class="prototype-stage">
+    <header class="topbar">
+      <h1>记录</h1>
+      <button class="icon-button" type="button" data-back aria-label="关闭记录工作区"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+    </header>
+
+    <main id="main">
+      <section data-record-list><a class="journal-new" href="#new">＋ 写一笔</a><div class="journal-list" data-journal-list></div></section>
+      <div data-record-workspace hidden>
+      <section class="record-hero" aria-labelledby="record-heading">
+        <h2 id="record-heading">新记录</h2>
+        
+      </section>
+
+      <section class="section" aria-labelledby="editor-heading">
+        <div class="section-heading"><h2 id="editor-heading" class="visually-hidden">编辑正文</h2></div>
+        <div class="editor">
+          <textarea data-editor aria-label="记录正文" placeholder="此刻，你想留下什么？"></textarea>
+          <div class="editor-footer">
+            <div class="mode-switch"><button type="button" data-mode-text aria-pressed="true">文字</button><button type="button" data-mode-voice aria-pressed="false">录音</button></div>
+            <button class="primary-button" type="button" data-save-record>保存</button>
+          </div>
+        </div>
+        <div class="record-control" data-record-control>
+          <div class="record-orb" data-record-orb aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 5a3 3 0 0 0-3 3v4a3 3 0 0 0 6 0V8a3 3 0 0 0-3-3Z" stroke="#fff" stroke-width="1.7"/><path d="M6.5 12a5.5 5.5 0 0 0 11 0M12 17.5V20M9.5 20h5" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/></svg></div>
+          <p data-record-timer>00:00</p>
+          <button type="button" data-record-start>开始录音</button>
+          <p class="editor-status">结束后保存原音</p>
+        </div>
+        <div class="saved-banner" data-saved-banner>已保存为本机草稿</div>
+      </section>
+
+      <section class="section" aria-labelledby="context-heading">
+        <div class="section-heading"><h2 id="context-heading">添加</h2></div>
+        <div class="signal-list">
+          <button class="signal" type="button"><span class="signal-dot" aria-hidden="true"></span><span><strong>当前歌曲</strong><small>海岸线 · 01:26</small></span><span class="status">添加</span></button>
+          <button class="signal" type="button"><span class="signal-dot" aria-hidden="true" style="background:#d7c3d3"></span><span><strong>照片或视频</strong><small>保存在本机</small></span><span class="status">添加</span></button>
+          <button class="signal" type="button"><span class="signal-dot" aria-hidden="true" style="background:#8fa6cf"></span><span><strong>稍后补充</strong><small>从草稿继续</small></span><span class="status">查看</span></button>
+        </div>
+      </section>
+      </div>
+      <div data-live aria-live="polite" class="visually-hidden"></div>
+    </main>
+
+    <nav class="bottom-nav" aria-label="主要导航">
+      <a class="nav-button" href="companion.html"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8 M6 10v10h12V10"/></svg><span>陪伴</span></a>
+      <a class="nav-button" href="record.html" aria-current="page"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18H6z M9 8h6 M9 12h5"/></svg><span>记录</span></a>
+      <a class="nav-button nav-music" href="music.html"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 17V6l10-2v11 M9 16c-5-2-7 5-2 4q2 0 2-3 M19 14c-5-2-7 5-2 4q2 0 2-3"/></svg><span>音乐</span></a>
+      <a class="nav-button" href="life.html"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13h4l3-7 4 12 3-7h4"/></svg><span>生活</span></a>
+      <a class="nav-button" href="my.html"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4 21c1-8 15-8 16 0"/></svg><span>我的</span></a>
+    </nav>
+  </div>
+  <script src="app.js" defer></script>
+</body>
+</html>
