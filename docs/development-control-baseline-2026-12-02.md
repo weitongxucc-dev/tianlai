@@ -1,4 +1,6 @@
-# 三线程执行基线
+# 三线程执行基线（2026-12-02 历史归档）
+
+> **状态：历史归档。** 现行分工、基线与验收入口请直接查阅 [development.md](development.md) 与 [development-backlog.md](development-backlog.md)。
 
 更新时间：2026-12-03（Asia/Shanghai）
 
