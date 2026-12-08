@@ -19,7 +19,9 @@
    - **[TL-022（#18）](https://github.com/weitongxucc-dev/tianlai/issues/18)（S3，已合入 `bcfb55a` 并接入 `schemaVersion = 19`）**：结构化长期记忆分类/置信度/冲突仲裁与源撤权递归触发器 + 持久化 `agent_schedules` 定时触发与 22:00–09:00 静默时段；
    - **[TL-023（#19）](https://github.com/weitongxucc-dev/tianlai/issues/19)（S4，已合入 `7056147` 并接入 `schemaVersion = 19`）**：Personal Agent 连接器框架（零明文密钥、默认只读、脱敏审计）与飞书只读首接；
    - **[TL-024（#20）](https://github.com/weitongxucc-dev/tianlai/issues/20)（S5，已合入 `efecd3c`，关联 TL-006/007/008）**：Supabase 云端全量同步迁移（8 类 Agent/生活云表 + RLS 隔离 + 连接器零密钥触发器校验）、Storage 私有桶与选择性原件同步客户端，以及 Supabase Edge Functions 云端 Agent/连接器网关骨架。
-4. **P3（全量门禁与小米 8 真机验收）**：全量回归测试、390dp 标杆对比截图、`--flavor uitest` 小米 8 真机验收与 Issue 回填。
+4. **P3（全量门禁与小米 8 真机验收，2026-12-08 首轮通过）**：
+   - 全仓宿主总门禁：`apps/tianlai` **381/381 通过**（1 项无外部 Key 冒烟跳过）、`packages/tianlai_music` **141/141 通过**、`packages/tianlai_ui` **2/2 通过**，`flutter analyze --no-pub --no-fatal-infos` 0 error / 0 warning；
+   - 小米 8（`54fa7441`，Android 10，`--flavor uitest` 隔离包）真机实测：`integration_test/v3_personal_agent_device_test.dart` 返回 **`All tests passed.`**（覆盖 4+1 三空间导航、深海全屏播放器与 `0:22` 无框深海书写落盘、Agent 工作台 Artifact 卡片与草稿确认/撤销流、以及真机 SQLite `schemaVersion = 19` 下的 S3/S4/S5 核心链路），产出 8 张真机实拍图（`output/development/foundation/screens/v3-mi8-01..08.png`）；日常主包 `app.yanzhen.tianlai` 零触碰。真实线上模型/朗读、真实飞书租户与真实 Supabase 云端项目待配置凭据后联调。
 
 > 以下按日期排列的 2026-12-07 / 12-05 / 11-30 / 11-29 章节均保留为**历史阶段证据档案**，仅用于追溯过往实机测试收据，**不得覆盖上方 2026-12-08 现行导航、视觉与执行口径**。
 
