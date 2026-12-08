@@ -15,7 +15,7 @@
    - **Agent 陪伴与记忆线（TL-020 / TL-008，`175a3eb`）**：Orb 五态欢迎/对话双态、深海沉浸语音层、整体理解优先「记忆」页。
 3. **P2（Personal Agent 核心工程与云端演进，S1 → S5）**：
    - **S1 + S2 核心基线（总控已完成，提交 `9b82569`）**：统一 OpenAI 兼容协议底座，接入 MiniMax（主用）+ DeepSeek（备用）受控主备切换与上下文原子裁剪；扩充至 10 项跨模块工具（含 `allow_ai` 权限隔离与草稿确认门控），输出结构化 `AgentMessage.artifacts`。
-   - **[TL-021（#17）](https://github.com/weitongxucc-dev/tianlai/issues/17)（S2 上层 UI，执行中）**：Agent 工作台 Muse 风格结构化 Artifact 卡片、审计收折与回复朗读/打断/文本兜底；
+   - **[TL-021（#17）](https://github.com/weitongxucc-dev/tianlai/issues/17)（S2 上层 UI，已合入 `6d52379`）**：Agent 工作台 Muse 风格结构化 Artifact 卡片、草稿确认/撤销、审计收折与回复朗读/打断/文本兜底（宿主 42 项回归全绿，真机扬声器待补）；
    - **[TL-022（#18）](https://github.com/weitongxucc-dev/tianlai/issues/18)（S3，已拆单派发）**：结构化长期记忆分类/置信度/冲突仲裁 + 持久化 `agent_schedules` 定时触发与 22:00–09:00 静默时段；
    - **[TL-023（#19）](https://github.com/weitongxucc-dev/tianlai/issues/19)（S4，已拆单派发）**：Personal Agent 连接器框架（零明文密钥、默认只读、脱敏审计）与飞书只读首接；
    - **[TL-024（#20）](https://github.com/weitongxucc-dev/tianlai/issues/20)（S5，已拆单派发，关联 TL-006/007/008）**：Supabase 云端全量同步迁移（记录 + 生活 + Agent + RLS 隔离）、Supabase Storage 选择性原件云存，以及 Supabase Edge Functions 云端 Agent/连接器网关骨架。
@@ -111,7 +111,7 @@ GitHub 上 TL-001 至 TL-012 当前均保持 OPEN；本节把 Issue 状态与当
 | [TL-007](https://github.com/weitongxucc-dev/tianlai/issues/7) | P2 | Supabase | 同步文字、关系、权限和状态，支持离线重试与幂等恢复 | TL-006 | Partial · Auth/outbox 已有，媒体同步未纳入首版 |
 | [TL-008](https://github.com/weitongxucc-dev/tianlai/issues/8) | P2 | Personal Agent | 接入来源检索、记忆纠正、确认写入和一个可恢复任务 | TL-004, TL-006 | Partial · runtime 基础闭环已完成，真实模型、外部连接器和设备证据待补 |
 | [TL-020](https://github.com/weitongxucc-dev/tianlai/issues/16) | P1 | 主动陪伴与成长回声 | 今日线索、来源证据、统一捕捉、可见记忆和私人回声串成一条可恢复工作流 | TL-001, TL-002, TL-003, TL-004, TL-005, TL-008, TL-015 | In progress · S1+S2 核心基线（`9b82569`）已合入，上层 UI 已拆至 TL-021 |
-| [TL-021](https://github.com/weitongxucc-dev/tianlai/issues/17) | P1 | Agent 工作台 UI | 工作台 Muse 风格 Artifact 卡片、审计收折与回复朗读/打断/文本兜底 | TL-020 | In progress · 已派发 `TL-020 Agent 陪伴线` |
+| [TL-021](https://github.com/weitongxucc-dev/tianlai/issues/17) | P1 | Agent 工作台 UI | 工作台 Muse 风格 Artifact 卡片、审计收折与回复朗读/打断/文本兜底 | TL-020 | Implemented pending device · 已合入主线 `6d52379`（宿主 42 项通过），真机朗读待验 |
 | [TL-022](https://github.com/weitongxucc-dev/tianlai/issues/18) | P1 | 记忆治理与定时调度 | 结构化长期记忆分类/冲突仲裁 + 持久化定时触发与 22:00–09:00 静默时段 | TL-008, TL-020 | In progress · 独立模块开发并由总控统一升版集成 |
 | [TL-023](https://github.com/weitongxucc-dev/tianlai/issues/19) | P1 | 外部连接器 | 默认只读 `ConnectorRegistry`、零明文凭据存储与飞书只读首接 | TL-008 | In progress · 独立 `lib/connectors/` 开发 |
 | [TL-024](https://github.com/weitongxucc-dev/tianlai/issues/20) | P1 | Supabase 云端化 | 全模块云端迁移 + RLS、双向同步扩展、Storage 选择性原件云存与 Edge Function 网关 | TL-006, TL-007, TL-008 | In progress · 独立 `supabase/` + `lib/sync/` 开发 |
