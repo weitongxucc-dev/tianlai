@@ -12,6 +12,7 @@ import 'package:tianlai_music/tianlai_music.dart';
 import 'companion/companion_screen.dart';
 import 'companion/memory_screen.dart';
 import 'life/life_screen.dart';
+import 'records/deepsea_capture_sheet.dart';
 import 'records/record.dart';
 import 'records/record_detail.dart';
 import 'records/record_editor.dart';
@@ -260,48 +261,62 @@ class _TianlaiHomeState extends State<TianlaiHome> {
     ];
   }
 
-  Future<void> _fromSong(SongReference song) async {
+  Future<void> _onSongCapture(
+    SongReference song,
+    SongCaptureMode mode,
+    Duration? position,
+  ) async {
     final host = context;
     final session = _musicSession;
-    final captured = _snapshot(
-      song,
-      position: session != null && session.current?.reference.id == song.id
-          ? session.playback.position
-          : null,
-    );
-    final voice = await showModalBottomSheet<bool>(
-      context: host,
-      builder: (sheet) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.edit_outlined),
-              title: const Text('写文字'),
-              onTap: () => Navigator.pop(sheet, false),
-            ),
-            ListTile(
-              leading: const Icon(Icons.mic_none),
-              title: const Text('录原音'),
-              onTap: () => Navigator.pop(sheet, true),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (voice == null) return;
-    if (!host.mounted) return;
-    final editor = voice ? openRecording : openGrowthFragmentEditor;
-    final result = await editor(host, widget.repository, song: captured);
+    final resolvedPosition =
+        position ??
+        (session != null && session.current?.reference.id == song.id
+            ? session.playback.position
+            : null);
+    final captured = _snapshot(song, position: resolvedPosition);
+
+    RecordEntry? result;
+    if (mode == SongCaptureMode.text) {
+      final outcome = await openDeepSeaSongCapture(
+        host,
+        widget.repository,
+        song: captured,
+        session: session,
+      );
+      if (outcome.entry != null) {
+        result = outcome.entry;
+      } else if (outcome.handoff == DeepSeaCaptureHandoff.voice &&
+          host.mounted) {
+        result = await openRecording(host, widget.repository, song: captured);
+      } else if (outcome.handoff == DeepSeaCaptureHandoff.photo &&
+          host.mounted) {
+        result = await openGrowthFragmentEditor(
+          host,
+          widget.repository,
+          song: captured,
+        );
+      }
+    } else if (mode == SongCaptureMode.voice) {
+      result = await openRecording(host, widget.repository, song: captured);
+    } else {
+      result = await openGrowthFragmentEditor(
+        host,
+        widget.repository,
+        song: captured,
+      );
+    }
     if (result != null && mounted) {
       await Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) =>
-              RecordDetail(repository: widget.repository, entryId: result.id),
+              RecordDetail(repository: widget.repository, entryId: result!.id),
         ),
       );
     }
   }
+
+  Future<void> _fromSong(SongReference song) =>
+      _onSongCapture(song, SongCaptureMode.text, null);
 
   void _showAll() => Navigator.of(context).push(
     MaterialPageRoute(
@@ -326,6 +341,7 @@ class _TianlaiHomeState extends State<TianlaiHome> {
             child: MusicPlayerScreen(
               session: session,
               onCreateRecord: _fromSong,
+              onCapture: _onSongCapture,
               recordsBuilder: (context, song) => RecordsScreen(
                 repository: widget.repository,
                 song: _snapshot(song),
@@ -377,6 +393,7 @@ class _TianlaiHomeState extends State<TianlaiHome> {
         return MusicScreen(
           storageDirectory: widget.storageDirectory,
           onCreateRecord: _fromSong,
+          onCapture: _onSongCapture,
           loadRecordLinks: _loadRecordLinks,
           onSessionReady: (session) {
             if (!mounted || identical(_musicSession, session)) return;

@@ -12,12 +12,26 @@ const _mono = 'JetBrains Mono';
 /// - [tool]：中性工具（我的、设置、AI 配置、账号同步、连接器与备份）
 enum TianlaiVisualSpace { daylight, deepsea, tool }
 
-/// 统一归档的语义 3D 物件资产路径（来自 v3 三空间原型）。
+/// 统一归档的语义 3D 物件资产路径（Blender 5.2.3 Cycles 透明渲染 + FFmpeg 动效）。
 abstract final class TianlaiVisualAssets {
-  static const agentOrb = 'assets/visuals/agent-orb.jpg';
-  static const objectVoiceJournal = 'assets/visuals/object-voice-journal.jpg';
-  static const objectHealthDiet = 'assets/visuals/object-health-diet.jpg';
-  static const objectGrowthAlbum = 'assets/visuals/object-growth-album.jpg';
+  static const agentOrb = 'assets/visuals/orb-idle.png';
+  static const orbIdle = 'assets/visuals/orb-idle.png';
+  static const orbIdleLoop = 'assets/visuals/orb-idle-loop.webp';
+  static const orbListening = 'assets/visuals/orb-listening.png';
+  static const orbThinking = 'assets/visuals/orb-thinking.png';
+  static const orbSpeaking = 'assets/visuals/orb-speaking.png';
+  static const orbWaiting = 'assets/visuals/orb-waiting.png';
+  static const orbExecuting = 'assets/visuals/orb-executing.png';
+
+  static const objectVoiceJournal = 'assets/visuals/object-voice-journal.png';
+  static const objectHealthDiet = 'assets/visuals/object-health-diet.png';
+  static const objectGrowthAlbum = 'assets/visuals/object-growth-album.png';
+  static const objectMemoryEnvelope =
+      'assets/visuals/object-memory-envelope.png';
+
+  static const musicVinylDisc = 'assets/visuals/music-vinyl-disc.png';
+  static const musicTonearm = 'assets/visuals/music-tonearm.png';
+  static const musicCoverNeutral = 'assets/visuals/music-cover-neutral.png';
 }
 
 // 语义基准色（新代码请统一通过 `context.tianlai` 读取）。
