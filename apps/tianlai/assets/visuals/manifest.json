@@ -1,0 +1,359 @@
+{
+  "schemaVersion": 1,
+  "pathBase": "apps/tianlai",
+  "designRevision": "2026-12-08",
+  "reviewBackgrounds": [
+    "#D8EEFD",
+    "#07172C",
+    "#F4F6F8"
+  ],
+  "legacyReferenceMap": {
+    "agent-orb.jpg": "orb-idle.png",
+    "object-voice-journal.jpg": "object-voice-journal.png",
+    "object-health-diet.jpg": "object-health-diet.png",
+    "object-growth-album.jpg": "object-growth-album.png"
+  },
+  "assets": [
+    {
+      "id": "orb-idle",
+      "title": "待机",
+      "path": "assets/visuals/orb-idle.png",
+      "width": 512,
+      "height": 512,
+      "bytes": 146534,
+      "sha256": "7f0056170523b56b398bcb9b378f5aa629c6c498c86e41d5ddc014655fad70e8",
+      "alpha": {
+        "valid": true,
+        "frameCountChecked": 1,
+        "fullyTransparentPixelsMin": 146938,
+        "partiallyTransparentPixelsMin": 19882,
+        "maxNearWhitePartialPixels": 0,
+        "canvasPerimeterTransparent": true
+      },
+      "reduceMotionFallback": "orb-idle.png",
+      "sourceTools": [
+        "Blender 5.2.3 LTS / Cycles",
+        "Pillow"
+      ]
+    },
+    {
+      "id": "orb-listening",
+      "title": "聆听",
+      "path": "assets/visuals/orb-listening.png",
+      "width": 512,
+      "height": 512,
+      "bytes": 179333,
+      "sha256": "a36ce80d0a5783287b663bb350669e51a9493551fb41630c9c7b5a9c705ade4d",
+      "alpha": {
+        "valid": true,
+        "frameCountChecked": 1,
+        "fullyTransparentPixelsMin": 145421,
+        "partiallyTransparentPixelsMin": 40352,
+        "maxNearWhitePartialPixels": 0,
+        "canvasPerimeterTransparent": true
+      },
+      "reduceMotionFallback": "orb-listening.png",
+      "sourceTools": [
+        "Blender 5.2.3 LTS / Cycles",
+        "Pillow"
+      ]
+    },
+    {
+      "id": "orb-thinking",
+      "title": "思考",
+      "path": "assets/visuals/orb-thinking.png",
+      "width": 512,
+      "height": 512,
+      "bytes": 151219,
+      "sha256": "be1354fa6003e3b012c7177546f5bb1b6237f6df157abc8aba68050156391b12",
+      "alpha": {
+        "valid": true,
+        "frameCountChecked": 1,
+        "fullyTransparentPixelsMin": 146938,
+        "partiallyTransparentPixelsMin": 23850,
+        "maxNearWhitePartialPixels": 0,
+        "canvasPerimeterTransparent": true
+      },
+      "reduceMotionFallback": "orb-thinking.png",
+      "sourceTools": [
+        "Blender 5.2.3 LTS / Cycles",
+        "Pillow"
+      ]
+    },
+    {
+      "id": "orb-speaking",
+      "title": "说话",
+      "path": "assets/visuals/orb-speaking.png",
+      "width": 512,
+      "height": 512,
+      "bytes": 145921,
+      "sha256": "42f94c21da79472409a798f5f88ace1c4abd62a06350be3ce6c04638bf232171",
+      "alpha": {
+        "valid": true,
+        "frameCountChecked": 1,
+        "fullyTransparentPixelsMin": 146938,
+        "partiallyTransparentPixelsMin": 16937,
+        "maxNearWhitePartialPixels": 0,
+        "canvasPerimeterTransparent": true
+      },
+      "reduceMotionFallback": "orb-speaking.png",
+      "sourceTools": [
+        "Blender 5.2.3 LTS / Cycles",
+        "Pillow"
+      ]
+    },
+    {
+      "id": "orb-waiting",
+      "title": "等待",
+      "path": "assets/visuals/orb-waiting.png",
+      "width": 512,
+      "height": 512,
+      "bytes": 167786,
+      "sha256": "6b405c4418a4ce05c4cfba10ac9232353f1fe6e788b2d0dd57d7fded8dad7ef7",
+      "alpha": {
+        "valid": true,
+        "frameCountChecked": 1,
+        "fullyTransparentPixelsMin": 146938,
+        "partiallyTransparentPixelsMin": 38160,
+        "maxNearWhitePartialPixels": 0,
+        "canvasPerimeterTransparent": true
+      },
+      "reduceMotionFallback": "orb-waiting.png",
+      "sourceTools": [
+        "Blender 5.2.3 LTS / Cycles",
+        "Pillow"
+      ]
+    },
+    {
+      "id": "orb-executing",
+      "title": "执行中",
+      "path": "assets/visuals/orb-executing.png",
+      "width": 512,
+      "height": 512,
+      "bytes": 144053,
+      "sha256": "f25c1c171a0f544e6097c51ee0c75cc7de9faac784a0a28d4777cd12144f2025",
+      "alpha": {
+        "valid": true,
+        "frameCountChecked": 1,
+        "fullyTransparentPixelsMin": 146938,
+        "partiallyTransparentPixelsMin": 18364,
+        "maxNearWhitePartialPixels": 0,
+        "canvasPerimeterTransparent": true
+      },
+      "reduceMotionFallback": "orb-executing.png",
+      "sourceTools": [
+        "Blender 5.2.3 LTS / Cycles",
+        "Pillow"
+      ]
+    },
+    {
+      "id": "orb-idle-loop",
+      "title": "待机微浮",
+      "path": "assets/visuals/orb-idle-loop.webp",
+      "width": 288,
+      "height": 288,
+      "bytes": 530404,
+      "sha256": "72384f24ebdf4f4c5d73eee66e3a5e6119701dd203d58b2ec7f204302de6243a",
+      "alpha": {
+        "valid": true,
+        "frameCountChecked": 57,
+        "fullyTransparentPixelsMin": 44944,
+        "partiallyTransparentPixelsMin": 6859,
+        "maxNearWhitePartialPixels": 0,
+        "canvasPerimeterTransparent": true
+      },
+      "reduceMotionFallback": "orb-idle.png",
+      "sourceTools": [
+        "Blender 5.2.3 LTS / Cycles",
+        "Pillow",
+        "FFmpeg 9.0.2-essentials_build-www.gyan.dev / libwebp_anim"
+      ],
+      "animation": {
+        "frames": 57,
+        "fps": 15,
+        "durationMs": 3800,
+        "repeat": "infinite",
+        "seamMeanAbsRgbDeltaOnDeepsea": 0.8326,
+        "largestAdjacentMeanAbsRgbDeltaOnDeepsea": 1.2091
+      }
+    },
+    {
+      "id": "object-voice-journal",
+      "title": "声音手札",
+      "path": "assets/visuals/object-voice-journal.png",
+      "width": 512,
+      "height": 512,
+      "bytes": 134785,
+      "sha256": "01b3dbb95c9f438eb3e63b9cccbe4cea2e65e79ad8caeaa11bed2c53e0b8249d",
+      "alpha": {
+        "valid": true,
+        "frameCountChecked": 1,
+        "fullyTransparentPixelsMin": 195207,
+        "partiallyTransparentPixelsMin": 2793,
+        "maxNearWhitePartialPixels": 0,
+        "canvasPerimeterTransparent": true
+      },
+      "reduceMotionFallback": "object-voice-journal.png",
+      "sourceTools": [
+        "Blender 5.2.3 LTS / Cycles",
+        "Pillow"
+      ]
+    },
+    {
+      "id": "object-health-diet",
+      "title": "健康饮食",
+      "path": "assets/visuals/object-health-diet.png",
+      "width": 512,
+      "height": 512,
+      "bytes": 142304,
+      "sha256": "725e99aa0b0a5b4d32d1a90ad1f632419f9be4cc4c8c871c60d7378a1c1416a0",
+      "alpha": {
+        "valid": true,
+        "frameCountChecked": 1,
+        "fullyTransparentPixelsMin": 173318,
+        "partiallyTransparentPixelsMin": 2015,
+        "maxNearWhitePartialPixels": 0,
+        "canvasPerimeterTransparent": true
+      },
+      "reduceMotionFallback": "object-health-diet.png",
+      "sourceTools": [
+        "Blender 5.2.3 LTS / Cycles",
+        "Pillow"
+      ]
+    },
+    {
+      "id": "object-growth-album",
+      "title": "成长相册",
+      "path": "assets/visuals/object-growth-album.png",
+      "width": 512,
+      "height": 512,
+      "bytes": 145648,
+      "sha256": "fa8bde0deab3f8b8049e2d8db3f4ad78f64b26893348f9121f811bcc96248efe",
+      "alpha": {
+        "valid": true,
+        "frameCountChecked": 1,
+        "fullyTransparentPixelsMin": 152179,
+        "partiallyTransparentPixelsMin": 2196,
+        "maxNearWhitePartialPixels": 0,
+        "canvasPerimeterTransparent": true
+      },
+      "reduceMotionFallback": "object-growth-album.png",
+      "sourceTools": [
+        "Blender 5.2.3 LTS / Cycles",
+        "Pillow"
+      ]
+    },
+    {
+      "id": "music-vinyl-disc",
+      "title": "黑胶唱片",
+      "path": "assets/visuals/music-vinyl-disc.png",
+      "width": 640,
+      "height": 640,
+      "bytes": 252404,
+      "sha256": "13b7d89483dc65dcceeb79206f45cc55ec00a23c83be09cd878c705b91407a0b",
+      "alpha": {
+        "valid": true,
+        "frameCountChecked": 1,
+        "fullyTransparentPixelsMin": 177714,
+        "partiallyTransparentPixelsMin": 4048,
+        "maxNearWhitePartialPixels": 0,
+        "canvasPerimeterTransparent": true
+      },
+      "reduceMotionFallback": "music-vinyl-disc.png",
+      "sourceTools": [
+        "Blender 5.2.3 LTS / Cycles",
+        "Pillow"
+      ],
+      "placement": {
+        "centerPx": [
+          320,
+          320
+        ],
+        "coverApertureRadiusPx": 102,
+        "recommendedCoverDiameterPx": 208,
+        "rotationPeriodMs": 22000
+      }
+    },
+    {
+      "id": "music-tonearm",
+      "title": "哑光唱针",
+      "path": "assets/visuals/music-tonearm.png",
+      "width": 512,
+      "height": 512,
+      "bytes": 82134,
+      "sha256": "4324e5417bc97d515936e9e3cca0b9a990683f371a713936f6767f63ab1f8c78",
+      "alpha": {
+        "valid": true,
+        "frameCountChecked": 1,
+        "fullyTransparentPixelsMin": 242561,
+        "partiallyTransparentPixelsMin": 1890,
+        "maxNearWhitePartialPixels": 0,
+        "canvasPerimeterTransparent": true
+      },
+      "reduceMotionFallback": "music-tonearm.png",
+      "sourceTools": [
+        "Blender 5.2.3 LTS / Cycles",
+        "Pillow"
+      ],
+      "placement": {
+        "pivotNormalized": [
+          0.683099,
+          0.25493
+        ],
+        "parkAngleDegrees": -12
+      }
+    },
+    {
+      "id": "music-cover-neutral",
+      "title": "深海月汐",
+      "path": "assets/visuals/music-cover-neutral.png",
+      "width": 512,
+      "height": 512,
+      "bytes": 179825,
+      "sha256": "e188ab98a88e83d338b7ca088a8c1b09bbc8cba5b2f9f1bccd7b6b5eca0ba5ca",
+      "alpha": {
+        "valid": true,
+        "frameCountChecked": 1,
+        "fullyTransparentPixelsMin": 66841,
+        "partiallyTransparentPixelsMin": 3479,
+        "maxNearWhitePartialPixels": 0,
+        "canvasPerimeterTransparent": true
+      },
+      "reduceMotionFallback": "music-cover-neutral.png",
+      "sourceTools": [
+        "Blender 5.2.3 LTS / Cycles",
+        "Pillow"
+      ],
+      "placement": {
+        "artworkBoundsPx": [
+          35,
+          35,
+          477,
+          477
+        ]
+      }
+    },
+    {
+      "id": "object-memory-envelope",
+      "title": "记忆信封",
+      "path": "assets/visuals/object-memory-envelope.png",
+      "width": 512,
+      "height": 512,
+      "bytes": 125937,
+      "sha256": "6ab21069cfc2e92e0d9ad744219e850581adec7fded493f1673e87e618f088f0",
+      "alpha": {
+        "valid": true,
+        "frameCountChecked": 1,
+        "fullyTransparentPixelsMin": 160868,
+        "partiallyTransparentPixelsMin": 2044,
+        "maxNearWhitePartialPixels": 0,
+        "canvasPerimeterTransparent": true
+      },
+      "reduceMotionFallback": "object-memory-envelope.png",
+      "sourceTools": [
+        "Blender 5.2.3 LTS / Cycles",
+        "Pillow"
+      ]
+    }
+  ]
+}
