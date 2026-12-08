@@ -38,7 +38,7 @@ class LocalBackupStore {
 
   static const _backupFormatVersion = 1;
   // 这些 schema 是旧版备份已经发布的数据库版本，必须继续允许导入。
-  static const _legacyDatabaseSchemaVersions = {4, 5, 6, 7, 8, 12};
+  static const _legacyDatabaseSchemaVersions = {4, 5, 6, 7, 8, 12, 18};
   // 当前备份实现尚未覆盖这些独立的数据范围，写入清单供恢复前检查。
 
   static const _lifeTables = [
@@ -74,8 +74,14 @@ class LocalBackupStore {
     'agent_messages',
     'agent_citations',
     'agent_memory_proposals',
+    'agent_memory_metadata',
+    'agent_memory_conflicts',
     'agent_tasks',
     'agent_task_steps',
+    'agent_schedules',
+    'agent_schedule_runs',
+    'agent_connectors',
+    'agent_connector_audits',
     'agent_tool_calls',
     'agent_tool_confirmations',
     'agent_run_audits',
@@ -124,6 +130,8 @@ class LocalBackupStore {
         normalized.remove('companion_memories');
         normalized.remove('companion_turns');
         normalized.remove('agent_memory_proposals');
+        normalized.remove('agent_memory_metadata');
+        normalized.remove('agent_memory_conflicts');
       }
       final music = await collectMusic(
         supportDirectory,
@@ -836,7 +844,17 @@ class LocalBackupStore {
     for (final row in tables['agent_memory_proposals']!) {
       await transaction.insert('agent_memory_proposals', row);
     }
+    for (final row in tables['agent_memory_metadata']!) {
+      await transaction.insert('agent_memory_metadata', row);
+    }
+    for (final row in tables['agent_memory_conflicts']!) {
+      await transaction.insert('agent_memory_conflicts', row);
+    }
     for (final table in [
+      'agent_schedules',
+      'agent_schedule_runs',
+      'agent_connectors',
+      'agent_connector_audits',
       'agent_tool_calls',
       'agent_tool_confirmations',
       'agent_run_audits',
