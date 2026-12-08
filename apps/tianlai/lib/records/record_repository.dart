@@ -9,9 +9,13 @@ import '../media/attachment_store.dart';
 import '../media/recording_store.dart';
 import '../album/album_store.dart';
 import '../album/album_stories.dart';
+import '../agent/agent_memory_governance.dart';
 import '../agent/agent_runtime.dart';
+import '../agent/agent_scheduler.dart';
 import '../companion/companion_memory.dart';
 import '../companion/conversation.dart';
+import '../connectors/connector_credential_store.dart';
+import '../connectors/connector_registry.dart';
 import '../ai/ai_services.dart';
 import '../life/life_store.dart';
 import '../sync/local_sync.dart';
@@ -34,6 +38,9 @@ class RecordRepository extends ChangeNotifier {
       Directory(paths.join(paths.dirname(_database.path), 'voice')),
     );
     agent = AgentRuntime(this);
+    memoryGovernance = AgentMemoryGovernance(agent);
+    scheduler = AgentScheduler(agent);
+    connectors = ConnectorRegistry(_database, DeviceConnectorCredentialStore());
   }
 
   final Database _database;
@@ -45,6 +52,9 @@ class RecordRepository extends ChangeNotifier {
   late final LocalSyncQueue syncQueue;
   late final VoiceStore voices;
   late final AgentRuntime agent;
+  late final AgentMemoryGovernance memoryGovernance;
+  late final AgentScheduler scheduler;
+  late final ConnectorRegistry connectors;
 
   Database get database => _database;
 
@@ -94,7 +104,7 @@ class RecordRepository extends ChangeNotifier {
   }
 
   /// 当前数据库结构版本；迁移入口与升级测试都以这一处为准。
-  static const schemaVersion = 18;
+  static const schemaVersion = 19;
 
   static Future<RecordRepository> open(
     String path, {
@@ -152,6 +162,9 @@ class RecordRepository extends ChangeNotifier {
           await CompanionMemoryStore.createSchema(database);
           await Conversation.createSchema(database);
           await AgentRuntime.createSchema(database);
+          await AgentMemoryGovernance.createSchema(database);
+          await AgentScheduler.createSchema(database);
+          await ConnectorRegistry.createSchema(database);
           await _createGrowthFragmentSchema(database);
           await _createCompanionSchema(database);
         },
@@ -174,7 +187,12 @@ class RecordRepository extends ChangeNotifier {
             await AlbumStories.createSchema(database);
             await CompanionMemoryStore.createSchema(database);
             await Conversation.createSchema(database);
+            await AgentRuntime.createSchema(database);
+            await AgentMemoryGovernance.createSchema(database);
+            await AgentScheduler.createSchema(database);
+            await ConnectorRegistry.createSchema(database);
             await _createGrowthFragmentSchema(database);
+            await _createCompanionSchema(database);
             return;
           }
           if (oldVersion < 3) {
@@ -272,6 +290,11 @@ class RecordRepository extends ChangeNotifier {
           }
           if (oldVersion < 18) {
             await _createCompanionSchema(database);
+          }
+          if (oldVersion < 19) {
+            await AgentMemoryGovernance.createSchema(database);
+            await AgentScheduler.createSchema(database);
+            await ConnectorRegistry.createSchema(database);
           }
         },
       ),

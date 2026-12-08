@@ -422,9 +422,15 @@ void main() {
     expect(audits.last.status, 'succeeded');
   });
 
-  test('schema 14 升级到 18 时创建工具、确认、审计、成长片段和陪伴表', () async {
+  test('schema 14 升级到 19 时创建工具、确认、审计、治理、调度、连接器与陪伴表', () async {
     await repository.database.execute('DROP TABLE agent_tool_confirmations');
     await repository.database.execute('DROP TABLE agent_tool_calls');
+    await repository.database.execute('DROP TABLE agent_memory_conflicts');
+    await repository.database.execute('DROP TABLE agent_memory_metadata');
+    await repository.database.execute('DROP TABLE agent_schedule_runs');
+    await repository.database.execute('DROP TABLE agent_schedules');
+    await repository.database.execute('DROP TABLE agent_connector_audits');
+    await repository.database.execute('DROP TABLE agent_connectors');
     await repository.database.execute('PRAGMA user_version = 14');
     await repository.close();
     repository = await RecordRepository.open(
@@ -432,12 +438,12 @@ void main() {
       factory: databaseFactoryFfiNoIsolate,
     );
     agent = repository.agent;
-    expect(await repository.database.getVersion(), 18);
+    expect(await repository.database.getVersion(), RecordRepository.schemaVersion);
     expect(
       await repository.database.rawQuery(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('agent_tool_calls', 'agent_tool_confirmations', 'agent_run_audits', 'growth_fragments', 'companion_deferred_leads')",
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('agent_tool_calls', 'agent_tool_confirmations', 'agent_run_audits', 'growth_fragments', 'companion_deferred_leads', 'agent_memory_metadata', 'agent_memory_conflicts', 'agent_schedules', 'agent_schedule_runs', 'agent_connectors', 'agent_connector_audits')",
       ),
-      hasLength(5),
+      hasLength(11),
     );
   });
 
