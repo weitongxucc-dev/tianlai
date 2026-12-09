@@ -88,9 +88,9 @@ class _MosaicMemoryHeroState extends State<MosaicMemoryHero>
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: [
-                        Color(0xffdae2fc),
-                        Color(0xff8fa6cf),
-                        Color(0xffd7c3d3),
+                        Color(0xffd8eefd),
+                        Color(0xff9ecdf4),
+                        Color(0xffeef7fe),
                       ],
                       stops: [0, .55, 1],
                     ),
@@ -121,7 +121,7 @@ class _MosaicMemoryHeroState extends State<MosaicMemoryHero>
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             gradient: RadialGradient(
-                              colors: [Color(0x88d7c3d3), Color(0x00000000)],
+                              colors: [Color(0x8822a6c7), Color(0x00000000)],
                             ),
                           ),
                         ),

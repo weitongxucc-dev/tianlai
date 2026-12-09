@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:tianlai_ui/tianlai_ui.dart';
 
 import '../export/archive_actions.dart';
@@ -13,107 +12,6 @@ import 'record_calendar.dart';
 import 'record_detail.dart';
 import 'record_editor.dart';
 import 'record_repository.dart';
-
-const _blueHourTop = Color(0xffdae2fc);
-const _blueHourSurface = Color(0xfff1f3ff);
-const _blueHourDusk = Color(0xffd7c3d3);
-const _blueHourPrimary = Color(0xff1e2a5a);
-const _blueHourPrimaryContainer = Color(0xff3e5a9a);
-const _blueHourRaised = Color(0xeaffffff);
-const _blueHourSunken = Color(0xffdae2fc);
-const _blueHourInk = Color(0xff131b2e);
-const _blueHourMuted = Color(0xff45464f);
-const _blueHourLine = Color(0xffc6c5d0);
-
-const _recordsTokens = TianlaiThemeTokens(
-  surface: _blueHourSurface,
-  surfaceRaised: _blueHourRaised,
-  surfaceSunken: _blueHourSunken,
-  ink: _blueHourInk,
-  muted: _blueHourMuted,
-  line: _blueHourLine,
-  accent: _blueHourPrimary,
-  accentSoft: Color(0xffd9e2ff),
-  accentText: _blueHourPrimary,
-  onAccent: _blueHourSurface,
-  memory: _blueHourPrimaryContainer,
-  signal: _blueHourPrimaryContainer,
-  signalSoft: Color(0xffd9e2ff),
-  player: Color(0xff0a1325),
-  playerText: _blueHourSurface,
-);
-
-ThemeData _recordsTheme(ThemeData base) {
-  final text = base.textTheme.apply(
-    fontFamily: 'Noto Sans SC',
-    bodyColor: _blueHourInk,
-    displayColor: _blueHourInk,
-  );
-  return base.copyWith(
-    scaffoldBackgroundColor: Colors.transparent,
-    canvasColor: Colors.transparent,
-    colorScheme: base.colorScheme.copyWith(
-      primary: _blueHourPrimary,
-      onPrimary: _blueHourSurface,
-      primaryContainer: const Color(0xffd9e2ff),
-      onPrimaryContainer: _blueHourPrimary,
-      surface: _blueHourSurface,
-      onSurface: _blueHourInk,
-      surfaceContainerLowest: _blueHourSurface,
-      surfaceContainerLow: _blueHourSurface,
-      surfaceContainer: _blueHourSunken,
-      surfaceContainerHigh: _blueHourRaised,
-      surfaceContainerHighest: _blueHourRaised,
-      onSurfaceVariant: _blueHourMuted,
-      outline: _blueHourLine,
-      outlineVariant: _blueHourLine,
-    ),
-    textTheme: text,
-    extensions: const [_recordsTokens],
-    appBarTheme: base.appBarTheme.copyWith(
-      backgroundColor: Colors.transparent,
-      foregroundColor: _blueHourInk,
-      systemOverlayStyle: const SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: Brightness.dark,
-        systemNavigationBarColor: Colors.transparent,
-        systemNavigationBarIconBrightness: Brightness.dark,
-      ),
-      surfaceTintColor: Colors.transparent,
-      iconTheme: const IconThemeData(color: _blueHourInk),
-      actionsIconTheme: const IconThemeData(color: _blueHourInk),
-    ),
-    cardTheme: CardThemeData(
-      color: _blueHourRaised,
-      surfaceTintColor: Colors.transparent,
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: _blueHourLine.withValues(alpha: .7)),
-      ),
-    ),
-    filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(
-        minimumSize: const Size(48, 48),
-        backgroundColor: _blueHourPrimary,
-        foregroundColor: _blueHourSurface,
-        shape: const RoundedRectangleBorder(borderRadius: TianlaiRadii.control),
-      ),
-    ),
-    inputDecorationTheme: base.inputDecorationTheme.copyWith(
-      hintStyle: text.bodyMedium?.copyWith(color: _blueHourMuted),
-      prefixIconColor: _blueHourMuted,
-      suffixIconColor: _blueHourMuted,
-      enabledBorder: const UnderlineInputBorder(
-        borderSide: BorderSide(color: _blueHourLine),
-      ),
-      focusedBorder: const UnderlineInputBorder(
-        borderSide: BorderSide(color: _blueHourPrimary, width: 1.2),
-      ),
-    ),
-  );
-}
 
 class RecordsScreen extends StatefulWidget {
   const RecordsScreen({
@@ -362,16 +260,12 @@ class _RecordsScreenState extends State<RecordsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final baseTheme = Theme.of(context);
     final standalone = !widget.embedded;
-    final tokens = standalone ? _recordsTokens : context.tianlai;
-    final text = standalone
-        ? baseTheme.textTheme.apply(
-            fontFamily: 'Noto Sans SC',
-            bodyColor: _blueHourInk,
-            displayColor: _blueHourInk,
-          )
-        : baseTheme.textTheme;
+    final theme = standalone
+        ? buildTheme(space: TianlaiVisualSpace.daylight)
+        : Theme.of(context);
+    final tokens = theme.extension<TianlaiThemeTokens>() ?? context.tianlai;
+    final text = theme.textTheme;
     final body = SafeArea(
       child: Column(
         children: [
@@ -672,7 +566,8 @@ class _RecordsScreenState extends State<RecordsScreen> {
     if (widget.embedded) {
       return Material(type: MaterialType.transparency, child: body);
     }
-    final scaffold = Scaffold(
+    return TianlaiSpaceScaffold(
+      space: TianlaiVisualSpace.daylight,
       // 刊头已经在 body 里排好；这里不再叠一层 AppBar。
       body: body,
       // 页脚动作条替代悬浮按钮：贴着内容底边，不浮在内容上。
@@ -702,28 +597,6 @@ class _RecordsScreenState extends State<RecordsScreen> {
               ),
             ),
           ),
-        ),
-      ),
-    );
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: const SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: Brightness.dark,
-        systemNavigationBarColor: Colors.transparent,
-        systemNavigationBarIconBrightness: Brightness.dark,
-      ),
-      child: Theme(
-        data: _recordsTheme(baseTheme),
-        child: DecoratedBox(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [_blueHourTop, _blueHourSurface, _blueHourDusk],
-              stops: [0, .48, 1],
-            ),
-          ),
-          child: scaffold,
         ),
       ),
     );

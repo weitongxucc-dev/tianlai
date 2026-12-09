@@ -4,7 +4,6 @@ import 'package:uuid/uuid.dart';
 import '../ai/ai_config_device.dart';
 import '../ai/ai_services.dart';
 import '../ui/app_theme.dart';
-import 'blue_hour.dart';
 import 'record.dart';
 import 'record_repository.dart';
 
@@ -218,10 +217,7 @@ class _GrowthFragmentEditorState extends State<GrowthFragmentEditor> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      recordsBlueHourPage(context, _buildScaffold(context));
-
-  Widget _buildScaffold(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => TianlaiSpaceScaffold(
     appBar: AppBar(
       title: const Text('留下一个成长片段'),
       leading: IconButton(

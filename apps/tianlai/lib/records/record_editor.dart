@@ -7,7 +7,6 @@ import '../media/attachment_device.dart';
 import '../media/attachment_store.dart';
 import '../media/original_audio_player.dart';
 import '../media/recording_store.dart';
-import 'blue_hour.dart';
 import 'record.dart';
 import 'record_calendar.dart';
 import 'record_detail.dart';
@@ -437,17 +436,13 @@ class _RecordEditorState extends State<RecordEditor> {
 
   @override
   Widget build(BuildContext context) {
-    return recordsBlueHourPage(context, _buildScaffold(context));
-  }
-
-  Widget _buildScaffold(BuildContext context) {
     final busy = _saving || _discarding || _attachmentBusy;
     return PopScope(
       canPop: !busy && _draftError == null && _pendingWrites == 0,
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop && !busy) _back();
       },
-      child: Scaffold(
+      child: TianlaiSpaceScaffold(
         appBar: AppBar(
           leading: IconButton(
             onPressed: busy ? null : _back,

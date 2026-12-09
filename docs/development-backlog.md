@@ -23,6 +23,12 @@
    - 全仓宿主总门禁：`apps/tianlai` **381/381 通过**（1 项无外部 Key 冒烟跳过）、`packages/tianlai_music` **141/141 通过**、`packages/tianlai_ui` **2/2 通过**，`flutter analyze --no-pub --no-fatal-infos` 0 error / 0 warning；
    - 小米 8（`54fa7441`，Android 10，`--flavor uitest` 隔离包）真机实测：`integration_test/v3_personal_agent_device_test.dart` 返回 **`All tests passed.`**（覆盖 4+1 三空间导航、深海全屏播放器与 `0:22` 无框深海书写落盘、Agent 工作台 Artifact 卡片与草稿确认/撤销流、以及真机 SQLite `schemaVersion = 19` 下的 S3/S4/S5 核心链路），产出 8 张真机实拍图（`output/development/foundation/screens/v3-mi8-01..08.png`）；日常主包 `app.yanzhen.tianlai` 零触碰。真实线上模型/朗读、真实飞书租户与真实 Supabase 云端项目待配置凭据后联调。
 
+5. **P4（下一阶段收口与上线，2026-12-09 建单）**：
+   - **[TL-025（#21）](https://github.com/weitongxucc-dev/tianlai/issues/21)（P0）**：全站二级页视觉统一（AI 配置/同步账号/音色/归档/录音）、光球流体质感精修与小米 8 全页真机实拍门禁；
+   - **[TL-026（#22）](https://github.com/weitongxucc-dev/tianlai/issues/22)（P1）**：真实 Supabase 项目部署（迁移 + RLS + `agent-gateway` Edge Function）、全模块领域 Store 双向同步接线与媒体选择性云存 UI；
+   - **[TL-027（#23）](https://github.com/weitongxucc-dev/tianlai/issues/23)（P1）**：Personal Agent 高阶能力前台化（记忆冲突仲裁卡、定时计划与静默时段设置、连接器管理及 `AgentToolRegistry` 只读桥接）；
+   - **[TL-028（#24）](https://github.com/weitongxucc-dev/tianlai/issues/24)（P1）**：Android 原生 Keystore 连接器凭据通道 + 真实 MiniMax/DeepSeek 模型、扬声器 TTS 朗读、飞书真实租户与真机系统边界联调验收。
+
 > 以下按日期排列的 2026-12-07 / 12-05 / 11-30 / 11-29 章节均保留为**历史阶段证据档案**，仅用于追溯过往实机测试收据，**不得覆盖上方 2026-12-08 现行导航、视觉与执行口径**。
 
 ## 2026-12-07 功能开发顺序（历史阶段记录）
@@ -117,6 +123,10 @@ GitHub 上 TL-001 至 TL-012 当前均保持 OPEN；本节把 Issue 状态与当
 | [TL-022](https://github.com/weitongxucc-dev/tianlai/issues/18) | P1 | 记忆治理与定时调度 | 结构化长期记忆分类/冲突仲裁 + 持久化定时触发与 22:00–09:00 静默时段 | TL-008, TL-020 | Implemented pending UI/bg · 已合入 `bcfb55a` 并接入 schema v19（宿主 73 项集成通过） |
 | [TL-023](https://github.com/weitongxucc-dev/tianlai/issues/19) | P1 | 外部连接器 | 默认只读 `ConnectorRegistry`、零明文凭据存储与飞书只读首接 | TL-008 | Implemented pending real tenant · 已合入 `7056147` 并接入 schema v19（Mock 全绿） |
 | [TL-024](https://github.com/weitongxucc-dev/tianlai/issues/20) | P1 | Supabase 云端化 | 全模块云端迁移 + RLS、双向同步扩展、Storage 选择性原件云存与 Edge Function 网关 | TL-006, TL-007, TL-008 | Implemented pending cloud project · 已合入 `efecd3c`（宿主全量回归 + PGlite RLS + Deno 校验通过，待真实项目联调） |
+| [TL-025](https://github.com/weitongxucc-dev/tianlai/issues/21) | P0 | 全站视觉与光球精修 | 剩余二级页三空间统一、60fps 液态光球层次精修与小米 8 一二级全页真机实拍门禁 | TL-001, TL-002 | Open · 待派发 |
+| [TL-026](https://github.com/weitongxucc-dev/tianlai/issues/22) | P1 | Supabase 上线与接线 | 真实 Supabase 迁移/网关部署、领域 Store 双向同步接线与选择性媒体云存 UI | TL-024 | Open · 待派发 |
+| [TL-027](https://github.com/weitongxucc-dev/tianlai/issues/23) | P1 | Agent 高阶前台化 | 记忆冲突仲裁 UI、定时回顾与静默设置、连接器管理与 `AgentToolRegistry` 只读桥接 | TL-021, TL-022, TL-023 | Open · 待派发 |
+| [TL-028](https://github.com/weitongxucc-dev/tianlai/issues/24) | P1 | 真实服务与真机联调 | Android 原生 Keystore 凭据通道、真实 MiniMax/DeepSeek/朗读/飞书租户与系统边界实测 | TL-014, TL-025, TL-027 | Open · 待派发 |
 
 ## 2026-11-29 设计差距与开发安排
 

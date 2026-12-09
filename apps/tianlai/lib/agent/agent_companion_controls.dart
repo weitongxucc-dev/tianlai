@@ -14,11 +14,11 @@ import '../records/record_repository.dart';
 import '../ui/app_theme.dart';
 
 enum AgentOrbPhase {
-  idle('', 3800),
-  listening('正在听', 1500),
-  thinking('正在思考', 4500),
-  replying('正在回应', 1100),
-  executing('正在处理任务', 2200);
+  idle('', 12000),
+  listening('正在听', 5200),
+  thinking('正在思考', 6800),
+  replying('正在回应', 4200),
+  executing('正在处理任务', 6000);
 
   const AgentOrbPhase(this.label, this.period);
   final String label;
@@ -58,10 +58,11 @@ class _AgentOrbState extends State<AgentOrb>
 
   void _updateMotion() {
     _motion.stop();
-    _motion.value = 0;
-    if (!_reduce && (widget.size > 24 || widget.phase != AgentOrbPhase.idle)) {
-      _motion.repeat(period: Duration(milliseconds: widget.phase.period));
+    if (_reduce || (widget.size <= 24 && widget.phase == AgentOrbPhase.idle)) {
+      _motion.value = 0.22;
+      return;
     }
+    _motion.repeat(period: Duration(milliseconds: widget.phase.period));
   }
 
   @override
@@ -73,97 +74,440 @@ class _AgentOrbState extends State<AgentOrb>
   @override
   Widget build(BuildContext context) {
     final tokens = context.tianlai;
-    final placeholder = DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: RadialGradient(colors: [tokens.brandCyan, tokens.accent]),
-      ),
-      child: SizedBox.square(dimension: widget.size),
-    );
-    final image = ClipOval(
-      child: Transform.scale(
-        scale: 2.02,
-        child: Image.asset(
-          TianlaiVisualAssets.agentOrb,
-          fit: BoxFit.cover,
-          width: widget.size,
-          height: widget.size,
-          excludeFromSemantics: true,
-          frameBuilder: (_, child, frame, _) =>
-              frame == null ? placeholder : child,
-          errorBuilder: (_, _, _) => placeholder,
-        ),
-      ),
-    );
+    final isStatic =
+        _reduce || (widget.size <= 24 && widget.phase == AgentOrbPhase.idle);
     return ExcludeSemantics(
       child: SizedBox.square(
         dimension: widget.size,
-        child:
-            _reduce || (widget.size <= 24 && widget.phase == AgentOrbPhase.idle)
-            ? image
-            : AnimatedBuilder(
-                animation: _motion,
-                child: image,
-                builder: (context, child) {
-                  final t = _motion.value;
-                  final wave = (1 - math.cos(t * math.pi * 2)) / 2;
-                  return switch (widget.phase) {
-                    AgentOrbPhase.idle => Transform.translate(
-                      offset: Offset(0, -4 * wave),
-                      child: child,
+        child: RepaintBoundary(
+          child: isStatic
+              ? CustomPaint(
+                  size: Size.square(widget.size),
+                  painter: _LiquidAgentOrbPainter(
+                    progress: 0.22,
+                    phase: widget.phase,
+                    accent: tokens.accent,
+                    brandCyan: tokens.brandCyan,
+                    deepSpace: tokens.space == TianlaiVisualSpace.deepsea,
+                  ),
+                )
+              : AnimatedBuilder(
+                  animation: _motion,
+                  builder: (context, _) => CustomPaint(
+                    size: Size.square(widget.size),
+                    painter: _LiquidAgentOrbPainter(
+                      progress: _motion.value,
+                      phase: widget.phase,
+                      accent: tokens.accent,
+                      brandCyan: tokens.brandCyan,
+                      deepSpace: tokens.space == TianlaiVisualSpace.deepsea,
                     ),
-                    AgentOrbPhase.thinking => Transform.rotate(
-                      angle: t * math.pi * 2,
-                      child: child,
-                    ),
-                    AgentOrbPhase.replying => Transform.scale(
-                      scale: 1 + wave * .055,
-                      child: child,
-                    ),
-                    AgentOrbPhase.executing => Transform.scale(
-                      scale: 1 + wave * .035,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: tokens.brandCyan.withValues(
-                                alpha: .12 + .22 * wave,
-                              ),
-                              blurRadius: 20,
-                              spreadRadius: 5 * wave,
-                            ),
-                          ],
-                        ),
-                        child: child,
-                      ),
-                    ),
-                    AgentOrbPhase.listening => Stack(
-                      fit: StackFit.expand,
-                      clipBehavior: Clip.none,
-                      children: [
-                        Transform.scale(
-                          scale: 1 + t * .18,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: tokens.brandCyan.withValues(
-                                  alpha: .65 * (1 - t),
-                                ),
-                                width: 2,
-                              ),
-                            ),
-                          ),
-                        ),
-                        child!,
-                      ],
-                    ),
-                  };
-                },
-              ),
+                  ),
+                ),
+        ),
       ),
     );
   }
+}
+
+/// 60fps 实时液态流动光球：有机呼吸轮廓 + 多相交融流体光团 + 丝绸流光带 + 玻璃折射高光。
+class _LiquidAgentOrbPainter extends CustomPainter {
+  const _LiquidAgentOrbPainter({
+    required this.progress,
+    required this.phase,
+    required this.accent,
+    required this.brandCyan,
+    required this.deepSpace,
+  });
+
+  final double progress;
+  final AgentOrbPhase phase;
+  final Color accent;
+  final Color brandCyan;
+  final bool deepSpace;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final d = math.min(size.width, size.height);
+    if (d <= 0) return;
+
+    final tau = progress * math.pi * 2;
+    final compact = d <= 36;
+
+    // 1. 呼吸节律（多谐波有机起伏，消除机械匀速感）
+    final breathCycles = switch (phase) {
+      AgentOrbPhase.idle => 3.0,
+      AgentOrbPhase.listening => 3.0,
+      AgentOrbPhase.thinking => 2.0,
+      AgentOrbPhase.replying => 4.0,
+      AgentOrbPhase.executing => 3.0,
+    };
+    final breathRaw = math.sin(tau * breathCycles);
+    final breathSecondary = math.sin(tau * (breathCycles * 2) + 0.9) * 0.25;
+    final breath = (breathRaw + breathSecondary).clamp(-1.0, 1.0);
+    final breath01 = (breath + 1) * 0.5;
+
+    final scaleAmp = switch (phase) {
+      AgentOrbPhase.idle => 0.042,
+      AgentOrbPhase.listening => 0.058,
+      AgentOrbPhase.thinking => 0.036,
+      AgentOrbPhase.replying => 0.072,
+      AgentOrbPhase.executing => 0.045,
+    };
+    final floatY = compact
+        ? 0.0
+        : switch (phase) {
+            AgentOrbPhase.idle => -d * 0.028 * math.sin(tau * 2.0),
+            AgentOrbPhase.listening => -d * 0.018 * math.sin(tau * 3.0),
+            AgentOrbPhase.thinking => -d * 0.020 * math.cos(tau * 2.0),
+            AgentOrbPhase.replying => -d * 0.022 * math.sin(tau * 4.0),
+            AgentOrbPhase.executing => -d * 0.020 * math.sin(tau * 2.0),
+          };
+
+    final center = Offset(size.width / 2, size.height / 2 + floatY);
+    final baseRadius = d * (compact ? 0.44 : 0.375) * (1 + breath * scaleAmp);
+
+    // 2. 底部与外围环境呼吸光晕（让光球悬浮发光，消除死边缘）
+    if (!compact) {
+      final auraAlpha = (deepSpace ? 0.36 : 0.24) + breath01 * 0.16;
+      final auraPaint = Paint()
+        ..shader = RadialGradient(
+          colors: [
+            brandCyan.withValues(alpha: auraAlpha),
+            accent.withValues(alpha: auraAlpha * 0.52),
+            accent.withValues(alpha: 0.0),
+          ],
+          stops: const [0.0, 0.56, 1.0],
+        ).createShader(
+          Rect.fromCircle(
+            center: center.translate(0, d * 0.035),
+            radius: baseRadius * 1.48,
+          ),
+        );
+      canvas.drawCircle(
+        center.translate(0, d * 0.035),
+        baseRadius * 1.48,
+        auraPaint,
+      );
+
+      // 倾听态：双层错相声波涟漪
+      if (phase == AgentOrbPhase.listening) {
+        for (var i = 0; i < 2; i++) {
+          final wave = (progress * 2 + i * 0.5) % 1.0;
+          final ringRadius = baseRadius * (1.02 + wave * 0.42);
+          final ringPaint = Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = (1.8 - wave * 1.2).clamp(0.6, 2.0)
+            ..color = brandCyan.withValues(alpha: (1 - wave) * 0.52);
+          canvas.drawCircle(center, ringRadius, ringPaint);
+        }
+      }
+
+      // 思考 / 任务执行态：外部细柔流光轨道弧
+      if (phase == AgentOrbPhase.thinking || phase == AgentOrbPhase.executing) {
+        final orbitRect = Rect.fromCircle(
+          center: center,
+          radius: baseRadius * 1.15,
+        );
+        final orbitPaint = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0
+          ..strokeCap = StrokeCap.round
+          ..shader = SweepGradient(
+            startAngle: 0,
+            endAngle: math.pi * 2,
+            transform: GradientRotation(tau * 2),
+            colors: [
+              brandCyan.withValues(alpha: 0.0),
+              brandCyan.withValues(alpha: 0.65),
+              Colors.white.withValues(alpha: 0.85),
+              accent.withValues(alpha: 0.0),
+            ],
+            stops: const [0.0, 0.28, 0.42, 0.62],
+          ).createShader(orbitRect);
+        canvas.drawArc(orbitRect, 0, math.pi * 2, false, orbitPaint);
+      }
+    }
+
+    // 3. 有机液态球壳轮廓（多谐波微幅波动，呈水滴般活体弹性）
+    final morphAmp = compact
+        ? 0.0
+        : switch (phase) {
+            AgentOrbPhase.idle => 0.024,
+            AgentOrbPhase.listening => 0.038,
+            AgentOrbPhase.thinking => 0.032,
+            AgentOrbPhase.replying => 0.044,
+            AgentOrbPhase.executing => 0.026,
+          };
+    final orbPath = _organicOrbPath(center, baseRadius, tau, morphAmp);
+
+    canvas.save();
+    canvas.clipPath(orbPath);
+
+    // 4. 体积感基础球腔渐变（光心随流场缓慢漂移）
+    final coreLightOffset = Alignment(
+      -0.36 + 0.16 * math.cos(tau),
+      -0.42 + 0.14 * math.sin(tau * 2),
+    );
+    final basePaint = Paint()
+      ..shader = RadialGradient(
+        center: coreLightOffset,
+        radius: 1.12,
+        colors: deepSpace
+            ? const [
+                Color(0xffb8f2ff),
+                Color(0xff38b6ec),
+                Color(0xff1768c7),
+                Color(0xff0b2f6e),
+              ]
+            : const [
+                Color(0xffeaf9ff),
+                Color(0xff7ed8f8),
+                Color(0xff2790e2),
+                Color(0xff134ea8),
+              ],
+        stops: const [0.0, 0.36, 0.74, 1.0],
+      ).createShader(Rect.fromCircle(center: center, radius: baseRadius * 1.1));
+    canvas.drawPath(orbPath, basePaint);
+
+    // 5. 四团多相交融液态光团（Lissajous 流体轨迹 + 柔焦融合）
+    final blurSigma = compact ? d * 0.09 : baseRadius * 0.34;
+    void drawBlob({
+      required Offset offset,
+      required double radius,
+      required Color color,
+      BlendMode blend = BlendMode.srcOver,
+    }) {
+      final paint = Paint()
+        ..color = color
+        ..blendMode = blend
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, blurSigma);
+      canvas.drawCircle(center + offset, radius, paint);
+    }
+
+    final flowSpeed = switch (phase) {
+      AgentOrbPhase.idle => 1.0,
+      AgentOrbPhase.listening => 2.0,
+      AgentOrbPhase.thinking => 3.0,
+      AgentOrbPhase.replying => 2.0,
+      AgentOrbPhase.executing => 2.0,
+    };
+    final flow = tau * flowSpeed;
+
+    // 深海蓝流体团（沉稳底流）
+    drawBlob(
+      offset: Offset(
+        baseRadius * 0.44 * math.cos(flow + 0.4),
+        baseRadius * 0.40 * math.sin(flow * 2 - 0.5),
+      ),
+      radius: baseRadius * 0.72,
+      color: const Color(0xff0d459e).withValues(alpha: 0.68),
+    );
+    // 莹亮冰青流体团（核心灵动光流）
+    drawBlob(
+      offset: Offset(
+        baseRadius * 0.42 * math.sin(flow * 2 + 1.1),
+        baseRadius * 0.38 * math.cos(flow - 0.6),
+      ),
+      radius: baseRadius * (0.64 + breath01 * 0.12),
+      color: const Color(0xff5ce6f2).withValues(alpha: 0.78),
+      blend: BlendMode.screen,
+    );
+    // 天蓝漩涡流体团
+    drawBlob(
+      offset: Offset(
+        baseRadius * 0.36 * math.cos(flow * 2 + 2.5),
+        baseRadius * 0.42 * math.sin(flow + 1.8),
+      ),
+      radius: baseRadius * 0.66,
+      color: const Color(0xff2084e6).withValues(alpha: 0.62),
+    );
+    // 乳白透亮光心（呼吸明暗核心）
+    drawBlob(
+      offset: Offset(
+        -baseRadius * 0.22 + baseRadius * 0.24 * math.sin(flow + 0.3),
+        -baseRadius * 0.24 + baseRadius * 0.20 * math.cos(flow * 2),
+      ),
+      radius: baseRadius * (0.48 + breath01 * 0.14),
+      color: Colors.white.withValues(alpha: 0.64 + breath01 * 0.18),
+      blend: BlendMode.screen,
+    );
+
+    // 6. 两条球腔内蜿蜒流动的丝绸光带（呼应 v3 水润丝带美学）
+    if (!compact) {
+      _drawFlowRibbon(
+        canvas,
+        center,
+        baseRadius,
+        angle: flow * 0.5,
+        phaseShift: 0.0,
+        color: Colors.white.withValues(alpha: 0.46),
+        width: baseRadius * 0.24,
+        blur: baseRadius * 0.14,
+      );
+      _drawFlowRibbon(
+        canvas,
+        center,
+        baseRadius,
+        angle: -flow * 0.5 + 1.4,
+        phaseShift: 1.7,
+        color: const Color(0xff80f2ff).withValues(alpha: 0.42),
+        width: baseRadius * 0.20,
+        blur: baseRadius * 0.16,
+      );
+    }
+
+    // 7. 底部次表面散射反光 + 左上玻璃折射月牙高光
+    final bottomBounce = Paint()
+      ..shader = RadialGradient(
+        center: const Alignment(0.35, 0.78),
+        radius: 0.78,
+        colors: [
+          const Color(0xffa9f3ff).withValues(alpha: 0.42 + breath01 * 0.14),
+          const Color(0xffa9f3ff).withValues(alpha: 0.0),
+        ],
+      ).createShader(Rect.fromCircle(center: center, radius: baseRadius));
+    canvas.drawPath(orbPath, bottomBounce);
+
+    final specularCenter = Offset(
+      center.dx - baseRadius * 0.34,
+      center.dy - baseRadius * 0.36,
+    );
+    canvas.save();
+    canvas.translate(specularCenter.dx, specularCenter.dy);
+    canvas.rotate(-0.62);
+    final specularPaint = Paint()
+      ..shader = RadialGradient(
+        colors: [
+          Colors.white.withValues(alpha: 0.86),
+          Colors.white.withValues(alpha: 0.24),
+          Colors.white.withValues(alpha: 0.0),
+        ],
+        stops: const [0.0, 0.45, 1.0],
+      ).createShader(
+        Rect.fromCenter(
+          center: Offset.zero,
+          width: baseRadius * 0.92,
+          height: baseRadius * 0.44,
+        ),
+      );
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset.zero,
+        width: baseRadius * 0.92,
+        height: baseRadius * 0.44,
+      ),
+      specularPaint,
+    );
+    canvas.restore();
+
+    // 8. 柔光内菲涅尔环（通透玻璃球壳质感，避免生硬切边）
+    final rimPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = compact ? 1.2 : baseRadius * 0.075
+      ..maskFilter = MaskFilter.blur(
+        BlurStyle.normal,
+        compact ? 0.8 : baseRadius * 0.055,
+      )
+      ..shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Colors.white.withValues(alpha: 0.82),
+          brandCyan.withValues(alpha: 0.42),
+          Colors.white.withValues(alpha: 0.56),
+        ],
+      ).createShader(Rect.fromCircle(center: center, radius: baseRadius));
+    canvas.drawPath(orbPath, rimPaint);
+
+    canvas.restore();
+  }
+
+  Path _organicOrbPath(
+    Offset center,
+    double radius,
+    double tau,
+    double morphAmp,
+  ) {
+    if (morphAmp <= 0) {
+      return Path()..addOval(Rect.fromCircle(center: center, radius: radius));
+    }
+    const samples = 48;
+    final points = <Offset>[];
+    for (var i = 0; i < samples; i++) {
+      final theta = (i / samples) * math.pi * 2;
+      final wobble =
+          math.sin(theta * 2 + tau * 2) * 0.52 +
+          math.cos(theta * 3 - tau * 3) * 0.30 +
+          math.sin(theta * 4 + tau) * 0.18;
+      final r = radius * (1 + wobble * morphAmp);
+      points.add(
+        Offset(center.dx + r * math.cos(theta), center.dy + r * math.sin(theta)),
+      );
+    }
+    final path = Path();
+    for (var i = 0; i < samples; i++) {
+      final current = points[i];
+      final next = points[(i + 1) % samples];
+      final mid = Offset(
+        (current.dx + next.dx) * 0.5,
+        (current.dy + next.dy) * 0.5,
+      );
+      if (i == 0) {
+        final prev = points[samples - 1];
+        path.moveTo(
+          (prev.dx + current.dx) * 0.5,
+          (prev.dy + current.dy) * 0.5,
+        );
+      }
+      path.quadraticBezierTo(current.dx, current.dy, mid.dx, mid.dy);
+    }
+    path.close();
+    return path;
+  }
+
+  void _drawFlowRibbon(
+    Canvas canvas,
+    Offset center,
+    double radius, {
+    required double angle,
+    required double phaseShift,
+    required Color color,
+    required double width,
+    required double blur,
+  }) {
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.rotate(angle);
+    final wave = math.sin(angle * 2 + phaseShift) * radius * 0.34;
+    final ribbon = Path()
+      ..moveTo(-radius * 1.15, wave * 0.5)
+      ..cubicTo(
+        -radius * 0.45,
+        -radius * 0.65 + wave,
+        radius * 0.45,
+        radius * 0.65 - wave,
+        radius * 1.15,
+        -wave * 0.5,
+      );
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width
+      ..strokeCap = StrokeCap.round
+      ..color = color
+      ..blendMode = BlendMode.screen
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, blur);
+    canvas.drawPath(ribbon, paint);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_LiquidAgentOrbPainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.phase != phase ||
+      oldDelegate.accent != accent ||
+      oldDelegate.brandCyan != brandCyan ||
+      oldDelegate.deepSpace != deepSpace;
 }
 
 class AgentDecisionStatus extends StatelessWidget {

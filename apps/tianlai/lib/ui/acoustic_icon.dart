@@ -112,7 +112,7 @@ class _AcousticPainter extends CustomPainter {
         canvas.drawCircle(
           const Offset(12, 10),
           5,
-          fill..color = const Color(0xffFBECE9),
+          fill..color = const Color(0xffEAF6FD),
         );
         canvas.drawPath(
           Path()
@@ -177,7 +177,7 @@ class _AcousticPainter extends CustomPainter {
         canvas.drawCircle(
           const Offset(10, 12),
           5,
-          fill..color = const Color(0xffFBECE9),
+          fill..color = const Color(0xffEAF6FD),
         );
         canvas.drawCircle(
           const Offset(10, 12),

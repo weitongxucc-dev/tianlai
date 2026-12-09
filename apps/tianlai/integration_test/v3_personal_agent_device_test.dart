@@ -80,7 +80,24 @@ void main() {
     expect(await repo.database.getVersion(), RecordRepository.schemaVersion);
     expect(RecordRepository.schemaVersion, 19);
 
-    // 2. 注入隔离演示数据（生活指标 + 音乐随感 + 长期记忆）
+    // 2. 空库先启动首页，直接实机点击「写下今天」→ 进入成长片段编辑页，确认清透冰蓝无任何旧粉红残留
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: TianlaiHome(repository: repo, storageDirectory: root),
+      ),
+    );
+    await settle(tester, frames: 8);
+    final writeToday = find.byKey(const Key('companion-create-record'));
+    await waitFor(tester, writeToday.hitTestable());
+    await tester.tap(writeToday);
+    await waitFor(tester, find.text('留下一个成长片段'));
+    await settle(tester, frames: 6);
+    await shot(tester, 'v3-mi8-09-write-today');
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+
+    // 3. 注入隔离演示数据（生活指标 + 音乐随感 + 长期记忆）并重载首页实拍新版液态光球两帧
     final today = lifeDay(DateTime.now());
     final life = LifeStore.of(repo);
     await life.saveBloodPressure(today, systolic: 118, diastolic: 76, pulse: 66);
@@ -95,7 +112,7 @@ void main() {
         kind: DraftKind.create,
         targetId: null,
         baseRevision: null,
-        occurredAt: DateTime.now(),
+        occurredAt: DateTime.now().subtract(const Duration(days: 1)),
         title: '晚风里的旋律',
         body: '听着合成测试曲，窗外风很轻。',
         allowAi: true,
@@ -114,15 +131,11 @@ void main() {
     );
     await repo.agent.confirmMemory(memProposal);
 
-    // 3. 启动真实 4+1 外壳并逐页真机实拍
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildTheme(),
-        home: TianlaiHome(repository: repo, storageDirectory: root),
-      ),
-    );
     await settle(tester, frames: 8);
     await shot(tester, 'v3-mi8-01-companion');
+    // 前进约 1.2 秒再拍一帧验证光球实时流动与呼吸形变
+    await settle(tester, frames: 8);
+    await shot(tester, 'v3-mi8-01b-companion-orb-flow');
 
     // 切到「生活」页：核对 2×2 卡片客观数值，无医疗诊断文案
     await tester.tap(find.text('生活').last);
@@ -296,7 +309,7 @@ void main() {
         kind: DraftKind.create,
         targetId: null,
         baseRevision: null,
-        occurredAt: DateTime.now(),
+        occurredAt: DateTime.now().subtract(const Duration(days: 1)),
         title: '听歌习惯更新',
         body: '其实晚上更喜欢安静看书。',
         allowAi: true,
