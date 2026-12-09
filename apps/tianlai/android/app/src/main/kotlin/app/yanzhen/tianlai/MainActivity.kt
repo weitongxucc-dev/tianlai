@@ -70,6 +70,10 @@ class MainActivity : AudioServiceActivity() {
             .setMethodCallHandler { call, result -> albumShareBridge.handle(call, result) }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/ai_config")
             .setMethodCallHandler { call, result -> aiConfigBridge.handle(call, result) }
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+        MethodChannel(messenger, "app.yanzhen.tianlai/connector_credentials",
+            io.flutter.plugin.common.StandardMethodCodec.INSTANCE, messenger.makeBackgroundTaskQueue())
+            .setMethodCallHandler(ConnectorCredentialStore(applicationContext)::handle)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/supabase_session")
             .setMethodCallHandler { call, result -> supabaseSessionBridge.handle(call, result) }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/recording")

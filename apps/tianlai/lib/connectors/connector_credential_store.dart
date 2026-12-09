@@ -31,7 +31,7 @@ class InMemoryConnectorCredentialStore implements ConnectorCredentialStore {
   }
 }
 
-/// Reserved Android Keystore bridge. Missing/failed native storage fails closed.
+/// Android Keystore bridge. Missing/failed native storage fails closed.
 /// Native methods: read({connectorId}), write({connectorId, secrets}), and
 /// delete({connectorId}). Native read must return null or a string-to-string map.
 class DeviceConnectorCredentialStore implements ConnectorCredentialStore {
@@ -69,8 +69,11 @@ class DeviceConnectorCredentialStore implements ConnectorCredentialStore {
       return await _channel.invokeMethod<T>(method, arguments);
     } on MissingPluginException {
       throw const ConnectorFailure('此设备未接入连接器安全存储。');
-    } on PlatformException {
+    } on PlatformException catch (error) {
       // Native error details may echo sensitive inputs.
+      if (error.code == 'invalid_connector_id') {
+        throw const ConnectorFailure('连接器标识无效。');
+      }
       throw const ConnectorFailure('连接器设备安全存储操作失败。');
     }
   }
