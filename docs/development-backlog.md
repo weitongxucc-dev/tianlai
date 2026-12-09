@@ -123,10 +123,10 @@ GitHub 上 TL-001 至 TL-012 当前均保持 OPEN；本节把 Issue 状态与当
 | [TL-022](https://github.com/weitongxucc-dev/tianlai/issues/18) | P1 | 记忆治理与定时调度 | 结构化长期记忆分类/冲突仲裁 + 持久化定时触发与 22:00–09:00 静默时段 | TL-008, TL-020 | Implemented pending UI/bg · 已合入 `bcfb55a` 并接入 schema v19（宿主 73 项集成通过） |
 | [TL-023](https://github.com/weitongxucc-dev/tianlai/issues/19) | P1 | 外部连接器 | 默认只读 `ConnectorRegistry`、零明文凭据存储与飞书只读首接 | TL-008 | Implemented pending real tenant · 已合入 `7056147` 并接入 schema v19（Mock 全绿） |
 | [TL-024](https://github.com/weitongxucc-dev/tianlai/issues/20) | P1 | Supabase 云端化 | 全模块云端迁移 + RLS、双向同步扩展、Storage 选择性原件云存与 Edge Function 网关 | TL-006, TL-007, TL-008 | Implemented pending cloud project · 已合入 `efecd3c`（宿主全量回归 + PGlite RLS + Deno 校验通过，待真实项目联调） |
-| [TL-025](https://github.com/weitongxucc-dev/tianlai/issues/21) | P0 | 全站视觉与光球精修 | 剩余二级页三空间统一、60fps 液态光球层次精修与小米 8 一二级全页真机实拍门禁 | TL-001, TL-002 | Open · 待派发 |
-| [TL-026](https://github.com/weitongxucc-dev/tianlai/issues/22) | P1 | Supabase 上线与接线 | 真实 Supabase 迁移/网关部署、领域 Store 双向同步接线与选择性媒体云存 UI | TL-024 | Open · 待派发 |
-| [TL-027](https://github.com/weitongxucc-dev/tianlai/issues/23) | P1 | Agent 高阶前台化 | 记忆冲突仲裁 UI、定时回顾与静默设置、连接器管理与 `AgentToolRegistry` 只读桥接 | TL-021, TL-022, TL-023 | Open · 待派发 |
-| [TL-028](https://github.com/weitongxucc-dev/tianlai/issues/24) | P1 | 真实服务与真机联调 | Android 原生 Keystore 凭据通道、真实 MiniMax/DeepSeek/朗读/飞书租户与系统边界实测 | TL-014, TL-025, TL-027 | Open · 待派发 |
+| [TL-025](https://github.com/weitongxucc-dev/tianlai/issues/21) | P0 | 全站视觉与光球精修 | 剩余二级页三空间统一、60fps 液态光球层次精修与小米 8 一二级全页真机实拍门禁 | TL-001, TL-002 | Verified on MI 8 · 4 页与液态光球精修已合入（`fbee538`），小米 8 `--flavor uitest` 15 张一二级全页实拍通过 |
+| [TL-026](https://github.com/weitongxucc-dev/tianlai/issues/22) | P1 | Supabase 上线与接线 | 真实 Supabase 迁移/网关部署、领域 Store 双向同步接线与选择性媒体云存 UI | TL-024 | Implemented pending cloud project · `LifeStore` 双向同步、媒体勾选 UI 与 `deploy_supabase.ps1` 已合入（`9933895`，59/59 宿主通过），待真实项目部署 |
+| [TL-027](https://github.com/weitongxucc-dev/tianlai/issues/23) | P1 | Agent 高阶前台化 | 记忆冲突仲裁 UI、定时回顾与静默设置、连接器管理与 `AgentToolRegistry` 只读桥接 | TL-021, TL-022, TL-023 | Implemented & integrated · 记忆仲裁/定时回顾/飞书只读管理与工具桥接已合入（`140b524`，全仓测试通过），真机租户读回随 TL-028 联调 |
+| [TL-028](https://github.com/weitongxucc-dev/tianlai/issues/24) | P1 | 真实服务与真机联调 | Android 原生 Keystore 凭据通道、真实 MiniMax/DeepSeek/朗读/飞书租户与系统边界实测 | TL-014, TL-025, TL-027 | Partial · Keystore 通道与隔离套件已合入（`38cf746`）并通过小米 8 真机 AES-GCM 加密读写删实测；真实云端 Key/飞书租户待注入凭据复测 |
 
 ## 2026-11-29 设计差距与开发安排
 

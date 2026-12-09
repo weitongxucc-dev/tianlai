@@ -171,7 +171,7 @@ void main() {
 
     Future<void> backToMy() async {
       await tester.binding.handlePopRoute();
-      await waitFor(tester, find.text('我的').last.hitTestable());
+      await waitFor(tester, find.text('我的').hitTestable());
       await settle(tester);
     }
 
@@ -317,12 +317,13 @@ void main() {
       260,
       scrollable: scrollable,
     );
+    final beforeDrafts = (await repo.listDrafts()).length;
     final confirmBtn = find.text('确认执行');
     await waitFor(tester, confirmBtn.hitTestable());
     await tester.ensureVisible(confirmBtn.first);
     await tester.tap(confirmBtn.first);
     await settle(tester, frames: 10);
-    expect(await repo.listDrafts(), hasLength(1));
+    expect(await repo.listDrafts(), hasLength(beforeDrafts + 1));
 
     await tester.scrollUntilVisible(
       find.text('撤销'),
@@ -334,7 +335,7 @@ void main() {
     await tester.ensureVisible(undoBtn.first);
     await tester.tap(undoBtn.first);
     await settle(tester, frames: 8);
-    expect(await repo.listDrafts(), isEmpty);
+    expect(await repo.listDrafts(), hasLength(beforeDrafts));
     debugPrint('MI8_AGENT_WORKBENCH_ARTIFACTS_AND_UNDO_OK');
 
     // 卸载页面避免后续数据库关闭时触发监听重载
