@@ -27,6 +27,7 @@ class AgentArtifactCard extends StatelessWidget {
     'music_notes' => _musicNotes(context),
     'album_photos' => _albumPhotos(context),
     'active_memories' => _memories(context),
+    'connector_results' => _connectorResults(context),
     'draft_preview' || 'weekly_review_preview' => _draft(context),
     // A confirmation uses the workbench's live decision controls.
     _ => const SizedBox.shrink(),
@@ -46,6 +47,23 @@ class AgentArtifactCard extends StatelessWidget {
           ],
         ),
       );
+
+  Widget _connectorResults(BuildContext context) {
+    final items = _rows(artifact['items']);
+    return _section(context, '外部待核实资料', [
+      _detail(context, _text(artifact['connectorName']) ?? '外部连接器'),
+      if (items.isEmpty) const Text('授权范围内没有找到相关资料。'),
+      for (final item in items) ...[
+        const SizedBox(height: 8),
+        Text(
+          _text(item['title']) ?? '外部文档',
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+        if (_text(item['excerpt']) case final excerpt?) Text(excerpt),
+        if (_text(item['sourceUrl']) case final url?) SelectableText(url),
+      ],
+    ]);
+  }
 
   Widget _lifeMetrics(BuildContext context) {
     final items = _rows(artifact['items']).toList();

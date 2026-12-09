@@ -157,7 +157,7 @@ class TianlaiHome extends StatefulWidget {
   State<TianlaiHome> createState() => _TianlaiHomeState();
 }
 
-class _TianlaiHomeState extends State<TianlaiHome> {
+class _TianlaiHomeState extends State<TianlaiHome> with WidgetsBindingObserver {
   int _selected = 0;
   late Future<void> _musicStartup;
   late final ShareInboxController _shareInbox;
@@ -166,6 +166,8 @@ class _TianlaiHomeState extends State<TianlaiHome> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    widget.repository.scheduler.runDueSchedules().ignore();
     _musicStartup = widget.initializePlayback();
     // Initialization can fail before the music route first subscribes.
     _musicStartup.ignore();
@@ -178,7 +180,15 @@ class _TianlaiHomeState extends State<TianlaiHome> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      widget.repository.scheduler.runDueSchedules().ignore();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _shareInbox.dispose();
     super.dispose();
   }

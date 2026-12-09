@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../ai/ai_config_screen.dart';
 import '../album/album_screen.dart';
 import '../companion/archive_screen.dart';
+import '../connectors/connector_manage_screen.dart';
 import '../life/life_sources_screen.dart';
 import '../records/record_repository.dart';
 import '../records/records_screen.dart';
@@ -88,6 +89,12 @@ class _MyScreenState extends State<MyScreen> {
                       subtitle: '步数、体重、血压的自动读取权限',
                       onTap: () => _open(
                         LifeSourcesScreen(repository: widget.repository),
+                      ),
+                    ),
+                    _ToolRow(
+                      title: '外部连接器（飞书只读）',
+                      onTap: () => _open(
+                        ConnectorManageScreen(repository: widget.repository),
                       ),
                     ),
                     _ToolRow(

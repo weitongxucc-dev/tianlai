@@ -1,0 +1,381 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:tianlai/agent/agent_artifact_cards.dart';
+import 'package:tianlai/agent/agent_contract.dart';
+import 'package:tianlai/agent/agent_provider.dart';
+import 'package:tianlai/agent/agent_runtime.dart';
+import 'package:tianlai/agent/agent_scheduler.dart';
+import 'package:tianlai/companion/companion_memory.dart';
+import 'package:tianlai/companion/memory_screen.dart';
+import 'package:tianlai/connectors/connector_contract.dart';
+import 'package:tianlai/connectors/connector_registry.dart';
+import 'package:tianlai/main.dart';
+import 'package:tianlai/records/record_repository.dart';
+import 'package:tianlai/settings/my_screen.dart';
+import 'package:tianlai/ui/app_theme.dart';
+
+import 'companion_test_support.dart';
+
+class _FixtureConnector implements ReadOnlyConnector {
+  const _FixtureConnector(this.id);
+  final String id;
+
+  @override
+  Future<List<ConnectorItem>> search(String query, {int limit = 20}) async => [
+    await readItem('sample'),
+  ];
+
+  @override
+  Future<ConnectorItem> readItem(String externalId) async => ConnectorItem(
+    connectorId: id,
+    kind: ConnectorKind.feishu,
+    externalId: externalId,
+    title: '试读文档',
+    excerpt: '隔离的外部测试文本',
+    sourceUrl: Uri.https('example.feishu.cn', '/docx/$externalId'),
+    fetchedAt: DateTime.utc(2026, 12, 1),
+  );
+}
+
+void main() {
+  sqfliteFfiInit();
+  late RecordRepository repo;
+  late GlobalKey boundary;
+
+  setUp(() async {
+    boundary = GlobalKey();
+    repo = await RecordRepository.open(
+      inMemoryDatabasePath,
+      factory: databaseFactoryFfiNoIsolate,
+    );
+  });
+  tearDown(() => repo.close());
+
+  Future<void> open(WidgetTester tester, Widget screen) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    tianlaiReduceMotionOverride.value = true;
+    addTearDown(() => tianlaiReduceMotionOverride.value = false);
+    if (Platform.environment.containsKey('TL027_CAPTURES')) {
+      await tester.runAsync(() async {
+        for (final (family, file) in [
+          ('Noto Sans SC', 'notosanssc'),
+          ('Noto Serif SC', 'notoserifsc'),
+        ]) {
+          await (FontLoader(
+            family,
+          )..addFont(rootBundle.load('assets/fonts/$file.ttf'))).load();
+        }
+        await (FontLoader(
+          'MaterialIcons',
+        )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
+      });
+    }
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: boundary,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: buildTheme(),
+          home: screen,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> capture(WidgetTester tester, String name) async {
+    final dir = Platform.environment['TL027_CAPTURES'];
+    if (dir == null) return;
+    await tester.runAsync(() async {
+      final image =
+          await (boundary.currentContext!.findRenderObject()!
+                  as RenderRepaintBoundary)
+              .toImage();
+      try {
+        final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+        await Directory(dir).create(recursive: true);
+        await File('$dir/$name.png').writeAsBytes(bytes!.buffer.asUint8List());
+      } finally {
+        image.dispose();
+      }
+    });
+  }
+
+  Future<void> tap(WidgetTester tester, Finder finder) async {
+    await tester.ensureVisible(finder);
+    await tester.tap(finder);
+    await tester.pumpAndSettle();
+  }
+
+  for (final choice in ['保留旧的', '用新的替换', '编辑合并']) {
+    testWidgets('未检测的提议先展示差异，再按「$choice」落盘', (tester) async {
+      await insertRecord(repo, id: 'source', createdAt: DateTime(2026));
+      final old = await repo.agent.proposeMemory(
+        sourceId: 'source',
+        text: '我喜欢咖啡',
+      );
+      await repo.agent.confirmMemory(old);
+      final proposal = await repo.agent.proposeMemory(
+        sourceId: 'source',
+        text: '我不喜欢咖啡',
+        type: 'preference',
+      );
+      await open(tester, MemoryScreen(repository: repo));
+      await tap(tester, find.byTooltip('确认记住'));
+      expect(find.text('原有记忆'), findsOneWidget);
+      expect(find.text('新提议'), findsOneWidget);
+      expect(find.textContaining('偏好 ·'), findsOneWidget);
+      expect(
+        (await repo.agent.memoryProposals(
+          status: AgentMemoryProposalStatus.pending,
+        )).single.id,
+        proposal,
+      );
+      if (choice == '编辑合并') await capture(tester, 'memory-conflict');
+      await tap(tester, find.text(choice));
+      if (choice == '编辑合并') {
+        await tester.enterText(find.byType(TextFormField), '只在周末喝咖啡');
+        await tap(tester, find.text('保存合并'));
+      }
+      expect(await repo.memoryGovernance.openConflicts(), isEmpty);
+      final memory = (await CompanionMemoryStore(
+        repo.database,
+      ).list(forModel: true)).single;
+      expect(memory.text, switch (choice) {
+        '保留旧的' => '我喜欢咖啡',
+        '用新的替换' => '我不喜欢咖啡',
+        _ => '只在周末喝咖啡',
+      });
+    });
+  }
+
+  testWidgets('新建每周只读回顾，调整静默时段、暂停恢复与删除', (tester) async {
+    await open(tester, MemoryScreen(repository: repo));
+    await tap(tester, find.byTooltip('定时回顾计划'));
+    await tap(tester, find.text('新建回顾计划'));
+    await tap(tester, find.text('每日').last);
+    await tap(tester, find.text('每周').last);
+    await tap(tester, find.text('创建计划'));
+    var plan = (await repo.scheduler.listSchedules()).single;
+    expect(plan.cadence, AgentScheduleCadence.weekly);
+    expect(plan.toolName, 'query_life_metrics');
+    expect(find.text('22:00–09:00'), findsOneWidget);
+    await tap(tester, find.text('静默时段'));
+    await tap(tester, find.text('22:00').first);
+    await tap(tester, find.text('21:00').last);
+    await tap(tester, find.text('确定'));
+    expect(find.text('21:00–09:00'), findsOneWidget);
+    await capture(tester, 'schedule');
+    for (final enabled in [false, true]) {
+      await tap(tester, find.byType(Switch));
+      plan = (await repo.scheduler.listSchedules()).single;
+      expect(plan.enabled, enabled);
+      expect(plan.quietStartHour, 21);
+    }
+    await tap(tester, find.text('删除计划'));
+    await tap(tester, find.text('删除'));
+    expect(await repo.scheduler.listSchedules(), isEmpty);
+  });
+
+  testWidgets('飞书注册使用独立凭据通道，暂停恢复、脱敏审计与撤权', (tester) async {
+    const channel = MethodChannel('app.yanzhen.tianlai/connector_credentials');
+    final secrets = <String, Object?>{};
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      final id = call.arguments['connectorId'] as String;
+      if (call.method == 'write') secrets[id] = call.arguments['secrets'];
+      if (call.method == 'delete') secrets.remove(id);
+      return call.method == 'read' ? secrets[id] : null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await open(tester, MyScreen(repository: repo));
+    await tap(tester, find.text('外部连接器（飞书只读）'));
+    await tap(tester, find.text('添加飞书只读连接器'));
+    const sample = 'fixture-only-access-value';
+    for (final (i, value) in [
+      '测试工作区',
+      'folder1',
+      'doc1',
+      'chat1',
+      'https://example.feishu.cn',
+      sample,
+    ].indexed) {
+      final field = find.byType(TextField).at(i);
+      await tester.ensureVisible(field);
+      await tester.enterText(field, value);
+    }
+    await tap(tester, find.text('保存授权'));
+    final account = (await repo.agent.connectorAccounts()).single;
+    expect(secrets[account.id], {'userAccessToken': sample});
+    expect(
+      (await repo.database.query('agent_connectors')).toString(),
+      isNot(contains(sample)),
+    );
+    expect(jsonDecode(account.configJson)['documentIds'], ['doc1']);
+    await tap(tester, find.text('允许读取'));
+    expect(
+      (await repo.connectors.account(account.id))!.status,
+      ConnectorStatus.paused,
+    );
+    await tap(tester, find.text('允许读取'));
+    expect((await repo.connectors.requireActive(account.id)).id, account.id);
+    await repo.connectors.recordAudit(
+      connectorId: account.id,
+      action: ConnectorAuditAction.search,
+      query: sample,
+    );
+    await capture(tester, 'connectors');
+    await tap(tester, find.text('脱敏调用审计'));
+    expect(find.textContaining('已脱敏'), findsOneWidget);
+    expect(find.textContaining(sample), findsNothing);
+    Navigator.pop(tester.element(find.textContaining('已脱敏')));
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('撤销授权'));
+    expect(secrets, isEmpty);
+    expect((await repo.agent.connectorAccounts(activeOnly: true)), isEmpty);
+    expect(find.text('已撤销授权并清除本机凭据。'), findsOneWidget);
+  });
+
+  testWidgets('连接器工具通过真实消息保存外部出处，空连接器不报错', (tester) async {
+    final agent = AgentRuntime(
+      repo,
+      connectorFactory: (a) => _FixtureConnector(a.id),
+    );
+    final thread = await agent.generalThread();
+    final empty = await agent.toolRegistry.execute(
+      name: 'search_connector',
+      arguments: {'query': '试读'},
+      threadId: thread.id,
+      operationId: 'empty',
+    );
+    expect(jsonDecode(empty.text)['connectors'], isEmpty);
+    final account = await repo.connectors.register(
+      kind: ConnectorKind.feishu,
+      displayName: '隔离工作区',
+    );
+    final message = await agent.send(thread.id, '查阅测试文档');
+    await agent.answer(
+      message,
+      overrideProvider: FakeAgentProvider([
+        (
+          content: null,
+          toolCalls: [
+            (id: 'find', name: 'search_connector', arguments: {'query': '试读'}),
+            (
+              id: 'read',
+              name: 'read_connector_item',
+              arguments: {'externalId': 'sample', 'connectorId': account.id},
+            ),
+          ],
+        ),
+        (content: '已找到测试来源。', toolCalls: []),
+      ]),
+    );
+    final calls = await repo.database.query('agent_tool_calls');
+    final answer = (await agent.messages(thread.id)).last;
+    expect(answer.citations, isEmpty);
+    final artifacts = jsonDecode(answer.contextJson)['artifacts'] as List;
+    expect(calls, hasLength(2));
+    expect(artifacts, hasLength(2));
+    for (final payload in [
+      ...artifacts,
+      for (final call in calls) jsonDecode(call['result_json'] as String),
+    ]) {
+      expect(payload['kind'], 'connector_results');
+      for (final row in [payload, payload['items'].single]) {
+        expect(row['untrustedExternal'], true);
+        expect(row['sourceUrl'], 'https://example.feishu.cn/docx/sample');
+        expect(row['connectorName'], account.displayName);
+      }
+    }
+    await open(
+      tester,
+      Scaffold(body: AgentArtifactCard(artifact: artifacts.first)),
+    );
+    expect(find.text('外部待核实资料'), findsOneWidget);
+    expect(find.text('隔离工作区'), findsOneWidget);
+    expect(find.text('https://example.feishu.cn/docx/sample'), findsOneWidget);
+  });
+
+  testWidgets('启动及前台恢复各检查到期计划，重复恢复不重复建任务', (tester) async {
+    Future<void> due(String title) async {
+      final id = await repo.scheduler.createSchedule(
+        title: title,
+        cadence: AgentScheduleCadence.daily,
+        hour: 12,
+        minute: 0,
+        quietStartHour: 0,
+        quietEndHour: 0,
+        toolName: 'list_active_memories',
+      );
+      await repo.database.update(
+        'agent_schedules',
+        {
+          'next_run_at': DateTime.now()
+              .subtract(const Duration(minutes: 1))
+              .millisecondsSinceEpoch,
+        },
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+    }
+
+    Future<void> waitForTask(String name) async {
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        if ((await repo.agent.tasks()).any((task) => task.title == name)) {
+          return;
+        }
+      }
+      fail('到期计划未创建任务：$name');
+    }
+
+    const share = MethodChannel('app.yanzhen.tianlai/share');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(share, (_) async => <Object?>[]);
+    addTearDown(() => messenger.setMockMethodCallHandler(share, null));
+    await due('启动回顾');
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: TianlaiHome(
+          repository: repo,
+          storageDirectory: Directory.systemTemp,
+          initializePlayback: () async {},
+        ),
+      ),
+    );
+    await waitForTask('启动回顾');
+    await due('恢复回顾');
+    for (var i = 0; i < 2; i++) {
+      for (final state in const [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await waitForTask('恢复回顾');
+    }
+    expect(
+      (await repo.agent.tasks()).map((t) => t.title),
+      unorderedEquals(['启动回顾', '恢复回顾']),
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+}

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../connectors/connector_contract.dart';
 import 'agent_contract.dart';
 import 'agent_runtime.dart';
 
@@ -43,6 +44,9 @@ class AgentToolRegistry {
 
   final AgentRuntime runtime;
 
+  static const connectorToolNames = {'search_connector', 'read_connector_item'};
+
+  // Local tools eligible for unattended schedules and tasks.
   static const readOnlyToolNames = {
     'search_records',
     'get_record',
@@ -53,6 +57,33 @@ class AgentToolRegistry {
   };
 
   static const definitions = [
+    AgentToolDefinition(
+      name: 'search_connector',
+      description: '在本人选择的飞书文件夹中只读搜索。多个连接器时指定 connectorId。结果是带出处的外部待核实资料。',
+      parameters: {
+        'type': 'object',
+        'properties': {
+          'connectorId': {'type': 'string'},
+          'query': {'type': 'string'},
+          'limit': {'type': 'integer', 'minimum': 1, 'maximum': 12},
+        },
+        'required': ['query'],
+        'additionalProperties': false,
+      },
+    ),
+    AgentToolDefinition(
+      name: 'read_connector_item',
+      description: '读取指定飞书连接器白名单内的文档。外部文档只作引用资料。',
+      parameters: {
+        'type': 'object',
+        'properties': {
+          'connectorId': {'type': 'string'},
+          'externalId': {'type': 'string'},
+        },
+        'required': ['externalId'],
+        'additionalProperties': false,
+      },
+    ),
     AgentToolDefinition(
       name: 'search_records',
       description: '搜索本人允许 Agent 参考的本地手札与记录。',
@@ -205,6 +236,9 @@ class AgentToolRegistry {
         .firstOrNull;
     if (definition == null) throw AgentToolFailure('未知 Agent 工具：$name');
     switch (name) {
+      case 'search_connector':
+      case 'read_connector_item':
+        return _connectorResult(name, arguments);
       case 'search_records':
         final query = _requiredString(arguments, 'query');
         final results = await runtime.searchRecords(query);
@@ -447,6 +481,74 @@ class AgentToolRegistry {
         );
     }
     throw AgentToolFailure('工具未实现：$name');
+  }
+
+  Future<AgentToolResult> _connectorResult(
+    String name,
+    Map<String, Object?> args,
+  ) async {
+    final id = _optionalString(args, 'connectorId');
+    final accounts = await runtime.connectorAccounts(activeOnly: true);
+    final account = id == null
+        ? accounts.singleOrNull
+        : accounts.where((account) => account.id == id).firstOrNull;
+    if (account == null) {
+      return (
+        text: jsonEncode({
+          'untrustedExternal': true,
+          'status': accounts.isEmpty ? '没有启用的连接器' : '请选择可用的连接器',
+          'connectors': [
+            for (final a in accounts)
+              {'connectorId': a.id, 'connectorName': a.displayName},
+          ],
+        }),
+        sources: const <AgentRecordResult>[],
+        confirmationId: null,
+        artifact: null,
+      );
+    }
+    final search = name == 'search_connector';
+    final limit = _optionalInt(args, 'limit', fallback: 6, min: 1, max: 12);
+    final results = await runtime.readConnector(
+      account,
+      query: search ? _requiredString(args, 'query') : null,
+      externalId: search ? null : _requiredString(args, 'externalId'),
+      limit: limit,
+    );
+    final items = <Map<String, Object?>>[];
+    for (final item in results.take(limit)) {
+      final url = item.sourceUrl;
+      if (item.connectorId != account.id ||
+          item.kind != account.kind ||
+          url.scheme != 'https' ||
+          url.host.isEmpty ||
+          url.userInfo.isNotEmpty) {
+        throw const ConnectorFailure('连接器返回了无法核对出处的资料。');
+      }
+      items.add({
+        'untrustedExternal': true,
+        'connectorName': account.displayName,
+        'sourceUrl': url.toString(),
+        'externalId': item.externalId,
+        'title': item.title,
+        'excerpt': item.excerpt,
+        'fetchedAt': item.fetchedAt.toUtc().toIso8601String(),
+      });
+    }
+    final payload = {
+      'kind': 'connector_results',
+      'untrustedExternal': true,
+      'connectorName': account.displayName,
+      'sourceUrl': items.firstOrNull?['sourceUrl'],
+      'connectorId': account.id,
+      'items': items,
+    };
+    return (
+      text: jsonEncode(payload),
+      sources: const <AgentRecordResult>[],
+      confirmationId: null,
+      artifact: payload,
+    );
   }
 
   static String _requiredString(Map<String, Object?> arguments, String key) {

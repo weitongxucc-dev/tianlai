@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../agent/agent_companion_controls.dart';
 import '../agent/agent_contract.dart';
+import '../agent/agent_memory_governance.dart';
+import '../agent/agent_schedule_sheet.dart';
 import '../records/record.dart';
 import '../records/record_detail.dart';
 import '../records/record_repository.dart';
@@ -19,6 +21,7 @@ typedef _Proposal = ({AgentMemoryProposal proposal, AgentRecordResult? source});
 typedef _MemoryView = ({
   List<CompanionMemory> memories,
   List<_Proposal> proposals,
+  List<AgentMemoryConflict> conflicts,
 });
 
 class _MemoryScreenState extends State<MemoryScreen> {
@@ -40,7 +43,11 @@ class _MemoryScreenState extends State<MemoryScreen> {
             : null,
       ));
     }
-    return (memories: await store.list(), proposals: proposals);
+    return (
+      memories: await store.list(),
+      proposals: proposals,
+      conflicts: await widget.repository.memoryGovernance.openConflicts(),
+    );
   }
 
   void reload() {
@@ -245,6 +252,18 @@ class _MemoryScreenState extends State<MemoryScreen> {
               )
             else ...[
               IconButton(
+                tooltip: '定时回顾计划',
+                constraints: const BoxConstraints.tightFor(
+                  width: 48,
+                  height: 48,
+                ),
+                icon: const Icon(Icons.schedule_outlined),
+                onPressed: () => showAgentScheduleSheet(
+                  context,
+                  widget.repository.scheduler,
+                ),
+              ),
+              IconButton(
                 tooltip: '从记录添加记忆',
                 onPressed: edit,
                 icon: const Icon(Icons.add_rounded),
@@ -364,7 +383,17 @@ class _MemoryScreenState extends State<MemoryScreen> {
         const SizedBox(height: 8),
         if (proposals.isEmpty) const Text('目前没有待确认的提议。'),
         for (final item in proposals)
-          _proposalCard(context, item, memoriesById[item.proposal.id]),
+          if (view.conflicts.any((c) => c.proposalId == item.proposal.id))
+            for (final conflict in view.conflicts.where(
+              (c) => c.proposalId == item.proposal.id,
+            ))
+              _conflictCard(
+                conflict,
+                item,
+                memoriesById[conflict.existingMemoryId],
+              )
+          else
+            _proposalCard(context, item, memoriesById[item.proposal.id]),
         if (view.memories.isNotEmpty) ...[
           const SizedBox(height: 16),
           ExpansionTile(
@@ -377,6 +406,120 @@ class _MemoryScreenState extends State<MemoryScreen> {
           ),
         ],
       ],
+    );
+  }
+
+  Widget _conflictCard(
+    AgentMemoryConflict conflict,
+    _Proposal item,
+    CompanionMemory? memory,
+  ) {
+    final id = item.proposal.id;
+    final busy = _handling.contains(id);
+    final canReplace = item.source != null && memory?.usable == true;
+    final category = switch (conflict.category) {
+      AgentMemoryCategory.preference => '偏好',
+      AgentMemoryCategory.habit => '习惯',
+      AgentMemoryCategory.milestone => '重要时刻',
+      AgentMemoryCategory.healthNote => '健康记录',
+      AgentMemoryCategory.relationship => '人际关系',
+      AgentMemoryCategory.general => '一般记忆',
+    };
+    Future<void> resolve(MemoryConflictResolution choice) => _change(
+      id,
+      () async {
+        String? merged;
+        if (choice == MemoryConflictResolution.merge) {
+          var value = '${memory!.text}\n${item.proposal.text}';
+          merged = await showDialog<String>(
+            context: context,
+            builder: (dialog) => AlertDialog(
+              scrollable: true,
+              title: const Text('编辑合并'),
+              content: TextFormField(
+                initialValue: value,
+                maxLines: null,
+                decoration: const InputDecoration(labelText: '合并后的记忆'),
+                onChanged: (text) => value = text,
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialog),
+                  child: const Text('取消'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(dialog, value.trim()),
+                  child: const Text('保存合并'),
+                ),
+              ],
+            ),
+          );
+          if (merged == null) return;
+        }
+        final governance = widget.repository.memoryGovernance;
+        try {
+          await governance.resolveConflict(
+            conflict.id,
+            resolution: choice,
+            mergedText: merged,
+          );
+        } on RecordConflict {
+          // Refresh the compared revision if another screen edited the memory.
+          if (item.source != null) {
+            await governance.detectConflicts(
+              proposalId: id,
+              text: item.proposal.text,
+              category: conflict.category,
+              topicKey: conflict.topicKey,
+            );
+          }
+          rethrow;
+        }
+      },
+    );
+    return Padding(
+      key: ValueKey(conflict.id),
+      padding: const EdgeInsets.only(bottom: 12),
+      child: TianlaiGlassCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '$category · ${conflict.reason}',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            const SizedBox(height: 12),
+            const Text('原有记忆'),
+            Text(memory?.usable == true ? memory!.text : '来源已失效'),
+            const SizedBox(height: 12),
+            const Text('新提议'),
+            Text(item.source == null ? '来源已变化，请重新核对。' : item.proposal.text),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final (label, choice) in const [
+                  ('保留旧的', MemoryConflictResolution.keepExisting),
+                  ('用新的替换', MemoryConflictResolution.replaceWithNew),
+                  ('编辑合并', MemoryConflictResolution.merge),
+                ])
+                  TextButton(
+                    onPressed:
+                        busy ||
+                            (!canReplace &&
+                                choice != MemoryConflictResolution.keepExisting)
+                        ? null
+                        : () => resolve(choice),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    child: Text(label),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -396,10 +539,9 @@ class _MemoryScreenState extends State<MemoryScreen> {
     return Padding(
       key: ValueKey('memory-proposal:$id'),
       padding: const EdgeInsets.only(bottom: 8),
-      child: AnimatedSize(
-        duration: tianlaiMotionDuration(context),
-        alignment: Alignment.topCenter,
-        child: status == AgentMemoryProposalStatus.pending
+      child: _animateDecision(
+        context,
+        status == AgentMemoryProposalStatus.pending
             ? TianlaiGlassCard(
                 child: Row(
                   children: [
@@ -444,7 +586,10 @@ class _MemoryScreenState extends State<MemoryScreen> {
                       ),
                       onPressed: busy || item.source == null
                           ? null
-                          : () => _change(id, () => agent.confirmMemory(id)),
+                          : () => _change(id, () async {
+                              // Newly detected conflicts replace this card in place.
+                              await agent.confirmMemoryIfConsistent(id);
+                            }),
                       icon: const Icon(Icons.check_rounded),
                     ),
                   ],
@@ -478,6 +623,16 @@ class _MemoryScreenState extends State<MemoryScreen> {
                       },
               ),
       ),
+    );
+  }
+
+  Widget _animateDecision(BuildContext context, Widget child) {
+    final duration = tianlaiMotionDuration(context);
+    if (duration == Duration.zero) return child;
+    return AnimatedSize(
+      duration: duration,
+      alignment: Alignment.topCenter,
+      child: child,
     );
   }
 
