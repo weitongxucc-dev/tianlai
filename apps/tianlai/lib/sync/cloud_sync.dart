@@ -1,6 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:sqflite/sqflite.dart';
+
+import '../life/life_store.dart';
 import '../records/record_repository.dart';
 import 'agent_cloud_sync.dart';
 import 'incoming_records.dart';
@@ -9,6 +13,28 @@ import 'media_cloud_sync.dart';
 import 'supabase_auth.dart';
 import 'supabase_session_store.dart';
 import 'sync_queue.dart';
+
+class CloudSyncSummary {
+  const CloudSyncSummary({
+    required this.session,
+    required this.owner,
+    required this.pending,
+    required this.queue,
+    required this.conflicts,
+    required this.originals,
+    required this.lastRun,
+  });
+  final ({String ownerId, String email})? session;
+  final String? owner;
+  final int pending;
+  final List<SyncOperation> queue;
+  final List<Map<String, Object?>> conflicts;
+  final List<BackupOriginal> originals;
+  final String? lastRun;
+  int get pendingMedia => originals
+      .where((m) => m.state != null && m.state != SyncMediaState.ready)
+      .length;
+}
 
 /// Connects the signed-in Supabase Auth session with the local sync queue.
 ///
@@ -118,28 +144,139 @@ class CloudSync {
 
   /// Runs one bounded queue pass with the signed-in session. Returns null
   /// when the project is not configured or nobody signed in yet.
-  Future<SyncQueueResult?> syncNow({bool online = true}) =>
-      _serialize(() async {
-        final config = await _sessionConfig(online: online);
-        if (config == null) return null;
+  Future<SyncQueueResult?> syncNow({bool online = true}) => _serialize(
+    () async {
+      final config = await _sessionConfig(online: online);
+      if (config == null) return null;
+      try {
         final uploaded = await repository.syncQueue.runOnce(
           transport: SupabaseSyncTransport(config, client: _client),
         );
         final pulled = await pullRecords(repository, config, client: _client);
-        final replayed = await agentLife.replayIncoming(config.ownerId);
-        if (replayed.applied > 0) repository.notifyChanged();
-        return SyncQueueResult(
+        final replayed = await agentLife.replayIncoming(
+          config.ownerId,
+          applyDomain: LifeStore.applyIncoming,
+        );
+        await MediaCloudSync(
+          repository.sync,
+          config: config,
+          client: _client,
+        ).uploadSelected();
+        final result = SyncQueueResult(
           sent: uploaded.sent,
           failed: uploaded.failed,
           received: pulled.applied + replayed.applied,
           waiting: pulled.waiting - replayed.processed,
           conflicts: pulled.conflicts + replayed.conflicts,
         );
-      });
+        await _recordRun(
+          '已推送 ${result.sent} 条，收到 ${result.received} 条，失败 ${result.failed} 条',
+        );
+        return result;
+      } on Exception {
+        await _recordRun('同步中断，可重新同步');
+        rethrow;
+      } finally {
+        repository.notifyChanged();
+      }
+    },
+  );
 
-  Future<int> pendingCount() async {
-    final pending = await repository.sync.pending();
-    return pending.length;
+  Future<void> _recordRun(String status) async {
+    final time = _now().toLocal().toString().split('.').first;
+    await repository.database.insert('sync_settings', {
+      'key': 'last_sync',
+      'value': '$time · $status',
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<void> selectMedia(String id, bool selected) => _serialize(() async {
+    final session = await storedSession();
+    if (session == null || project == null) {
+      throw const SyncInputRejected('请先登录云端账号。');
+    }
+    await repository.sync.bindOwner(session.ownerId);
+    await MediaCloudSync(repository.sync).selectOriginal(id, selected);
+    repository.notifyChanged();
+    if (selected) {
+      final config = await _sessionConfig(online: true);
+      if (config == null) return;
+      await MediaCloudSync(
+        repository.sync,
+        config: config,
+        client: _client,
+      ).uploadSelected(only: id);
+      repository.notifyChanged();
+    }
+  });
+
+  static const _pendingFilter = "status IN ('pending','sending','failed')";
+  Future<int> pendingCount() async => Sqflite.firstIntValue(
+    await repository.database.rawQuery(
+      'SELECT COUNT(*) FROM sync_operations WHERE $_pendingFilter',
+    ),
+  )!;
+
+  Future<CloudSyncSummary> summary() async {
+    final session = await storedSession();
+    return repository.database.transaction((txn) async {
+      final settings = {
+        for (final row in await txn.query('sync_settings'))
+          row['key']: row['value'] as String,
+      };
+      final pending = Sqflite.firstIntValue(
+        await txn.rawQuery(
+          'SELECT COUNT(*) FROM sync_operations WHERE $_pendingFilter',
+        ),
+      )!;
+      final operations = await txn.query(
+        'sync_operations',
+        where: _pendingFilter,
+        orderBy: 'updated_at, operation_id',
+        limit: 30,
+      );
+      final conflicts = <Map<String, Object?>>[];
+      final inbox = await txn.query(
+        'sync_inbox',
+        where: 'owner_id = ? AND state = ?',
+        whereArgs: [settings['owner_id'], 'conflict'],
+      );
+      final byConflictId = <String, Map<String, Object?>>{};
+      for (final row in inbox) {
+        final envelope =
+            jsonDecode(row['envelope'] as String) as Map<String, Object?>;
+        final item = <String, Object?>{
+          ...row,
+          'entity_type': envelope['entity_type'],
+          'entity_id': envelope['entity_id'],
+          'remote_revision': envelope['local_revision'],
+        };
+        conflicts.add(item);
+        byConflictId['agent-life:${row['operation_id']}'] = item;
+      }
+      for (final row in await txn.query(
+        'sync_conflicts',
+        where: "status = 'open'",
+      )) {
+        final item = byConflictId[row['id']];
+        if (item == null) {
+          conflicts.add(row);
+        } else {
+          item['local_revision'] = row['local_revision'];
+        }
+      }
+      return CloudSyncSummary(
+        session: session == null
+            ? null
+            : (ownerId: session.ownerId, email: session.email),
+        owner: settings['owner_id'],
+        pending: pending,
+        queue: operations.map(SyncOperation.fromRow).toList(),
+        conflicts: conflicts,
+        originals: await MediaCloudSync.originalsOn(txn),
+        lastRun: settings['last_sync'],
+      );
+    });
   }
 
   /// 最近同步操作，供状态列表展示。
@@ -154,6 +291,10 @@ class CloudSync {
   }) => _serialize(() async {
     final config = await _sessionConfig(online: online);
     if (config == null) return null;
+    if ((await repository.sync.get(operationId))?.status ==
+        SyncOperationStatus.conflict) {
+      throw const SyncOperationConflict('双方版本已保留，请核对后再操作。');
+    }
     final restored = await repository.sync.retry(operationId);
     if (restored == null) return const SyncQueueResult(sent: 0, failed: 0);
     return repository.syncQueue.runOnce(
@@ -167,7 +308,10 @@ class CloudSync {
       _serialize(() async {
         final config = await _sessionConfig(online: online);
         if (config == null) return null;
-        await repository.sync.retryAll();
+        await repository.database.update('sync_operations', {
+          'status': 'pending',
+          'next_attempt_at': null,
+        }, where: "status = 'failed'");
         return repository.syncQueue.runOnce(
           transport: SupabaseSyncTransport(config, client: _client),
         );

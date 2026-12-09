@@ -100,15 +100,32 @@ class AgentCloudSync {
   }
 
   Future<AgentCloudSnapshot?> snapshot(AgentCloudEntity type, String id) async {
-    await _createSchema(store.database);
-    return _head(store.database, type, id);
+    return snapshotOn(store.database, type, id);
+  }
+
+  static Future<AgentCloudSnapshot?> snapshotOn(
+    DatabaseExecutor db,
+    AgentCloudEntity type,
+    String id,
+  ) async {
+    await _createSchema(db);
+    return _head(db, type, id);
   }
 
   /// Replays the checked envelopes that pullRecords persisted using the shared
   /// commit cursor. The inbox state and snapshot/conflict commit together.
   Future<({int applied, int conflicts, int processed})> replayIncoming(
-    String owner,
-  ) async {
+    String owner, {
+    Future<bool> Function(
+      Transaction txn,
+      AgentCloudEntity type,
+      String id,
+      Map<String, Object?> data,
+      AgentCloudSnapshot? previous,
+      bool deleted,
+    )?
+    applyDomain,
+  }) async {
     await store.bindOwner(owner);
     return store.database.transaction((txn) async {
       await _createSchema(txn);
@@ -156,7 +173,16 @@ class AgentCloudSync {
           // Echo of a local edit. The current local head may already be newer.
         } else if (local == null &&
             current?.operationId == change.parent &&
-            current?.revision == base) {
+            current?.revision == base &&
+            (applyDomain == null ||
+                await applyDomain(
+                  txn,
+                  type,
+                  id,
+                  change.data,
+                  current,
+                  deleted,
+                ))) {
           await _saveHead(
             txn,
             type,

@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tianlai/records/record_repository.dart';
+import 'package:tianlai/life/life_models.dart';
+import 'package:tianlai/life/life_store.dart';
 import 'package:tianlai/sync/agent_cloud_sync.dart';
 import 'package:tianlai/sync/cloud_sync.dart';
 import 'package:tianlai/sync/local_sync.dart';
@@ -131,6 +133,60 @@ void main() {
     await second.close();
     await directory.delete(recursive: true);
   });
+
+  test(
+    'two devices read LifeStore edits, clear values, and preserve divergent edits',
+    () async {
+      final day = DateTime(2026, 12, 8);
+      final left = LifeStore.of(first);
+      final right = LifeStore.of(second);
+      await left.saveWeight(day, 66.6);
+      await left.saveBloodPressure(
+        day,
+        systolic: 120,
+        diastolic: 80,
+        pulse: 70,
+      );
+      await right.saveNote(day, '只在第二台设备');
+      final meal = await left.addDiet(
+        eatenAt: day,
+        name: '面条',
+        status: DietRecognitionStatus.pending,
+      );
+      await cloud(first).syncNow();
+      expect((await cloud(second).syncNow())?.received, 3);
+      final metrics = (await right.day(day))!;
+      expect(metrics.weight?.value, 66.6);
+      expect(metrics.bloodPressure?.value.pulse, 70);
+      expect(metrics.note, '只在第二台设备');
+      expect(
+        (await right.getDiet(meal.id)).status,
+        DietRecognitionStatus.pending,
+      );
+      expect(await second.sync.pending(), isEmpty);
+      await right.confirmDiet(meal.id);
+      await right.saveWeight(day, null);
+      await cloud(second).syncNow();
+      await cloud(first).syncNow();
+      expect((await left.day(day))!.weight, isNull);
+      expect(
+        (await left.getDiet(meal.id)).status,
+        DietRecognitionStatus.confirmed,
+      );
+      await left.updateDiet(meal.id, portion: '一碗');
+      await right.updateDiet(meal.id, portion: '半碗');
+      await cloud(first).syncNow();
+      await cloud(second).syncNow();
+      await cloud(first).syncNow();
+      expect((await left.getDiet(meal.id)).portion, '一碗');
+      expect((await right.getDiet(meal.id)).portion, '半碗');
+      final summary = await cloud(first).summary();
+      expect(summary.conflicts.single['entity_id'], meal.id);
+      expect(summary.lastRun, contains('已推送'));
+      expect(summary.owner, owner);
+      expect(summary.pending, 0);
+    },
+  );
 
   test(
     'all eight entity types push once, replay by cursor and persist tombstones',

@@ -8,14 +8,16 @@ import '../ui/dialog_actions.dart';
 import 'cloud_sync.dart';
 import 'local_sync.dart';
 import 'sync_status.dart';
+import 'media_cloud_sync.dart';
 
 /// Account and cloud sync entry. Login uses an email and a password; nothing
 /// is uploaded until the owner signs in, and local records always stay on the
 /// device.
 class SyncAccountScreen extends StatefulWidget {
-  const SyncAccountScreen({super.key, required this.repository});
+  const SyncAccountScreen({super.key, required this.repository, this.cloud});
 
   final RecordRepository repository;
+  final CloudSync? cloud;
 
   @override
   State<SyncAccountScreen> createState() => _SyncAccountScreenState();
@@ -26,22 +28,25 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
   late final TextEditingController _email;
   late final TextEditingController _password;
   bool _busy = false;
-  bool _loaded = false;
   bool _signUpMode = false;
-  String? _sessionEmail;
-  String? _sessionOwnerId;
-  int _pending = 0;
-  int _lastSent = 0;
-  int _lastFailed = 0;
-  bool _hasLastRun = false;
-  List<SyncOperationView> _queue = const [];
-  List<Map<String, Object?>> _conflicts = [];
-  String _queueSummary = '';
+  CloudSyncSummary? _summary;
+  bool _readFailed = false;
+  int _readGeneration = 0;
+  String? get _sessionEmail =>
+      _summary?.session?.email.trim().isNotEmpty == true
+      ? _summary!.session!.email
+      : null;
+  bool get _canSync =>
+      _cloud.project != null &&
+      _summary?.session != null &&
+      (_summary!.owner == null ||
+          _summary!.owner == _summary!.session!.ownerId);
 
   @override
   void initState() {
     super.initState();
-    _cloud = CloudSync(widget.repository);
+    _cloud = widget.cloud ?? CloudSync(widget.repository);
+    widget.repository.addListener(_reload);
     _email = TextEditingController();
     _password = TextEditingController();
     _reload();
@@ -49,39 +54,62 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
 
   @override
   void dispose() {
+    widget.repository.removeListener(_reload);
     _email.dispose();
     _password.dispose();
     super.dispose();
   }
 
   Future<void> _reload() async {
-    final session = await _cloud.storedSession();
-    final pending = await _cloud.pendingCount();
-    final queue = await _cloud.recentOperations();
-    final conflicts = session == null
-        ? <Map<String, Object?>>[]
-        : await widget.repository.database.query(
-            'sync_inbox',
-            where: 'owner_id = ? AND state = ?',
-            whereArgs: [session.ownerId, 'conflict'],
-            orderBy: 'server_cursor',
-          );
-    if (!mounted) return;
-    setState(() {
-      _loaded = true;
-      _conflicts = conflicts;
-      _sessionEmail = session?.email.trim().isNotEmpty == true
-          ? session!.email
-          : null;
-      _sessionOwnerId = session?.ownerId;
-      _pending = pending;
-      _queue = queue.map(describeSyncOperation).toList();
-      _queueSummary = describeQueueSummary(queue);
-    });
+    final generation = ++_readGeneration;
+    try {
+      final summary = await _cloud.summary();
+      if (!mounted || generation != _readGeneration) return;
+      setState(() {
+        _summary = summary;
+        _readFailed = false;
+      });
+    } on Exception {
+      if (mounted && generation == _readGeneration) {
+        setState(() => _readFailed = true);
+      }
+    }
+  }
+
+  Future<void> _select(BackupOriginal item, bool selected) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await _cloud.selectMedia(item.id, selected);
+    } catch (error) {
+      _reportSyncFailure(error);
+    } finally {
+      await _reload();
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _compare(Map<String, Object?> item) async {
     try {
+      if (item['entity_type'] != 'entry' || item['envelope'] == null) {
+        await showDialog<void>(
+          context: context,
+          builder: (dialog) => AlertDialog(
+            title: const Text('核对冲突版本'),
+            content: SelectableText(
+              '${_entityLabel(item['entity_type'])} · ${item['entity_id']}\n'
+              '本机版本 ${item['local_revision'] ?? '未知'} · 远端版本 ${item['remote_revision'] ?? '未知'}。请在两台设备上核对内容，双方版本均已保留。',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog),
+                child: const Text('返回'),
+              ),
+            ],
+          ),
+        );
+        return;
+      }
       final envelope =
           jsonDecode(item['envelope'] as String) as Map<String, dynamic>;
       final remote = RecordDraft.fromJson(
@@ -151,7 +179,7 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
       if (result == null) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(const SnackBar(content: Text('尚未登录，记录继续保留在本机。')));
+        ).showSnackBar(const SnackBar(content: Text('本轮未连接云端，记录继续保留在本机。')));
         return;
       }
       ScaffoldMessenger.of(context).showSnackBar(
@@ -176,7 +204,7 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
       if (result == null) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(const SnackBar(content: Text('尚未登录，记录继续保留在本机。')));
+        ).showSnackBar(const SnackBar(content: Text('本轮未连接云端，记录继续保留在本机。')));
         return;
       }
       ScaffoldMessenger.of(context).showSnackBar(
@@ -203,7 +231,6 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
       await _cloud.logout();
       if (!mounted) return;
       setState(() {
-        _hasLastRun = false;
         _signUpMode = false;
       });
       await _reload();
@@ -274,14 +301,9 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
       if (result == null) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(const SnackBar(content: Text('尚未登录，记录继续保留在本机。')));
+        ).showSnackBar(const SnackBar(content: Text('本轮未连接云端，记录继续保留在本机。')));
         return;
       }
-      setState(() {
-        _hasLastRun = true;
-        _lastSent = result.sent;
-        _lastFailed = result.failed;
-      });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -313,14 +335,11 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
         ],
       ),
     );
-    if (confirmed != true || _busy) return;
+    if (!mounted || confirmed != true || _busy) return;
     setState(() => _busy = true);
     try {
       await _cloud.logout();
       if (!mounted) return;
-      setState(() {
-        _hasLastRun = false;
-      });
       await _reload();
       if (!mounted) return;
       ScaffoldMessenger.of(
@@ -333,18 +352,22 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
     }
   }
 
-  Widget _statusRow({
-    required IconData icon,
-    required String title,
-    required String value,
-  }) => ListTile(
-    contentPadding: EdgeInsets.zero,
-    leading: Icon(icon, color: context.tianlai.signal),
-    title: Text(title),
-    subtitle: Text(value),
-  );
+  String _entityLabel(Object? type) => switch (type) {
+    'entry' => '生活记录',
+    'life_metric' => '日常指标',
+    'life_diet' => '饮食条目',
+    'media' => '媒体索引',
+    'agent_message' => '会话消息',
+    'agent_thread' => '会话',
+    'agent_task' => '任务',
+    'agent_memory' => '记忆',
+    'agent_schedule' => '日程',
+    'agent_connector' => '连接器',
+    _ => '同步记录',
+  };
 
-  Widget _queueRow(SyncOperationView item) {
+  Widget _queueRow(BuildContext context, SyncOperation operation) {
+    final item = describeSyncOperation(operation);
     final scheme = Theme.of(context).colorScheme;
     final stageColor = switch (item.stage) {
       SyncStage.uploaded => scheme.primary,
@@ -364,7 +387,9 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
                   children: [
                     Flexible(
                       child: Text(
-                        item.title,
+                        operation.entityType == 'entry'
+                            ? item.title
+                            : _entityLabel(operation.entityType),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -392,7 +417,9 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
           ),
           if (item.canRetry)
             TextButton(
-              onPressed: _busy ? null : () => _retryOne(item.operationId),
+              onPressed: !_canSync || _busy
+                  ? null
+                  : () => _retryOne(item.operationId),
               child: const Text('重试'),
             ),
         ],
@@ -401,163 +428,197 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('账号与同步')),
-    body: ListView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
+  Widget build(BuildContext context) => TianlaiSpaceScaffold(
+    space: TianlaiVisualSpace.tool,
+    appBar: AppBar(title: const Text('账号与本地加密库')),
+    body: Builder(builder: _body),
+  );
+
+  Widget _body(BuildContext context) {
+    final summary = _summary;
+    if (_readFailed) {
+      return Center(
+        child: TextButton(
+          onPressed: _reload,
+          child: const Text('读取同步状态失败，点此重试'),
+        ),
+      );
+    }
+    if (summary == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    final queue = summary.queue;
+    final signedIn = summary.session != null;
+    Widget heading(String text) => Padding(
+      padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
+      child: Text(text, style: Theme.of(context).textTheme.titleMedium),
+    );
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 40),
       children: [
-        TianlaiSurface(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('云端备份', style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: 8),
-              _statusRow(
-                icon: Icons.cloud_outlined,
-                title: '云端项目',
-                value: _cloud.project == null ? '未配置' : '已连接',
+        heading('云端账号'),
+        TianlaiToolGroup(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.person_outline),
+              title: Text(signedIn ? (_sessionEmail ?? '已登录') : '未登录'),
+              subtitle: Text(
+                _cloud.project == null ? '此安装未配置云端项目，资料保存在本机。' : '已配置云端项目',
               ),
-              if (_sessionEmail != null)
-                _statusRow(
-                  icon: Icons.person_outline,
-                  title: '登录账号',
-                  value: '$_sessionEmail · $_pending 条待同步$_ownerLabel',
-                )
-              else
-                _statusRow(
-                  icon: Icons.cloud_off_outlined,
-                  title: '登录账号',
-                  value: !_loaded
-                      ? '正在读取…'
-                      : _pending == 0
-                      ? '未登录 · 记录仅保存在本机'
-                      : '未登录 · $_pending 条待上传，仍保存在本机',
+            ),
+            ListTile(
+              leading: const Icon(Icons.lock_outline),
+              title: const Text('账号隔离'),
+              subtitle: SelectableText(
+                summary.owner == null
+                    ? '本机库尚未绑定账号'
+                    : '本机库已绑定 ${summary.owner}${signedIn && !_canSync ? '，请重新登录原账号' : ''}',
+              ),
+            ),
+          ],
+        ),
+        if (_cloud.project != null && !signedIn) ...[
+          heading(_signUpMode ? '创建云端账号' : '登录云端账号'),
+          TianlaiToolGroup(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  children: [
+                    TextField(
+                      controller: _email,
+                      keyboardType: TextInputType.emailAddress,
+                      enableSuggestions: false,
+                      autocorrect: false,
+                      decoration: const InputDecoration(
+                        labelText: '邮箱地址',
+                        prefixIcon: Icon(Icons.mail_outline),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _password,
+                      obscureText: true,
+                      enableSuggestions: false,
+                      autocorrect: false,
+                      onSubmitted: (_) => _submit(),
+                      decoration: const InputDecoration(
+                        labelText: '密码（至少 8 位）',
+                        prefixIcon: Icon(Icons.password_outlined),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    FilledButton.icon(
+                      onPressed: _busy ? null : _submit,
+                      icon: _busy ? _spinner : const Icon(Icons.login),
+                      label: Text(_signUpMode ? '创建账号并同步' : '登录'),
+                    ),
+                    const SizedBox(height: 4),
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        foregroundColor: context.tianlai.muted,
+                      ),
+                      onPressed: _busy
+                          ? null
+                          : () => setState(() => _signUpMode = !_signUpMode),
+                      child: Text(_signUpMode ? '已有账号？直接登录' : '首次使用？创建账号'),
+                    ),
+                  ],
                 ),
-              if (_hasLastRun)
-                _statusRow(
-                  icon: Icons.done_all_outlined,
-                  title: '最近同步',
-                  value: _lastFailed > 0
-                      ? '$_lastSent 条成功，$_lastFailed 条待重试'
-                      : '$_lastSent 条成功',
-                ),
+              ),
             ],
           ),
-        ),
-        const SizedBox(height: 24),
-        if (_cloud.project == null) ...[
-          Text('云端同步不可用', style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 8),
-          const Text('当前安装未包含云端项目配置；资料仍保存在本机。'),
-        ] else if (_sessionEmail == null) ...[
-          Text(
-            _signUpMode ? '创建云端账号' : '登录云端账号',
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-          const SizedBox(height: 8),
-          if (_signUpMode) const Text('设置密码后，本机记录会同步到云端。'),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _email,
-            keyboardType: TextInputType.emailAddress,
-            enableSuggestions: false,
-            autocorrect: false,
-            decoration: const InputDecoration(
-              labelText: '邮箱地址',
-              prefixIcon: Icon(Icons.mail_outline),
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _password,
-            obscureText: true,
-            enableSuggestions: false,
-            autocorrect: false,
-            onSubmitted: (_) => _submit(),
-            decoration: const InputDecoration(
-              labelText: '密码（至少 8 位）',
-              prefixIcon: Icon(Icons.password_outlined),
-            ),
-          ),
-          const SizedBox(height: 18),
-          FilledButton.icon(
-            onPressed: _busy ? null : _submit,
-            icon: _busy ? _spinner : const Icon(Icons.login),
-            label: Text(_signUpMode ? '创建账号并同步' : '登录'),
-          ),
-          const SizedBox(height: 4),
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: context.tianlai.muted),
-            onPressed: _busy
-                ? null
-                : () => setState(() => _signUpMode = !_signUpMode),
-            child: Text(_signUpMode ? '已有账号？直接登录' : '首次使用？创建账号'),
-          ),
-        ] else ...[
-          Text('同步', style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: _busy ? null : _sync,
-            icon: _busy ? _spinner : const Icon(Icons.sync),
-            label: const Text('立即同步'),
-          ),
-          const SizedBox(height: 20),
-          Text('同步状态', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 4),
-          Text(_queueSummary, style: const TextStyle(color: muted)),
-          const SizedBox(height: 8),
-          for (final item in _conflicts)
-            ListTile(
-              leading: const Icon(Icons.merge_type),
-              title: const Text('核对冲突版本'),
-              onTap: () => _compare(item),
-            ),
-          for (final item in _queue) _queueRow(item),
-          if (_queue.any((item) => item.stage == SyncStage.failed)) ...[
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: _busy ? null : _retryAll,
-              icon: const Icon(Icons.refresh),
-              label: const Text('全部重试'),
-            ),
-          ],
-          if (_queue.any(
-            (item) => item.failureKind == SyncFailureKind.authExpired,
-          )) ...[
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                const Expanded(child: Text('登录已失效，需要重新登录后继续上传。')),
-                TextButton(
-                  onPressed: _busy ? null : _relogin,
-                  child: const Text('重新登录'),
-                ),
-              ],
-            ),
-          ],
-          const SizedBox(height: 8),
-          TextButton(
-            onPressed: _busy ? null : _logout,
-            child: const Text('退出登录'),
-          ),
         ],
-        const SizedBox(height: 12),
-        Text(
-          '云端同步只上传你允许的内容；退出登录或断网都不会删除本机资料。',
-          style: TextStyle(color: context.tianlai.muted),
+        heading('同步状态'),
+        TianlaiToolGroup(
+          children: [
+            ListTile(
+              title: Text(
+                '待推送 ${summary.pending} 条 · 待核对冲突 ${summary.conflicts.length} 条',
+              ),
+              subtitle: Text('最近同步 · ${summary.lastRun ?? '尚无记录'}'),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: FilledButton.icon(
+                onPressed: _canSync && !_busy ? _sync : null,
+                icon: _busy ? _spinner : const Icon(Icons.sync),
+                label: const Text('立即同步'),
+              ),
+            ),
+            for (final item in summary.conflicts)
+              ListTile(
+                leading: const Icon(Icons.difference_outlined),
+                title: Text('${_entityLabel(item['entity_type'])} · 版本冲突'),
+                subtitle: const Text('双方内容均已保留，点此核对'),
+                onTap: () => _compare(item),
+              ),
+            for (final item in queue)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: _queueRow(context, item),
+              ),
+            if (summary.pending > queue.length)
+              const ListTile(subtitle: Text('显示最早的 30 项待推送操作')),
+            if (_canSync &&
+                queue.any((item) => item.status == SyncOperationStatus.failed))
+              TextButton(
+                onPressed: _busy ? null : _retryAll,
+                child: const Text('重试失败项'),
+              ),
+            if (signedIn &&
+                (!_canSync ||
+                    queue.any(
+                      (item) => item.failureKind == SyncFailureKind.authExpired,
+                    )))
+              TextButton(
+                onPressed: _busy ? null : _relogin,
+                child: const Text('重新登录'),
+              ),
+          ],
         ),
+        heading('选择性云端媒体备份'),
+        TianlaiToolGroup(
+          children: [
+            ListTile(
+              title: Text('已勾选待备份 ${summary.pendingMedia} 份'),
+              subtitle: Text(
+                '只上传勾选的原件，绝不删除本机原件。${signedIn ? '取消勾选会停止后续备份，已有云端副本保留。' : '登录后可勾选。'}',
+              ),
+            ),
+            if (summary.originals.isEmpty)
+              const ListTile(title: Text('本机暂无媒体原件')),
+            for (final item in summary.originals)
+              CheckboxListTile(
+                value: item.state != null,
+                title: Text(item.label),
+                subtitle: Text(switch (item.state) {
+                  null => '未勾选备份',
+                  SyncMediaState.ready => '已备份',
+                  SyncMediaState.failed => '上传失败，点「立即同步」重试',
+                  _ => '等待备份',
+                }),
+                onChanged: !_canSync || _busy
+                    ? null
+                    : (value) => _select(item, value == true),
+              ),
+          ],
+        ),
+        if (signedIn)
+          Padding(
+            padding: const EdgeInsets.only(top: 16),
+            child: TextButton(
+              onPressed: _busy ? null : _logout,
+              child: const Text('退出登录'),
+            ),
+          ),
       ],
-    ),
-  );
+    );
+  }
 
   Widget get _spinner => const SizedBox(
     width: 18,
     height: 18,
     child: CircularProgressIndicator(strokeWidth: 2),
   );
-
-  String get _ownerLabel =>
-      _sessionOwnerId == null || _sessionOwnerId!.length < 8
-      ? ''
-      : ' · ${_sessionOwnerId!.substring(0, 8)}';
 }

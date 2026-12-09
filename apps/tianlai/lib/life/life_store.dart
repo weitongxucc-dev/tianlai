@@ -6,6 +6,8 @@ import 'package:uuid/uuid.dart';
 import '../media/attachment_store.dart';
 import '../records/record.dart';
 import '../records/record_repository.dart';
+import '../sync/agent_cloud_sync.dart';
+import '../sync/local_sync.dart';
 import 'diet_recognition.dart';
 import 'life_models.dart';
 import 'life_sources.dart';
@@ -29,12 +31,13 @@ class LifeMetricWriteResult {
 
 /// 「生活」模块的数据访问。
 ///
-/// 复用记录库同一个 SQLite 文件（版本 10 起新增三张表），但不改动记录、
-/// 音乐与同步表；饮食照片复用已有的 media_originals 原件表。
+/// 复用记录库同一个 SQLite 文件（版本 10 起新增三张表），生活变更和同步操作在同一事务提交。
+/// 饮食照片复用已有的 media_originals 原件表。
 class LifeStore {
   LifeStore(
     this.database,
     this.attachments, {
+    this.onChanged,
     this.sources = LifeSources.notConnected,
     this.recognition = const NotConfiguredDietRecognition(),
   });
@@ -48,17 +51,20 @@ class LifeStore {
     repository.database,
     repository.attachments,
     sources: sources,
+    onChanged: repository.notifyChanged,
     recognition: recognition,
   );
 
   final Database database;
   final AttachmentStore attachments;
   final LifeSources sources;
+  final void Function()? onChanged;
 
   /// 饮食识别适配层。默认实现只报「未配置」，不会调用任何外部模型。
   final DietRecognition recognition;
 
   static Future<void> createSchema(DatabaseExecutor database) async {
+    await LocalSyncStore.createSchema(database);
     await database.execute('''CREATE TABLE IF NOT EXISTS life_daily_metrics (
       day INTEGER PRIMARY KEY,
       weight_kg REAL, weight_source TEXT, weight_updated_at INTEGER,
@@ -141,6 +147,7 @@ class LifeStore {
   /// 旧值 `manual`（当时表示「用户手填、没走识别」）与新的 `unrecognized` 同义；
   /// SQLite 不能就地修改 CHECK 约束，因此重建这张小表并逐行复制，其他表不动。
   static Future<void> migrateToV11(DatabaseExecutor database) async {
+    await LocalSyncStore.createSchema(database);
     final tables = await database.query(
       'sqlite_master',
       columns: ['sql'],
@@ -191,17 +198,25 @@ class LifeStore {
   Future<LifeDailyMetrics?> day(DateTime day) =>
       _readDay(database, lifeDayKey(day));
 
+  Future<LifeMetricWriteResult> _metricTransaction(
+    Future<LifeMetricWriteResult> Function(Transaction) save,
+  ) async {
+    final result = await database.transaction(save);
+    if (result.written) onChanged?.call();
+    return result;
+  }
+
   /// 写入当天体重。`null` 表示清除当天体重。
   Future<LifeMetricWriteResult> saveWeight(
     DateTime day,
     double? kg, {
     LifeMetricSource source = LifeMetricSource.manual,
-  }) => database.transaction(
+  }) => _metricTransaction(
     (transaction) => _saveWeight(transaction, day, kg, source),
   );
 
   Future<LifeMetricWriteResult> _saveWeight(
-    DatabaseExecutor transaction,
+    Transaction transaction,
     DateTime day,
     double? kg,
     LifeMetricSource source,
@@ -236,6 +251,7 @@ class LifeStore {
       'weight_updated_at': value == null ? null : now.millisecondsSinceEpoch,
       'weight_manual_edited': manualEdited ? 1 : 0,
     }, now);
+    await _enqueueMetric(transaction, dayKey, LifeMetricKind.weight);
     await _recordRevision(
       transaction,
       day: dayKey,
@@ -257,12 +273,12 @@ class LifeStore {
     DateTime day,
     int? steps, {
     LifeMetricSource source = LifeMetricSource.manual,
-  }) => database.transaction(
+  }) => _metricTransaction(
     (transaction) => _saveSteps(transaction, day, steps, source),
   );
 
   Future<LifeMetricWriteResult> _saveSteps(
-    DatabaseExecutor transaction,
+    Transaction transaction,
     DateTime day,
     int? steps,
     LifeMetricSource source,
@@ -297,6 +313,7 @@ class LifeStore {
       'steps_updated_at': value == null ? null : now.millisecondsSinceEpoch,
       'steps_manual_edited': manualEdited ? 1 : 0,
     }, now);
+    await _enqueueMetric(transaction, dayKey, LifeMetricKind.steps);
     await _recordRevision(
       transaction,
       day: dayKey,
@@ -320,7 +337,7 @@ class LifeStore {
     int? diastolic,
     int? pulse,
     LifeMetricSource source = LifeMetricSource.manual,
-  }) => database.transaction(
+  }) => _metricTransaction(
     (transaction) => _saveBloodPressure(
       transaction,
       day,
@@ -332,7 +349,7 @@ class LifeStore {
   );
 
   Future<LifeMetricWriteResult> _saveBloodPressure(
-    DatabaseExecutor transaction,
+    Transaction transaction,
     DateTime day,
     int? systolic,
     int? diastolic,
@@ -387,6 +404,7 @@ class LifeStore {
           : now.millisecondsSinceEpoch,
       'blood_pressure_manual_edited': manualEdited ? 1 : 0,
     }, now);
+    await _enqueueMetric(transaction, dayKey, LifeMetricKind.bloodPressure);
     await _recordRevision(
       transaction,
       day: dayKey,
@@ -412,39 +430,42 @@ class LifeStore {
     required LifeBloodPressure? pressure,
     required String meal,
     required DateTime eatenAt,
-  }) => database.transaction((transaction) async {
-    const source = LifeMetricSource.manual;
-    final day = initial.day;
-    if (weight != initial.weight?.value) {
-      await _saveWeight(transaction, day, weight, source);
-    }
-    if (steps != initial.steps?.value) {
-      await _saveSteps(transaction, day, steps, source);
-    }
-    final previousPressure = initial.bloodPressure?.value;
-    if (pressure?.systolic != previousPressure?.systolic ||
-        pressure?.diastolic != previousPressure?.diastolic) {
-      final current = pressure == null
-          ? null
-          : await _readDay(transaction, lifeDayKey(day));
-      await _saveBloodPressure(
-        transaction,
-        day,
-        pressure?.systolic,
-        pressure?.diastolic,
-        current?.bloodPressure?.value.pulse,
-        source,
-      );
-    }
-    if (meal.trim().isNotEmpty) {
-      await _insertDiet(
-        transaction,
-        eatenAt: eatenAt,
-        name: meal,
-        source: source,
-      );
-    }
-  });
+  }) async {
+    await database.transaction((transaction) async {
+      const source = LifeMetricSource.manual;
+      final day = initial.day;
+      if (weight != initial.weight?.value) {
+        await _saveWeight(transaction, day, weight, source);
+      }
+      if (steps != initial.steps?.value) {
+        await _saveSteps(transaction, day, steps, source);
+      }
+      final previousPressure = initial.bloodPressure?.value;
+      if (pressure?.systolic != previousPressure?.systolic ||
+          pressure?.diastolic != previousPressure?.diastolic) {
+        final current = pressure == null
+            ? null
+            : await _readDay(transaction, lifeDayKey(day));
+        await _saveBloodPressure(
+          transaction,
+          day,
+          pressure?.systolic,
+          pressure?.diastolic,
+          current?.bloodPressure?.value.pulse,
+          source,
+        );
+      }
+      if (meal.trim().isNotEmpty) {
+        await _insertDiet(
+          transaction,
+          eatenAt: eatenAt,
+          name: meal,
+          source: source,
+        );
+      }
+    });
+    onChanged?.call();
+  }
 
   /// 写入一句当天备注。备注是短文本，不进入数值修订记录。
   Future<LifeDailyMetrics> saveNote(DateTime day, String note) async {
@@ -603,22 +624,25 @@ class LifeStore {
     DietRecognitionStatus? status,
     LifeMetricSource source = LifeMetricSource.manual,
   }) async {
-    final id = await _insertDiet(
-      database,
-      eatenAt: eatenAt,
-      name: name,
-      portion: portion,
-      calories: calories,
-      meal: meal,
-      mediaId: mediaId,
-      status: status,
-      source: source,
+    final id = await database.transaction(
+      (txn) => _insertDiet(
+        txn,
+        eatenAt: eatenAt,
+        name: name,
+        portion: portion,
+        calories: calories,
+        meal: meal,
+        mediaId: mediaId,
+        status: status,
+        source: source,
+      ),
     );
+    onChanged?.call();
     return getDiet(id);
   }
 
   Future<String> _insertDiet(
-    DatabaseExecutor executor, {
+    Transaction executor, {
     required DateTime eatenAt,
     required String name,
     String portion = '',
@@ -657,6 +681,7 @@ class LifeStore {
       'created_at': now.millisecondsSinceEpoch,
       'updated_at': now.millisecondsSinceEpoch,
     });
+    await _enqueueDiet(executor, id);
     return id;
   }
 
@@ -745,6 +770,7 @@ class LifeStore {
         where: 'id = ?',
         whereArgs: [id],
       );
+      await _enqueueDiet(transaction, id);
       for (final change in changes) {
         await transaction.insert('life_diet_revisions', {
           'id': const Uuid().v4(),
@@ -757,6 +783,7 @@ class LifeStore {
         });
       }
     });
+    onChanged?.call();
     return getDiet(id);
   }
 
@@ -778,12 +805,22 @@ class LifeStore {
         where: 'entry_id = ?',
         whereArgs: [id],
       );
-      await transaction.delete(
+      final removed = await transaction.delete(
         'life_diet_entries',
         where: 'id = ?',
         whereArgs: [id],
       );
+      if (removed > 0) {
+        await _publish(
+          transaction,
+          AgentCloudEntity.lifeDiet,
+          id,
+          {},
+          deleted: true,
+        );
+      }
     });
+    onChanged?.call();
   }
 
   Future<LifeDietEntry> getDiet(String id) async {
@@ -923,6 +960,229 @@ class LifeStore {
         .toList();
   }
 
+  // Notes, raw media, file paths and revision history stay on the device.
+  // Separate heads let devices edit different metrics on the same day.
+  static List<String> _valueColumns(LifeMetricKind kind) => switch (kind) {
+    LifeMetricKind.weight => ['weight_kg'],
+    LifeMetricKind.steps => ['steps'],
+    LifeMetricKind.bloodPressure => ['systolic', 'diastolic', 'pulse'],
+  };
+
+  static String _metricPrefix(LifeMetricKind kind) =>
+      kind == LifeMetricKind.bloodPressure ? 'blood_pressure' : kind.name;
+
+  static List<String> _metricColumns(LifeMetricKind kind) {
+    final prefix = _metricPrefix(kind);
+    return [
+      ..._valueColumns(kind),
+      '${prefix}_source',
+      '${prefix}_updated_at',
+      '${prefix}_manual_edited',
+    ];
+  }
+
+  static const _dietColumns = [
+    'eaten_at',
+    'meal',
+    'name',
+    'portion',
+    'calories',
+    'recognition_status',
+    'source',
+    'created_at',
+    'updated_at',
+  ];
+  static String _date(int day) => DateTime.fromMillisecondsSinceEpoch(
+    day,
+  ).toIso8601String().split('T').first;
+
+  static Future<void> _enqueueMetric(
+    Transaction txn,
+    int day,
+    LifeMetricKind kind,
+  ) async {
+    final row = (await txn.query(
+      'life_daily_metrics',
+      columns: _metricColumns(kind),
+      where: 'day = ?',
+      whereArgs: [day],
+    )).single;
+    final date = _date(day);
+    await _publish(txn, AgentCloudEntity.lifeMetric, '$date:${kind.name}', {
+      'schema': 1,
+      'date': date,
+      'metric': kind.name,
+      ...row,
+    });
+  }
+
+  static Future<void> _enqueueDiet(Transaction txn, String id) async {
+    final row = (await txn.query(
+      'life_diet_entries',
+      columns: ['day', ..._dietColumns],
+      where: 'id = ?',
+      whereArgs: [id],
+    )).single;
+    await _publish(txn, AgentCloudEntity.lifeDiet, id, {
+      'schema': 1,
+      'date': _date(row['day'] as int),
+      for (final column in _dietColumns) column: row[column],
+    });
+  }
+
+  static Future<void> _publish(
+    Transaction txn,
+    AgentCloudEntity type,
+    String id,
+    Map<String, Object?> payload, {
+    bool deleted = false,
+  }) async {
+    final head = await AgentCloudSync.snapshotOn(txn, type, id);
+    if (deleted && head == null) return; // A pre-sync entry was only local.
+    final sequence = ((head?.revision ?? 0) + 1).toString().padLeft(12, '0');
+    await AgentCloudSync.enqueueOn(
+      txn,
+      type: type,
+      id: id,
+      operationId: 'life:$sequence:${const Uuid().v4()}',
+      baseRevision: head?.revision,
+      payload: payload,
+      deleted: deleted,
+    );
+  }
+
+  /// Materialize versioned domain snapshots in the inbox transaction. Legacy
+  /// generic exchange payloads remain accessible through AgentCloudSync.snapshot.
+  static Future<bool> applyIncoming(
+    Transaction txn,
+    AgentCloudEntity type,
+    String id,
+    Map<String, Object?> data,
+    AgentCloudSnapshot? previous,
+    bool deleted,
+  ) async {
+    if (type != AgentCloudEntity.lifeDiet &&
+        type != AgentCloudEntity.lifeMetric) {
+      return true;
+    }
+    if ((deleted ? previous?.payload : data)?['schema'] != 1) return true;
+    if (deleted) {
+      if (type != AgentCloudEntity.lifeDiet) return false;
+      await txn.delete(
+        'life_diet_revisions',
+        where: 'entry_id = ?',
+        whereArgs: [id],
+      );
+      await txn.delete('life_diet_entries', where: 'id = ?', whereArgs: [id]);
+      return true;
+    }
+    final date = data['date'];
+    final day = date is String ? DateTime.tryParse(date) : null;
+    if (day == null || _date(lifeDayKey(day)) != date) return false;
+    if (type == AgentCloudEntity.lifeDiet) {
+      final existing = await txn.query(
+        'life_diet_entries',
+        columns: ['id'],
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      if (existing.isNotEmpty && previous == null) return false;
+      if (!_dietColumns.every(data.containsKey) ||
+          data['name'] is! String ||
+          data['portion'] is! String ||
+          data['created_at'] is! int ||
+          data['updated_at'] is! int ||
+          data['eaten_at'] is! int ||
+          !DietMeal.values.any((v) => v.name == data['meal']) ||
+          !DietRecognitionStatus.values.any(
+            (v) => v.name == data['recognition_status'],
+          ) ||
+          LifeMetricSource.tryParse(data['source']) == null ||
+          (data['calories'] != null &&
+              (data['calories'] is! int ||
+                  (data['calories'] as int) < 0 ||
+                  (data['calories'] as int) > 10000))) {
+        return false;
+      }
+      final values = {
+        'day': lifeDayKey(day),
+        for (final column in _dietColumns) column: data[column],
+      };
+      if (existing.isEmpty) {
+        await txn.insert('life_diet_entries', {'id': id, ...values});
+      } else {
+        await txn.update(
+          'life_diet_entries',
+          values,
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+      }
+      return true;
+    }
+    final kind = LifeMetricKind.values
+        .where((k) => k.name == data['metric'])
+        .firstOrNull;
+    if (kind == null || id != '$date:${kind.name}') return false;
+    final columns = _metricColumns(kind);
+    if (!columns.every(data.containsKey)) return false;
+    final latest = await txn.query(
+      'life_daily_metrics',
+      columns: [columns.first],
+      where: 'day = ?',
+      whereArgs: [lifeDayKey(day)],
+    );
+    if (previous == null && latest.firstOrNull?[columns.first] != null) {
+      return false;
+    }
+    final prefix = _metricPrefix(kind);
+    final source = data['${prefix}_source'];
+    final updated = data['${prefix}_updated_at'];
+    final manual = data['${prefix}_manual_edited'];
+    final value = data[columns.first];
+    if (value == null) {
+      if (source != null ||
+          updated != null ||
+          manual != 0 ||
+          _valueColumns(kind).any((key) => data[key] != null)) {
+        return false;
+      }
+    } else {
+      if (LifeMetricSource.tryParse(source) == null ||
+          updated is! int ||
+          manual != (source == 'manual' ? 1 : 0)) {
+        return false;
+      }
+      try {
+        switch (kind) {
+          case LifeMetricKind.weight:
+            if (value is! num) return false;
+            LifeRules.weight(value.toDouble());
+          case LifeMetricKind.steps:
+            if (value is! int) return false;
+            LifeRules.steps(value);
+          case LifeMetricKind.bloodPressure:
+            if (value is! int ||
+                data['diastolic'] is! int ||
+                (data['pulse'] != null && data['pulse'] is! int)) {
+              return false;
+            }
+            LifeRules.bloodPressure(
+              systolic: value,
+              diastolic: data['diastolic'] as int,
+              pulse: data['pulse'] as int?,
+            );
+        }
+      } on RecordConflict {
+        return false;
+      }
+    }
+    await _writeDay(txn, lifeDayKey(day), {
+      for (final column in columns) column: data[column],
+    }, DateTime.now());
+    return true;
+  }
+
   static String _caloriesText(int? calories) =>
       calories == null ? '（留空）' : '$calories 千卡';
 
@@ -1036,7 +1296,7 @@ class LifeStore {
     return rows.isEmpty ? null : _fromRow(rows.single);
   }
 
-  Future<void> _writeDay(
+  static Future<void> _writeDay(
     DatabaseExecutor executor,
     int dayKey,
     Map<String, Object?> values,

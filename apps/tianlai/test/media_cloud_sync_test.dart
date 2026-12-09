@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tianlai/sync/local_sync.dart';
+import 'package:tianlai/media/recording_store.dart';
 import 'package:tianlai/sync/media_cloud_sync.dart';
 import 'package:tianlai/sync/sync_queue.dart';
 
@@ -103,6 +104,58 @@ void main() {
     await database.close();
     await directory.delete(recursive: true);
   });
+
+  test(
+    'legacy ready is not consent and persisted selections alone reach Storage',
+    () async {
+      await RecordingStore.createSchema(database);
+      for (final id in [media, 'other', 'link']) {
+        final f = await file(id).writeAsBytes(bytes);
+        await database.insert('media_originals', {
+          'id': id,
+          'kind': id == 'link' ? 'link' : 'image',
+          'path': f.path,
+          'bytes': bytes.length,
+          'sha256': digest,
+          'mime': 'image/png',
+          'created_at': 1,
+          'duration_ms': 0,
+        });
+      }
+      await store.setMediaState(
+        mediaId: media,
+        operationId: 'media-upload:$media',
+        state: SyncMediaState.ready,
+      );
+      expect((await MediaCloudSync.originalsOn(database)).map((v) => v.state), [
+        null,
+        null,
+      ]);
+      await storage().uploadSelected();
+      expect(requests, isEmpty);
+      await storage().selectOriginal(media, true);
+      await MediaCloudSync(store).uploadSelected();
+      expect(requests, isEmpty);
+      await storage().uploadSelected();
+      await storage().uploadSelected();
+      expect(requests, ['POST /storage/v1/object/user-media/$owner/$media']);
+      expect(
+        (await MediaCloudSync.originalsOn(
+          database,
+        )).firstWhere((v) => v.id == media).state,
+        SyncMediaState.ready,
+      );
+      await storage().selectOriginal(media, false);
+      expect(
+        (await MediaCloudSync.originalsOn(
+          database,
+        )).every((v) => v.state == null),
+        isTrue,
+      );
+      expect(await file(media).readAsBytes(), bytes);
+      expect(objects[media], bytes);
+    },
+  );
 
   test(
     'only explicitly selected and verified originals reach the private bucket',

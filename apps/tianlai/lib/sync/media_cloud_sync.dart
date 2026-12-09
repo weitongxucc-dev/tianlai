@@ -6,6 +6,8 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:sqflite/sqflite.dart';
+
 import 'local_sync.dart';
 import 'sync_queue.dart';
 
@@ -30,6 +32,16 @@ Future<bool> hasCloudNetwork(String projectUrl) async {
   }
 }
 
+class BackupOriginal {
+  const BackupOriginal(this.id, this.label, this.path, this.digest, this.state);
+  final String id;
+  final String label;
+  final String path;
+  final String digest;
+  // null means that the user has never selected (or has deselected) the file.
+  final SyncMediaState? state;
+}
+
 /// Only an explicit upload selection or download call can access Storage.
 /// Ordinary metadata synchronization never calls either method.
 class MediaCloudSync {
@@ -41,6 +53,84 @@ class MediaCloudSync {
   final HttpClient? _client;
   static final _activeTransfers = <(Object, String), Future<void>>{};
   static const _idleTimeout = Duration(seconds: 30);
+
+  // Legacy sync_media_states.ready can mean a local attachment is ready.
+  // Only a row here represents the user's explicit cloud backup selection.
+  static Future<List<BackupOriginal>> originalsOn(DatabaseExecutor db) async {
+    await db.execute('''CREATE TABLE IF NOT EXISTS sync_media_selections (
+      media_id TEXT PRIMARY KEY, digest TEXT NOT NULL, state TEXT NOT NULL)''');
+    final rows = await db.rawQuery(
+      '''SELECT m.id, m.display_name, m.path, m.sha256, m.kind, s.state
+      FROM media_originals m LEFT JOIN sync_media_selections s
+      ON s.media_id = m.id AND s.digest = m.sha256
+      WHERE m.kind != 'link' ORDER BY m.created_at DESC, m.id''',
+    );
+    return rows.map((row) {
+      final name = row['display_name'] as String;
+      final fallback = switch (row['kind']) {
+        'image' => '照片',
+        'video' => '视频',
+        'audio' => '录音',
+        _ => '文件',
+      };
+      return BackupOriginal(
+        row['id'] as String,
+        name.isEmpty
+            ? '$fallback · ${p.basename(row['path'] as String)}'
+            : name,
+        row['path'] as String,
+        row['sha256'] as String,
+        row['state'] == null
+            ? null
+            : SyncMediaState.values.byName(row['state'] as String),
+      );
+    }).toList();
+  }
+
+  Future<void> selectOriginal(String id, bool selected) async {
+    await store.database.transaction((txn) async {
+      final originals = await originalsOn(txn);
+      final item = originals.where((v) => v.id == id).firstOrNull;
+      if (item == null) throw const SyncInputRejected('找不到这份本机原件。');
+      if (!selected) {
+        await txn.delete(
+          'sync_media_selections',
+          where: 'media_id = ?',
+          whereArgs: [id],
+        );
+      } else if (item.state == null) {
+        await txn.insert('sync_media_selections', {
+          'media_id': id,
+          'digest': item.digest,
+          'state': SyncMediaState.pending.name,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    });
+  }
+
+  Future<void> uploadSelected({String? only}) async {
+    final originals = await originalsOn(store.database);
+    for (final item in originals) {
+      if (item.state == null ||
+          item.state == SyncMediaState.ready ||
+          (only != null && only != item.id)) {
+        continue;
+      }
+      final result = await upload(
+        mediaId: item.id,
+        original: File(item.path),
+        expectedSha256: item.digest,
+        selected: true,
+      );
+      if (result == null) return;
+      await store.database.update(
+        'sync_media_selections',
+        {'state': result.state.name},
+        where: 'media_id = ? AND digest = ?',
+        whereArgs: [item.id, item.digest],
+      );
+    }
+  }
 
   Future<SyncMediaStatus?> upload({
     required String mediaId,

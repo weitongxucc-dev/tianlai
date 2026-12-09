@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -55,6 +56,45 @@ void main() {
   tearDown(() async {
     await repository.close();
     await temporary.delete(recursive: true);
+  });
+
+  test('生活本地写入与白名单快照一起提交，重复和回滚不会多发', () async {
+    final day = DateTime(2026, 12, 8);
+    await store.saveNote(day, '私有备注');
+    await store.saveWeight(day, 66.5);
+    await store.saveWeight(day, 66.5);
+    await store.saveSteps(day, 4821);
+    await store.saveBloodPressure(day, systolic: 120, diastolic: 80);
+    final entry = await store.addDiet(
+      eatenAt: day,
+      name: '米饭',
+      status: DietRecognitionStatus.pending,
+    );
+    await store.updateDiet(entry.id, portion: '一碗');
+    await store.confirmDiet(entry.id);
+    final ops = await repository.sync.pending();
+    expect(ops.length, 6);
+    final meals = ops.where((op) => op.entityId == entry.id).toList()
+      ..sort((a, b) => a.localRevision!.compareTo(b.localRevision!));
+    expect(meals.map((op) => op.baseRevision), [null, 1, 2]);
+    final last = jsonDecode(meals.last.payload) as Map;
+    expect(last['parent_operation_id'], meals[1].operationId);
+    expect(last['data']['recognition_status'], 'confirmed');
+    for (final op in ops) {
+      expect(op.payload, isNot(contains('私有备注')));
+      expect(op.payload, isNot(contains('media_id')));
+      expect(op.payload, isNot(contains('path')));
+    }
+    await repository.database.execute(
+      '''CREATE TRIGGER reject_outbox BEFORE INSERT ON sync_operations
+        BEGIN SELECT RAISE(ABORT, 'test rollback'); END''',
+    );
+    await expectLater(
+      store.saveSteps(day, 99),
+      throwsA(isA<DatabaseException>()),
+    );
+    expect((await store.day(day))!.steps!.value, 4821);
+    expect((await repository.sync.pending()).length, 6);
   });
 
   test('v9 数据库升级到 v11：新增生活表且旧记录无损', () async {
