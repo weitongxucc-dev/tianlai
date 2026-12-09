@@ -481,7 +481,8 @@ class _VoiceScreenState extends State<VoiceScreen> {
   );
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => TianlaiSpaceScaffold(
+    space: TianlaiVisualSpace.tool,
     appBar: AppBar(title: const Text('声音管理')),
     body: FutureBuilder<_VoiceData>(
       future: _data,
@@ -492,62 +493,75 @@ class _VoiceScreenState extends State<VoiceScreen> {
         if (!snapshot.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
-        return _view(snapshot.data!);
+        return _view(context, snapshot.data!);
       },
     ),
   );
 
-  Widget _view(_VoiceData data) {
+  Widget _view(BuildContext context, _VoiceData data) {
     final theme = Theme.of(context);
     final tokens = context.tianlai;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
       children: [
-        TianlaiSurface(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('真实原音与 AI 朗读', style: theme.textTheme.titleLarge),
-              const SizedBox(height: 8),
-              Text(
-                '合成音色只用于本人私人陪伴。生成的声音在列表和导出中标注「AI 合成」，不会冒充真实发言；播放时音乐暂停。',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: tokens.muted,
-                  height: 1.62,
+        TianlaiToolGroup(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('真实原音与 AI 朗读', style: theme.textTheme.titleLarge),
+                  const SizedBox(height: 8),
+                  Text(
+                    '合成音色只用于本人私人陪伴。生成的声音在列表和导出中标注「AI 合成」，不会冒充真实发言；播放时音乐暂停。',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: tokens.muted,
+                      height: 1.62,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            ListTile(
+              title: const Text('陪伴记忆'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => MemoryScreen(repository: widget.repository),
                 ),
               ),
-            ],
-          ),
-        ),
-        ListTile(
-          title: const Text('陪伴记忆'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => MemoryScreen(repository: widget.repository),
             ),
-          ),
+          ],
         ),
+        const SizedBox(height: 24),
         Text('真实原音', style: theme.textTheme.titleLarge),
         if (data.sources.isEmpty)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 12),
             child: Text('还没有已保存的原音'),
           ),
-        for (final source in data.sources)
-          ExpansionTile(
-            title: Text(source.title),
+        if (data.sources.isNotEmpty)
+          TianlaiToolGroup(
             children: [
-              EntryOriginalAudio(
-                key: ValueKey(source.entryId),
-                store: widget.repository.recordings,
-                entryId: source.entryId,
-              ),
+              for (final source in data.sources)
+                ExpansionTile(
+                  shape: const Border(),
+                  collapsedShape: const Border(),
+                  title: Text(source.title),
+                  children: [
+                    EntryOriginalAudio(
+                      key: ValueKey(source.entryId),
+                      store: widget.repository.recordings,
+                      entryId: source.entryId,
+                    ),
+                  ],
+                ),
             ],
           ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 24),
         Row(
           children: [
             Expanded(child: Text('默认回复音色', style: theme.textTheme.titleLarge)),
@@ -560,14 +574,19 @@ class _VoiceScreenState extends State<VoiceScreen> {
           ],
         ),
         const SizedBox(height: 8),
-        for (final voice in standardVoices)
-          _voiceTile(
-            data: data,
-            selection: voice.selection,
-            name: voice.name,
-            detail: '${voice.description} · MiniMax 标准音色',
-            ready: true,
-          ),
+        TianlaiToolGroup(
+          children: [
+            for (final voice in standardVoices)
+              _voiceTile(
+                context,
+                data: data,
+                selection: voice.selection,
+                name: voice.name,
+                detail: '${voice.description} · MiniMax 标准音色',
+                ready: true,
+              ),
+          ],
+        ),
         if (_playError != null)
           Padding(
             padding: const EdgeInsets.only(top: 16),
@@ -587,7 +606,8 @@ class _VoiceScreenState extends State<VoiceScreen> {
     );
   }
 
-  Widget _voiceTile({
+  Widget _voiceTile(
+    BuildContext context, {
     required _VoiceData data,
     required String selection,
     required String name,
@@ -598,88 +618,76 @@ class _VoiceScreenState extends State<VoiceScreen> {
     final busy = _busySelection == selection;
     final playing = _playing == selection;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: TianlaiSurface(
-        padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
-        child: Row(
-          children: [
-            Icon(
-              Icons.graphic_eq,
-              size: 20,
-              color: ready
-                  ? (selected
-                        ? context.tianlai.accentText
-                        : context.tianlai.ink)
-                  : context.tianlai.muted,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleMedium,
+      padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+      child: Row(
+        children: [
+          Icon(
+            Icons.graphic_eq,
+            size: 20,
+            color: ready
+                ? (selected ? context.tianlai.accentText : context.tianlai.ink)
+                : context.tianlai.muted,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(name, style: Theme.of(context).textTheme.titleMedium),
+                    if (selected) ...[
+                      Text(
+                        '默认',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: context.tianlai.accentText,
                         ),
                       ),
-                      if (selected) ...[
-                        const SizedBox(width: 6),
-                        Text(
-                          '默认',
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(color: context.tianlai.accentText),
-                        ),
-                      ],
                     ],
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    busy
-                        ? '正在合成试听…'
-                        : playing
-                        ? '正在播放 · AI 合成'
-                        : detail,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: context.tianlai.muted,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (busy)
-              const Padding(
-                padding: EdgeInsets.all(8),
-                child: SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  ],
                 ),
-              )
-            else
-              IconButton(
-                key: Key('voice-preview-$selection'),
-                tooltip: ready ? '试听合成声音' : '音色不可用',
-                onPressed: ready ? () => _preview(data, selection) : null,
-                icon: Icon(playing ? Icons.stop_rounded : Icons.play_arrow),
-              ),
-            IconButton(
-              key: Key('voice-default-$selection'),
-              tooltip: selected ? '当前默认音色' : '设为默认音色',
-              onPressed: selected ? null : () => _setDefault(selection),
-              icon: Icon(
-                selected ? Icons.check_circle : Icons.radio_button_unchecked,
-                color: selected ? context.tianlai.accentText : null,
-              ),
+                const SizedBox(height: 2),
+                Text(
+                  busy
+                      ? '正在合成试听…'
+                      : playing
+                      ? '正在播放 · AI 合成'
+                      : detail,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(color: context.tianlai.muted),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+          if (busy)
+            const Padding(
+              padding: EdgeInsets.all(8),
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            )
+          else
+            IconButton(
+              key: Key('voice-preview-$selection'),
+              tooltip: ready ? '试听合成声音' : '音色不可用',
+              onPressed: ready ? () => _preview(data, selection) : null,
+              icon: Icon(playing ? Icons.stop_rounded : Icons.play_arrow),
+            ),
+          IconButton(
+            key: Key('voice-default-$selection'),
+            tooltip: selected ? '当前默认音色' : '设为默认音色',
+            onPressed: selected ? null : () => _setDefault(selection),
+            icon: Icon(
+              selected ? Icons.check_circle : Icons.radio_button_unchecked,
+              color: selected ? context.tianlai.accentText : null,
+            ),
+          ),
+        ],
       ),
     );
   }

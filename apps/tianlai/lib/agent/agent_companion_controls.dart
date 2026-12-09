@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart'
+    show kLongPressTimeout, kPrimaryButton, kTouchSlop;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
@@ -14,11 +16,11 @@ import '../records/record_repository.dart';
 import '../ui/app_theme.dart';
 
 enum AgentOrbPhase {
-  idle('', 12000),
-  listening('正在听', 5200),
-  thinking('正在思考', 6800),
-  replying('正在回应', 4200),
-  executing('正在处理任务', 6000);
+  idle('', 11400),
+  listening('正在听', 4500),
+  thinking('正在思考', 9000),
+  replying('正在回应', 4400),
+  executing('正在处理任务', 6600);
 
   const AgentOrbPhase(this.label, this.period);
   final String label;
@@ -35,16 +37,25 @@ class AgentOrb extends StatefulWidget {
   State<AgentOrb> createState() => _AgentOrbState();
 }
 
-class _AgentOrbState extends State<AgentOrb>
-    with SingleTickerProviderStateMixin {
+class _AgentOrbState extends State<AgentOrb> with TickerProviderStateMixin {
   late final AnimationController _motion = AnimationController(vsync: this);
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 720),
+  );
+  late final Listenable _repaint = Listenable.merge([_motion, _pulse]);
+  PointerDownEvent? _contact;
   bool _reduce = false;
+
+  @override
+  void initState() {
+    super.initState();
+    tianlaiReduceMotionOverride.addListener(_onMotionPreference);
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _reduce =
-        tianlaiReduceMotionOf(context) || !TickerMode.valuesOf(context).enabled;
     _updateMotion();
   }
 
@@ -56,17 +67,36 @@ class _AgentOrbState extends State<AgentOrb>
     }
   }
 
+  void _onMotionPreference() => setState(_updateMotion);
+
   void _updateMotion() {
-    _motion.stop();
+    _reduce =
+        tianlaiReduceMotionOf(context) || !TickerMode.valuesOf(context).enabled;
+    if (_reduce || widget.size < 48) {
+      _contact = null;
+      _pulse.reset();
+    }
     if (_reduce || (widget.size <= 24 && widget.phase == AgentOrbPhase.idle)) {
       _motion.value = 0.22;
-      return;
+    } else {
+      _motion.repeat(period: Duration(milliseconds: widget.phase.period));
     }
-    _motion.repeat(period: Duration(milliseconds: widget.phase.period));
+  }
+
+  void _endContact(PointerUpEvent event) {
+    final down = _contact;
+    if (down == null || down.pointer != event.pointer) return;
+    _contact = null;
+    if (event.timeStamp - down.timeStamp < kLongPressTimeout &&
+        (event.position - down.position).distance <= kTouchSlop) {
+      _pulse.forward(from: 0);
+    }
   }
 
   @override
   void dispose() {
+    tianlaiReduceMotionOverride.removeListener(_onMotionPreference);
+    _pulse.dispose();
     _motion.dispose();
     super.dispose();
   }
@@ -74,53 +104,62 @@ class _AgentOrbState extends State<AgentOrb>
   @override
   Widget build(BuildContext context) {
     final tokens = context.tianlai;
-    final isStatic =
-        _reduce || (widget.size <= 24 && widget.phase == AgentOrbPhase.idle);
+    final orb = RepaintBoundary(
+      child: CustomPaint(
+        size: Size.square(widget.size),
+        painter: _LiquidAgentOrbPainter(
+          motion: _motion,
+          pulse: _pulse,
+          repaint: _repaint,
+          phase: widget.phase,
+          accent: tokens.accent,
+          brandCyan: tokens.brandCyan,
+          deepSpace: tokens.space == TianlaiVisualSpace.deepsea,
+        ),
+      ),
+    );
     return ExcludeSemantics(
       child: SizedBox.square(
         dimension: widget.size,
-        child: RepaintBoundary(
-          child: isStatic
-              ? CustomPaint(
-                  size: Size.square(widget.size),
-                  painter: _LiquidAgentOrbPainter(
-                    progress: 0.22,
-                    phase: widget.phase,
-                    accent: tokens.accent,
-                    brandCyan: tokens.brandCyan,
-                    deepSpace: tokens.space == TianlaiVisualSpace.deepsea,
-                  ),
-                )
-              : AnimatedBuilder(
-                  animation: _motion,
-                  builder: (context, _) => CustomPaint(
-                    size: Size.square(widget.size),
-                    painter: _LiquidAgentOrbPainter(
-                      progress: _motion.value,
-                      phase: widget.phase,
-                      accent: tokens.accent,
-                      brandCyan: tokens.brandCyan,
-                      deepSpace: tokens.space == TianlaiVisualSpace.deepsea,
-                    ),
-                  ),
-                ),
-        ),
+        child: _reduce || widget.size < 48
+            ? orb
+            : Listener(
+                behavior: HitTestBehavior.opaque,
+                onPointerDown: (event) {
+                  if (event.buttons == kPrimaryButton) _contact = event;
+                },
+                onPointerMove: (event) {
+                  final down = _contact;
+                  if (down != null &&
+                      down.pointer == event.pointer &&
+                      (event.position - down.position).distance > kTouchSlop) {
+                    _contact = null;
+                  }
+                },
+                onPointerCancel: (event) {
+                  if (_contact?.pointer == event.pointer) _contact = null;
+                },
+                onPointerUp: _endContact,
+                child: orb,
+              ),
       ),
     );
   }
 }
 
-/// 60fps 实时液态流动光球：有机呼吸轮廓 + 多相交融流体光团 + 丝绸流光带 + 玻璃折射高光。
 class _LiquidAgentOrbPainter extends CustomPainter {
-  const _LiquidAgentOrbPainter({
-    required this.progress,
+  _LiquidAgentOrbPainter({
+    required this.motion,
+    required this.pulse,
+    required Listenable repaint,
     required this.phase,
     required this.accent,
     required this.brandCyan,
     required this.deepSpace,
-  });
+  }) : super(repaint: repaint);
 
-  final double progress;
+  final Animation<double> motion;
+  final Animation<double> pulse;
   final AgentOrbPhase phase;
   final Color accent;
   final Color brandCyan;
@@ -131,6 +170,7 @@ class _LiquidAgentOrbPainter extends CustomPainter {
     final d = math.min(size.width, size.height);
     if (d <= 0) return;
 
+    final progress = motion.value;
     final tau = progress * math.pi * 2;
     final compact = d <= 36;
 
@@ -157,7 +197,7 @@ class _LiquidAgentOrbPainter extends CustomPainter {
     final floatY = compact
         ? 0.0
         : switch (phase) {
-            AgentOrbPhase.idle => -d * 0.028 * math.sin(tau * 2.0),
+            AgentOrbPhase.idle => -d * 0.028 * math.sin(tau * 3.0),
             AgentOrbPhase.listening => -d * 0.018 * math.sin(tau * 3.0),
             AgentOrbPhase.thinking => -d * 0.020 * math.cos(tau * 2.0),
             AgentOrbPhase.replying => -d * 0.022 * math.sin(tau * 4.0),
@@ -165,35 +205,52 @@ class _LiquidAgentOrbPainter extends CustomPainter {
           };
 
     final center = Offset(size.width / 2, size.height / 2 + floatY);
-    final baseRadius = d * (compact ? 0.44 : 0.375) * (1 + breath * scaleAmp);
+    final tap = pulse.value;
+    final rebound = math.sin(2 * math.pi * tap) * (1 - tap) * (1 - tap);
+    final baseRadius =
+        d * (compact ? 0.44 : 0.375) * (1 + breath * scaleAmp + .085 * rebound);
 
     // 2. 底部与外围环境呼吸光晕（让光球悬浮发光，消除死边缘）
     if (!compact) {
       final auraAlpha = (deepSpace ? 0.36 : 0.24) + breath01 * 0.16;
       final auraPaint = Paint()
-        ..shader = RadialGradient(
-          colors: [
-            brandCyan.withValues(alpha: auraAlpha),
-            accent.withValues(alpha: auraAlpha * 0.52),
-            accent.withValues(alpha: 0.0),
-          ],
-          stops: const [0.0, 0.56, 1.0],
-        ).createShader(
-          Rect.fromCircle(
-            center: center.translate(0, d * 0.035),
-            radius: baseRadius * 1.48,
-          ),
-        );
+        ..shader =
+            RadialGradient(
+              colors: [
+                brandCyan.withValues(alpha: auraAlpha),
+                accent.withValues(alpha: auraAlpha * 0.52),
+                accent.withValues(alpha: 0.0),
+              ],
+              stops: const [0.0, 0.56, 1.0],
+            ).createShader(
+              Rect.fromCircle(
+                center: center.translate(0, d * 0.035),
+                radius: baseRadius * 1.48,
+              ),
+            );
       canvas.drawCircle(
         center.translate(0, d * 0.035),
         baseRadius * 1.48,
         auraPaint,
       );
 
+      if (tap > 0 && tap < 1) {
+        canvas.drawCircle(
+          center,
+          baseRadius * (1.0 + .32 * Curves.easeOut.transform(tap)),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.0 - tap
+            ..color = brandCyan.withValues(
+              alpha: .55 * math.sin(math.pi * tap) * (1 - tap),
+            ),
+        );
+      }
+
       // 倾听态：双层错相声波涟漪
       if (phase == AgentOrbPhase.listening) {
         for (var i = 0; i < 2; i++) {
-          final wave = (progress * 2 + i * 0.5) % 1.0;
+          final wave = (progress * 3 + i * 0.5) % 1.0;
           final ringRadius = baseRadius * (1.02 + wave * 0.42);
           final ringPaint = Paint()
             ..style = PaintingStyle.stroke
@@ -203,8 +260,8 @@ class _LiquidAgentOrbPainter extends CustomPainter {
         }
       }
 
-      // 思考 / 任务执行态：外部细柔流光轨道弧
-      if (phase == AgentOrbPhase.thinking || phase == AgentOrbPhase.executing) {
+      // 思考态：外部细柔流光轨道弧
+      if (phase == AgentOrbPhase.thinking) {
         final orbitRect = Rect.fromCircle(
           center: center,
           radius: baseRadius * 1.15,
@@ -229,6 +286,26 @@ class _LiquidAgentOrbPainter extends CustomPainter {
       }
     }
 
+    if (!compact && phase == AgentOrbPhase.executing) {
+      final ring = Rect.fromCircle(
+        center: center,
+        radius: baseRadius * (1.09 + .06 * breath01),
+      );
+      final paint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..strokeCap = StrokeCap.round
+        ..color = accent.withValues(alpha: .42 + .24 * breath01);
+      for (var i = 0; i < 3; i++) {
+        canvas.drawArc(
+          ring,
+          tau + i * 2 * math.pi / 3,
+          math.pi * .39,
+          false,
+          paint,
+        );
+      }
+    }
     // 3. 有机液态球壳轮廓（多谐波微幅波动，呈水滴般活体弹性）
     final morphAmp = compact
         ? 0.0
@@ -252,7 +329,7 @@ class _LiquidAgentOrbPainter extends CustomPainter {
     final basePaint = Paint()
       ..shader = RadialGradient(
         center: coreLightOffset,
-        radius: 1.12,
+        radius: 0.66,
         colors: deepSpace
             ? const [
                 Color(0xffb8f2ff),
@@ -262,27 +339,37 @@ class _LiquidAgentOrbPainter extends CustomPainter {
               ]
             : const [
                 Color(0xffeaf9ff),
-                Color(0xff7ed8f8),
-                Color(0xff2790e2),
-                Color(0xff134ea8),
+                Color(0xff63c9ed),
+                Color(0xff237cc2),
+                Color(0xff132e66),
               ],
         stops: const [0.0, 0.36, 0.74, 1.0],
-      ).createShader(Rect.fromCircle(center: center, radius: baseRadius * 1.1));
+      ).createShader(Rect.fromCircle(center: center, radius: baseRadius));
     canvas.drawPath(orbPath, basePaint);
 
     // 5. 四团多相交融液态光团（Lissajous 流体轨迹 + 柔焦融合）
-    final blurSigma = compact ? d * 0.09 : baseRadius * 0.34;
+
     void drawBlob({
       required Offset offset,
       required double radius,
       required Color color,
       BlendMode blend = BlendMode.srcOver,
     }) {
+      final bounds = Rect.fromCircle(
+        center: center + offset,
+        radius: radius * 1.35,
+      );
       final paint = Paint()
-        ..color = color
         ..blendMode = blend
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, blurSigma);
-      canvas.drawCircle(center + offset, radius, paint);
+        ..shader = RadialGradient(
+          colors: [
+            color,
+            color.withValues(alpha: color.a * .74),
+            color.withValues(alpha: 0),
+          ],
+          stops: const [0, .42, 1],
+        ).createShader(bounds);
+      canvas.drawOval(bounds, paint);
     }
 
     final flowSpeed = switch (phase) {
@@ -329,39 +416,71 @@ class _LiquidAgentOrbPainter extends CustomPainter {
         -baseRadius * 0.24 + baseRadius * 0.20 * math.cos(flow * 2),
       ),
       radius: baseRadius * (0.48 + breath01 * 0.14),
-      color: Colors.white.withValues(alpha: 0.64 + breath01 * 0.18),
+      color: Colors.white.withValues(alpha: 0.46 + breath01 * 0.16),
       blend: BlendMode.screen,
     );
 
-    // 6. 两条球腔内蜿蜒流动的丝绸光带（呼应 v3 水润丝带美学）
+    // 两层丝带沿球面共用光向，背面的靛蓝折痕在交会处衬出前缘。
+    final tilt = switch (phase) {
+      AgentOrbPhase.idle => -.38,
+      AgentOrbPhase.listening => -.08,
+      AgentOrbPhase.thinking => tau * 2,
+      AgentOrbPhase.replying => .55,
+      AgentOrbPhase.executing => -.82,
+    };
     if (!compact) {
-      _drawFlowRibbon(
+      _drawFold(
         canvas,
         center,
         baseRadius,
-        angle: flow * 0.5,
-        phaseShift: 0.0,
-        color: Colors.white.withValues(alpha: 0.46),
-        width: baseRadius * 0.24,
-        blur: baseRadius * 0.14,
-      );
-      _drawFlowRibbon(
-        canvas,
-        center,
-        baseRadius,
-        angle: -flow * 0.5 + 1.4,
-        phaseShift: 1.7,
-        color: const Color(0xff80f2ff).withValues(alpha: 0.42),
-        width: baseRadius * 0.20,
-        blur: baseRadius * 0.16,
+        tilt - .85 + .18 * math.cos(flow),
+        math.cos(flow),
+        const [
+          Color(0x00152e69),
+          Color(0xf0133779),
+          Color(0xb949a4ed),
+          Color(0xb8b0edff),
+          Color(0x002877aa),
+        ],
       );
     }
+    _drawFold(
+      canvas,
+      center,
+      baseRadius,
+      tilt + .24 * math.sin(flow),
+      math.sin(flow + .7),
+      const [
+        Color(0x00216bbb),
+        Color(0xb12981cd),
+        Color(0xe17adfe6),
+        Color(0xf1effcfc),
+        Color(0x004ebdd7),
+      ],
+    );
+
+    final sphere = Rect.fromCircle(center: center, radius: baseRadius);
+    canvas.drawPath(
+      orbPath,
+      Paint()
+        ..shader = const RadialGradient(
+          center: Alignment(-.32, -.42),
+          radius: .69,
+          colors: [
+            Color(0x000a234d),
+            Color(0x000a234d),
+            Color(0x33082356),
+            Color(0xad102e65),
+          ],
+          stops: [0, .42, .73, 1],
+        ).createShader(sphere),
+    );
 
     // 7. 底部次表面散射反光 + 左上玻璃折射月牙高光
     final bottomBounce = Paint()
       ..shader = RadialGradient(
-        center: const Alignment(0.35, 0.78),
-        radius: 0.78,
+        center: const Alignment(0.19, 0.92),
+        radius: 0.38,
         colors: [
           const Color(0xffa9f3ff).withValues(alpha: 0.42 + breath01 * 0.14),
           const Color(0xffa9f3ff).withValues(alpha: 0.0),
@@ -377,20 +496,21 @@ class _LiquidAgentOrbPainter extends CustomPainter {
     canvas.translate(specularCenter.dx, specularCenter.dy);
     canvas.rotate(-0.62);
     final specularPaint = Paint()
-      ..shader = RadialGradient(
-        colors: [
-          Colors.white.withValues(alpha: 0.86),
-          Colors.white.withValues(alpha: 0.24),
-          Colors.white.withValues(alpha: 0.0),
-        ],
-        stops: const [0.0, 0.45, 1.0],
-      ).createShader(
-        Rect.fromCenter(
-          center: Offset.zero,
-          width: baseRadius * 0.92,
-          height: baseRadius * 0.44,
-        ),
-      );
+      ..shader =
+          RadialGradient(
+            colors: [
+              Colors.white.withValues(alpha: 0.86),
+              Colors.white.withValues(alpha: 0.24),
+              Colors.white.withValues(alpha: 0.0),
+            ],
+            stops: const [0.0, 0.45, 1.0],
+          ).createShader(
+            Rect.fromCenter(
+              center: Offset.zero,
+              width: baseRadius * 0.92,
+              height: baseRadius * 0.44,
+            ),
+          );
     canvas.drawOval(
       Rect.fromCenter(
         center: Offset.zero,
@@ -442,7 +562,10 @@ class _LiquidAgentOrbPainter extends CustomPainter {
           math.sin(theta * 4 + tau) * 0.18;
       final r = radius * (1 + wobble * morphAmp);
       points.add(
-        Offset(center.dx + r * math.cos(theta), center.dy + r * math.sin(theta)),
+        Offset(
+          center.dx + r * math.cos(theta),
+          center.dy + r * math.sin(theta),
+        ),
       );
     }
     final path = Path();
@@ -455,10 +578,7 @@ class _LiquidAgentOrbPainter extends CustomPainter {
       );
       if (i == 0) {
         final prev = points[samples - 1];
-        path.moveTo(
-          (prev.dx + current.dx) * 0.5,
-          (prev.dy + current.dy) * 0.5,
-        );
+        path.moveTo((prev.dx + current.dx) * 0.5, (prev.dy + current.dy) * 0.5);
       }
       path.quadraticBezierTo(current.dx, current.dy, mid.dx, mid.dy);
     }
@@ -466,44 +586,64 @@ class _LiquidAgentOrbPainter extends CustomPainter {
     return path;
   }
 
-  void _drawFlowRibbon(
+  void _drawFold(
     Canvas canvas,
     Offset center,
-    double radius, {
-    required double angle,
-    required double phaseShift,
-    required Color color,
-    required double width,
-    required double blur,
-  }) {
+    double radius,
+    double tilt,
+    double tide,
+    List<Color> colors,
+  ) {
     canvas.save();
     canvas.translate(center.dx, center.dy);
-    canvas.rotate(angle);
-    final wave = math.sin(angle * 2 + phaseShift) * radius * 0.34;
-    final ribbon = Path()
-      ..moveTo(-radius * 1.15, wave * 0.5)
-      ..cubicTo(
-        -radius * 0.45,
-        -radius * 0.65 + wave,
-        radius * 0.45,
-        radius * 0.65 - wave,
-        radius * 1.15,
-        -wave * 0.5,
+    canvas.rotate(tilt);
+    canvas.scale(radius, radius);
+    // 不同曲率的上下缘在腰部收窄，亮缘随波峰翻折并在球壳两端隐去。
+    final crest = -.82 + .23 * tide;
+    final trough = .92 + .19 * tide;
+    final fold = Path()
+      ..moveTo(-1.08, .14)
+      ..cubicTo(-.48, crest, .27, trough, 1.08, -.18)
+      ..cubicTo(.42, trough + .50, -.26, crest + .06, -1.08, .35)
+      ..close();
+    canvas.drawPath(
+      fold,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: colors,
+          stops: const [0, .22, .53, .71, 1],
+        ).createShader(const Rect.fromLTRB(-1, -.42, 1, .52)),
+    );
+    // 在弯折表面形成窄的折射亮缘，端部和丝带背光面渐隐。
+    if (radius > 18) {
+      final lip = Path()
+        ..moveTo(-1.08, .14)
+        ..cubicTo(-.48, crest, .27, trough, 1.08, -.18)
+        ..cubicTo(.27, trough + .11, -.48, crest + .02, -1.08, .14)
+        ..close();
+      canvas.drawPath(
+        lip,
+        Paint()
+          ..shader = const LinearGradient(
+            colors: [
+              Color(0x009bdef3),
+              Color(0x88baf3ff),
+              Color(0xd6f1fbff),
+              Color(0x00b8edff),
+            ],
+            stops: [0, .34, .63, 1],
+          ).createShader(const Rect.fromLTRB(-1, -.5, 1, .5)),
       );
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = width
-      ..strokeCap = StrokeCap.round
-      ..color = color
-      ..blendMode = BlendMode.screen
-      ..maskFilter = MaskFilter.blur(BlurStyle.normal, blur);
-    canvas.drawPath(ribbon, paint);
+    }
     canvas.restore();
   }
 
   @override
   bool shouldRepaint(_LiquidAgentOrbPainter oldDelegate) =>
-      oldDelegate.progress != progress ||
+      oldDelegate.motion != motion ||
+      oldDelegate.pulse != pulse ||
       oldDelegate.phase != phase ||
       oldDelegate.accent != accent ||
       oldDelegate.brandCyan != brandCyan ||

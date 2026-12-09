@@ -158,9 +158,50 @@ void main() {
     expect(find.text('小桐相册'), findsOneWidget);
     await shot(tester, 'v3-mi8-04-my');
 
+    Future<void> openTool(String entry, Finder ready) async {
+      final row = find.text(entry);
+      await tester.scrollUntilVisible(
+        row,
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(row);
+      await waitFor(tester, ready.hitTestable());
+    }
+
+    Future<void> backToMy() async {
+      await tester.binding.handlePopRoute();
+      await waitFor(tester, find.text('我的').last.hitTestable());
+      await settle(tester);
+    }
+
+    await openTool('语音与对话模型', find.text('模型用途'));
+    await shot(tester, 'v3-mi8-10-ai-config');
+    await backToMy();
+    await openTool('熟悉的声音与音色', find.text('真实原音与 AI 朗读'));
+    await shot(tester, 'v3-mi8-11-voices');
+    await backToMy();
+    await openTool('本地备份与留给小桐', find.textContaining('文字记录与补充'));
+    await shot(tester, 'v3-mi8-12-archive');
+    await tester.tap(find.text('留给小桐预览'));
+    await waitFor(tester, find.text('晚风里的旋律').hitTestable());
+    await shot(tester, 'v3-mi8-13-reader-preview');
+    await tester.tap(find.text('退出预览'));
+    await waitFor(tester, find.text('留给小桐预览').hitTestable());
+    await backToMy();
+
     // 切回「陪伴」后打开中央音乐入口并导入合成静音 WAV
     await tester.tap(find.text('陪伴').last);
     await settle(tester);
+    await tester.tap(find.byTooltip('添加照片、原音或文件'));
+    await waitFor(tester, find.text('录原音').hitTestable());
+    await tester.tap(find.text('录原音'));
+    final backFromRecording = find.byTooltip('返回并保留原音');
+    await waitFor(tester, find.byKey(const Key('recording-state')));
+    await settle(tester);
+    await shot(tester, 'v3-mi8-14-recording');
+    await tester.tap(backFromRecording);
+    await waitFor(tester, find.byTooltip('添加照片、原音或文件').hitTestable());
     final musicBtn = find.byTooltip('音乐');
     await waitFor(tester, musicBtn.hitTestable());
     await tester.tap(musicBtn);

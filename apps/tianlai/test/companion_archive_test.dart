@@ -169,7 +169,7 @@ void main() {
     final overlay = tester
         .element(notice)
         .findAncestorWidgetOfExactType<AnnotatedRegion<SystemUiOverlayStyle>>();
-    expect(overlay?.value.statusBarIconBrightness, Brightness.light);
+    expect(overlay?.value.statusBarIconBrightness, Brightness.dark);
     await _find(tester, find.text('留给小桐的公开记录'));
     final dates = find.text('2026年11月29日');
     expect(dates, findsNWidgets(2));
@@ -414,7 +414,7 @@ void main() {
       await home(tester, source: other, scale: 2);
       await _openArchive(tester);
       await _find(tester, find.text('文字记录与补充 0 条'));
-      final restore = find.widgetWithText(OutlinedButton, '从归档恢复');
+      final restore = find.widgetWithText(TextButton, '从归档恢复');
       await tester.scrollUntilVisible(
         restore,
         200,

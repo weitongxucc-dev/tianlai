@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../export/archive_actions.dart';
 import '../media/attachment_store.dart';
@@ -72,7 +71,7 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
     ),
     body: SafeArea(
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
         children: [
           TianlaiToolGroup(
             children: [
@@ -223,7 +222,7 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
       onPressed: _busy ? null : () => _run(exportArchive),
       child: const Text('生成 ZIP 归档', textAlign: TextAlign.center),
     );
-    final restore = OutlinedButton(
+    final restore = TextButton(
       onPressed: _busy ? null : () => _run(restoreArchive),
       child: const Text('从归档恢复', textAlign: TextAlign.center),
     );
@@ -276,72 +275,49 @@ class _ReaderPreviewState extends State<ReaderPreview> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _previewBanner(),
-        Expanded(child: SafeArea(top: false, child: _readerContent())),
-      ],
-    ),
-  );
-
-  Widget _previewBanner() {
-    final tokens = context.tianlai;
-    final text = Theme.of(context).textTheme;
-    final onBanner = tokens.surface;
-    final brightness = ThemeData.estimateBrightnessForColor(tokens.ink);
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarBrightness: brightness,
-        statusBarIconBrightness: brightness == Brightness.dark
-            ? Brightness.light
-            : Brightness.dark,
-      ),
-      child: ColoredBox(
-        color: tokens.ink,
-        child: SafeArea(
-          bottom: false,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(24, 8, 16, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+  Widget build(BuildContext context) => TianlaiSpaceScaffold(
+    space: TianlaiVisualSpace.tool,
+    body: SafeArea(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Builder(
+            builder: (context) {
+              final text = Theme.of(context).textTheme;
+              return Material(
+                color: context.tianlai.surfaceRaised,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+                  child: Row(
                     children: [
-                      Semantics(
-                        header: true,
-                        child: Text(
-                          '小桐阅读视角预览',
-                          style: text.titleMedium?.copyWith(color: onBanner),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Semantics(
+                              header: true,
+                              child: Text('小桐阅读视角预览', style: text.titleMedium),
+                            ),
+                            Text('私密内容已隐藏', style: text.bodySmall),
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '私密内容已隐藏',
-                        style: text.bodySmall?.copyWith(color: onBanner),
+                      const SizedBox(width: 8),
+                      TextButton(
+                        onPressed: () => Navigator.of(context).maybePop(),
+                        child: const Text('退出预览'),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
-                TextButton(
-                  style: TextButton.styleFrom(foregroundColor: onBanner),
-                  onPressed: () => Navigator.of(context).maybePop(),
-                  child: const Text(
-                    '退出预览',
-                    style: TextStyle(decoration: TextDecoration.underline),
-                  ),
-                ),
-              ],
-            ),
+              );
+            },
           ),
-        ),
+          Expanded(child: _readerContent()),
+        ],
       ),
-    );
-  }
+    ),
+  );
 
   Widget _readerContent() => FutureBuilder<List<RecordEntry>>(
     future: visible,
@@ -352,16 +328,16 @@ class _ReaderPreviewState extends State<ReaderPreview> {
       }
       final entries = s.requireData;
       return ListView(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
         children: [
           Text('声音、照片与写给你的信', style: Theme.of(context).textTheme.headlineLarge),
           const SizedBox(height: 16),
           if (entries.isEmpty) const Text('还没有标记为「留给小桐」的内容'),
           for (final e in entries)
-            Card(
+            Padding(
               key: ValueKey(e.id),
-              margin: const EdgeInsets.only(bottom: 12),
-              child: Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: TianlaiGlassCard(
                 padding: const EdgeInsets.all(16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

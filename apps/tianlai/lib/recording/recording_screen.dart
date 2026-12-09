@@ -195,36 +195,37 @@ class _RecordingDraftReviewState extends State<RecordingDraftReview> {
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<AiProviderConfig>(
-    future: _config,
-    builder: (context, configSnapshot) => FutureBuilder<_DraftTextState>(
-      future: _text,
-      builder: (context, textSnapshot) {
-        final config = configSnapshot.data ?? const AiProviderConfig();
-        final textState = textSnapshot.data;
-        final revoked = !_draft.record.allowAi;
-        final original = revoked ? null : textState?.original;
-        final pending = revoked ? null : textState?.pending;
-        final originalMessage = _jobMessage(
-          textState?.transcriptionStatus,
-          textState?.transcriptionError,
-        );
-        final polishMessage = _jobMessage(
-          textState?.polishStatus,
-          textState?.polishError,
-        );
-        return Scaffold(
-          appBar: AppBar(
-            title: const Text('录音草稿与润色对照'),
-            actions: [
-              IconButton(
-                tooltip: '返回并保留原音',
-                onPressed: _saving ? null : () => Navigator.maybePop(context),
-                icon: const Icon(Icons.close),
-              ),
-            ],
-          ),
-          body: SafeArea(
+  Widget build(BuildContext context) => TianlaiSpaceScaffold(
+    space: TianlaiVisualSpace.daylight,
+    appBar: AppBar(
+      title: const Text('录音草稿与润色对照'),
+      actions: [
+        IconButton(
+          tooltip: '返回并保留原音',
+          onPressed: _saving ? null : () => Navigator.maybePop(context),
+          icon: const Icon(Icons.close),
+        ),
+      ],
+    ),
+    body: FutureBuilder<AiProviderConfig>(
+      future: _config,
+      builder: (context, configSnapshot) => FutureBuilder<_DraftTextState>(
+        future: _text,
+        builder: (context, textSnapshot) {
+          final config = configSnapshot.data ?? const AiProviderConfig();
+          final textState = textSnapshot.data;
+          final revoked = !_draft.record.allowAi;
+          final original = revoked ? null : textState?.original;
+          final pending = revoked ? null : textState?.pending;
+          final originalMessage = _jobMessage(
+            textState?.transcriptionStatus,
+            textState?.transcriptionError,
+          );
+          final polishMessage = _jobMessage(
+            textState?.polishStatus,
+            textState?.polishError,
+          );
+          return SafeArea(
             child: Column(
               children: [
                 Expanded(
@@ -308,9 +309,9 @@ class _RecordingDraftReviewState extends State<RecordingDraftReview> {
                 ),
               ],
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     ),
   );
 
@@ -340,14 +341,9 @@ class _RecordingDraftReviewState extends State<RecordingDraftReview> {
     required Widget child,
     bool accent = false,
   }) {
-    final tokens = context.tianlai;
-    return Container(
+    return TianlaiGlassCard(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: tokens.surfaceRaised,
-        border: Border.all(color: accent ? tokens.accent : tokens.line),
-        borderRadius: TianlaiRadii.small,
-      ),
+      color: accent ? context.tianlai.surfaceTint : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -400,7 +396,7 @@ class _RecordingDraftReviewState extends State<RecordingDraftReview> {
               final stacked =
                   box.maxWidth < 300 ||
                   MediaQuery.textScalerOf(context).scale(16) > 21;
-              final originalButton = OutlinedButton(
+              final originalButton = TextButton(
                 onPressed: canSaveOriginal ? () => _save(original) : null,
                 child: const Text('仅保存原文'),
               );
@@ -664,7 +660,8 @@ class _RecordingScreenState extends State<RecordingScreen> {
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop) _back();
       },
-      child: Scaffold(
+      child: TianlaiSpaceScaffold(
+        space: TianlaiVisualSpace.daylight,
         appBar: AppBar(
           title: const Text('留下一段原音'),
           leading: IconButton(
@@ -673,201 +670,207 @@ class _RecordingScreenState extends State<RecordingScreen> {
             icon: const Icon(Icons.arrow_back),
           ),
         ),
-        body: SafeArea(
-          child: Listener(
-            onPointerMove: _move,
-            onPointerUp: _up,
-            onPointerCancel: _up,
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
-              children: [
-                if (parentId != null) ...[
-                  Text(
-                    '继续补充到',
-                    style: TextStyle(
-                      color: context.tianlai.muted,
-                      fontWeight: FontWeight.w600,
+        body: Builder(
+          builder: (context) => SafeArea(
+            child: Listener(
+              onPointerMove: _move,
+              onPointerUp: _up,
+              onPointerCancel: _up,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+                children: [
+                  if (parentId != null) ...[
+                    Text(
+                      '继续补充到',
+                      style: TextStyle(
+                        color: context.tianlai.muted,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    widget.parent?.displayTitle ?? '这条记录',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 24),
-                ] else
-                  const SizedBox(height: 8),
-                if (savedSong != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 24),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.music_note_outlined,
-                          size: 16,
-                          color: context.tianlai.muted,
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            savedSong.label,
-                            style: TextStyle(color: context.tianlai.muted),
+                    const SizedBox(height: 8),
+                    Text(
+                      widget.parent?.displayTitle ?? '这条记录',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 24),
+                  ] else
+                    const SizedBox(height: 8),
+                  if (savedSong != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 24),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.music_note_outlined,
+                            size: 16,
+                            color: context.tianlai.muted,
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
-                Center(
-                  child: Text(
-                    audioTime(controller.durationMs),
-                    key: const Key('recording-timer'),
-                    style: Theme.of(context).textTheme.displaySmall?.copyWith(
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Center(
-                  child: Text(switch (controller.state) {
-                    'stopping' => '正在确认麦克风停止 · 音乐保持暂停',
-                    'idle' => '准备好时，按住下方按钮',
-                    'starting' => '正在启动麦克风…',
-                    'recording' =>
-                      _locked ? '已锁定 · 松手后继续录音' : '正在录音 · 松手结束，上滑锁定',
-                    'paused' => '已暂停 · 麦克风已释放',
-                    'ready' => '原音已落盘 · 等待确认保存记录',
-                    'interrupted' => '录音已中断 · 可回听已找回的原音',
-                    _ => '录音未完成 · 请查看下方原因',
-                  }, key: const Key('recording-state')),
-                ),
-                const SizedBox(height: 20),
-                LinearProgressIndicator(
-                  value: active ? controller.level.clamp(0, 1) : 0,
-                  minHeight: 6,
-                  borderRadius: BorderRadius.circular(3),
-                  semanticsLabel: '实时音量',
-                ),
-                const SizedBox(height: 32),
-                if (!controller.permissionGranted && controller.state == 'idle')
-                  FilledButton.icon(
-                    key: const Key('microphone-permission'),
-                    onPressed: busy
-                        ? null
-                        : () => _run(controller.requestPermission),
-                    icon: const Icon(Icons.mic_none),
-                    label: const Text('允许麦克风'),
-                  )
-                else if (controller.state == 'idle') ...[
-                  Listener(
-                    onPointerDown: busy ? null : _down,
-                    onPointerMove: _move,
-                    onPointerUp: _up,
-                    onPointerCancel: _up,
-                    child: Semantics(
-                      button: true,
-                      label: '按住说话，松手结束，上滑锁定',
-                      child: Container(
-                        key: const Key('hold-record'),
-                        height: 88,
-                        decoration: BoxDecoration(
-                          color: busy
-                              ? context.tianlai.accent.withValues(alpha: .4)
-                              : context.tianlai.accent,
-                          borderRadius: BorderRadius.circular(24),
-                        ),
-                        alignment: Alignment.center,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.mic, color: context.tianlai.onAccent),
-                            const SizedBox(width: 10),
-                            Text(
-                              '按住说话',
-                              style: TextStyle(
-                                color: context.tianlai.onAccent,
-                                fontSize: 18,
-                              ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              savedSong.label,
+                              style: TextStyle(color: context.tianlai.muted),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  Center(
+                    child: Text(
+                      audioTime(controller.durationMs),
+                      key: const Key('recording-timer'),
+                      style: numerals(
+                        Theme.of(context).textTheme.displaySmall!,
                       ),
                     ),
                   ),
-                  TextButton(
-                    onPressed: busy ? null : () => _start(locked: true),
-                    child: const Text('也可以点按开始并锁定'),
+                  const SizedBox(height: 12),
+                  Center(
+                    child: Text(switch (controller.state) {
+                      'stopping' => '正在确认麦克风停止 · 音乐保持暂停',
+                      'idle' => '准备好时，按住下方按钮',
+                      'starting' => '正在启动麦克风…',
+                      'recording' =>
+                        _locked ? '已锁定 · 松手后继续录音' : '正在录音 · 松手结束，上滑锁定',
+                      'paused' => '已暂停 · 麦克风已释放',
+                      'ready' => '原音已落盘 · 等待确认保存记录',
+                      'interrupted' => '录音已中断 · 可回听已找回的原音',
+                      _ => '录音未完成 · 请查看下方原因',
+                    }, key: const Key('recording-state')),
                   ),
-                ] else if (active) ...[
-                  if (!controller.stopUnconfirmed &&
-                      (_locked || controller.state == 'paused'))
-                    OutlinedButton.icon(
-                      key: const Key('pause-recording'),
+                  const SizedBox(height: 20),
+                  LinearProgressIndicator(
+                    value: active ? controller.level.clamp(0, 1) : 0,
+                    color: context.tianlai.brandCyan,
+                    minHeight: 4,
+                    borderRadius: BorderRadius.circular(3),
+                    semanticsLabel: '实时音量',
+                  ),
+                  const SizedBox(height: 32),
+                  if (!controller.permissionGranted &&
+                      controller.state == 'idle')
+                    FilledButton.icon(
+                      key: const Key('microphone-permission'),
                       onPressed: busy
                           ? null
-                          : () => _run(
-                              () => controller.change(
-                                controller.state == 'paused'
-                                    ? 'resume'
-                                    : 'pause',
+                          : () => _run(controller.requestPermission),
+                      icon: const Icon(Icons.mic_none),
+                      label: const Text('允许麦克风'),
+                    )
+                  else if (controller.state == 'idle') ...[
+                    Listener(
+                      onPointerDown: busy ? null : _down,
+                      onPointerMove: _move,
+                      onPointerUp: _up,
+                      onPointerCancel: _up,
+                      child: Semantics(
+                        button: true,
+                        label: '按住说话，松手结束，上滑锁定',
+                        child: Container(
+                          key: const Key('hold-record'),
+                          height: 88,
+                          decoration: BoxDecoration(
+                            color: busy
+                                ? context.tianlai.accent.withValues(alpha: .4)
+                                : context.tianlai.accent,
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                          alignment: Alignment.center,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.mic, color: context.tianlai.onAccent),
+                              const SizedBox(width: 10),
+                              Text(
+                                '按住说话',
+                                style: TextStyle(
+                                  color: context.tianlai.onAccent,
+                                  fontSize: 18,
+                                ),
                               ),
-                            ),
-                      icon: Icon(
-                        controller.state == 'paused' ? Icons.mic : Icons.pause,
+                            ],
+                          ),
+                        ),
                       ),
+                    ),
+                    TextButton(
+                      onPressed: busy ? null : () => _start(locked: true),
+                      child: const Text('也可以点按开始并锁定'),
+                    ),
+                  ] else if (active) ...[
+                    if (!controller.stopUnconfirmed &&
+                        (_locked || controller.state == 'paused'))
+                      TextButton.icon(
+                        key: const Key('pause-recording'),
+                        onPressed: busy
+                            ? null
+                            : () => _run(
+                                () => controller.change(
+                                  controller.state == 'paused'
+                                      ? 'resume'
+                                      : 'pause',
+                                ),
+                              ),
+                        icon: Icon(
+                          controller.state == 'paused'
+                              ? Icons.mic
+                              : Icons.pause,
+                        ),
+                        label: Text(
+                          controller.state == 'paused' ? '继续录音' : '暂停录音',
+                        ),
+                      ),
+                    const SizedBox(height: 12),
+                    FilledButton.icon(
+                      key: const Key('finish-recording'),
+                      onPressed: busy
+                          ? null
+                          : () => _run(() => controller.change('stop')),
+                      icon: const Icon(Icons.stop_rounded),
                       label: Text(
-                        controller.state == 'paused' ? '继续录音' : '暂停录音',
+                        controller.stopUnconfirmed ? '确认结束并保留原音' : '结束并保留原音',
                       ),
                     ),
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    key: const Key('finish-recording'),
-                    onPressed: busy
-                        ? null
-                        : () => _run(() => controller.change('stop')),
-                    icon: const Icon(Icons.stop_rounded),
-                    label: Text(
-                      controller.stopUnconfirmed ? '确认结束并保留原音' : '结束并保留原音',
+                  ],
+                  if (!active && controller.hasOriginal) ...[
+                    OriginalAudioPlayer(recording: controller.draft!),
+                    FilledButton.icon(
+                      key: const Key('confirm-recording'),
+                      onPressed: busy ? null : _confirm,
+                      icon: const Icon(Icons.check),
+                      label: Text(parentId == null ? '确认用于新记录' : '确认追加到这条卡片'),
                     ),
-                  ),
-                ],
-                if (!active && controller.hasOriginal) ...[
-                  OriginalAudioPlayer(recording: controller.draft!),
-                  FilledButton.icon(
-                    key: const Key('confirm-recording'),
-                    onPressed: busy ? null : _confirm,
-                    icon: const Icon(Icons.check),
-                    label: Text(parentId == null ? '确认用于新记录' : '确认追加到这条卡片'),
-                  ),
-                ],
-                if (_error != null || controller.message != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 20),
-                    child: Text(
-                      _error ?? controller.message!,
-                      key: const Key('recording-error'),
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                  ),
-                if (controller.state != 'idle')
-                  Padding(
-                    padding: const EdgeInsets.only(top: 20),
-                    child: TextButton(
-                      key: const Key('cancel-recording'),
-                      onPressed: busy ? null : _cancel,
+                  ],
+                  if (_error != null || controller.message != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 20),
                       child: Text(
-                        '取消这次录音',
-                        style: TextStyle(color: context.tianlai.accentText),
+                        _error ?? controller.message!,
+                        key: const Key('recording-error'),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
                       ),
                     ),
+                  if (controller.state != 'idle')
+                    Padding(
+                      padding: const EdgeInsets.only(top: 20),
+                      child: TextButton(
+                        key: const Key('cancel-recording'),
+                        onPressed: busy ? null : _cancel,
+                        child: Text(
+                          '取消这次录音',
+                          style: TextStyle(color: context.tianlai.accentText),
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 24),
+                  Text(
+                    '原音按片段保存在本机，没有预设讲述时长。录音时音乐会暂停；系统打断后不会自动继续录音。',
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
-                const SizedBox(height: 24),
-                Text(
-                  '原音按片段保存在本机，没有预设讲述时长。录音时音乐会暂停；系统打断后不会自动继续录音。',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

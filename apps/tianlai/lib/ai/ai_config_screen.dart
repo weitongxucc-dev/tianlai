@@ -46,9 +46,8 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
   }
 
   void _load() {
-    _config = AiConfigDevice.read();
-    _config.then((config) {
-      if (!mounted) return;
+    _config = AiConfigDevice.read().then((config) {
+      if (!mounted) return config;
       _minimaxBaseUrl.text = config.minimaxBaseUrl;
       _deepseekBaseUrl.text = config.deepseekBaseUrl;
       _minimaxPolishModel.text = config.minimaxPolishModel;
@@ -56,6 +55,7 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
       _transcriptionEndpoint.text = config.minimaxEndpoint ?? '';
       _transcriptionModel.text = config.minimaxTranscriptionModel;
       _ttsModel.text = config.minimaxTtsModel;
+      return config;
     });
   }
 
@@ -150,13 +150,14 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
 
   // 图标表达提供方身份（转写/文本），状态交给颜色与副标题文字；
   // 不用 radio 形状——它会被读成可点选的主备切换。
-  Widget _providerStatus({
+  Widget _providerStatus(
+    BuildContext context, {
     required String title,
     required IconData icon,
     required String detail,
     required bool configured,
   }) => ListTile(
-    contentPadding: EdgeInsets.zero,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
     leading: Icon(
       icon,
       color: configured ? context.tianlai.ink : context.tianlai.muted,
@@ -166,63 +167,75 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
   );
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => TianlaiSpaceScaffold(
+    space: TianlaiVisualSpace.tool,
     appBar: AppBar(title: const Text('AI 配置')),
     body: FutureBuilder<AiProviderConfig>(
       future: _config,
       builder: (context, snapshot) {
-        final config = snapshot.data ?? const AiProviderConfig();
+        if (snapshot.hasError) {
+          return LoadFailure(error: snapshot.error!, onRetry: _reload);
+        }
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final config = snapshot.requireData;
         return ListView(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
           children: [
-            TianlaiSurface(
+            Text('模型用途', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            TianlaiToolGroup(
+              children: [
+                _providerStatus(
+                  context,
+                  title: 'MiniMax · 主用',
+                  icon: Icons.graphic_eq_rounded,
+                  detail: '原音转写 + 文本润色',
+                  configured: config.minimaxConfigured,
+                ),
+                _providerStatus(
+                  context,
+                  title: 'DeepSeek · 文本备用',
+                  icon: Icons.subject,
+                  detail: '文本润色；不上传原音',
+                  configured: config.deepseekConfigured,
+                ),
+              ],
+            ),
+            const SizedBox(height: 24),
+            Text('更新 API key', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            const Text('留空则保留当前 key。'),
+            const SizedBox(height: 16),
+            TianlaiGlassCard(
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('模型用途', style: Theme.of(context).textTheme.titleLarge),
-                  const SizedBox(height: 8),
-                  _providerStatus(
-                    title: 'MiniMax · 主用',
-                    icon: Icons.graphic_eq_rounded,
-                    detail: '原音转写 + 文本润色',
-                    configured: config.minimaxConfigured,
+                  TextField(
+                    controller: _minimax,
+                    obscureText: true,
+                    enableSuggestions: false,
+                    autocorrect: false,
+                    decoration: const InputDecoration(
+                      labelText: 'MiniMax API key',
+                      prefixIcon: Icon(Icons.key_outlined),
+                    ),
                   ),
-                  _providerStatus(
-                    title: 'DeepSeek · 文本备用',
-                    icon: Icons.subject,
-                    detail: '文本润色；不上传原音',
-                    configured: config.deepseekConfigured,
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _deepseek,
+                    obscureText: true,
+                    enableSuggestions: false,
+                    autocorrect: false,
+                    decoration: const InputDecoration(
+                      labelText: 'DeepSeek API key',
+                      prefixIcon: Icon(Icons.key_outlined),
+                    ),
                   ),
                 ],
               ),
             ),
             const SizedBox(height: 16),
-            Text('更新 API key', style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 8),
-            const Text('留空则保留当前 key。'),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _minimax,
-              obscureText: true,
-              enableSuggestions: false,
-              autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: 'MiniMax API key',
-                prefixIcon: Icon(Icons.key_outlined),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _deepseek,
-              obscureText: true,
-              enableSuggestions: false,
-              autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: 'DeepSeek API key',
-                prefixIcon: Icon(Icons.key_outlined),
-              ),
-            ),
-            const SizedBox(height: 18),
             FilledButton.icon(
               onPressed: _busy ? null : _save,
               icon: _busy
@@ -235,71 +248,84 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
               label: const Text('安全保存'),
             ),
             const SizedBox(height: 8),
-            ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              childrenPadding: const EdgeInsets.only(bottom: 8),
-              shape: const Border(),
-              collapsedShape: const Border(),
-              title: Text(
-                '接口与模型',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              subtitle: const Text('默认按 OpenAI 兼容协议拼接'),
+            TianlaiToolGroup(
               children: [
-                TextField(
-                  controller: _minimaxBaseUrl,
-                  keyboardType: TextInputType.url,
-                  autocorrect: false,
-                  decoration: const InputDecoration(
-                    labelText: 'MiniMax 接口地址',
-                    helperText: '留空用默认；文本请求发往 <地址>/chat/completions',
+                ExpansionTile(
+                  tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+                  childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  shape: const Border(),
+                  collapsedShape: const Border(),
+                  title: Text(
+                    '接口与模型',
+                    style: Theme.of(context).textTheme.titleMedium,
                   ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _minimaxPolishModel,
-                  autocorrect: false,
-                  decoration: const InputDecoration(labelText: 'MiniMax 润色模型'),
-                ),
-                const SizedBox(height: 20),
-                TextField(
-                  controller: _deepseekBaseUrl,
-                  keyboardType: TextInputType.url,
-                  autocorrect: false,
-                  decoration: const InputDecoration(labelText: 'DeepSeek 接口地址'),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _deepseekPolishModel,
-                  autocorrect: false,
-                  decoration: const InputDecoration(labelText: 'DeepSeek 润色模型'),
-                ),
-                const SizedBox(height: 20),
-                TextField(
-                  controller: _transcriptionEndpoint,
-                  keyboardType: TextInputType.url,
-                  autocorrect: false,
-                  decoration: const InputDecoration(
-                    labelText: '转写地址（可选）',
-                    helperText:
-                        '留空用 MiniMax speech_to_text；'
-                        '接 OpenAI Whisper 等兼容服务时填完整地址',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _transcriptionModel,
-                  autocorrect: false,
-                  decoration: const InputDecoration(labelText: '转写模型'),
-                ),
-                const SizedBox(height: 20),
-                TextField(
-                  controller: _ttsModel,
-                  autocorrect: false,
-                  decoration: const InputDecoration(
-                    labelText: '语音合成模型',
-                    helperText: '默认 speech-02-hd',
-                  ),
+                  subtitle: const Text('默认按 OpenAI 兼容协议拼接'),
+                  children: [
+                    TextField(
+                      controller: _minimaxBaseUrl,
+                      keyboardType: TextInputType.url,
+                      autocorrect: false,
+                      decoration: const InputDecoration(
+                        labelText: 'MiniMax 接口地址',
+                        helperMaxLines: 4,
+                        helperText: '留空用默认；文本请求发往 <地址>/chat/completions',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _minimaxPolishModel,
+                      autocorrect: false,
+                      decoration: const InputDecoration(
+                        labelText: 'MiniMax 润色模型',
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    TextField(
+                      controller: _deepseekBaseUrl,
+                      keyboardType: TextInputType.url,
+                      autocorrect: false,
+                      decoration: const InputDecoration(
+                        labelText: 'DeepSeek 接口地址',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _deepseekPolishModel,
+                      autocorrect: false,
+                      decoration: const InputDecoration(
+                        labelText: 'DeepSeek 润色模型',
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    TextField(
+                      controller: _transcriptionEndpoint,
+                      keyboardType: TextInputType.url,
+                      autocorrect: false,
+                      decoration: const InputDecoration(
+                        labelText: '转写地址（可选）',
+                        helperMaxLines: 4,
+                        helperText:
+                            '留空用 MiniMax speech_to_text；'
+                            '接 OpenAI Whisper 等兼容服务时填完整地址',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _transcriptionModel,
+                      autocorrect: false,
+                      decoration: const InputDecoration(labelText: '转写模型'),
+                    ),
+                    const SizedBox(height: 20),
+                    TextField(
+                      controller: _ttsModel,
+                      autocorrect: false,
+                      decoration: const InputDecoration(
+                        labelText: '语音合成模型',
+                        helperMaxLines: 4,
+                        helperText: '默认 speech-02-hd',
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),

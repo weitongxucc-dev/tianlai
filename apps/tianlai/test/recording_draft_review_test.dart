@@ -197,9 +197,9 @@ void main() {
     expect(find.text('采用润色并保存'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    final saveOriginal = find.widgetWithText(OutlinedButton, '仅保存原文');
+    final saveOriginal = find.widgetWithText(TextButton, '仅保存原文');
     await tester.ensureVisible(saveOriginal);
-    expect(tester.widget<OutlinedButton>(saveOriginal).onPressed, isNotNull);
+    expect(tester.widget<TextButton>(saveOriginal).onPressed, isNotNull);
     await tester.tap(saveOriginal);
     for (var attempt = 0; attempt < 50; attempt++) {
       final rows = await tester.runAsync(
@@ -284,7 +284,7 @@ void main() {
     );
     expect(
       tester
-          .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '仅保存原文'))
+          .widget<TextButton>(find.widgetWithText(TextButton, '仅保存原文'))
           .onPressed,
       isNull,
     );

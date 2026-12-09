@@ -6,12 +6,15 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:tianlai/ai/ai_config_screen.dart';
 import 'package:tianlai/album/album_screen.dart';
 import 'package:tianlai/album/album_stories.dart';
 import 'package:crypto/crypto.dart';
 import 'package:tianlai/companion/archive_screen.dart';
 import 'package:tianlai/main.dart' show TianlaiHome;
 import 'package:tianlai/life/life_store.dart';
+import 'package:tianlai/recording/recording_controller.dart';
+import 'package:tianlai/recording/recording_screen.dart';
 import 'package:tianlai/records/record_detail.dart';
 import 'package:tianlai/records/record_repository.dart';
 import 'package:tianlai/ui/app_theme.dart';
@@ -31,6 +34,7 @@ void main() {
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       const inbox = MethodChannel('app.yanzhen.tianlai/share');
@@ -41,6 +45,20 @@ void main() {
         throw UnsupportedError(call.method);
       });
       addTearDown(() => channels.setMockMethodCallHandler(inbox, null));
+      channels.setMockMethodCallHandler(AndroidRecordingDevice.channel, (
+        call,
+      ) async {
+        if (call.method == 'permission' || call.method == 'requestPermission') {
+          return false;
+        }
+        throw UnsupportedError(call.method);
+      });
+      addTearDown(
+        () => channels.setMockMethodCallHandler(
+          AndroidRecordingDevice.channel,
+          null,
+        ),
+      );
       final boundary = GlobalKey();
       const folder = String.fromEnvironment('EDITORIAL_CAPTURES');
       final temp = (await tester.runAsync(
@@ -220,8 +238,20 @@ void main() {
       await check('1.1');
       await tester.tap(find.byType(BackButton));
       await settle();
-      await show(VoiceScreen(repository: db));
-      await check('1.2');
+      for (final scale in [1.0, 1.3, 2.0]) {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        await show(AiConfigScreen(repository: db));
+        expect(find.text('模型用途'), findsOneWidget);
+        await check('ai-config-$scale');
+        await show(RecordingScreen(repository: db));
+        await tester.tap(find.byKey(const Key('microphone-permission')));
+        await settle();
+        expect(find.textContaining('未获得麦克风权限'), findsOneWidget);
+        await check('recording-$scale');
+        await show(VoiceScreen(repository: db));
+        await check(scale == 1 ? '1.2' : 'voice-$scale');
+      }
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
       await show(ArchiveScreen(repository: db));
       await check('1.3');
       await tester.tap(find.text('留给小桐预览'));
@@ -266,7 +296,7 @@ void main() {
       // a capture date) plus an existing photo's exact bytes.
       final selected = (await tester.runAsync(() async {
         final items = <Map<String, Object>>[];
-        for (final (i, color) in [Colors.blue, Colors.amber].indexed) {
+        for (final (i, color) in [Colors.blue, Colors.cyan].indexed) {
           final recorder = ui.PictureRecorder();
           Canvas(recorder).drawColor(color, BlendMode.src);
           final picture = recorder.endRecording();
