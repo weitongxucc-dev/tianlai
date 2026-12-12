@@ -138,6 +138,19 @@ GitHub 上 TL-001 至 TL-012 当前均保持 OPEN；本节把 Issue 状态与当
 | [TL-037](https://github.com/weitongxucc-dev/tianlai/issues/33) | P0 | 日常版集成 | 验证日常包配置和资料权限隔离 | TL-026, TL-035, TL-036 | 见下方验收记录 |
 | [TL-038](https://github.com/weitongxucc-dev/tianlai/issues/34) | P0 | 摘录转待办 | 只对本人核对的一段草稿提取单项待办，允许离线手填 | TL-035 | DeepSeek 合成样例与宿主流程通过 |
 | [TL-039](https://github.com/weitongxucc-dev/tianlai/issues/35) | P1 | 今日待办与日历 | 跨天分组、改期、完成和取消，单次交给系统日历编辑 | TL-038 | 真机可解析编辑器，日历保存与送达待本人验证 |
+| [TL-040](https://github.com/weitongxucc-dev/tianlai/issues/36) | P0 | 陪伴首页与每日简报 | 首屏整合问候、待办、活动和对话，简报展示详情 | TL-038 | 见下方界面验收 |
+| [TL-041](https://github.com/weitongxucc-dev/tianlai/issues/37) | P1 | 今日日历与待办提醒 | 日历只读授权，单条待办可开关后台提示 | TL-039 | 小米 8 未授权与合成通知通过 |
+| [TL-042](https://github.com/weitongxucc-dev/tianlai/issues/38) | P1 | 自选文件摘录 | 在已有手札附件入口之外，按次选择并核对要引用的文字 | TL-038 | 待开发 |
+| [TL-043](https://github.com/weitongxucc-dev/tianlai/issues/39) | P2 | 单次大致位置 | 仅前台主动选择，核对范围与撤权 | TL-035 | 待验证，本版没有申请定位权限 |
+
+### TL-040 和 TL-041 验证（2026-12-12）
+
+- 小米 8 日常版已从 0.2.18 原地更新至 0.2.19+31，使用 ARM64 release 和既有本机调试签名。核对签名、首次安装时间和系统包版本。短信及日历仍未授权，未申请日历写入和定位。日常包未远程启动。APK SHA-256 为 `D7F6E3D72CBA89E55CE654BD53F5DD8A6AF6CC335F979DE1E0965C0663CB6556`。
+
+- **首屏和简报** [390dp 首页](evidence/tl040/home-1.0.png)与[每日简报](evidence/tl040/brief-1.0.png)使用合成日程、待办和步数。另检查 [130% 字号](evidence/tl040/home-1.3.png) 与 [340dp、200% 字号](evidence/tl040/home-2.0.png)。截图为 Flutter 页面测试，未包含应用外壳底栏。首页最多显示三项，已结束的日程保留在完整简报。近七天步数来自生活记录，点开后可区分零步和未记录。简报仅选最近两条仍允许使用的确认记忆，未调用模型。
+- **日历边界** 在「每日简报 → 显示今日日历」单独确认并申请 Android 日历读取。使用 [CalendarContract.Instances](https://developer.android.com/identity/providers/calendar-provider) 查询本地当天与全天事件，限可见且未取消日程，展示前 50 项。只传给界面标题、起止时间与全天标志。关闭后停止查询，撤销系统权限另走应用设置。小米 8 未授权查询被拒，允许读取、关闭后移除标题和跨界面刷新使用合成通道验证。未检查本人日历。
+- **主动跟进** 有未来时间的待办可在「更多 → 到时提醒」逐项确认。应用退到后台时仅向 Android 注册时间窗口，通知不含正文。22 点至次日 9 点的计划顺延至早上 9 点。前台以简报状态显示，Android 省电策略可能延后通知。关闭任一条的提醒、取消或完成该待办后不会再次安排。系统日历中另行创建的事件不联动。
+- **测试证据** 宿主端陪伴页面、控制器、待办、工作台、调度及高层交互共 61 项通过。并发运行两次 Flutter 构建曾出现着色器缺失，分开运行后通过。小米 8 Android 10 独立 uitest 包运行 `phone_sources_android_test.dart` 和 `follow_up_android_test.dart` 共 5 项通过，覆盖日历未授权、合成到期待办通知、回顾开关隔离和新菜单下的待办恢复与完成。未测试真实跨夜送达。
 
 ### TL-038 和 TL-039 验证（2026-12-12）
 
