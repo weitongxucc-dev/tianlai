@@ -1,5 +1,16 @@
 # 天籁之声个人 Agent 深度研究
 
+## 2026-12-12 补充 · 手机资料的授权粒度
+
+[Today 产品介绍](https://play.google.com/store/apps/details?id=ai.today.android.app)把可管理的设备与服务访问和持续任务结合。[灵光产品介绍](https://apps.apple.com/cn/app/id6751496092)强调授权可撤回、任务进度可见。这些介绍支持按来源管理能力的方向，无法证明产品能够完整读取其他应用的聊天历史。
+
+天籁之声本轮按以下范围验证。
+
+- 联系人通过 [Android 联系人选择器](https://developer.android.com/guide/components/intents-common#Contacts)每次选一人，只取显示名。无需常驻通讯录权限。使用电话条目选择器时，无号码的联系人可能不会出现。
+- [READ_SMS](https://developer.android.com/reference/android/Manifest.permission#READ_SMS) 受安装程序和系统限制。个人安装版只在主动搜索时检查最近 7 天内最新 50 条收件箱短信。若计划上架，须先复核 [Google Play 短信权限规则](https://support.google.com/googleplay/android-developer/answer/10208820)和分发版本清单。
+- [通知使用权](https://developer.android.com/reference/android/service/notification/NotificationListenerService)能让系统向应用提供通知内容。应用不记录通知流，主动搜索时只查询仍活跃的通知。消息撤回、通知折叠、敏感字段隐藏等均会影响结果。
+- 短信与通知先在设备上过滤疑似验证码等敏感内容，再预览最多 5 条。规则可能误判或漏判，用户逐条核对并决定是否放入草稿。引用随对话发送后受会话保存、模型处理和已启用的同步设置影响。系统撤权仅影响后续读取。
+
 研究日期：2026-11-11。面向后续开发安排；本文是研究建议，不是新增产品规则、框架选型决定或功能验收报告。需求权威为 [PRD v1.1](../../PRD.md) 第 9–10、13–17 节；当前交互依据为 [新版 Agent 原型说明](../../designs/tianlai-v2/AGENT.md)。
 
 ## 1. 结论与证据边界

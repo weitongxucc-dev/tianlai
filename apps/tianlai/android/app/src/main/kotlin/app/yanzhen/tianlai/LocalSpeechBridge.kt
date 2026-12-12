@@ -8,6 +8,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.util.Locale
@@ -22,21 +23,48 @@ internal class LocalSpeechBridge(private val activity: Activity) {
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "stop" -> { close(); result.success(null) }
+            "stopReading" -> { stopReading(); result.success(null) }
             "dictate" -> dictate(result)
-            "read" -> {
+            "read", "readToEnd" -> {
                 val text = call.arguments as? String ?: ""
                 close()
                 reading = result
                 reader = TextToSpeech(activity.applicationContext) { status -> activity.runOnUiThread {
                     if (reading !== result) return@runOnUiThread
-                    reading = null
                     val engine = reader
                     val voice = engine?.voices?.filter { !it.isNetworkConnectionRequired && it.locale.language == Locale.CHINESE.language }?.sortedBy { it.name }?.firstOrNull()
-                    if (status != TextToSpeech.SUCCESS || engine == null || voice == null) result.error("unavailable", "本机没有可用的离线中文朗读音色", null)
-                    else {
-                        engine.voice = voice
-                        if (engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "assistant") == TextToSpeech.ERROR) result.error("tts", "本机朗读未开始", null)
-                        else result.success(null)
+                    if (status != TextToSpeech.SUCCESS || engine == null || voice == null ||
+                        engine.setVoice(voice) != TextToSpeech.SUCCESS) {
+                        reading = null
+                        result.error("unavailable", "本机没有可用的离线中文朗读音色", null)
+                        close()
+                        return@runOnUiThread
+                    }
+                    if (call.method == "readToEnd") {
+                        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                            override fun onStart(id: String?) {}
+                            override fun onDone(id: String?) = finish(true)
+                            @Deprecated("Android TTS callback")
+                            override fun onError(id: String?) = finish(false)
+                            private fun finish(ok: Boolean) {
+                                activity.runOnUiThread {
+                                    if (reading === result) {
+                                        reading = null
+                                        if (ok) result.success(null)
+                                        else result.error("tts", "本机朗读失败", null)
+                                        close()
+                                    }
+                                }
+                            }
+                        })
+                    }
+                    if (engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "assistant") == TextToSpeech.ERROR) {
+                        reading = null
+                        result.error("tts", "本机朗读未开始", null)
+                        close()
+                    } else if (call.method == "read") {
+                        reading = null
+                        result.success(null)
                     }
                 } }
             }
@@ -81,8 +109,12 @@ internal class LocalSpeechBridge(private val activity: Activity) {
 
     fun close() {
         dictation?.success(null); dictation = null
-        reading?.success(null); reading = null
         recognizer?.destroy(); recognizer = null
+        stopReading()
+    }
+
+    private fun stopReading() {
+        reading?.success(null); reading = null
         reader?.stop(); reader?.shutdown(); reader = null
     }
 }

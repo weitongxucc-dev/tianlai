@@ -26,6 +26,7 @@ class MainActivity : AudioServiceActivity() {
     private val supabaseSessionBridge by lazy { SupabaseSessionBridge(this) }
     private val healthBridge by lazy { HealthBridge(this) }
     private val localSpeech by lazy { LocalSpeechBridge(this) }
+    private val phoneSources by lazy { PhoneSources(this) }
     private val albumShareBridge = AlbumShareBridge()
     private var permissionResult: MethodChannel.Result? = null
     private var reviewPermission: MethodChannel.Result? = null
@@ -35,6 +36,8 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/phone_sources")
+            .setMethodCallHandler(phoneSources::handle)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/review")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -237,12 +240,17 @@ class MainActivity : AudioServiceActivity() {
             testFocusRequest = null
         }
         localSpeech.close()
+        phoneSources.close()
         shareBridge.dispose()
         originalAudio.activityClosed()
         super.onDestroy()
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (phoneSources.onPicked(requestCode, resultCode, data)) {
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
         if (healthBridge.onActivityResult(requestCode, resultCode, data)) {
             super.onActivityResult(requestCode, resultCode, data)
             return
@@ -267,6 +275,7 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (phoneSources.onPermission(requestCode)) return
         if (requestCode == 603) {
             reviewPermission?.success(ReviewReminder.enable(this))
             reviewPermission = null

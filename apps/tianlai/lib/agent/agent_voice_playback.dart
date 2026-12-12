@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:tianlai_music/tianlai_music.dart';
 
 import '../ai/ai_config_device.dart';
@@ -29,7 +30,7 @@ class AgentVoicePlayback extends ChangeNotifier {
   String? activeMessageId;
   String? failedMessageId;
   String? failure;
-  AgentVoicePlayer? _player;
+  Future<void> Function()? _stopActive;
   Future<void> _releasing = Future.value();
   int _request = 0;
 
@@ -49,9 +50,22 @@ class AgentVoicePlayback extends ChangeNotifier {
       await previous;
       for (final chunk in _chunks(text.trim())) {
         if (request != _request) return;
-        final bytes = await synthesize(chunk);
+        final Uint8List bytes;
+        try {
+          bytes = await synthesize(chunk);
+        } on VoiceNotConfigured {
+          if (request != _request) return;
+          if (!Platform.isAndroid) rethrow;
+          final reader = _OfflineReader();
+          _stopActive = reader.stop;
+          await reader.read(chunk);
+          if (request != _request) return;
+          await _releasePlayer();
+          continue;
+        }
         if (request != _request) return;
-        final player = _player = createPlayer();
+        final player = createPlayer();
+        _stopActive = player.stop;
         await player.play(bytes);
         if (request != _request) return;
         await _releasePlayer();
@@ -59,7 +73,9 @@ class AgentVoicePlayback extends ChangeNotifier {
     } catch (error) {
       if (request == _request) {
         failedMessageId = messageId;
-        failure = error is VoiceNotConfigured
+        failure = error is PlatformException && error.code == 'unavailable'
+            ? '本机没有离线中文音色，可安装音色或配置 MiniMax。'
+            : error is VoiceNotConfigured
             ? '配置 MiniMax 后就可以朗读。'
             : '这次没能朗读，稍后可以再试。';
       }
@@ -78,15 +94,15 @@ class AgentVoicePlayback extends ChangeNotifier {
   }
 
   Future<void> _releasePlayer() {
-    final player = _player;
-    _player = null;
+    final player = _stopActive;
+    _stopActive = null;
     if (player == null) return _releasing;
     return _releasing = _stopPlayer(player);
   }
 
-  Future<void> _stopPlayer(AgentVoicePlayer player) async {
+  Future<void> _stopPlayer(Future<void> Function() stopPlayback) async {
     try {
-      await player.stop();
+      await stopPlayback();
     } catch (error, stack) {
       FlutterError.reportError(
         FlutterErrorDetails(exception: error, stack: stack, library: '陪伴朗读'),
@@ -142,6 +158,33 @@ Future<Uint8List> synthesizeAgentReply(VoiceStore voices, String text) async {
     pitch: tuning.pitch,
     pronunciation: await voices.pronunciation(voice.selection),
   );
+}
+
+class _OfflineReader {
+  static const _speech = MethodChannel('app.yanzhen.tianlai/local_speech');
+  MusicRecordingPause? _music;
+  bool _stopped = false;
+
+  Future<void> read(String text) async {
+    final pause = await pauseMusicForRecording();
+    if (_stopped) {
+      await pause.release();
+      return;
+    }
+    _music = pause;
+    await _speech
+        .invokeMethod<void>('readToEnd', text)
+        .timeout(const Duration(minutes: 5));
+  }
+
+  Future<void> stop() async {
+    _stopped = true;
+    try {
+      if (_music != null) await _speech.invokeMethod<void>('stopReading');
+    } finally {
+      await _music?.release();
+    }
+  }
 }
 
 class AndroidAgentVoicePlayer implements AgentVoicePlayer {

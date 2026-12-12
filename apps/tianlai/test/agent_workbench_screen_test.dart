@@ -10,6 +10,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tianlai/agent/agent_contract.dart';
 import 'package:tianlai/agent/agent_voice_playback.dart';
 import 'package:tianlai/agent/agent_workbench_screen.dart';
+import 'package:tianlai/agent/phone_sources_screen.dart';
 import 'package:tianlai/life/life_store.dart';
 import 'package:tianlai/voice/voice_service.dart';
 import 'package:tianlai/records/record.dart';
@@ -140,6 +141,64 @@ void main() {
     );
     final messages = await repository.agent.messages(thread.id);
     expect(messages.last.citations.single.valid, isFalse);
+  });
+
+  testWidgets('联系人只在确认后追加到原草稿，不自动发送', (tester) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      phoneChannel,
+      (call) async => switch (call.method) {
+        'status' => {'sms': false, 'notices': false},
+        'contact' => {'name': '测试小雨'},
+        _ => throw StateError(call.method),
+      },
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(phoneChannel, null));
+    await tester.pumpWidget(screen(repository));
+    await pumpUntil(tester, find.byType(TextField));
+    await tester.enterText(find.byType(TextField), '请帮我记住');
+    for (final target in [
+      find.byTooltip('引用手机资料'),
+      find.text('联系人'),
+      find.text('取消'),
+      find.text('联系人'),
+      find.text('放入输入框'),
+    ]) {
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      '请帮我记住\n【联系人摘录】测试小雨',
+    );
+    final thread = await repository.agent.generalThread();
+    expect(await repository.agent.messages(thread.id), isEmpty);
+  });
+
+  testWidgets('开启连续朗读只播放完成的新回复，输入即停止', (tester) async {
+    final player = _FakeVoicePlayer();
+    await seedRecord();
+    await tester.pumpWidget(
+      screen(
+        repository,
+        synthesize: (_) async => Uint8List(1),
+        createPlayer: () => player,
+      ),
+    );
+    await pumpUntil(tester, find.byType(TextField));
+    await tester.tap(find.byTooltip('连续朗读'));
+    await tester.pumpAndSettle();
+    expect(player.bytes, isNull);
+    await tester.tap(find.text('开启朗读'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '相机');
+    await pumpUntil(tester, find.byTooltip('发送'));
+    await tester.tap(find.byTooltip('发送'));
+    await pumpUntil(tester, find.text('停止'));
+    expect(player.bytes, isNotNull);
+    await tester.enterText(find.byType(TextField), '新的内容');
+    await tester.pump();
+    expect(player.stopped, isTrue);
   });
 
   testWidgets('离线模式直接用本地 runtime 回复并保留来源', (tester) async {

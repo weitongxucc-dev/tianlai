@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../ai/ai_config_screen.dart';
+import '../agent/phone_sources_screen.dart';
 import '../album/album_screen.dart';
 import '../companion/archive_screen.dart';
 import '../connectors/connector_manage_screen.dart';
@@ -84,6 +85,11 @@ class _MyScreenState extends State<MyScreen> {
                 _SectionLabel('连接器与隐私'),
                 TianlaiToolGroup(
                   children: [
+                    _ToolRow(
+                      title: '手机资料与权限',
+                      subtitle: '联系人、短信与当前通知',
+                      onTap: () => _open(const PhoneSourcesScreen()),
+                    ),
                     _ToolRow(
                       title: 'Health Connect 与来源',
                       subtitle: '步数、体重、血压的自动读取权限',

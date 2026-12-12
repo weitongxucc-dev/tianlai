@@ -12,6 +12,7 @@ import 'package:tianlai/agent/agent_contract.dart';
 import 'package:tianlai/agent/agent_provider.dart';
 import 'package:tianlai/agent/agent_runtime.dart';
 import 'package:tianlai/agent/agent_scheduler.dart';
+import 'package:tianlai/agent/phone_sources_screen.dart';
 import 'package:tianlai/agent/review_reminders.dart';
 import 'package:tianlai/companion/companion_memory.dart';
 import 'package:tianlai/companion/memory_screen.dart';
@@ -117,6 +118,43 @@ void main() {
     await tester.tap(finder);
     await tester.pumpAndSettle();
   }
+
+  testWidgets('手机资料单独申请和撤回，拒绝或预览后失权不返回摘录', (tester) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final requests = <String>[];
+    var granted = true;
+    messenger.setMockMethodCallHandler(phoneChannel, (call) async {
+      requests.add(call.method);
+      return switch (call.method) {
+        'status' => {'sms': false, 'notices': granted},
+        'allowSms' => false,
+        'notices' => [
+          {'text': '周五开会', 'time': 1796961600000},
+        ],
+        _ => throw StateError(call.method),
+      };
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(phoneChannel, null));
+    await open(tester, const PhoneSourcesScreen(select: true));
+    expect(requests, ['status']);
+    await capture(tester, 'phone-sources');
+    await tap(tester, find.text('申请短信权限'));
+    await tap(tester, find.text('取消'));
+    expect(requests, ['status']);
+    await tap(tester, find.text('申请短信权限'));
+    await tap(tester, find.text('继续'));
+    expect(find.textContaining('未获得短信权限'), findsOneWidget);
+    await tap(tester, find.text('当前通知'));
+    await tester.enterText(find.byType(TextField), '开会');
+    await tap(tester, find.byTooltip('本机搜索'));
+    await tap(tester, find.textContaining('周五开会'));
+    await capture(tester, 'phone-preview');
+    granted = false;
+    await tap(tester, find.text('放入输入框'));
+    expect(find.textContaining('周五开会'), findsNothing);
+    expect(find.text('权限已变更，请重新搜索。'), findsOneWidget);
+    expect(requests.where((m) => m == 'notices'), hasLength(1));
+  });
 
   for (final choice in ['保留旧的', '用新的替换', '编辑合并']) {
     testWidgets('未检测的提议先展示差异，再按「$choice」落盘', (tester) async {

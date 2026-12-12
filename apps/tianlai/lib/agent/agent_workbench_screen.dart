@@ -14,6 +14,7 @@ import 'agent_provider.dart';
 import 'agent_runtime.dart';
 import 'agent_task_runner.dart';
 import 'agent_voice_playback.dart';
+import 'phone_sources_screen.dart';
 
 /// Agent 的连续工作台。它只消费本地 runtime 已落盘的会话、来源、任务和
 /// 记忆提议，模型和外部连接器由 runtime 之外的适配层接入。
@@ -75,7 +76,10 @@ class _AgentWorkbenchState {
   final String providerStatus;
 }
 
-class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
+class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
+    with WidgetsBindingObserver {
+  bool _readReplies = false;
+  int _speechEpoch = 0;
   late Future<_AgentWorkbenchState> _state;
   late final _input = TextEditingController(text: widget.initialDraft);
   final _inputFocus = FocusNode();
@@ -97,6 +101,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _inputType = widget.initialInputType;
     _state = _load();
     _showLatestAfterLoad = widget.scene == null;
@@ -110,6 +115,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.runtime.repository.removeListener(_refresh);
     _voice.dispose();
     _cancellation?.cancelled = true;
@@ -211,13 +217,69 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
 
   void _draftChanged() => widget.onDraftChanged?.call(_input.text, _inputType);
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) _interrupt();
+  }
+
+  void _interrupt() {
+    _speechEpoch++;
+    unawaited(_voice.stop());
+  }
+
+  Future<void> _choosePhoneSource() async {
+    _interrupt();
+    _inputFocus.unfocus();
+    final quote = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => const PhoneSourcesScreen(select: true)),
+    );
+    if (!mounted || quote == null) return;
+    final value = [_input.text, quote].where((s) => s.isNotEmpty).join('\n');
+    _input.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
+    _inputType = AgentInputType.text;
+    _draftChanged();
+    _inputFocus.requestFocus();
+  }
+
+  Future<void> _toggleReadReplies() async {
+    _interrupt();
+    if (_readReplies) {
+      setState(() => _readReplies = false);
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('连续朗读新回复？'),
+        content: const Text(
+          '只对本次工作台生效。已配置 MiniMax 时，回复文字会发送给语音服务并可能产生费用。未配置时尝试本机离线中文朗读。输入新内容或离开应用会打断播放。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('开启朗读'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && ok == true) setState(() => _readReplies = true);
+  }
+
   bool get _nearLatest =>
       !_scroll.hasClients || _scroll.position.extentAfter < 100;
 
   Future<void> _reply({String? messageId}) async {
     final draft = _input.text;
     if (_busy || (messageId == null && draft.trim().isEmpty)) return;
-    unawaited(_voice.stop());
+    _interrupt();
+    final epoch = _speechEpoch;
     _inputFocus.unfocus();
     final cancellation = AgentCancellationToken();
     setState(() {
@@ -241,7 +303,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
         _draftChanged();
         _refresh(showLatest: true);
       }
-      await widget.runtime.answer(
+      final replyId = await widget.runtime.answer(
         id,
         stream: true,
         cancellation: cancellation,
@@ -252,7 +314,24 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
           if (following) _showLatest();
         },
       );
-      if (mounted) _refresh(showLatest: _nearLatest);
+      if (mounted) {
+        _refresh(showLatest: _nearLatest);
+        if (_readReplies && epoch == _speechEpoch) {
+          final reply = (await _state).messages
+              .where((m) => m.id == replyId)
+              .firstOrNull;
+          if (mounted &&
+              _readReplies &&
+              epoch == _speechEpoch &&
+              ModalRoute.of(context)?.isCurrent == true &&
+              reply != null &&
+              reply.status == AgentMessageStatus.done &&
+              reply.text.trim().isNotEmpty &&
+              reply.citations.every((c) => c.valid)) {
+            unawaited(_voice.toggle(reply.id, reply.text));
+          }
+        }
+      }
     } catch (error) {
       if (mounted) {
         _refresh();
@@ -298,6 +377,18 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
       ),
       actions: [
         IconButton(
+          tooltip: '引用手机资料',
+          onPressed: _busy ? null : _choosePhoneSource,
+          icon: const Icon(Icons.phone_android_outlined),
+        ),
+        IconButton(
+          tooltip: _readReplies ? '关闭连续朗读' : '连续朗读',
+          onPressed: _toggleReadReplies,
+          icon: Icon(
+            _readReplies ? Icons.volume_up_rounded : Icons.volume_off_outlined,
+          ),
+        ),
+        IconButton(
           tooltip: '重新读取工作台',
           onPressed: _refresh,
           icon: const Icon(Icons.refresh_rounded),
@@ -326,7 +417,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
               controller: _input,
               focusNode: _inputFocus,
               onChanged: (_) {
-                if (_voice.activeMessageId != null) unawaited(_voice.stop());
+                _interrupt();
                 _inputType = AgentInputType.text;
                 _draftChanged();
               },
@@ -664,24 +755,29 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
         'metrics': final Map<String, Object?> metrics,
       }) {
         // The task has finished. Refresh the workbench while the result is open.
-        unawaited(showModalBottomSheet<void>(
-          context: context,
-          useSafeArea: true,
-          showDragHandle: true,
-          builder: (context) => SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(task.title, style: Theme.of(context).textTheme.titleLarge),
-                const Text('来源：本机生活记录'),
-                AgentArtifactCard(
-                  artifact: {'kind': 'life_metrics', ...metrics},
-                ),
-              ],
+        unawaited(
+          showModalBottomSheet<void>(
+            context: context,
+            useSafeArea: true,
+            showDragHandle: true,
+            builder: (context) => SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    task.title,
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const Text('来源：本机生活记录'),
+                  AgentArtifactCard(
+                    artifact: {'kind': 'life_metrics', ...metrics},
+                  ),
+                ],
+              ),
             ),
           ),
-        ));
+        );
       }
     } catch (error) {
       if (mounted) showFailure(context, error);
@@ -837,7 +933,8 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
           ],
           if (message.role == AgentMessageRole.assistant &&
               message.status == AgentMessageStatus.done &&
-              message.text.trim().isNotEmpty)
+              message.text.trim().isNotEmpty &&
+              message.citations.every((c) => c.valid))
             _voiceAction(message),
           if (audits.isNotEmpty) _auditSummary(context, audits),
           for (final citation in message.citations)
@@ -989,7 +1086,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
   }
 
   Future<void> _dictate() async {
-    unawaited(_voice.stop());
+    _interrupt();
     final value = await openAgentVoice(context);
     if (!mounted || value == null) return;
     if (value.isEmpty) {

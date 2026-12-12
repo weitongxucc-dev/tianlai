@@ -1,0 +1,179 @@
+package app.yanzhen.tianlai
+
+import android.Manifest
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.ActivityNotFoundException
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.ContactsContract
+import android.provider.Settings
+import android.provider.Telephony
+import android.service.notification.NotificationListenerService
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.Executors
+
+/** No posted-event collection or history. Look up active notifications only on request. */
+class CurrentNotices : NotificationListenerService() {
+    companion object {
+        @Volatile var connected: CurrentNotices? = null
+            private set
+    }
+
+    override fun onListenerConnected() { connected = this }
+    override fun onListenerDisconnected() { if (connected === this) connected = null }
+    override fun onDestroy() {
+        if (connected === this) connected = null
+        super.onDestroy()
+    }
+}
+
+internal class PhoneSources(private val activity: Activity) {
+    private val worker = Executors.newSingleThreadExecutor()
+    private var pick: MethodChannel.Result? = null
+    private var permission: MethodChannel.Result? = null
+    private val smsGranted get() = activity.checkSelfPermission(Manifest.permission.READ_SMS) ==
+        PackageManager.PERMISSION_GRANTED
+    private val noticesGranted get() = if (Build.VERSION.SDK_INT >= 27)
+        activity.getSystemService(NotificationManager::class.java)
+            .isNotificationListenerAccessGranted(ComponentName(activity, CurrentNotices::class.java))
+        else CurrentNotices.connected != null
+
+    fun handle(call: MethodCall, result: MethodChannel.Result) {
+        try {
+            when (call.method) {
+                "testPreview" -> if (activity.packageName.endsWith(".uitest")) {
+                    result.success(preview(call.arguments as String, "测试", 0))
+                } else result.notImplemented()
+                "status" -> result.success(mapOf("sms" to smsGranted, "notices" to noticesGranted))
+                "contact" -> {
+                    if (pick != null) return result.error("busy", "正在选取联系人", null)
+                    val intent = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
+                    activity.startActivityForResult(intent, 7351)
+                    pick = result
+                }
+                "allowSms" -> {
+                    if (smsGranted) return result.success(true)
+                    if (permission != null) return result.error("busy", "正在请求授权", null)
+                    activity.requestPermissions(arrayOf(Manifest.permission.READ_SMS), 7352)
+                    permission = result
+                }
+                "appSettings", "notificationSettings" -> {
+                    val intent = if (call.method == "appSettings")
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + activity.packageName))
+                    else Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                    activity.startActivity(intent)
+                    result.success(null)
+                }
+                "sms", "notices" -> {
+                    val term = (call.arguments as? String)?.trim().orEmpty()
+                    if (term.length !in 2..50) return result.error("query", "请输入 2 至 50 个字", null)
+                    val sms = call.method == "sms"
+                    read(result) {
+                        if (sms && !smsGranted || !sms && !noticesGranted) throw SecurityException()
+                        val hits = if (sms) inbox(term) else notices(term)
+                        if (sms && !smsGranted || !sms && !noticesGranted) throw SecurityException()
+                        hits
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        } catch (_: ActivityNotFoundException) {
+            result.error("unavailable", "系统没有对应的选择器或设置页面", null)
+        } catch (_: SecurityException) {
+            result.error("denied", "系统未允许这项访问", null)
+        }
+    }
+
+    fun onPermission(code: Int): Boolean {
+        if (code != 7352) return false
+        permission?.success(smsGranted)
+        permission = null
+        return true
+    }
+
+    fun onPicked(code: Int, status: Int, data: Intent?): Boolean {
+        if (code != 7351) return false
+        val result = pick ?: return true
+        pick = null
+        val uri = data?.data
+        if (status != Activity.RESULT_OK || uri == null) {
+            result.success(null)
+        } else if (uri.scheme != "content" || uri.authority != ContactsContract.AUTHORITY) {
+            result.error("invalid", "联系人来源无法核对", null)
+        } else read(result) {
+            val fields = arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+            activity.contentResolver.query(uri, fields, null, null, null)?.use { cursor ->
+                check(cursor.moveToFirst())
+                val name = cursor.getString(0).orEmpty().trim()
+                mapOf("name" to name.takeUnless { it.count(Char::isDigit) >= 4 }.orEmpty())
+            } ?: error("No contact")
+        }
+        return true
+    }
+
+    private fun read(result: MethodChannel.Result, block: () -> Any) {
+        worker.execute {
+            try {
+                val value = block()
+                activity.runOnUiThread { if (!activity.isDestroyed) result.success(value) }
+            } catch (_: SecurityException) {
+                result.error("denied", "访问受限或权限已撤回，请检查系统设置", null)
+            } catch (_: RuntimeException) {
+                result.error("unavailable", "来源暂不可用，请检查系统权限后重试", null)
+            }
+        }
+    }
+
+    private fun inbox(term: String): List<Map<String, Any>> {
+        val hits = mutableListOf<Map<String, Any>>()
+        val since = System.currentTimeMillis() - 7L * 86400000
+        val sms = Telephony.Sms.Inbox.CONTENT_URI
+        val cursor = activity.contentResolver.query(sms, arrayOf("body", "date"),
+            "date >= ?", arrayOf(since.toString()), "date DESC") ?: error("No inbox")
+        cursor.use {
+            while (it.position < 49 && hits.size < 5 && it.moveToNext()) {
+                preview(it.getString(0).orEmpty(), term, it.getLong(1))?.let(hits::add)
+            }
+        }
+        return hits
+    }
+
+    private fun notices(term: String): List<Map<String, Any>> {
+        val listener = CurrentNotices.connected ?: error("Not connected")
+        val current = listener.activeNotifications ?: error("Unavailable")
+        return current.asSequence().filter { it.packageName != activity.packageName }
+            .sortedByDescending { it.postTime }.mapNotNull {
+                val extra = it.notification.extras
+                val text = listOfNotNull(extra.getCharSequence(Notification.EXTRA_TITLE),
+                    extra.getCharSequence(Notification.EXTRA_BIG_TEXT)
+                        ?: extra.getCharSequence(Notification.EXTRA_TEXT)).joinToString(" ")
+                preview(text, term, it.postTime)
+            }.take(5).toList()
+    }
+
+    private val sensitive = Regex(
+        """验证码|驗證碼|校验码|动态码|口令|密码|取件码|安全码|登录码|银行卡|OTP|passcode|password|verification|securitycode|\bcode\b|\p{Nd}{4,}""",
+        RegexOption.IGNORE_CASE
+    )
+    private val separators = Regex("""[\s\p{Z}\p{Cf}._-]+""")
+
+    private fun preview(text: String, term: String, time: Long): Map<String, Any>? {
+        if (sensitive.containsMatchIn(text) || sensitive.containsMatchIn(text.replace(separators, ""))) return null
+        val at = text.indexOf(term, ignoreCase = true)
+        if (at < 0) return null
+        val start = maxOf(0, at - 40)
+        return mapOf("text" to text.substring(start, minOf(start + 160, text.length)), "time" to time)
+    }
+
+    fun close() {
+        pick?.success(null)
+        permission?.success(false)
+        worker.shutdownNow()
+    }
+}
