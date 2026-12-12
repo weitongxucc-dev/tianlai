@@ -4,6 +4,8 @@
 
 ## 一键执行
 
+2026-12-12 已将本仓库迁移文件的版本前缀与目标项目的六条迁移历史对齐。已有数据库先运行 `supabase migration list --linked` 按名字和内容核对，使用过旧前缀的其他部署需先核对历史，避免重放。托管 Storage 由平台管理表所有权，迁移会检查 `storage.objects` 已启用 RLS，未启用时会中止。
+
 从密钥管理器向当前进程注入 `SUPABASE_PUBLISHABLE_KEY`、`SUPABASE_USER_JWT`。JWT 使用短期测试会话，发布到手机的配置仅包含 `SUPABASE_URL` 和 `SUPABASE_PUBLISHABLE_KEY`。网关用平台内置的 `SUPABASE_URL`、`SUPABASE_ANON_KEY` 验证身份。代理需要自己的 HTTPS 上游和服务凭据，在仓库外准备 dotenv 文件，变量为 `AGENT_CHAT_PROXY_URL`、`AGENT_CHAT_PROXY_TOKEN`、`AGENT_CONNECTOR_PROXY_URL`、`AGENT_CONNECTOR_PROXY_TOKEN`。仅使用健康检查和同步时可省略此文件。详见[网关动作与配置](functions/agent-gateway/README.md)。
 
 ```powershell

@@ -2,7 +2,18 @@ insert into storage.buckets (id, name, public)
 values ('user-media', 'user-media', false)
 on conflict (id) do update set public = false;
 
-alter table storage.objects enable row level security;
+-- Supabase manages storage.objects. Require its existing RLS boundary without
+-- attempting an owner-only ALTER on the managed table.
+do $$
+begin
+  if not exists (
+    select 1 from pg_class
+    where oid = 'storage.objects'::regclass and relrowsecurity
+  ) then
+    raise exception 'Storage RLS must be enabled before configuring user-media';
+  end if;
+end;
+$$;
 
 -- Existing permissive policies for other buckets cannot grant access to
 -- somebody else's objects in this bucket.
