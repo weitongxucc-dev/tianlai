@@ -8,12 +8,35 @@ import 'package:tianlai/agent/agent_contract.dart';
 import 'package:tianlai/agent/agent_provider.dart';
 import 'package:tianlai/agent/agent_runtime.dart';
 import 'package:tianlai/agent/agent_task_runner.dart';
+import 'package:tianlai/companion/companion_memory.dart';
 import 'package:tianlai/export/local_backup.dart';
 import 'package:tianlai/life/life_models.dart';
 import 'package:tianlai/life/life_store.dart';
 import 'package:tianlai/media/attachment_store.dart';
 import 'package:tianlai/records/record.dart';
 import 'package:tianlai/records/record_repository.dart';
+
+class _HistoryProvider extends FakeAgentProvider {
+  _HistoryProvider(super.responses);
+
+  late List<Map<String, Object?>> history;
+
+  @override
+  Future<AgentProviderResponse> complete({
+    required List<Map<String, Object?>> messages,
+    required List<Map<String, Object?>> tools,
+    AgentCancellationToken? cancellation,
+    void Function()? onRetry,
+  }) {
+    history = List.of(messages);
+    return super.complete(
+      messages: messages,
+      tools: tools,
+      cancellation: cancellation,
+      onRetry: onRetry,
+    );
+  }
+}
 
 class _CancelOnceProvider implements AgentProvider {
   var _calls = 0;
@@ -153,6 +176,81 @@ void main() {
       allowAi: true,
     ),
   );
+
+  test('长对话只发当前问题之前最近 20 条已完成消息，同毫秒按写入顺序排列', () async {
+    final thread = await agent.generalThread();
+    final db = repository.database;
+    final batch = db.batch();
+    for (var i = 0; i < 24; i++) {
+      batch.insert('agent_messages', {
+        'id': 'msg-${24 - i}',
+        'thread_id': thread.id,
+        'role': i.isEven ? 'user' : 'assistant',
+        'input_type': 'text',
+        'text': '消息$i',
+        'status': 'done',
+        'created_at': i ~/ 2,
+      });
+    }
+    await batch.commit(noResult: true);
+    final other = await agent.createThread(kind: AgentThreadKind.general);
+    await agent.answerLocally(await agent.send(other.id, '另一个会话'));
+    final cancelled = await agent.send(thread.id, '取消片段');
+    await db.update(
+      'agent_messages',
+      {'status': 'cancelled'},
+      where: 'id = ?',
+      whereArgs: [cancelled],
+    );
+    final current = await agent.send(thread.id, '原问题');
+    final later = await agent.send(thread.id, '后续问题');
+    await agent.answerLocally(later);
+    final provider = _HistoryProvider([(content: '收到', toolCalls: [])]);
+    await agent.answer(current, overrideProvider: provider, stream: true);
+    expect(provider.history.first['role'], 'system');
+    expect(provider.history.skip(1).map((m) => m['content']), [
+      for (var i = 4; i < 24; i++) '消息$i',
+      '原问题',
+    ]);
+  });
+
+  test('停用记忆与撤权后不再注入记忆或带失效引用的历史回复', () async {
+    await save('source', '周末去看海，带蓝色相机。');
+    final thread = await agent.generalThread();
+    final store = CompanionMemoryStore(repository.database);
+    final proposal = await agent.proposeMemory(
+      sourceId: 'source',
+      threadId: thread.id,
+      text: '偏好海边',
+      type: 'preference',
+    );
+    await agent.confirmMemory(proposal);
+    await agent.answerLocally(await agent.send(thread.id, '看海'));
+    Future<String> context() async {
+      final provider = _HistoryProvider([(content: '收到', toolCalls: [])]);
+      await agent.answer(
+        await agent.send(thread.id, '继续'),
+        overrideProvider: provider,
+      );
+      return provider.history.map((m) => m['content']).join('\n');
+    }
+
+    expect(await context(), allOf(contains('偏好海边'), contains('蓝色相机')));
+    await store.stop((await store.list()).single);
+    expect(await context(), isNot(contains('偏好海边')));
+    await store.confirm(
+      await CompanionMemoryStore.sourceOn(repository.database, 'source'),
+      '周末摄影',
+    );
+    expect(await context(), contains('周末摄影'));
+    await repository.database.update(
+      'entries',
+      {'allow_ai': 0},
+      where: 'id = ?',
+      whereArgs: ['source'],
+    );
+    expect(await context(), isNot(anyOf(contains('蓝色相机'), contains('周末摄影'))));
+  });
 
   test('跨重启恢复综合会话，引用跟随来源修订失效', () async {
     await save('note', '周末去看海，记得带相机。');
@@ -516,33 +614,39 @@ void main() {
   });
 
   test('工具确认原子领取后继续同一轮 Provider，重复确认不重复创建', () async {
-    final runtime = AgentRuntime(
-      repository,
-      provider: FakeAgentProvider([
-        (
-          content: null,
-          toolCalls: [
-            (
-              id: 'confirm-call',
-              name: 'create_task',
-              arguments: {
-                'title': '续跑任务',
-                'steps': ['第一步'],
-              },
-            ),
-          ],
-        ),
-        (content: '等待确认。', toolCalls: const []),
-        (content: '任务已经创建并继续处理。', toolCalls: const []),
-      ]),
-    );
+    final provider = _HistoryProvider([
+      (
+        content: null,
+        toolCalls: [
+          (
+            id: 'confirm-call',
+            name: 'create_task',
+            arguments: {
+              'title': '续跑任务',
+              'steps': ['第一步'],
+            },
+          ),
+        ],
+      ),
+      (content: '等待确认。', toolCalls: const []),
+      (content: '任务已经创建并继续处理。', toolCalls: const []),
+    ]);
+    final runtime = AgentRuntime(repository, provider: provider);
     final thread = await runtime.generalThread();
     final messageId = await runtime.send(thread.id, '创建一个任务');
     await runtime.answer(messageId);
     final confirmation = (await runtime.toolConfirmations(
       pendingOnly: true,
     )).single;
+    await runtime.answerLocally(await runtime.send(thread.id, '无关的下一轮'));
     await runtime.confirmTool(confirmation.id);
+    expect(provider.history.map((m) => m['role']), [
+      'system',
+      'user',
+      'assistant',
+      'tool',
+    ]);
+    expect(provider.history[1]['content'], '创建一个任务');
     expect(
       (await runtime.tasks()).where((task) => task.title == '续跑任务'),
       hasLength(1),

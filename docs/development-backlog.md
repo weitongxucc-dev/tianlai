@@ -128,6 +128,17 @@ GitHub 上 TL-001 至 TL-012 当前均保持 OPEN；本节把 Issue 状态与当
 | [TL-027](https://github.com/weitongxucc-dev/tianlai/issues/23) | P1 | Agent 高阶前台化 | 记忆冲突仲裁 UI、定时回顾与静默设置、连接器管理与 `AgentToolRegistry` 只读桥接 | TL-021, TL-022, TL-023 | Implemented & integrated · 记忆仲裁/定时回顾/飞书只读管理与工具桥接已合入（`140b524`，全仓测试通过），真机租户读回随 TL-028 联调 |
 | [TL-028](https://github.com/weitongxucc-dev/tianlai/issues/24) | P1 | 真实服务与真机联调 | Android 原生 Keystore 凭据通道、真实 MiniMax/DeepSeek/朗读/飞书租户与系统边界实测 | TL-014, TL-025, TL-027 | Partial · Keystore 通道与隔离套件已合入（`38cf746`）并通过小米 8 真机 AES-GCM 加密读写删实测；真实云端 Key/飞书租户待注入凭据复测 |
 | [TL-029](https://github.com/weitongxucc-dev/tianlai/issues/25) | P1 | Agent 回复完整性 | 模型中途断流或明确截断时拒绝最终结果与工具调用，保留备用模型和本地回退 | TL-020 | 本地分支已验证，真实服务随 TL-028 联调 |
+| [TL-030](https://github.com/weitongxucc-dev/tianlai/issues/26) | P0 | DeepSeek 真机对话 | 流式回复、故障接管、同名记录权限隔离与引用 | TL-028, TL-029 | 小米 8 隔离包通过，主模型故障为模拟 |
+| [TL-031](https://github.com/weitongxucc-dev/tianlai/issues/27) | P0 | 近期对话与记忆边界 | 原问题之前最近 20 条已完成消息、确认续答、停用记忆与失效引用 | TL-029 | 本地分支宿主回归通过 |
+| [TL-032](https://github.com/weitongxucc-dev/tianlai/issues/28) | P0 | 跨模块回答准确性 | 核对日记、相册、音乐随感、生活指标的工具结果与撤权后追问 | TL-030, TL-031 | 待开发 |
+| [TL-033](https://github.com/weitongxucc-dev/tianlai/issues/29) | P1 | 主动回顾与后台提醒 | 验证静默、重启、去重、停用和系统限制 | TL-022, TL-027 | 待开发 |
+| [TL-034](https://github.com/weitongxucc-dev/tianlai/issues/30) | P1 | 对话语气与事实边界 | 检查问候、情绪表达、无资料与亲人话题中的助手身份与事实依据 | TL-031, TL-032 | 待开发 |
+
+### TL-030 / TL-031 验证（2026-12-12）
+
+- **TL-030** 在小米 8、Android 10 上运行 `uitest` 独立包。电脑上的临时回环服务通过 ADB reverse 接收合成请求，再通过 HTTPS 访问 DeepSeek。主模型由手机本地服务模拟 503，真实 DeepSeek 随后流式回复。两条同名记录中，仅获准记录进入搜索结果与引用，答案包含该记录的物品和颜色。未验收日常包的凭据配置、手机直连或真实 MiniMax。
+- **复测** 从 `apps/tianlai` 在交互终端运行 `python tool/deepseek_device_test.py <设备序列号>`，需要 Python 3、Flutter、ADB 和已授权的 Android 测试设备。按提示输入测试密钥，真实调用会产生用量。脚本向测试包传入临时转发令牌，退出时关闭转发。未配置转发时常规集成套件会跳过该项。
+- **TL-031** Windows 宿主使用隔离 SQLite 和捕获模型输入的测试替身。修改前复现长对话漏掉近期消息、撤权后继续发送历史摘录、确认续答混入后续问题三项失败。修复后 `agent_runtime_test.dart`、`agent_provider_test.dart`、`agent_memory_governance_test.dart`、`companion_memory_test.dart`、`agent_workbench_screen_test.dart` 共 65 项通过。撤权过滤依赖已保存的引用，未对无引用的自由文本做语义追溯。
 
 ### TL-029 宿主验证（2026-12-12）
 
