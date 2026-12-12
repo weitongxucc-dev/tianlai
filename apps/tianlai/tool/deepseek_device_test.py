@@ -52,8 +52,9 @@ class Relay(http.server.BaseHTTPRequestHandler):
         except (ValueError, TimeoutError):
             self.send_error(400)
             return
+        text = json.dumps(data, ensure_ascii=False)
         if (data.get("model") != "deepseek-flash" or
-                "紫色石头" in json.dumps(data, ensure_ascii=False)):
+                any(marker in text for marker in ("紫色石头", "tl032-local-only.jpg", "mediaPath"))):
             self.send_error(400)
             return
         api = http.client.HTTPSConnection("api.deepseek.com", timeout=25)
@@ -81,7 +82,7 @@ def main(serial):
         if not server.key:
             raise SystemExit("Missing key")
         server.token = "tl030-" + secrets.token_hex(24)
-        server.remaining = 6
+        server.remaining = 14
         port = server.server_port
         adb = ["adb", "-s", serial, "reverse"]
         endpoint = f"tcp:{port}"

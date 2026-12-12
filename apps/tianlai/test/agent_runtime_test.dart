@@ -850,6 +850,11 @@ void main() {
     expect(hits.items, hasLength(1));
     expect(hits.items.single['photoId'], allowedPhoto.id);
     expect(hits.sources.single.id, 'note-allowed');
+    expect(hits.items.single['mediaPath'], allowedFile.path);
+    expect(jsonEncode(hits.payload), isNot(contains('mediaPath')));
+    expect(jsonEncode(hits.payload), isNot(contains(allowedFile.path)));
+    expect(jsonEncode(hits.payload), contains('追泡泡'));
+    expect((await agent.searchAlbumPhotos(query: '银行卡')).items, isEmpty);
 
     // 空关键词也不得泄露私密照片的文字备注
     final recent = await agent.searchAlbumPhotos();
@@ -858,6 +863,98 @@ void main() {
     );
     expect(privateHit.containsKey('caption'), isFalse);
     expect(privateHit.containsKey('noteExcerpt'), isFalse);
+  });
+
+  test('跨模块回答保留第六条来源，撤权后不再把该回答传给模型', () async {
+    for (var i = 0; i < 5; i++) {
+      await save('diary-$i', '旅行日记$i');
+    }
+    await repository.save(
+      RecordDraft(
+        id: 'draft-song',
+        scope: 'song',
+        entryId: 'song-entry',
+        kind: DraftKind.create,
+        targetId: null,
+        baseRevision: null,
+        occurredAt: DateTime.now(),
+        body: '喜欢弦乐',
+        allowAi: true,
+        song: const SongSnapshot(id: 'song', title: '暮光', artist: '乐队'),
+      ),
+    );
+    final thread = await agent.generalThread();
+    final provider = _HistoryProvider([
+      (
+        content: null,
+        toolCalls: [
+          (id: 'a', name: 'search_records', arguments: {'query': '旅行日记'}),
+          (id: 'b', name: 'search_music_notes', arguments: {'query': '暮光'}),
+        ],
+      ),
+      (content: '旅行时喜欢弦乐', toolCalls: []),
+      (content: '没有其他结果', toolCalls: []),
+    ]);
+    await agent.answer(
+      await agent.send(thread.id, '查日记和音乐'),
+      overrideProvider: provider,
+    );
+    final answer = (await agent.messages(thread.id)).last;
+    expect(answer.citations, hasLength(6));
+    expect(answer.citations.map((c) => c.sourceId), contains('song-entry'));
+    await repository.database.update(
+      'entries',
+      {'allow_ai': 0},
+      where: 'id = ?',
+      whereArgs: ['song-entry'],
+    );
+    expect((await agent.searchMusicNotes(query: '暮光')).items, isEmpty);
+    await agent.answer(
+      await agent.send(thread.id, '继续'),
+      overrideProvider: provider,
+    );
+    expect(jsonEncode(provider.history), isNot(contains('喜欢弦乐')));
+  });
+
+  test('重试同一个只读调用也要重新检查授权，不复用取消前的私密结果', () async {
+    await save('weekend', '周末在松林野餐');
+    final thread = await agent.generalThread();
+    final question = await agent.send(thread.id, '周末');
+    await expectLater(
+      agent.answer(
+        question,
+        stream: true,
+        overrideProvider: _CancelAfterToolProvider(),
+      ),
+      throwsA(isA<AgentProviderCancelled>()),
+    );
+    await repository.database.update(
+      'entries',
+      {'allow_ai': 0},
+      where: 'id = ?',
+      whereArgs: ['weekend'],
+    );
+    final provider = _HistoryProvider([
+      (
+        content: null,
+        toolCalls: [
+          (
+            id: 'cancel-tool-call',
+            name: 'search_records',
+            arguments: {'query': '周末'},
+          ),
+        ],
+      ),
+      (content: '未查到', toolCalls: []),
+    ]);
+    await agent.answer(question, overrideProvider: provider);
+    expect(provider.history.last['content'], '[]');
+    expect(
+      (await repository.database.query(
+        'agent_tool_calls',
+      )).single['result_json'],
+      '[]',
+    );
   });
 
   test('search_music_notes 仅返回 allow_ai=1 的歌曲随感并生成引用与 artifact', () async {
