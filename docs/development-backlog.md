@@ -127,6 +127,13 @@ GitHub 上 TL-001 至 TL-012 当前均保持 OPEN；本节把 Issue 状态与当
 | [TL-026](https://github.com/weitongxucc-dev/tianlai/issues/22) | P1 | Supabase 上线与接线 | 真实 Supabase 迁移/网关部署、领域 Store 双向同步接线与选择性媒体云存 UI | TL-024 | Implemented pending cloud project · `LifeStore` 双向同步、媒体勾选 UI 与 `deploy_supabase.ps1` 已合入（`9933895`，59/59 宿主通过），待真实项目部署 |
 | [TL-027](https://github.com/weitongxucc-dev/tianlai/issues/23) | P1 | Agent 高阶前台化 | 记忆冲突仲裁 UI、定时回顾与静默设置、连接器管理与 `AgentToolRegistry` 只读桥接 | TL-021, TL-022, TL-023 | Implemented & integrated · 记忆仲裁/定时回顾/飞书只读管理与工具桥接已合入（`140b524`，全仓测试通过），真机租户读回随 TL-028 联调 |
 | [TL-028](https://github.com/weitongxucc-dev/tianlai/issues/24) | P1 | 真实服务与真机联调 | Android 原生 Keystore 凭据通道、真实 MiniMax/DeepSeek/朗读/飞书租户与系统边界实测 | TL-014, TL-025, TL-027 | Partial · Keystore 通道与隔离套件已合入（`38cf746`）并通过小米 8 真机 AES-GCM 加密读写删实测；真实云端 Key/飞书租户待注入凭据复测 |
+| [TL-029](https://github.com/weitongxucc-dev/tianlai/issues/25) | P1 | Agent 回复完整性 | 模型中途断流或明确截断时拒绝最终结果与工具调用，保留备用模型和本地回退 | TL-020 | 本地分支已验证，真实服务随 TL-028 联调 |
+
+### TL-029 宿主验证（2026-12-12）
+
+在 Windows、Flutter 3.41.6、Dart 3.11.4 下，从 `apps/tianlai` 使用 PowerShell 运行 `flutter test --no-version-check --no-pub -r expanded (Get-ChildItem test/agent_*_test.dart).FullName`。81 项通过，1 项 DeepSeek 真实服务测试因未传入测试密钥跳过。
+
+本地 HTTP 服务模拟提前 EOF、错误帧、长度限制、正常结束与工具参数分片。隔离 SQLite 回归确认，断流前即使已收到可用的查询参数，也不会执行工具或保存半截回答。审计分别记录在线失败与本地成功。流式接口要求返回 `[DONE]`。此轮未验证真实模型或 Android 设备。
 
 ## 2026-11-29 设计差距与开发安排
 

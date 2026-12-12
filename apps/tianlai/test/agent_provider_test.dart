@@ -132,6 +132,113 @@ void main() {
       await server.close(force: true);
     });
 
+    MiniMaxAgentProvider provider() => MiniMaxAgentProvider(
+      apiKey: 'test-key',
+      baseUrl: 'http://${server.address.host}:${server.port}',
+      maxRetries: 0,
+      timeout: const Duration(seconds: 2),
+    );
+
+    void serve(String body, {bool keepOpen = false}) {
+      server.listen((request) async {
+        await request.drain<void>();
+        request.response.bufferOutput = false;
+        request.response.headers.contentType = ContentType.text;
+        request.response.write(body);
+        if (keepOpen) {
+          await request.response.flush();
+        } else {
+          await request.response.close();
+        }
+      });
+    }
+
+    const partial = 'data: {"choices":[{"delta":{"content":"半句"}}]}\n\n';
+    const done = 'data: [DONE]\n\n';
+    const error = '{"error":{"message":"private-detail"}}';
+    final controlledFailure = throwsA(
+      isA<AgentProviderFailure>().having(
+        (e) => e.message,
+        'message',
+        isNot(contains('private-detail')),
+      ),
+    );
+
+    for (final entry in {
+      '正文后直接断开': '',
+      '流内错误': 'data: $error\n\n$done',
+      '错误事件': 'event: error\ndata: {}\n\n$done',
+      '输出截断': 'data: {"choices":[{"finish_reason":"length"}]}\n\n$done',
+      '内容过滤': 'data: {"choices":[{"finish_reason":"content_filter"}]}\n\n$done',
+    }.entries) {
+      test('${entry.key}不能产生最终回复', () async {
+        serve('$partial${entry.value}');
+        final events = <AgentProviderStreamEvent>[];
+        await expectLater(
+          provider()
+              .stream(messages: const [], tools: const [])
+              .forEach(events.add),
+          controlledFailure,
+        );
+        expect(events.single.delta, '半句');
+      });
+    }
+
+    test('正常结束不等待 HTTP 连接关闭', () async {
+      serve(
+        '${partial}data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n'
+        'data: {"choices":[],"usage":{"total_tokens":10}}\n\n$done',
+        keepOpen: true,
+      );
+      final events = await provider()
+          .stream(messages: const [], tools: const [])
+          .toList();
+      expect(events.last.response?.content, '半句');
+    });
+
+    test('正文开始前断流可切换备用模型', () async {
+      serve('data: {"choices":[{"delta":{"role":"assistant"}}]}\n\n');
+      final fallback = FallbackAgentProvider(
+        primary: provider(),
+        secondary: FakeAgentProvider(const [(content: '备用', toolCalls: [])]),
+      );
+      final events = await fallback
+          .stream(messages: const [], tools: const [])
+          .toList();
+      expect(events.last.response?.content, '备用');
+      expect(fallback.lastFallbackReason, contains('提前结束'));
+    });
+
+    test('正常结束后合并工具参数分片', () async {
+      serve(
+        'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"t1",'
+        '"function":{"name":"search_records","arguments":"{"}}]}}]}\n\n'
+        'data: {"choices":[{"delta":{"tool_calls":[{"index":0,'
+        '"function":{"arguments":"}"}}]},"finish_reason":"tool_calls"}]}\n\n$done',
+      );
+      final event = await provider()
+          .stream(messages: const [], tools: const [])
+          .single;
+      final call = event.response!.toolCalls.single;
+      expect(call.name, 'search_records');
+      expect(call.id, 't1');
+      expect(call.arguments, isEmpty);
+    });
+
+    for (final reason in ['length', 'insufficient_system_resource', 'stop']) {
+      test('非流式回复检查结束原因 $reason', () async {
+        serve(
+          '{"choices":[{"message":{"content":"text"},"finish_reason":"$reason"}]}',
+        );
+        final result = provider().complete(messages: const [], tools: const []);
+        if (reason == 'stop') {
+          expect((await result).content, 'text');
+        } else {
+          await expectLater(result, controlledFailure);
+        }
+      });
+    }
+
     test('流式工具参数为空字符串时解析为空对象，损坏 JSON 抛出受控 AgentProviderFailure', () async {
       var mode = 'empty-args';
       server.listen((request) async {

@@ -255,6 +255,7 @@ class OpenAiCompatibleAgentProvider implements AgentProvider {
       }
       final content = StringBuffer();
       final calls = <int, ({String id, String name, String arguments})>{};
+      var done = false;
       await for (final line
           in response
               .transform(utf8.decoder)
@@ -263,22 +264,24 @@ class OpenAiCompatibleAgentProvider implements AgentProvider {
         if (cancellation?.cancelled == true) {
           throw const AgentProviderCancelled();
         }
+        if (line.startsWith('event:') && line.substring(6).trim() == 'error') {
+          throw AgentProviderFailure('$name 流式请求失败。');
+        }
         if (!line.startsWith('data:')) continue;
         final payload = line.substring(5).trim();
-        if (payload == '[DONE]' || payload.isEmpty) continue;
+        if (payload == '[DONE]') {
+          done = true;
+          break;
+        }
+        if (payload.isEmpty) continue;
         final Object? decoded;
         try {
           decoded = jsonDecode(payload);
         } on FormatException catch (error) {
           throw AgentProviderFailure('$name 流式响应无法解析。', cause: error);
         }
-        if (decoded is! Map ||
-            decoded['choices'] is! List ||
-            (decoded['choices'] as List).isEmpty) {
-          continue;
-        }
-        final choice = (decoded['choices'] as List).first;
-        final delta = choice is Map ? choice['delta'] : null;
+        final choice = _firstChoice(decoded, streaming: true);
+        final delta = choice?['delta'];
         if (delta is! Map) continue;
         final text = delta['content'];
         if (text is String && text.isNotEmpty) {
@@ -306,6 +309,11 @@ class OpenAiCompatibleAgentProvider implements AgentProvider {
           }
         }
       }
+      if (cancellation?.cancelled == true) {
+        throw const AgentProviderCancelled();
+      }
+      // 可解析的参数也可能只是中途断开的前缀，收到结束标志后才能交给运行时。
+      if (!done) throw AgentProviderFailure('$name 流式响应提前结束。');
       final orderedIndexes = calls.keys.toList()..sort();
       final parsedCalls = <AgentProviderToolCall>[];
       for (final index in orderedIndexes) {
@@ -385,15 +393,8 @@ class OpenAiCompatibleAgentProvider implements AgentProvider {
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw AgentProviderFailure('$name 请求失败（${response.statusCode}）。');
       }
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map || decoded['choices'] is! List) {
-        throw AgentProviderFailure('$name 响应格式无效。');
-      }
-      final choices = decoded['choices'] as List;
-      if (choices.isEmpty || choices.first is! Map) {
-        throw AgentProviderFailure('$name 没有返回候选结果。');
-      }
-      final message = (choices.first as Map)['message'];
+      final choice = _firstChoice(jsonDecode(raw), streaming: false);
+      final message = choice?['message'];
       if (message is! Map) {
         throw AgentProviderFailure('$name 响应缺少 message。');
       }
@@ -437,6 +438,38 @@ class OpenAiCompatibleAgentProvider implements AgentProvider {
       throw AgentProviderFailure('$name 返回内容无法解析。', cause: error);
     } finally {
       if (ownClient) client.close(force: true);
+    }
+  }
+
+  Map<String, Object?>? _firstChoice(
+    Object? decoded, {
+    required bool streaming,
+  }) {
+    if (decoded is! Map || decoded['error'] != null) {
+      throw AgentProviderFailure('$name 未能完成请求。');
+    }
+    final choices = decoded['choices'];
+    if (choices is! List) {
+      throw AgentProviderFailure('$name 响应格式无效。');
+    }
+    // 部分兼容服务会单独发送用量统计帧。
+    if (streaming && choices.isEmpty && decoded['usage'] is Map) return null;
+    final choice = choices.isEmpty ? null : choices.first;
+    if (choice is! Map<String, Object?>) {
+      throw AgentProviderFailure('$name 没有返回候选结果。');
+    }
+    // 错误帧可能没有 delta。不要将服务端错误正文写入审计或回退提示。
+    switch (choice['finish_reason']) {
+      case null:
+      case 'stop':
+      case 'tool_calls':
+        return choice;
+      case 'length':
+        throw AgentProviderFailure('$name 输出达到长度上限，结果不完整。');
+      case 'content_filter':
+        throw AgentProviderFailure('$name 输出被过滤。');
+      default:
+        throw AgentProviderFailure('$name 未正常完成回复。');
     }
   }
 

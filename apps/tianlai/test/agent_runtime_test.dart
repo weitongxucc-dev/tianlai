@@ -400,6 +400,50 @@ void main() {
     expect((await agent.tasks()).single.title, '整理周末资料');
   });
 
+  test('断流后不执行已拼好的工具调用，撤掉半截正文并保留本地回答', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    var requests = 0;
+    server.listen((request) async {
+      requests++;
+      await request.drain<void>();
+      request.response.headers.contentType = ContentType.text;
+      request.response.write(
+        'data: {"choices":[{"delta":{"content":"半截正文","tool_calls":['
+        '{"index":0,"id":"t1","function":{"name":"search_records",'
+        r'"arguments":"{\"query\":\"看海\"}"}}]}}]}'
+        '\n\n',
+      );
+      await request.response.close();
+    });
+    await save('local-note', '周末去看海。');
+    final thread = await agent.generalThread();
+    final messageId = await agent.send(thread.id, '看海');
+    final deltas = <String>[];
+    final assistantId = await agent.answer(
+      messageId,
+      stream: true,
+      onDelta: deltas.add,
+      overrideProvider: DeepSeekAgentProvider(
+        model: 'test-model',
+        apiKey: 'test-key',
+        baseUrl: 'http://${server.address.host}:${server.port}',
+        maxRetries: 0,
+      ),
+    );
+    expect(deltas, ['半截正文']);
+    expect(await repository.database.query('agent_tool_calls'), isEmpty);
+    expect(requests, 1);
+    final messages = await agent.messages(thread.id);
+    expect(messages, hasLength(2));
+    expect(messages.last.id, assistantId);
+    expect(messages.last.provider, 'local-v1');
+    expect(messages.last.text, isNot(contains('半截正文')));
+    expect(messages.last.citations.single.sourceId, 'local-note');
+    final audits = await agent.audits(messageId: messageId);
+    expect(audits.map((a) => a.status), ['failed', 'succeeded']);
+  });
+
   test('在线 Provider 失败时回退本地回答并保留失败提示', () async {
     await save('fallback-source', '本地仍然可以找到。');
     final thread = await agent.generalThread();
