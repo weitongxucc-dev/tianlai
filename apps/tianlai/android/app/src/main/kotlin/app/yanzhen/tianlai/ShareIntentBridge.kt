@@ -10,13 +10,14 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.Executors
 
 /**
  * Android 系统分享收件箱。
  *
- * 分享意图只在进入时消费一次，附件先复制到应用私有 media-originals 目录并入队；
+ * 纯文字只在内存里等待本人核对。附件先复制到应用私有 media-originals 目录并入队；
  * 队列要等 Dart 侧确认草稿已落盘才移除，因此冷启动、热启动和进程重启都不会漏收。
  * Android 从最近任务恢复时带的 FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY 会跳过，
  * 避免同一个分享意图再次生成草稿。
@@ -30,6 +31,7 @@ class ShareIntentBridge(
         activity.getSharedPreferences("tianlai_share_inbox", Context.MODE_PRIVATE)
     }
     private val lock = Any()
+    private val textQueue = linkedMapOf<String, Map<String, Any?>>()
     private var channel: MethodChannel? = null
     private var lastFingerprint: String? = null
     private var lastFingerprintAt = 0L
@@ -46,6 +48,7 @@ class ShareIntentBridge(
 
     fun dispose() {
         disposed = true
+        synchronized(lock) { textQueue.clear() }
         channel?.setMethodCallHandler(null)
         channel = null
         executor.shutdown()
@@ -62,6 +65,14 @@ class ShareIntentBridge(
                     result.success(true)
                 }
             }
+            "testTextIntent" -> if (activity.packageName.endsWith(".uitest")) {
+                val test = Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, call.argument<String>("text"))
+                if (call.argument<Boolean>("cold") == true) onColdStart(test)
+                else activity.startActivity(test.setClass(activity, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                result.success(null)
+            } else result.notImplemented()
             else -> result.notImplemented()
         }
     }
@@ -81,19 +92,47 @@ class ShareIntentBridge(
             append('\u0000').append(intent.getStringExtra(Intent.EXTRA_SUBJECT))
             for (uri in streams) append('\u0000').append(uri)
         }
+        val digest = MessageDigest.getInstance("SHA-256").digest(fingerprint.toByteArray())
+            .joinToString("") { "%02x".format(it) }
         val now = System.currentTimeMillis()
         synchronized(lock) {
-            if (fingerprint == lastFingerprint &&
+            if (digest == lastFingerprint &&
                 now - lastFingerprintAt < DUPLICATE_WINDOW_MS
             ) {
                 return
             }
-            lastFingerprint = fingerprint
+            lastFingerprint = digest
             lastFingerprintAt = now
         }
 
         val batchId = UUID.randomUUID().toString()
         val mimeType = intent.type
+        if (streams.isEmpty() || (mimeType == "text/plain" && !text.isNullOrBlank())) {
+            val problem = when {
+                streams.isNotEmpty() -> "文字分享包含附件，请只选文字，或从手札添加文件。"
+                action != Intent.ACTION_SEND || mimeType?.substringBefore(';') != "text/plain" ->
+                    "请选择一段纯文字分享，附件请从手札添加。"
+                text.isNullOrBlank() -> "分享内容为空，请重新选择。"
+                text.toByteArray().size > 65536 -> "文字超过 64 KB，请先在来源应用中选取一段。"
+                else -> null
+            }
+            synchronized(lock) {
+                if (textQueue.size >= 4) {
+                    textQueue["overflow"] = mapOf("id" to "overflow", "reviewText" to true,
+                        "errors" to listOf("待核对的分享过多，请稍后重新分享。"))
+                } else {
+                    textQueue[batchId] = mapOf(
+                        "id" to batchId, "receivedAt" to now, "reviewText" to true,
+                        "action" to action, "mimeType" to mimeType,
+                        "text" to if (problem == null) text else "",
+                        "errors" to listOfNotNull(problem)
+                    )
+                }
+            }
+            if (activity.intent === intent) activity.intent = Intent(Intent.ACTION_MAIN)
+            notifyDart()
+            return
+        }
         val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
         executor.execute {
             val media = JSONArray()
@@ -193,6 +232,7 @@ class ShareIntentBridge(
 
     private fun remove(id: String) {
         synchronized(lock) {
+            if (textQueue.remove(id) != null) return
             val queue = JSONArray(preferences.getString(KEY_QUEUE, "[]") ?: "[]")
             val next = JSONArray()
             for (index in 0 until queue.length()) {
@@ -205,7 +245,8 @@ class ShareIntentBridge(
 
     private fun readQueue(): List<Map<String, Any?>> = synchronized(lock) {
         val queue = JSONArray(preferences.getString(KEY_QUEUE, "[]") ?: "[]")
-        val result = ArrayList<Map<String, Any?>>(queue.length())
+        val result = ArrayList<Map<String, Any?>>(queue.length() + textQueue.size)
+        result.addAll(textQueue.values)
         for (index in 0 until queue.length()) {
             queue.optJSONObject(index)?.let { result.add(convert(it)) }
         }

@@ -173,7 +173,8 @@ class MethodChannelShareInboxSource implements ShareInboxSource {
   void stopListening() => _channel.setMethodCallHandler(null);
 }
 
-/// 把系统分享接进记录草稿流，而不是直接创建正式记录。
+/// 新版纯文字批次保留在内存中，核对后仅在本人选择手札时入库。
+/// 附件和老版本已入队的分享继续走原有草稿流。
 ///
 /// 每条草稿的 scope 由原生批次 ID 决定；重复投递或进程重试先命中已有草稿，
 /// 因此同一批分享只会产生一份草稿。草稿成功落盘后才向原生确认，失败时原生
@@ -184,12 +185,15 @@ class ShareInboxController {
     required this.source,
     required this.onDraft,
     required this.onFailure,
+    this.onReviewText,
   });
 
   final RecordRepository repository;
   final ShareInboxSource source;
   final void Function(RecordDraft draft) onDraft;
   final void Function(String message) onFailure;
+  final Future<String?> Function(String text)? onReviewText;
+  final _reviewed = <String>{};
 
   Future<void> _queue = Future.value();
   bool _started = false;
@@ -227,9 +231,26 @@ class ShareInboxController {
 
   Future<void> _handle(Object? raw) async {
     final batch = SharedIntentBatch.fromChannel(raw);
+    String body = batch.text;
+    final reviewing = raw is Map && raw['reviewText'] == true;
+    if (reviewing) {
+      await source.acknowledge(batch.id);
+      if (_disposed || !_reviewed.add(batch.id)) return;
+      if (_reviewed.length > 64) _reviewed.remove(_reviewed.first);
+      if (batch.errors.isNotEmpty ||
+          batch.media.isNotEmpty ||
+          body.trim().isEmpty ||
+          body.length > 65536) {
+        _report(batch.errors.firstOrNull ?? '请选择一段有效的纯文字。');
+        return;
+      }
+      final reviewed = await onReviewText?.call(body);
+      if (_disposed || reviewed == null || reviewed.trim().isEmpty) return;
+      body = reviewed;
+    }
     final scope = 'share:${batch.id}';
     if (await repository.readDraft(scope) != null) {
-      await source.acknowledge(batch.id);
+      if (!reviewing) await source.acknowledge(batch.id);
       return;
     }
 
@@ -277,13 +298,13 @@ class ShareInboxController {
       baseRevision: null,
       occurredAt: batch.receivedAt ?? DateTime.now(),
       title: '',
-      body: batch.text,
+      body: body,
       forXiaotong: true,
       allowAi: true,
       attachmentIds: List.unmodifiable(attachmentIds),
     );
     await repository.saveDraft(draft);
-    await source.acknowledge(batch.id);
+    if (!reviewing) await source.acknowledge(batch.id);
     onDraft(draft);
     if (errors.isNotEmpty) {
       _report('部分分享内容未能保存：${errors.join('；')}。可重新分享这些内容。');

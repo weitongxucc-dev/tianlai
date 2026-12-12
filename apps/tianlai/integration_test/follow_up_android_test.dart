@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:tianlai/agent/agent_workbench_screen.dart';
 import 'package:tianlai/agent/follow_ups.dart';
+import 'package:tianlai/agent/linked_issue.dart';
+import 'package:tianlai/main.dart';
 import 'package:tianlai/companion/companion_screen.dart';
 import 'package:tianlai/connectors/connector_contract.dart';
 import 'package:tianlai/records/record_repository.dart';
@@ -12,6 +15,64 @@ import 'package:tianlai/ui/app_theme.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('隔离包核对原生纯文字队列、热启动和去重，确认前不保存', (tester) async {
+    final root = (await getApplicationSupportDirectory()).parent;
+    expect(p.basename(root.path), 'app.yanzhen.tianlai.uitest');
+    final dir = await (await getTemporaryDirectory()).createTemp('tl047-');
+    addTearDown(() => dir.delete(recursive: true));
+    final repo = await RecordRepository.open(p.join(dir.path, 'test.sqlite'));
+    addTearDown(repo.close);
+    const channel = MethodChannel('app.yanzhen.tianlai/share');
+    Future<void> inject(String text, {bool cold = false}) => channel
+        .invokeMethod<void>('testTextIntent', {'text': text, 'cold': cold});
+    Future<void> waitFor(Finder finder) async {
+      for (var i = 0; i < 90 && finder.evaluate().isEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(finder, findsOneWidget);
+      await tester.pumpAndSettle();
+    }
+
+    await inject('合成冷启动预约', cold: true);
+    await inject('合成冷启动预约', cold: true);
+    final queue = await channel.invokeListMethod<Object?>('takePending');
+    expect(queue, hasLength(1));
+    final batch = queue!.single as Map;
+    expect(batch['reviewText'], true);
+    tianlaiReduceMotionOverride.value = true;
+    addTearDown(() => tianlaiReduceMotionOverride.value = false);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: TianlaiHome(
+          repository: repo,
+          storageDirectory: dir,
+          initializePlayback: () async {},
+        ),
+      ),
+    );
+    await waitFor(find.text('追加到对话草稿'));
+    await tester.tap(find.text('追加到对话草稿'));
+    await waitFor(find.text('【系统分享摘录】合成冷启动预约'));
+    expect(await repo.readDraft('share:${batch["id"]}'), isNull);
+    await inject('合成热启动会议');
+    await waitFor(find.text('核对并建待办'));
+    await tester.tap(find.text('核对并建待办'));
+    await waitFor(find.text('待办标题'));
+    await tester.enterText(find.byType(TextField).last, '带设计稿');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('确认保存'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认保存'));
+    await waitFor(find.text('【系统分享摘录】合成冷启动预约'));
+    final task = (await FollowUpStore(repo.agent).active()).single;
+    expect(task.source, '系统分享');
+    expect(task.task.inputJson, isNot(contains('合成热启动会议')));
+    expect(await repo.agent.messages(task.task.threadId!), isEmpty);
+    expect(await channel.invokeListMethod<Object?>('takePending'), isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
   testWidgets('隔离包核对首页建议、当天收起与设备连接凭据撤销', (tester) async {
     final root = (await getApplicationSupportDirectory()).parent;
     expect(p.basename(root.path), 'app.yanzhen.tianlai.uitest');
@@ -27,10 +88,34 @@ void main() {
       configJson: '{"repository":"fixture/demo"}',
       secrets: {'accessToken': synthetic},
     );
+    final issue = await LinkedIssue.fromItem(
+      repo.database,
+      account,
+      ConnectorItem(
+        connectorId: account.id,
+        kind: account.kind,
+        externalId: '8',
+        title: '#8 晨练',
+        sourceUrl: Uri.https('github.com', '/fixture/demo/issues/8'),
+        excerpt: '',
+        fetchedAt: DateTime.now(),
+      ),
+    );
+    final now = DateTime(2026, 12, 12, 10);
+    final store = FollowUpStore(repo.agent);
     try {
       expect(
         (await registry.readCredentials(account.id))?['accessToken'],
         synthetic,
+      );
+      await store.save(
+        (title: '#8 晨练', at: now.add(const Duration(minutes: 25))),
+        source: 'GitHub',
+        issue: issue,
+      );
+      expect(
+        (await issue.previous(repo.database))?.id,
+        (await store.active()).single.task.id,
       );
     } finally {
       await registry.revoke(account.id);
@@ -39,12 +124,7 @@ void main() {
       registry.readCredentials(account.id),
       throwsA(isA<ConnectorRevoked>()),
     );
-    final now = DateTime(2026, 12, 12, 10);
-    final store = FollowUpStore(repo.agent);
-    await store.save((
-      title: '#8 晨练',
-      at: now.add(const Duration(minutes: 25)),
-    ), source: 'GitHub');
+    expect(await issue.available(repo.database), false);
     tianlaiReduceMotionOverride.value = true;
     addTearDown(() => tianlaiReduceMotionOverride.value = false);
     await tester.pumpWidget(

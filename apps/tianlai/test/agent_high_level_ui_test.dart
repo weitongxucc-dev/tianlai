@@ -30,6 +30,7 @@ import 'package:tianlai/connectors/connector_registry.dart';
 import 'package:tianlai/main.dart';
 import 'package:tianlai/records/record_repository.dart';
 import 'package:tianlai/settings/my_screen.dart';
+import 'package:tianlai/share/shared_text.dart';
 import 'package:tianlai/ui/app_theme.dart';
 
 import 'companion_test_support.dart';
@@ -288,7 +289,20 @@ void main() {
     final store = FollowUpStore(repo.agent);
     Future<void> review() async {
       unawaited(
-        reviewGitHubTask(tester.element(find.text('查看开放事项')), store, '#8 调整日程'),
+        reviewGitHubTask(
+          tester.element(find.text('查看开放事项')),
+          store,
+          account,
+          ConnectorItem(
+            connectorId: account.id,
+            kind: account.kind,
+            externalId: '8',
+            title: '#8 调整日程',
+            excerpt: '',
+            sourceUrl: Uri.https('github.com', '/team/demo/issues/8'),
+            fetchedAt: DateTime.now(),
+          ),
+        ),
       );
       await tester.pumpAndSettle();
     }
@@ -302,10 +316,129 @@ void main() {
     final item = (await store.active()).single;
     expect(item.source, 'GitHub');
     expect(item.task.title, '#8 调整日程');
+    await review();
+    expect(find.textContaining('已有待办'), findsOneWidget);
+    expect(find.text('GitHub · team/demo #8'), findsOneWidget);
+    await capture(tester, 'linked-issue');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await store.finish(item, done: true);
+    await review();
+    await tap(tester, find.text('返回'));
+    expect(await store.active(), isEmpty);
+    await review();
+    await tap(tester, find.text('重新创建'));
+    await tap(tester, find.text('确认保存'));
+    expect((await store.active()).single.task.id, isNot(item.task.id));
     await tap(tester, find.text('撤销授权'));
     expect(secrets, isEmpty);
     expect(find.text('查看开放事项'), findsNothing);
     await tester.pumpWidget(const SizedBox());
+    await open(tester, FollowUpScreen(store: store, draft: ''));
+    await tap(tester, find.byTooltip('管理待办'));
+    await tap(tester, find.text('查看出处与修改'));
+    expect(find.textContaining('来源已失效'), findsOneWidget);
+    expect(find.text('查看原项'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('分享文字冷启动核对、热投递保留草稿与手动建待办', (tester) async {
+    const channel = MethodChannel('app.yanzhen.tianlai/share');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final pending = <Map<String, Object>>[];
+    void add(String id, String text) => pending.add({
+      'id': id,
+      'text': text,
+      'reviewText': true,
+      'action': 'android.intent.action.SEND',
+      'mimeType': 'text/plain',
+    });
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'takePending') return [...pending];
+      if (call.method == 'ack') {
+        pending.removeWhere((e) => e['id'] == call.arguments['id']);
+        return true;
+      }
+      throw StateError(call.method);
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    Future<void> deliver(String id, String text) async {
+      add(id, text);
+      await messenger.handlePlatformMessage(
+        channel.name,
+        const StandardMethodCodec().encodeMethodCall(
+          const MethodCall('shareReceived'),
+        ),
+        (_) {},
+      );
+      await tester.pump();
+      await tester.pumpAndSettle();
+    }
+
+    add('cold', '下周二开会，带设计稿');
+    await open(
+      tester,
+      TianlaiHome(
+        repository: repo,
+        storageDirectory: Directory.systemTemp,
+        initializePlayback: () async {},
+      ),
+    );
+    expect(find.text('系统分享'), findsOneWidget);
+    await capture(tester, 'share-review');
+    await tap(tester, find.text('追加到对话草稿'));
+    expect(find.text('【系统分享摘录】下周二开会，带设计稿'), findsOneWidget);
+    expect(await repo.readDraft('share:cold'), isNull);
+    await tap(tester, find.text('继续对话'));
+    await deliver('hot', '出发前带好车票');
+    await tap(tester, find.text('追加到对话草稿'));
+    expect(find.text('【系统分享摘录】下周二开会，带设计稿\n【系统分享摘录】出发前带好车票'), findsOneWidget);
+    await deliver('hot', '出发前带好车票');
+    expect(find.text('系统分享'), findsNothing);
+    await deliver('sensitive', '验 证 码 12-34-56');
+    expect(find.textContaining('请删除敏感内容'), findsOneWidget);
+    expect(
+      tester
+          .widget<OutlinedButton>(
+            find.widgetWithText(OutlinedButton, '追加到对话草稿'),
+          )
+          .onPressed,
+      isNull,
+    );
+    await tap(tester, find.text('取消'));
+    await deliver('task', '2027-01-20 14:00 讨论会，补充信息');
+    await tap(tester, find.text('核对并建待办'));
+    await tester.enterText(find.byType(TextField).last, '参加讨论会');
+    await tap(tester, find.text('确认保存'));
+    final task = (await FollowUpStore(repo.agent).active()).single;
+    expect(task.source, '系统分享');
+    expect(task.task.inputJson, isNot(contains('补充信息')));
+    expect(await repo.readDraft('share:task'), isNull);
+    expect(await repo.agent.messages(task.task.threadId!), isEmpty);
+    await deliver('note', '手札节选 原文');
+    await tester.enterText(find.byType(TextField).last, '手札节选');
+    await tap(tester, find.text('保存为手札草稿'));
+    expect((await repo.readDraft('share:note'))?.body, '手札节选');
+    expect(pending, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('双倍字号分享可截取，空白和长文不能直接交付', (tester) async {
+    await open(
+      tester,
+      SharedTextReview('文本' * 300, onAppend: (_) => false),
+      scale: 2,
+      width: 340,
+    );
+    expect(find.textContaining('请截取'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '  ');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('请保留要使用的文字'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '下午四点开会');
+    await tester.pumpAndSettle();
+    await capture(tester, 'share-large');
+    await tap(tester, find.text('追加到对话草稿'));
+    expect(find.textContaining('请稍后再试'), findsOneWidget);
   });
 
   test('文本只接受非空 UTF-8，去 BOM 并拒绝二进制与超限输入', () {

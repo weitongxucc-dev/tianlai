@@ -16,9 +16,9 @@
 
 ### 下一批开发
 
-1. **先做 [#43](https://github.com/weitongxucc-dev/tianlai/issues/43)**。现在 GitHub 转待办只传标题，缺少连接、仓库和事项 ID。先让同一事项重复导入只产生一条有效待办，并验证跨账号隔离。
+1. **已实现 [#43](https://github.com/weitongxucc-dev/tianlai/issues/43)**。0.2.22 新导入的 GitHub 待办保留连接、仓库和事项 ID。同一事项重复导入只产生一条有效待办。旧版仅有标题的待办不自动关联。
 2. **接着做 [#44](https://github.com/weitongxucc-dev/tianlai/issues/44)**。本人刷新后核对变化，首页保留一条建议。原项不在最近 20 条时不能推断已完成。涉及本机时间或完成状态的修改需本人确认。
-3. **独立推进 [#46](https://github.com/weitongxucc-dev/tianlai/issues/46)**。从其他应用分享一段文字，先核对再建待办。不需要邮箱读取授权，可在等待第三方联调时交付。
+3. **已实现 [#46](https://github.com/weitongxucc-dev/tianlai/issues/46)**。从其他应用分享一段文字，先核对再建待办。不需要邮箱读取授权。
 4. **再接 [#45](https://github.com/weitongxucc-dev/tianlai/issues/45)**。从 Microsoft To Do 和 Google Tasks 中按本人实际使用与测试条件选一个。先验证一份清单的授权、时区、去重、改期和撤权。其他来源见[连接器接入顺序](personal-connectors.md)。
 
 ### 旧单如何处理
@@ -170,10 +170,17 @@ GitHub 上 TL-001 至 TL-012 当前均保持 OPEN；本节把 Issue 状态与当
 | [TL-044](https://github.com/weitongxucc-dev/tianlai/issues/40) | P1 | 分时陪伴首页 | 上午行程、按次天气、白天跟进与晚间回顾 | TL-040、TL-043 | 见下方验证 |
 | [TL-045](https://github.com/weitongxucc-dev/tianlai/issues/41) | P1 | 陪伴主动建议 | 有依据时提示冲突、即将开始的安排、逾期事项或晚间记录 | TL-044 | 本机规则与真机隔离测试通过 |
 | [TL-046](https://github.com/weitongxucc-dev/tianlai/issues/42) | P1 | GitHub Issues 只读接入 | 官方 MCP 查询、转本机待办、gh 清单导出 | TL-042 | CLI 实测通过，MCP 待真实授权验证 |
-| [TL-047](https://github.com/weitongxucc-dev/tianlai/issues/43) | P0 | 事项来源与去重 | 保留原始身份和回链，避免重复提醒 | TL-038、TL-046 | 待开发 |
+| [TL-047](https://github.com/weitongxucc-dev/tianlai/issues/43) | P0 | 事项来源与去重 | 保留原始身份和回链，避免重复提醒 | TL-038、TL-046 | 本机与隔离包通过，真实账户见 #42 |
 | [TL-048](https://github.com/weitongxucc-dev/tianlai/issues/44) | P1 | 简报核对变化 | 手动刷新、差异核对和确认更新 | TL-045、TL-047 | 待开发 |
 | [TL-049](https://github.com/weitongxucc-dev/tianlai/issues/45) | P1 | 首个外部任务清单 | 本人选择清单，按日期和状态核对 | TL-047、TL-048 | 待选定首个服务 |
-| [TL-050](https://github.com/weitongxucc-dev/tianlai/issues/46) | P1 | Android 分享文字 | 单次选取邮件或文档文字，进入草稿或核对待办 | TL-038、TL-042 | 可独立开发 |
+| [TL-050](https://github.com/weitongxucc-dev/tianlai/issues/46) | P1 | Android 分享文字 | 单次选取邮件或文档文字，进入草稿或核对待办 | TL-038、TL-042 | 合成分享和真机热投递通过 |
+
+### TL-047 与 TL-050 验证（2026-12-12）
+
+- **日常版** 小米 8 已从 0.2.21+33 原地升级到 0.2.22+34，首次安装时间不变，ARM64 release 沿用本机调试签名。17 项权限声明与旧包一致，短信、日历和大致位置仍未授权。系统能解析日常包的纯文字分享入口，未启动日常包。改动文件分析无错误或警告，保留 agent_runtime.dart 原有 9 条空值语法建议。APK SHA-256 为 `2B061E134A6A141B4B63443401F09FF6203C7B3BA8296E13886351EB6F19294D`。
+- **来源和去重** [查看已有待办](evidence/tl047/linked-issue.png)。以本机数据库绑定账号的摘要（未绑定时仅本机）、连接 ID、仓库、事项编号核对。建任务与去重检查在同一事务内。宿主验证并发、改名、重开、同编号跨库、换连接、账号绑定变化、暂停撤销及已结束项需确认。旧待办不追溯。原项地址由仓库和编号生成，不持久化远端 URL、令牌或正文。未实测真实 GitHub 账户和浏览器打开原项。
+- **系统分享** [普通字号](evidence/tl047/share-review.png)及[双倍字号](evidence/tl047/share-large.png)。单条纯文字在原生内存中等待核对，重复批次不重复处理。只在选择保存手札后写草稿，支持追加至已有对话输入或手填待办。混有附件的纯文字请求提示分开操作，正常媒体附件继续走手札流程。敏感信息过滤可能误判或漏判。
+- **验证范围** 14 个宿主测试文件共 140 项通过。小米 8 隔离包 3 项通过，覆盖启动前合成分享入队和去重、同一 Activity 的 Android SEND 热投递、原草稿保留、仅保存待办必要信息、GitHub 来源状态、重开与完成。未从真实邮箱应用冷启动，未读取私人资料。
 
 ### TL-045 与 TL-046 验证（2026-12-12）
 

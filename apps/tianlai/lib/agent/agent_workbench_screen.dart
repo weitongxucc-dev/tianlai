@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../companion/companion_memory.dart';
 import '../companion/companion_scenes.dart';
 import '../records/record_detail.dart';
+import '../share/shared_text.dart';
 import '../ui/app_theme.dart';
 import 'agent_artifact_cards.dart';
 import 'agent_companion_controls.dart';
@@ -84,6 +85,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
   int _speechEpoch = 0;
   late Future<_AgentWorkbenchState> _state;
   late final _input = TextEditingController(text: widget.initialDraft);
+  late final VoidCallback _detachShare;
   final _inputFocus = FocusNode();
   final _scroll = ScrollController();
   final _handling = <String>{};
@@ -105,6 +107,13 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _inputType = widget.initialInputType;
+    _detachShare = ShareDraftTargets.of(widget.runtime.repository).register((
+      text,
+    ) {
+      if (!mounted || _busy) return false;
+      _appendExcerpt(text);
+      return true;
+    });
     _state = _load();
     _showLatestAfterLoad = widget.scene == null;
     widget.runtime.repository.addListener(_refresh);
@@ -119,6 +128,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.runtime.repository.removeListener(_refresh);
+    _detachShare();
     _voice.dispose();
     _cancellation?.cancelled = true;
     _input.dispose();
@@ -236,6 +246,11 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
       MaterialPageRoute(builder: (_) => const PhoneSourcesScreen(select: true)),
     );
     if (!mounted || quote == null) return;
+    _appendExcerpt(quote);
+    _inputFocus.requestFocus();
+  }
+
+  void _appendExcerpt(String quote) {
     final value = [_input.text, quote].where((s) => s.isNotEmpty).join('\n');
     _input.value = TextEditingValue(
       text: value,
@@ -243,7 +258,6 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
     );
     _inputType = AgentInputType.text;
     _draftChanged();
-    _inputFocus.requestFocus();
   }
 
   Future<void> _followUps() async {

@@ -12,6 +12,8 @@ import 'package:tianlai_music/tianlai_music.dart';
 import 'agent/agent_workbench_screen.dart';
 import 'agent/review_reminders.dart';
 import 'agent/follow_ups.dart';
+import 'agent/follow_up_screen.dart';
+import 'share/shared_text.dart';
 import 'companion/companion_screen.dart';
 import 'companion/memory_screen.dart';
 import 'life/life_screen.dart';
@@ -181,6 +183,7 @@ class _TianlaiHomeState extends State<TianlaiHome> with WidgetsBindingObserver {
       source: const MethodChannelShareInboxSource(),
       onDraft: _showShareDraft,
       onFailure: _showShareFailure,
+      onReviewText: _reviewShare,
     )..start();
   }
 
@@ -252,7 +255,38 @@ class _TianlaiHomeState extends State<TianlaiHome> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  /// 系统分享只进入本机草稿；这里切到记录页并给出一个可继续编辑的入口。
+  Future<String?> _reviewShare(String text) async {
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return null;
+    final result = await Navigator.push<ShareSelection>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SharedTextReview(
+          text,
+          onAppend: ShareDraftTargets.of(widget.repository).append,
+        ),
+      ),
+    );
+    if (!mounted || result == null) return null;
+    switch (result.choice) {
+      case ShareChoice.note:
+        return result.text;
+      case ShareChoice.task:
+        await reviewSharedTask(
+          context,
+          FollowUpStore(widget.repository.agent),
+          result.text,
+        );
+      case ShareChoice.chat:
+        setState(() => _selected = 0);
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('已追加到对话草稿，尚未发送')));
+    }
+    return null;
+  }
+
+  /// 已确认的手札内容进入草稿后切到生活页。
   void _showShareDraft(RecordDraft draft) {
     if (!mounted) return;
     setState(() => _selected = 1);

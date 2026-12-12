@@ -123,18 +123,24 @@ class _GitHubListState extends State<GitHubList> {
   Future<List<ConnectorItem>> load() =>
       widget.repo.agent.readConnector(widget.account, query: '', limit: 20);
   late Future<List<ConnectorItem>> request = load();
+  bool reviewing = false;
   Future<void> review(ConnectorItem item) async {
+    if (reviewing) return;
+    reviewing = true;
     try {
       await widget.repo.connectors.requireActive(widget.account.id);
       if (mounted) {
         await reviewGitHubTask(
           context,
           FollowUpStore(widget.repo.agent),
-          item.title,
+          widget.account,
+          item,
         );
       }
     } on ConnectorFailure catch (e) {
       if (mounted) setState(() => request = Future.error(e));
+    } finally {
+      reviewing = false;
     }
   }
 

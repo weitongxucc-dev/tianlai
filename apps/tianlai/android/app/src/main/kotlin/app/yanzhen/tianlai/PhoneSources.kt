@@ -62,6 +62,17 @@ internal class PhoneSources(private val activity: Activity) {
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         try {
             when (call.method) {
+                "openIssue" -> {
+                    val repo = call.argument<String>("repo").orEmpty()
+                    val number = call.argument<Number>("number")?.toLong() ?: 0
+                    if (!Regex("[a-z0-9][a-z0-9-]{0,38}/[a-z0-9_.-]{1,100}").matches(repo) ||
+                        repo.substringAfter('/') in listOf(".", "..") || number <= 0) {
+                        return result.error("invalid", "事项地址无效", null)
+                    }
+                    activity.startActivity(Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://github.com/$repo/issues/$number")))
+                    result.success(null)
+                }
                 "allowApproximate" -> location.authorize(result)
                 "locationGranted" -> result.success(location.granted)
                 "approximateLocation" -> location.locate(result)

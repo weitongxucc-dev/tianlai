@@ -6,12 +6,16 @@ import 'package:flutter/services.dart';
 import '../ai/ai_config_device.dart';
 import '../companion/companion_memory.dart';
 import '../companion/memory_screen.dart';
+import '../connectors/connector_contract.dart';
+import '../records/record.dart';
+import '../share/shared_text.dart';
 import '../ui/app_theme.dart';
 import 'daily_agenda.dart';
 import 'review_reminders.dart';
 import 'weekly_steps.dart';
 import 'agent_provider.dart';
 import 'follow_ups.dart';
+import 'linked_issue.dart';
 import 'phone_sources_screen.dart';
 
 Future<bool> _confirm(
@@ -214,7 +218,10 @@ class _FollowUpScreenState extends State<FollowUpScreen> {
       },
       itemBuilder: (_) => [
         const PopupMenuItem(value: 'done', child: Text('完成')),
-        const PopupMenuItem(value: 'edit', child: Text('修改')),
+        PopupMenuItem(
+          value: 'edit',
+          child: Text(item.issue == null ? '修改' : '查看出处与修改'),
+        ),
         if (future || item.remind)
           PopupMenuItem(
             value: 'alert',
@@ -334,13 +341,140 @@ class _FollowUpScreenState extends State<FollowUpScreen> {
 Future<void> reviewGitHubTask(
   BuildContext context,
   FollowUpStore store,
-  String title,
+  ConnectorAccount account,
+  ConnectorItem item,
+) async {
+  try {
+    final db = store.runtime.database;
+    final issue = await LinkedIssue.fromItem(db, account, item);
+    final previous = await issue.previous(db);
+    if (!context.mounted) return;
+    FollowUp? existing;
+    if (previous != null) {
+      if (previous.active) {
+        existing = FollowUp.fromTask(await store.runtime.task(previous.id));
+        if (existing == null) throw const RecordConflict('待办状态已变化，请重新查看。');
+      } else if (!await _confirm(
+        context,
+        '这条事项曾经处理过',
+        '上次的待办已完成或取消。要为同一事项再建一条待办吗？',
+        '重新创建',
+      )) {
+        return;
+      }
+    }
+    if (!context.mounted) return;
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _Editor(
+          store: store,
+          draft: '',
+          item: existing,
+          issue: existing?.issue ?? issue,
+          issueTitle: item.title,
+          confirmedPrevious: previous?.id,
+        ),
+      ),
+    );
+  } on ConnectorFailure catch (e) {
+    if (context.mounted) showFailure(context, e);
+  } on RecordConflict catch (e) {
+    if (context.mounted) showFailure(context, e);
+  }
+}
+
+Future<void> reviewSharedTask(
+  BuildContext context,
+  FollowUpStore store,
+  String text,
 ) => Navigator.push<void>(
   context,
   MaterialPageRoute(
-    builder: (_) => _Editor(store: store, draft: '', issueTitle: title),
+    builder: (_) => _Editor(store: store, draft: text, shared: true),
   ),
 );
+
+class _IssueSource extends StatefulWidget {
+  const _IssueSource(this.issue, this.store);
+  final LinkedIssue issue;
+  final FollowUpStore store;
+  @override
+  State<_IssueSource> createState() => _IssueSourceState();
+}
+
+class _IssueSourceState extends State<_IssueSource>
+    with WidgetsBindingObserver {
+  late Future<bool> access = check();
+  Future<bool> check() => widget.issue.available(widget.store.runtime.database);
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) setState(() => access = check());
+  }
+
+  Future<void> open() async {
+    final issue = widget.issue;
+    try {
+      if (!await check()) {
+        if (mounted) setState(() => access = Future.value(false));
+        return;
+      }
+      if (!mounted) return;
+      await phoneChannel.invokeMethod<void>('openIssue', {
+        'repo': issue.repo,
+        'number': issue.number,
+      });
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('无法打开原项，请检查连接和浏览器。')));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<bool>(
+    future: access,
+    builder: (context, s) {
+      final allowed =
+          s.connectionState == ConnectionState.done && s.data == true;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            allowed
+                ? 'GitHub · ${widget.issue.repo} #${widget.issue.number}'
+                : s.connectionState == ConnectionState.done
+                ? '来源已失效或暂停，本机待办仍可编辑。'
+                : '正在核对来源…',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          Text('核对时间  ${followUpTime(widget.issue.checkedAt)}'),
+          if (allowed)
+            TextButton.icon(
+              onPressed: open,
+              icon: const Icon(Icons.open_in_new_rounded),
+              label: const Text('查看原项'),
+            ),
+          const SizedBox(height: 12),
+        ],
+      );
+    },
+  );
+}
 
 class _Editor extends StatefulWidget {
   const _Editor({
@@ -348,7 +482,13 @@ class _Editor extends StatefulWidget {
     required this.draft,
     this.item,
     this.issueTitle,
+    this.issue,
+    this.confirmedPrevious,
+    this.shared = false,
   });
+  final LinkedIssue? issue;
+  final String? confirmedPrevious;
+  final bool shared;
   final String? issueTitle;
   final FollowUpStore store;
   final String draft;
@@ -369,11 +509,13 @@ class _EditorState extends State<_Editor> {
   bool saving = false;
 
   String get source {
+    if (widget.shared) return '系统分享';
     if (widget.issueTitle != null) return 'GitHub';
     if (widget.item != null) return widget.item!.source;
     final text = excerpt.text.trim();
     if (text.isEmpty) return '手动填写';
-    return RegExp(r'【(短信|当前通知|联系人|文件)摘录】').firstMatch(text)?.group(1) ?? '对话草稿';
+    return RegExp(r'【(短信|当前通知|联系人|文件|系统分享)摘录】').firstMatch(text)?.group(1) ??
+        '对话草稿';
   }
 
   @override
@@ -407,6 +549,10 @@ class _EditorState extends State<_Editor> {
 
   Future<void> _extract() async {
     final text = excerpt.text.trim();
+    if (widget.shared && sharedTextProblem(text) != null) {
+      setState(() => notice = sharedTextProblem(text));
+      return;
+    }
     if (text.isEmpty || text.length > 500) {
       setState(() => notice = '请把要识别的文字调整为 1 到 500 个字。');
       return;
@@ -482,13 +628,15 @@ class _EditorState extends State<_Editor> {
         (title: title.text, at: at),
         source: source,
         original: widget.item,
+        issue: widget.issue,
+        confirmedPrevious: widget.confirmedPrevious,
       );
       if (mounted) Navigator.pop(context);
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
         setState(() {
           saving = false;
-          notice = '未能保存待办，请返回列表核对。';
+          notice = e is RecordConflict ? e.message : '未能保存待办，请返回列表核对。';
         });
       }
     }
@@ -503,6 +651,10 @@ class _EditorState extends State<_Editor> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
           children: [
+            if (widget.issueTitle != null && widget.item != null)
+              const Text('已关联这条事项，正在查看已有待办。'),
+            if (widget.item?.issue ?? widget.issue case final issue?)
+              _IssueSource(issue, widget.store),
             if (widget.draft.trim().isNotEmpty) ...[
               TextField(
                 controller: excerpt,
@@ -552,7 +704,11 @@ class _EditorState extends State<_Editor> {
                 child: Text(notice!),
               ),
             const SizedBox(height: 12),
-            const Text('仅保存标题、时间和来源类型。不会发送对话，也不会自动写入日历。'),
+            Text(
+              (widget.item?.issue ?? widget.issue) != null
+                  ? '会保存标题、时间和事项出处，不修改 GitHub。'
+                  : '仅保存标题、时间和来源类型。不会发送对话，也不会自动写入日历。',
+            ),
             const SizedBox(height: 20),
             FilledButton(
               onPressed: busy || saving ? null : _save,

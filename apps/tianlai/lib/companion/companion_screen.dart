@@ -20,6 +20,7 @@ import '../records/record_repository.dart';
 import '../ui/acoustic_icon.dart';
 import '../ui/app_theme.dart';
 import '../voice/voice_screen.dart';
+import '../share/shared_text.dart';
 import 'archive_screen.dart';
 import 'companion_controller.dart';
 import 'companion_scenes.dart';
@@ -47,6 +48,7 @@ class _CompanionScreenState extends State<CompanionScreen>
   final TextEditingController _search = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
   final _input = TextEditingController();
+  late final VoidCallback _detachShare;
   final _inputFocus = FocusNode();
   final _searchAnchor = GlobalKey();
   bool _openingConversation = false;
@@ -62,6 +64,16 @@ class _CompanionScreenState extends State<CompanionScreen>
   void initState() {
     super.initState();
     _controller = CompanionController(widget.repository, now: widget.now);
+    _detachShare = ShareDraftTargets.of(widget.repository).register((excerpt) {
+      if (!mounted || _openingConversation) return false;
+      final text = [_input.text, excerpt].where((s) => s.isNotEmpty).join('\n');
+      _input.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+      _inputType = AgentInputType.text;
+      return true;
+    });
     WidgetsBinding.instance.addObserver(this);
     _last = (widget.now ?? DateTime.now)();
     _dayClock = Timer.periodic(const Duration(minutes: 1), (_) => _checkTime());
@@ -74,6 +86,7 @@ class _CompanionScreenState extends State<CompanionScreen>
     WidgetsBinding.instance.removeObserver(this);
     widget.repository.removeListener(_reload);
     _dayClock.cancel();
+    _detachShare();
     _search.dispose();
     _searchFocus.dispose();
     _input.dispose();

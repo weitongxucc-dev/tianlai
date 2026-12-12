@@ -4,6 +4,7 @@ import '../records/record.dart';
 import 'agent_contract.dart';
 import 'agent_provider.dart';
 import 'agent_runtime.dart';
+import 'linked_issue.dart';
 
 typedef FollowUpDraft = ({String title, DateTime? at});
 
@@ -63,7 +64,8 @@ Future<FollowUpDraft?> suggestFollowUp(
 }
 
 class FollowUp {
-  FollowUp(this.task, this.source, this.at, {this.remind = false});
+  FollowUp(this.task, this.source, this.at, {this.remind = false, this.issue});
+  final LinkedIssue? issue;
   final bool remind;
   final AgentTask task;
   final String source;
@@ -79,6 +81,9 @@ class FollowUp {
       input['source'] as String,
       due is int ? DateTime.fromMillisecondsSinceEpoch(due) : null,
       remind: input['remind'] == true,
+      issue: input['source'] == 'GitHub'
+          ? LinkedIssue.parse(input['linkedIssue'])
+          : null,
     );
   }
 
@@ -128,7 +133,13 @@ class FollowUpStore {
     required String source,
     FollowUp? original,
     bool? remind,
+    LinkedIssue? issue,
+    String? confirmedPrevious,
   }) async {
+    final linked = original?.issue ?? issue;
+    if (linked != null && source != 'GitHub') {
+      throw const RecordConflict('请核对事项来源。');
+    }
     final title = draft.title.trim();
     if (title.isEmpty ||
         title.length > 80 ||
@@ -137,6 +148,7 @@ class FollowUpStore {
           '当前通知',
           '联系人',
           '文件',
+          '系统分享',
           'GitHub',
           '对话草稿',
           '手动填写',
@@ -146,6 +158,7 @@ class FollowUpStore {
     final input = {
       'kind': 'personal_follow_up',
       'source': source,
+      if (linked != null) 'linkedIssue': linked.toJson(),
       'at': draft.at?.millisecondsSinceEpoch,
       if (draft.at != null && (remind ?? original?.remind ?? false))
         'remind': true,
@@ -158,6 +171,18 @@ class FollowUpStore {
         input: input,
         threadId: thread.id,
         waitingForUser: true,
+        beforeInsert: linked == null
+            ? null
+            : (txn) async {
+                final existing = await linked.previous(txn);
+                if (existing == null) return;
+                if (existing.active) {
+                  throw const RecordConflict('这条事项已有待办，请返回列表打开已有待办。');
+                }
+                if (confirmedPrevious != existing.id) {
+                  throw const RecordConflict('记录已变化，请重新核对后再创建。');
+                }
+              },
       );
     } else {
       await _update(original, {

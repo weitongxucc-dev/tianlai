@@ -58,7 +58,7 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-            <!-- 系统分享：文字/URL、图片、音频、视频和普通文件只进入本机草稿。 -->
+            <!-- 纯文字先在内存中核对。图片、音频、视频和文件进入本机草稿。 -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND"/>
                 <category android:name="android.intent.category.DEFAULT"/>

@@ -2168,6 +2168,7 @@ class AgentRuntime {
     Map<String, Object?> input = const {},
     String? threadId,
     bool waitingForUser = false,
+    Future<void> Function(Transaction txn)? beforeInsert,
   }) async {
     final cleanTitle = title.trim();
     final cleanSteps = [for (final step in steps) step.trim()]
@@ -2179,6 +2180,7 @@ class AgentRuntime {
     final taskId = const Uuid().v4();
     final now = DateTime.now().millisecondsSinceEpoch;
     await database.transaction((txn) async {
+      await beforeInsert?.call(txn);
       await txn.insert('agent_tasks', {
         'id': taskId,
         'thread_id': threadId,
