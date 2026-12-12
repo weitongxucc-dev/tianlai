@@ -124,7 +124,7 @@ GitHub 上 TL-001 至 TL-012 当前均保持 OPEN；本节把 Issue 状态与当
 | [TL-023](https://github.com/weitongxucc-dev/tianlai/issues/19) | P1 | 外部连接器 | 默认只读 `ConnectorRegistry`、零明文凭据存储与飞书只读首接 | TL-008 | Implemented pending real tenant · 已合入 `7056147` 并接入 schema v19（Mock 全绿） |
 | [TL-024](https://github.com/weitongxucc-dev/tianlai/issues/20) | P1 | Supabase 云端化 | 全模块云端迁移 + RLS、双向同步扩展、Storage 选择性原件云存与 Edge Function 网关 | TL-006, TL-007, TL-008 | Implemented pending cloud project · 已合入 `efecd3c`（宿主全量回归 + PGlite RLS + Deno 校验通过，待真实项目联调） |
 | [TL-025](https://github.com/weitongxucc-dev/tianlai/issues/21) | P0 | 全站视觉与光球精修 | 剩余二级页三空间统一、60fps 液态光球层次精修与小米 8 一二级全页真机实拍门禁 | TL-001, TL-002 | Verified on MI 8 · 4 页与液态光球精修已合入（`fbee538`），小米 8 `--flavor uitest` 15 张一二级全页实拍通过 |
-| [TL-026](https://github.com/weitongxucc-dev/tianlai/issues/22) | P1 | Supabase 上线与接线 | 真实 Supabase 迁移/网关部署、领域 Store 双向同步接线与选择性媒体云存 UI | TL-024 | Implemented pending cloud project · `LifeStore` 双向同步、媒体勾选 UI 与 `deploy_supabase.ps1` 已合入（`9933895`，59/59 宿主通过），待真实项目部署 |
+| [TL-026](https://github.com/weitongxucc-dev/tianlai/issues/22) | P1 | Supabase 上线与接线 | 真实 Supabase 迁移/网关部署、领域 Store 双向同步接线与选择性媒体云存 UI | TL-024 | 迁移与网关已部署，待验证登录会话、双端冲突与媒体往返 |
 | [TL-027](https://github.com/weitongxucc-dev/tianlai/issues/23) | P1 | Agent 高阶前台化 | 记忆冲突仲裁 UI、定时回顾与静默设置、连接器管理与 `AgentToolRegistry` 只读桥接 | TL-021, TL-022, TL-023 | Implemented & integrated · 记忆仲裁/定时回顾/飞书只读管理与工具桥接已合入（`140b524`，全仓测试通过），真机租户读回随 TL-028 联调 |
 | [TL-028](https://github.com/weitongxucc-dev/tianlai/issues/24) | P1 | 真实服务与真机联调 | Android 原生 Keystore 凭据通道、真实 MiniMax/DeepSeek/朗读/飞书租户与系统边界实测 | TL-014, TL-025, TL-027 | Partial · Keystore 通道与隔离套件已合入（`38cf746`）并通过小米 8 真机 AES-GCM 加密读写删实测；真实云端 Key/飞书租户待注入凭据复测 |
 | [TL-029](https://github.com/weitongxucc-dev/tianlai/issues/25) | P1 | Agent 回复完整性 | 模型中途断流或明确截断时拒绝最终结果与工具调用，保留备用模型和本地回退 | TL-020 | 本地分支已验证，真实服务随 TL-028 联调 |
@@ -133,6 +133,17 @@ GitHub 上 TL-001 至 TL-012 当前均保持 OPEN；本节把 Issue 状态与当
 | [TL-032](https://github.com/weitongxucc-dev/tianlai/issues/28) | P0 | 跨模块回答准确性 | 核对日记、相册、音乐随感、生活指标的工具结果与撤权后追问 | TL-030, TL-031 | 小米 8 与真实 DeepSeek 合成数据通过 |
 | [TL-033](https://github.com/weitongxucc-dev/tianlai/issues/29) | P1 | 主动回顾与后台提醒 | 验证静默、重启、去重、停用和系统限制 | TL-022, TL-027 | 小米 8 短时后台通过，设备重启和新版系统权限待验 |
 | [TL-034](https://github.com/weitongxucc-dev/tianlai/issues/30) | P1 | 对话语气与事实边界 | 检查问候、情绪表达、无资料与亲人话题中的助手身份与事实依据 | TL-031, TL-032 | 真实 DeepSeek 抽测通过 |
+| [TL-035](https://github.com/weitongxucc-dev/tianlai/issues/31) | P0 | 手机资料授权 | 按次选联系人、本机查短信和当前通知、预览与撤权 | TL-032 | 模拟流程与真机未授权路径通过 |
+| [TL-036](https://github.com/weitongxucc-dev/tianlai/issues/32) | P1 | 连续朗读 | 工作台主动开启、输入中断、离线中文朗读 | TL-028 | 小米 8 离线完成，云端语音待验 |
+| [TL-037](https://github.com/weitongxucc-dev/tianlai/issues/33) | P0 | 日常版集成 | 验证日常包配置和资料权限隔离 | TL-026, TL-035, TL-036 | 见下方验收记录 |
+
+### TL-035 至 TL-037 验证（2026-12-12）
+
+- **TL-037 日常版 0.2.17+29** 使用 `flutter build apk --release --flavor daily --target-platform android-arm64` 并传入 Supabase 公开客户端配置。切换自隔离测试后须让 Flutter 重新生成发布模式插件清单，本次首次跳过 pub 的构建残留测试插件，正常构建已通过。沿用工程的本机调试签名，仅供本人试用。已验证 APK 签名，核对包名与权限，扫描应用 AOT 库未发现常见服务密钥格式。小米 8 原本无日常包，以禁止覆盖方式安装，系统确认版本及短信、录音和相机均未授予。自动审批策略拒绝远程启动，日常包首屏未验。
+
+- **手机资料** 入口为「我的 → 手机资料与权限」和「陪伴对话 → 引用手机资料」。[资料选择](evidence/tl035/phone-sources.png)和[通知预览](evidence/tl035/phone-preview.png)来自 390 × 844 宿主组件测试，使用合成数据。[产品参考与权限边界](research/personal-agent-deep-research.md)记录了平台限制。用户须自行在系统授权，当前没有用个人数据验收已授权路径。
+- **回归** 工作台、高层界面与八个同步测试文件共 84 项通过。7 个改动的 Dart 文件定向分析无问题。小米 8、Android 10 上执行 `flutter test --flavor uitest -d <device> integration_test/phone_sources_android_test.dart`，两个用例通过。隔离包未获短信或通知权限，两个搜索均返回拒绝。原生过滤覆盖空格分隔的验证码、全角数字和普通会议通知。系统中文离线朗读「你好」返回完成回调，未评价听感。MiniMax 未配置，未验云端音色。
+- **TL-026 云端** 目标项目六条迁移与网关已部署。匿名和无效凭证请求返回 401。数据库回滚事务验证生活记录投影和两个临时用户的隔离，跨用户写入返回 42501，原有两条操作保留。尚未使用真实用户会话验证网关成功路径、双设备冲突或照片和原音往返。
 
 ### TL-032 至 TL-034 验证（2026-12-12）
 
