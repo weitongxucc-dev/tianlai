@@ -112,6 +112,35 @@ void main() {
       );
     });
   }
+  test('简报核对明确的关闭状态，不把缺失项推断为关闭', () async {
+    final connector = GitHubIssues(
+      registry,
+      id,
+      post: (url, headers, payload) async {
+        if (payload['id'] == 1) {
+          return reply(
+            200,
+            '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}}}}',
+          );
+        }
+        if (payload['id'] == null) return reply(202, '');
+        final args = payload['params']['arguments'] as Map;
+        expect(args.containsKey('state'), false);
+        expect(args['perPage'], 20);
+        return reply(
+          200,
+          '{"jsonrpc":"2.0","id":2,"result":{"structuredContent":{"issues":[{"number":3,"title":"已核对","state":"CLOSED"}]}}}',
+        );
+      },
+    );
+    final result = await connector.read(includeClosed: true);
+    expect(result.single.completed, true);
+    expect(
+      (await registry.audits(id)).single.action,
+      ConnectorAuditAction.refreshTasks,
+    );
+  });
+
   test('暂停、撤销和会话中途撤权均阻断后续调用', () async {
     var count = 0;
     final adapter = GitHubIssues(

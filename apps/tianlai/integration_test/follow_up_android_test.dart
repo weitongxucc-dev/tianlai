@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:tianlai/agent/agent_workbench_screen.dart';
 import 'package:tianlai/agent/follow_ups.dart';
 import 'package:tianlai/agent/linked_issue.dart';
+import 'package:tianlai/connectors/microsoft_todo.dart';
 import 'package:tianlai/main.dart';
 import 'package:tianlai/companion/companion_screen.dart';
 import 'package:tianlai/connectors/connector_contract.dart';
@@ -15,6 +16,89 @@ import 'package:tianlai/ui/app_theme.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('隔离设备合成清单读取、日期导入、同项去重和撤权', (tester) async {
+    final root = (await getApplicationSupportDirectory()).parent;
+    expect(p.basename(root.path), 'app.yanzhen.tianlai.uitest');
+    final dir = await (await getTemporaryDirectory()).createTemp('tl049-');
+    addTearDown(() => dir.delete(recursive: true));
+    final repo = await RecordRepository.open(p.join(dir.path, 'test.sqlite'));
+    addTearDown(repo.close);
+    final account = await repo.connectors.register(
+      kind: ConnectorKind.microsoftTodo,
+      displayName: '隔离清单',
+      configJson: '{"listId":"demo","owner":"local"}',
+      secrets: {
+        'accessToken': 'isolated-device-test',
+        'expires': '9999999999999',
+      },
+    );
+    final store = FollowUpStore(repo.agent);
+    try {
+      final rows = await MicrosoftTodo(
+        repo.connectors,
+        account.id,
+        session: TodoSession(
+          request: (uri, {bearer, form}) async {
+            expect(uri.path, '/v1.0/me/todo/lists/demo/tasks');
+            expect(bearer, 'isolated-device-test');
+            return (
+              status: 200,
+              body: {
+                'value': [
+                  {
+                    'id': 'test1',
+                    'title': '买牛奶',
+                    'status': 'notStarted',
+                    'dueDateTime': {
+                      'dateTime': '2026-12-12T00:00:00',
+                      'timeZone': 'UTC',
+                    },
+                  },
+                ],
+              },
+            );
+          },
+        ),
+      ).tasks();
+      final link = await LinkedIssue.fromItem(
+        repo.database,
+        account,
+        rows.single,
+      );
+      await store.save(
+        (title: rows.single.title, at: null),
+        source: link.source,
+        issue: link,
+      );
+      expect((await link.previous(repo.database))?.active, true);
+      final current = (await store.active()).single;
+      expect(current.at, isNull);
+      expect(current.day, '2026-12-12');
+      final changed = ConnectorItem(
+        connectorId: account.id,
+        kind: account.kind,
+        externalId: 'test1',
+        title: '买牛奶',
+        dueDay: '2026-12-13',
+        excerpt: '',
+        sourceUrl: Uri.https('example.org'),
+        fetchedAt: DateTime.now(),
+      );
+      expect(link.changed(changed), true);
+      await store.review(current, changed, apply: true);
+      expect((await store.active()).single.day, '2026-12-13');
+    } finally {
+      await repo.connectors.revoke(account.id);
+    }
+    expect(
+      await (await store.active()).single.issue!.available(repo.database),
+      false,
+    );
+    await expectLater(
+      repo.connectors.readCredentials(account.id),
+      throwsA(isA<ConnectorRevoked>()),
+    );
+  });
   testWidgets('隔离包核对原生纯文字队列、热启动和去重，确认前不保存', (tester) async {
     final root = (await getApplicationSupportDirectory()).parent;
     expect(p.basename(root.path), 'app.yanzhen.tianlai.uitest');

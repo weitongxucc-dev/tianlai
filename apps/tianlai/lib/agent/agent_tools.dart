@@ -489,7 +489,9 @@ class AgentToolRegistry {
     Map<String, Object?> args,
   ) async {
     final id = _optionalString(args, 'connectorId');
-    final accounts = await runtime.connectorAccounts(activeOnly: true);
+    final accounts = (await runtime.connectorAccounts(activeOnly: true))
+        .where((a) => a.kind != ConnectorKind.microsoftTodo)
+        .toList();
     final account = id == null
         ? accounts.singleOrNull
         : accounts.where((account) => account.id == id).firstOrNull;

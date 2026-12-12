@@ -62,6 +62,11 @@ internal class PhoneSources(private val activity: Activity) {
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         try {
             when (call.method) {
+                "openMicrosoftLogin" -> {
+                    activity.startActivity(Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://microsoft.com/devicelogin")))
+                    result.success(null)
+                }
                 "openIssue" -> {
                     val repo = call.argument<String>("repo").orEmpty()
                     val number = call.argument<Number>("number")?.toLong() ?: 0

@@ -7,6 +7,8 @@ import '../ui/app_theme.dart';
 import 'connector_contract.dart';
 import 'connector_registry.dart';
 import 'github_screen.dart';
+import 'todo_registration.dart';
+import 'microsoft_todo.dart';
 
 class ConnectorManageScreen extends StatefulWidget {
   const ConnectorManageScreen({super.key, required this.repository});
@@ -83,6 +85,7 @@ class _ConnectorManageScreenState extends State<ConnectorManageScreen> {
                         contentPadding: EdgeInsets.zero,
                         title: Text(
                           '${switch (audit.action) {
+                            ConnectorAuditAction.refreshTasks => '核对外部事项',
                             ConnectorAuditAction.search => '搜索文档',
                             ConnectorAuditAction.readItem || ConnectorAuditAction.readDocument => '读取文档',
                             ConnectorAuditAction.listChatMessages => '读取会话',
@@ -121,7 +124,11 @@ class _ConnectorManageScreenState extends State<ConnectorManageScreen> {
           ListTile(
             title: Text(account.displayName),
             subtitle: Text(
-              '${account.kind == ConnectorKind.feishu ? "飞书" : "GitHub MCP"}只读 · ${active
+              '${switch (account.kind) {
+                ConnectorKind.feishu => "飞书",
+                ConnectorKind.githubIssues => "GitHub MCP",
+                ConnectorKind.microsoftTodo => "Tasks.Read · ${scope['account']} · ",
+              }}只读 · ${active
                   ? '已启用'
                   : revoked
                   ? '已撤销'
@@ -224,6 +231,27 @@ class _ConnectorManageScreenState extends State<ConnectorManageScreen> {
                       );
                       if (mounted && saved == true) reload();
                     },
+                  ),
+                  ListTile(
+                    title: Text(
+                      todoClientId.isEmpty
+                          ? 'Microsoft To Do · 暂未开放'
+                          : 'Microsoft To Do · 试用',
+                    ),
+                    subtitle: const Text('个人账号 · 选一份清单 · 只读'),
+                    leading: const Icon(Icons.checklist_rounded),
+                    onTap: todoClientId.isEmpty
+                        ? null
+                        : () async {
+                            final saved = await Navigator.push<bool>(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    TodoRegistration(widget.repository),
+                              ),
+                            );
+                            if (mounted && saved == true) reload();
+                          },
                   ),
                 ],
               ),

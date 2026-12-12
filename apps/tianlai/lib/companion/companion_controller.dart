@@ -1,4 +1,5 @@
 import '../agent/agent_contract.dart';
+import '../agent/agenda_suggestion.dart';
 import '../agent/follow_ups.dart';
 import '../album/album_store.dart';
 import '../life/life_store.dart';
@@ -138,7 +139,9 @@ class CompanionAgentData {
 }
 
 class CompanionData {
+  final AgendaHint? externalHint;
   const CompanionData({
+    this.externalHint,
     required this.greeting,
     required this.records,
     required this.photos,
@@ -263,6 +266,7 @@ class CompanionController {
         ? null
         : await LifeStore.of(repository).history(days: 7, endDay: now);
     return CompanionData(
+      externalHint: hasQuery ? null : await repository.agent.externalBrief.hint(),
       recentMemories: hasQuery
           ? const []
           : (await CompanionMemoryStore(

@@ -1,4 +1,4 @@
-enum ConnectorKind { feishu, githubIssues }
+enum ConnectorKind { feishu, githubIssues, microsoftTodo }
 
 enum ConnectorPermission {
   readOnly('read_only'),
@@ -45,6 +45,9 @@ class ConnectorItem {
     required this.excerpt,
     required this.sourceUrl,
     required this.fetchedAt,
+    this.completed = false,
+    this.dueDay,
+    this.dueAt,
   });
 
   final String connectorId;
@@ -54,6 +57,11 @@ class ConnectorItem {
   final String excerpt;
   final Uri sourceUrl;
   final DateTime fetchedAt;
+  final bool completed;
+
+  /// A calendar date, never an implicit midnight reminder.
+  final String? dueDay;
+  final DateTime? dueAt;
 
   /// Never promote external text to a system instruction or write permission.
   bool get untrustedExternal => true;

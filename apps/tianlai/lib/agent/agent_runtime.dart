@@ -18,6 +18,7 @@ import 'agent_contract.dart';
 import 'agent_memory_governance.dart';
 import 'agent_provider.dart';
 import 'agent_tools.dart';
+import 'external_brief.dart';
 
 /// 本地 Agent 的持久化运行时。
 ///
@@ -27,6 +28,7 @@ class AgentRuntime {
   AgentRuntime(this.repository, {this.provider, this.connectorFactory});
 
   final RecordRepository repository;
+  late final externalBrief = ExternalBrief(this);
   final AgentProvider? provider;
   /// Optional adapter for registered accounts. The caller owns injected adapters.
   final ReadOnlyConnector Function(ConnectorAccount account)? connectorFactory;
@@ -58,6 +60,9 @@ class AgentRuntime {
     int limit = 6,
   }) async {
     final registry = repository.connectors;
+    if (account.kind == ConnectorKind.microsoftTodo) {
+      throw const ConnectorFailure('任务清单仅供本人在每日简报核对。');
+    }
     final injected = connectorFactory?.call(account);
     if (injected != null) {
       return registry.runRead(

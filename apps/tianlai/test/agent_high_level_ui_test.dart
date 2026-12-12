@@ -17,6 +17,7 @@ import 'package:tianlai/agent/agent_scheduler.dart';
 import 'package:tianlai/agent/agent_workbench_screen.dart';
 import 'package:tianlai/agent/follow_up_screen.dart';
 import 'package:tianlai/agent/follow_ups.dart';
+import 'package:tianlai/agent/linked_issue.dart';
 import 'package:tianlai/agent/phone_sources_screen.dart';
 import 'package:tianlai/agent/text_excerpt.dart';
 import 'package:tianlai/companion/local_weather.dart';
@@ -34,6 +35,44 @@ import 'package:tianlai/share/shared_text.dart';
 import 'package:tianlai/ui/app_theme.dart';
 
 import 'companion_test_support.dart';
+
+class _BriefFixture implements ReadOnlyConnector {
+  _BriefFixture(this.id, {this.tasks = false});
+  final bool tasks;
+  final String id;
+  @override
+  Future<ConnectorItem> readItem(String externalId) async => ConnectorItem(
+    connectorId: id,
+    kind: ConnectorKind.githubIssues,
+    externalId: externalId,
+    title: '#8 核对周末行程',
+    completed: true,
+    excerpt: '',
+    sourceUrl: Uri.https('github.com'),
+    fetchedAt: DateTime.now(),
+  );
+  @override
+  Future<List<ConnectorItem>> search(String query, {int limit = 20}) async =>
+      tasks
+      ? [
+          for (final (key, title, day) in [
+            ('1', '确认明天的出发时间', '2026-12-12'),
+            ('2', '归还图书', '2026-12-11'),
+            ('3', '整理相册', null),
+          ])
+            ConnectorItem(
+              connectorId: id,
+              kind: ConnectorKind.microsoftTodo,
+              externalId: key,
+              title: title,
+              dueDay: day,
+              excerpt: '',
+              sourceUrl: Uri.https('example.org'),
+              fetchedAt: DateTime.now(),
+            ),
+        ]
+      : [await readItem('8')];
+}
 
 class _FixtureConnector implements ReadOnlyConnector {
   const _FixtureConnector(this.id);
@@ -163,6 +202,94 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  for (final scale in [1.0, 1.55]) {
+    testWidgets('简报手动核对与撤回完成 $scale', (tester) async {
+      final account = await repo.connectors.register(
+        kind: ConnectorKind.githubIssues,
+        displayName: 'GitHub · team/demo',
+        configJson: '{"repository":"team/demo"}',
+      );
+      final runtime = AgentRuntime(
+        repo,
+        connectorFactory: (a) => _BriefFixture(a.id),
+      );
+      final store = FollowUpStore(runtime);
+      final issue = await LinkedIssue.fromItem(
+        repo.database,
+        account,
+        ConnectorItem(
+          connectorId: account.id,
+          kind: account.kind,
+          externalId: '8',
+          title: '#8 核对周末行程',
+          excerpt: '',
+          sourceUrl: Uri.https('github.com'),
+          fetchedAt: DateTime.now(),
+        ),
+      );
+      await store.save(
+        (title: '核对周末行程', at: null),
+        source: 'GitHub',
+        issue: issue,
+      );
+      await open(
+        tester,
+        FollowUpScreen(store: store, draft: ''),
+        scale: scale,
+        width: scale == 1 ? 390 : 348,
+      );
+      await tap(tester, find.text('核对外部事项'));
+      expect(find.text('状态  进行中 → 已关闭'), findsOneWidget);
+      await capture(tester, scale == 1 ? 'brief-review' : 'brief-large');
+      await tap(tester, find.text('完成待办'));
+      await tap(tester, find.text('返回'));
+      expect(await store.active(), hasLength(1));
+      await tap(tester, find.text('保留本机'));
+      await tap(tester, find.text('核对外部事项'));
+      expect(find.text('完成待办'), findsNothing);
+      expect(await store.active(), hasLength(1));
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('只读清单预览、取消、确认后日期不会变成午夜提醒', (tester) async {
+    await repo.connectors.register(
+      kind: ConnectorKind.microsoftTodo,
+      displayName: 'Microsoft To Do · 日常',
+      configJson: '{"listId":"demo","owner":"local"}',
+    );
+    final store = FollowUpStore(
+      AgentRuntime(
+        repo,
+        connectorFactory: (a) => _BriefFixture(a.id, tasks: true),
+      ),
+    );
+    await open(
+      tester,
+      FollowUpScreen(
+        store: store,
+        draft: '',
+        now: () => DateTime(2026, 12, 12, 10),
+      ),
+    );
+    expect(find.text('归还图书'), findsNothing);
+    await tap(tester, find.text('核对外部事项'));
+    expect(find.text('今天到期 · 1'), findsOneWidget);
+    expect(find.text('已逾期 · 1'), findsOneWidget);
+    await capture(tester, 'todo-preview');
+    await tap(tester, find.text('确认明天的出发时间'));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(await store.active(), isEmpty);
+    await tap(tester, find.text('确认明天的出发时间'));
+    await tap(tester, find.text('确认保存'));
+    final task = (await store.active()).single;
+    expect(task.day, '2026-12-12');
+    expect(task.at, isNull);
+    expect(task.remind, false);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   test('首页建议只用当次资料，重叠优先，未授权和无依据不补写', () {
     final now = DateTime(2026, 12, 12, 9);
     final plan = (
@@ -180,6 +307,9 @@ void main() {
       dismiss: () async {},
     );
     final hint = suggestNext(now, [plan], scope)!;
+    const external = (headline: '外部已关闭', reason: '合成事项', action: '核对变化');
+    expect(suggestNext(now, [plan], scope, external: external), hint);
+    expect(suggestNext(now, [], scope, external: external), external);
     expect(hint.headline, contains('带伞'));
     expect(hint.reason, contains('晚饭后喜欢散步'));
     expect(hint.reason, isNot(contains('无关样例')));
@@ -289,7 +419,7 @@ void main() {
     final store = FollowUpStore(repo.agent);
     Future<void> review() async {
       unawaited(
-        reviewGitHubTask(
+        reviewExternalTask(
           tester.element(find.text('查看开放事项')),
           store,
           account,

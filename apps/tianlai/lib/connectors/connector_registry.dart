@@ -8,6 +8,7 @@ import 'connector_contract.dart';
 import 'connector_credential_store.dart';
 
 enum ConnectorAuditAction {
+  refreshTasks('refresh_tasks'),
   search('search'),
   readItem('read_item'),
   readDocument('read_document'),
@@ -145,7 +146,10 @@ class ConnectorRegistry {
     );
   }
 
-  Future<void> pause(String id) => _changeStatus(id, ConnectorStatus.paused);
+  Future<void> pause(String id) async {
+    await _changeStatus(id, ConnectorStatus.paused);
+    _revocations.add(id);
+  }
 
   Future<void> resume(String id) => _changeStatus(id, ConnectorStatus.active);
 
@@ -190,6 +194,22 @@ class ConnectorRegistry {
     final secrets = await _credentials.read(id);
     await requireActive(id);
     return secrets;
+  }
+
+  Future<void> renew(String id, Map<String, String> values) async {
+    // Serialize with pause/revoke so a late token response cannot restore a revoked credential.
+    await _database.transaction((txn) async {
+      final rows = await txn.query(
+        'agent_connectors',
+        columns: ['status'],
+        where: 'id = ? AND kind = ?',
+        whereArgs: [id, ConnectorKind.microsoftTodo.name],
+      );
+      if (rows.singleOrNull?['status'] != ConnectorStatus.active.name) {
+        throw const ConnectorRevoked();
+      }
+      await _credentials.write(id, values);
+    });
   }
 
   /// All provider read entry points go through this gate, not just Agent calls.

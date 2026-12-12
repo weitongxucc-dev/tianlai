@@ -71,7 +71,7 @@ class _GitHubRegistrationState extends State<GitHubRegistration> {
             Text('选一个仓库', style: Theme.of(context).textTheme.headlineSmall),
             const SizedBox(height: 8),
             const Text(
-              '通过 GitHub 官方 MCP 服务，查询最近更新的 20 条未关闭事项的编号、标题和状态。可在这里手动查看，或由对话按需检索。引用结果可能交给在线模型。',
+              '通过 GitHub 官方 MCP 服务，只读编号、标题和状态。这里和对话查询最近 20 条开放事项，对话引用可能交给在线模型。每日简报手动核对最近 20 条事项（含已关闭），结果只在本机查看。',
             ),
             const SizedBox(height: 16),
             TextField(
@@ -130,7 +130,7 @@ class _GitHubListState extends State<GitHubList> {
     try {
       await widget.repo.connectors.requireActive(widget.account.id);
       if (mounted) {
-        await reviewGitHubTask(
+        await reviewExternalTask(
           context,
           FollowUpStore(widget.repo.agent),
           widget.account,

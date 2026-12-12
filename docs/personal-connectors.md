@@ -15,7 +15,21 @@
 
 同一账号范围、同一连接、同一仓库和编号的有效待办只建一份。再次选中会打开已有待办，已完成或已取消的事项会先询问是否另建。新建连接、不同仓库及早期只保存标题的待办不会按名称自动合并。旧数据不猜测出处。外部变化仍需本人核对。
 
-手机使用 [GitHub 官方只读 Issues 服务](https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md)，按 [MCP Streamable HTTP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports) 握手。只调用 list_issues，按更新时间倒序取前 20 条开放事项的编号、标题和状态。搜索词在本机过滤。请求不跟随重定向，结果不接受服务端指定的来源链接。手机不执行第三方提供的命令。当前实现限定 GitHub 这一个 MCP 服务。
+手机使用 [GitHub 官方只读 Issues 服务](https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md)，按 [MCP Streamable HTTP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports) 握手。只调用 [list_issues](https://github.com/github/github-mcp-server/blob/main/pkg/github/issues.go)，按更新时间倒序取前 20 条的编号、标题和状态。连接器列表和对话限定开放事项，简报核对同时包含已关闭事项。搜索词在本机过滤。请求不跟随重定向，结果不接受服务端指定的来源链接。手机不执行第三方提供的命令。
+
+### 每日简报核对外部变化
+
+0.2.23 起，只要有仍在跟进的 GitHub 关联待办，就可以在「陪伴 → 每日简报」点仓库旁的「核对外部事项」。只有明确返回状态才能判断已关闭，未出现在最近 20 条的事项保留原状。GitHub 暂不核对日期。0.2.22 已关联的待办没有旧标题摘要，能核对开放状态，不能判断首次改名。
+
+简报列出变化、来源、上次读取成功时间及本机信息。选择「保留本机」会记住核对过的版本，标题、时间和提醒不变。更新或完成需再次确认。若外部只改日期，本机自定的标题不变。更新为仅日期或未定时间时取消原来的定时提醒。未处理的变化仅在本次运行中保留，重开后需手动核对。无后台查询、模型调用或外部写入。
+
+### Microsoft To Do 试验接入
+
+个人版默认标为「暂未开放」。专用测试构建需要自有 Microsoft Entra 公共客户端应用，启用个人 Microsoft 账号和[设备代码登录](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-device-code)，构建时传入公开标识 `--dart-define=TIANLAI_TODO_CLIENT_ID=<应用 ID>`。无需客户端密钥。登录测试不可使用第三方应用 ID。
+
+1. 「我的 → 外部连接器 → Microsoft To Do」获取一次性登录码，在 Microsoft 官方页登录并返回。使用 openid、profile 展示身份，offline_access 用于手动查询时续期。[Tasks.Read](https://learn.microsoft.com/en-us/graph/api/todo-list-lists?view=graph-rest-1.0) 是账号级只读权限。选择前只显示清单名。选择后才会将凭据交给设备安全存储。
+2. 「每日简报 → 核对外部事项」只读[所选清单的任务](https://learn.microsoft.com/en-us/graph/api/todotasklist-list-tasks?view=graph-rest-1.0)，按今天、逾期、未定时间和之后到期分组。点选预览，核对后决定是否保存。已完成项只用于核对关联待办。仅在简报里使用，助手工具不能主动调取此清单。
+3. 每次最多 40 页、2000 项。零点值按日历日期处理，不自动安排午夜提醒。带非零时刻的值支持 UTC 和中国标准时间，其他时区提示返回原应用核对。手机端暂停会中断读取，撤销会删除本机凭据。若要取消服务端同意，请在 Microsoft 账号中撤销。真实登录、续期、清单读取及撤权仍待专用账号实测。
 
 ### 从邮件、文档或浏览器分享一段文字
 

@@ -171,9 +171,17 @@ GitHub 上 TL-001 至 TL-012 当前均保持 OPEN；本节把 Issue 状态与当
 | [TL-045](https://github.com/weitongxucc-dev/tianlai/issues/41) | P1 | 陪伴主动建议 | 有依据时提示冲突、即将开始的安排、逾期事项或晚间记录 | TL-044 | 本机规则与真机隔离测试通过 |
 | [TL-046](https://github.com/weitongxucc-dev/tianlai/issues/42) | P1 | GitHub Issues 只读接入 | 官方 MCP 查询、转本机待办、gh 清单导出 | TL-042 | CLI 实测通过，MCP 待真实授权验证 |
 | [TL-047](https://github.com/weitongxucc-dev/tianlai/issues/43) | P0 | 事项来源与去重 | 保留原始身份和回链，避免重复提醒 | TL-038、TL-046 | 本机与隔离包通过，真实账户见 #42 |
-| [TL-048](https://github.com/weitongxucc-dev/tianlai/issues/44) | P1 | 简报核对变化 | 手动刷新、差异核对和确认更新 | TL-045、TL-047 | 待开发 |
-| [TL-049](https://github.com/weitongxucc-dev/tianlai/issues/45) | P1 | 首个外部任务清单 | 本人选择清单，按日期和状态核对 | TL-047、TL-048 | 待选定首个服务 |
+| [TL-048](https://github.com/weitongxucc-dev/tianlai/issues/44) | P1 | 简报核对变化 | 手动刷新、差异核对和确认更新 | TL-045、TL-047 | 合成数据通过，真实 GitHub 联调见 #42 |
+| [TL-049](https://github.com/weitongxucc-dev/tianlai/issues/45) | P1 | 首个外部任务清单 | 本人选择清单，按日期和状态核对 | TL-047、TL-048 | Microsoft To Do 试验实现，待应用 ID 与专用账号验收 |
 | [TL-050](https://github.com/weitongxucc-dev/tianlai/issues/46) | P1 | Android 分享文字 | 单次选取邮件或文档文字，进入草稿或核对待办 | TL-038、TL-042 | 合成分享和真机热投递通过 |
+
+### TL-048 与 TL-049 验证（2026-12-12）
+
+- 0.2.23+35。手动核对结果不回写外部。已核对的标题保留摘要作为比较依据，未采纳的外部标题不持久化。首页沿用当天收起和日程优先规则。[普通字号](evidence/tl048/brief-review.png)、[大字号](evidence/tl048/brief-large.png)、[合成清单](evidence/tl048/todo-preview.png)。
+- Windows Flutter 测试 16 个文件共 148 项通过。覆盖 GitHub 明确关闭与缺失、改期、保留本机、重复核对、撤销确认、并发编辑、账号切换、分页、时区、限流、离线和续期失败。改动范围 dart analyze 无错误或警告，仍有 agent_runtime.dart 原有 9 条空值语法提示。
+- 小米 8 Android 10 隔离包执行 `flutter test --no-pub --flavor uitest -d <设备ID> integration_test/follow_up_android_test.dart`，4 项通过。使用设备凭据通道和模拟 Graph 响应验证读取、日期保存、已有项识别、改期和撤销。保留原有分享、首页、重开回归。
+- #42 未在手机上用本人令牌访问真实仓库。#45 未取得专用应用 ID 和测试账号，默认日常版仅标注暂未开放。设备代码登录、续期、实际服务返回格式和账号撤权仍需验收。参见[操作说明](personal-connectors.md)。
+- 日常版 ARM64 release 0.2.23+35，SHA-256 `FF43DB8E2544E176C058AB0A5748805E5D6990A2B4B1F3347213D5B58F93B85C`。签名与 0.2.22 一致，17 项权限声明无变化。小米 8 原地升级成功，首次安装时间不变，短信、日历及大致位置仍未授权。确认纯文字分享入口可解析，未启动日常版读取个人数据。
 
 ### TL-047 与 TL-050 验证（2026-12-12）
 

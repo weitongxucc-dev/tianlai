@@ -28,8 +28,9 @@ String _basis(PlanMoment plan) =>
 AgendaHint? suggestNext(
   DateTime now,
   List<PlanMoment> plans,
-  AgendaContext context,
-) {
+  AgendaContext context, {
+  AgendaHint? external,
+}) {
   final upcoming =
       plans
           .where((p) => p.at.isAfter(now) && DateUtils.isSameDay(p.at, now))
@@ -92,6 +93,7 @@ AgendaHint? suggestNext(
       );
     }
   }
+  if (external != null) return external;
   final overdue =
       plans.where((p) => p.end == null && !p.at.isAfter(now)).toList()
         ..sort((a, b) => b.at.compareTo(a.at));

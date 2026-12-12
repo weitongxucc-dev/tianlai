@@ -11,6 +11,8 @@ import '../records/record.dart';
 import '../share/shared_text.dart';
 import '../ui/app_theme.dart';
 import 'daily_agenda.dart';
+import 'external_brief.dart';
+import 'external_brief_view.dart';
 import 'review_reminders.dart';
 import 'weekly_steps.dart';
 import 'agent_provider.dart';
@@ -268,6 +270,14 @@ class _FollowUpScreenState extends State<FollowUpScreen> {
                 ],
               ),
               const SizedBox(height: 8),
+              ExternalBriefView(
+                store: widget.store,
+                items: rows,
+                now: (widget.now ?? DateTime.now)(),
+                edit: _edit,
+                importTask: (a, i) =>
+                    reviewExternalTask(context, widget.store, a, i),
+              ),
               DailyAgenda(
                 items: rows,
                 controls: _controls,
@@ -338,7 +348,7 @@ class _FollowUpScreenState extends State<FollowUpScreen> {
   );
 }
 
-Future<void> reviewGitHubTask(
+Future<void> reviewExternalTask(
   BuildContext context,
   FollowUpStore store,
   ConnectorAccount account,
@@ -433,8 +443,8 @@ class _IssueSourceState extends State<_IssueSource>
       }
       if (!mounted) return;
       await phoneChannel.invokeMethod<void>('openIssue', {
-        'repo': issue.repo,
-        'number': issue.number,
+        'repo': issue.scope,
+        'number': int.parse(issue.externalId),
       });
     } catch (_) {
       if (mounted) {
@@ -456,14 +466,24 @@ class _IssueSourceState extends State<_IssueSource>
         children: [
           Text(
             allowed
-                ? 'GitHub · ${widget.issue.repo} #${widget.issue.number}'
+                ? widget.issue.label
                 : s.connectionState == ConnectionState.done
                 ? '来源已失效或暂停，本机待办仍可编辑。'
                 : '正在核对来源…',
             style: Theme.of(context).textTheme.titleMedium,
           ),
           Text('核对时间  ${followUpTime(widget.issue.checkedAt)}'),
-          if (allowed)
+          if (allowed && !widget.issue.github) ...[
+            FutureBuilder<ConnectorAccount?>(
+              future: widget.store.runtime.repository.connectors.account(
+                widget.issue.connection,
+              ),
+              builder: (_, account) =>
+                  Text(account.data?.displayName ?? '正在核对清单…'),
+            ),
+            Text('原项到期  ${dueLabel(widget.issue.dueDay, widget.issue.dueAt)}'),
+          ],
+          if (allowed && widget.issue.github)
             TextButton.icon(
               onPressed: open,
               icon: const Icon(Icons.open_in_new_rounded),
@@ -502,7 +522,12 @@ class _EditorState extends State<_Editor> {
     text: widget.item?.task.title ?? widget.issueTitle,
   );
   late final excerpt = TextEditingController(text: widget.draft.trim());
-  late DateTime? at = widget.item?.at;
+  late DateTime? at = widget.item == null
+      ? widget.issue?.dueAt
+      : widget.item!.at;
+  late String? day = widget.item == null
+      ? widget.issue?.dueDay
+      : widget.item!.day;
   final token = AgentCancellationToken();
   String? notice;
   bool busy = false;
@@ -510,7 +535,7 @@ class _EditorState extends State<_Editor> {
 
   String get source {
     if (widget.shared) return '系统分享';
-    if (widget.issueTitle != null) return 'GitHub';
+    if (widget.issueTitle != null) return widget.issue!.source;
     if (widget.item != null) return widget.item!.source;
     final text = excerpt.text.trim();
     if (text.isEmpty) return '手动填写';
@@ -543,6 +568,7 @@ class _EditorState extends State<_Editor> {
     if (!mounted || time == null) return;
     setState(() {
       at = DateTime(date.year, date.month, date.day, time.hour, time.minute);
+      day = null;
       notice = null;
     });
   }
@@ -629,6 +655,7 @@ class _EditorState extends State<_Editor> {
         source: source,
         original: widget.item,
         issue: widget.issue,
+        clearDay: day == null,
         confirmedPrevious: widget.confirmedPrevious,
       );
       if (mounted) Navigator.pop(context);
@@ -686,14 +713,17 @@ class _EditorState extends State<_Editor> {
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.event_outlined),
-              title: Text(followUpTime(at)),
+              title: Text(dueLabel(day, at)),
               onTap: busy || saving ? null : _time,
-              trailing: at == null
+              trailing: at == null && day == null
                   ? const Icon(Icons.chevron_right)
                   : IconButton(
                       onPressed: busy || saving
                           ? null
-                          : () => setState(() => at = null),
+                          : () => setState(() {
+                              at = null;
+                              day = null;
+                            }),
                       tooltip: '清除时间',
                       icon: const Icon(Icons.clear),
                     ),
@@ -706,7 +736,7 @@ class _EditorState extends State<_Editor> {
             const SizedBox(height: 12),
             Text(
               (widget.item?.issue ?? widget.issue) != null
-                  ? '会保存标题、时间和事项出处，不修改 GitHub。'
+                  ? '会保存标题、时间和事项出处，不修改 $source。'
                   : '仅保存标题、时间和来源类型。不会发送对话，也不会自动写入日历。',
             ),
             const SizedBox(height: 20),

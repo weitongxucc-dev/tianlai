@@ -41,9 +41,12 @@ class GitHubIssues {
     String? query,
     String? externalId,
     int limit = 20,
+    bool includeClosed = false,
   }) => registry.runRead<List<ConnectorItem>>(
     connectorId: id,
-    action: externalId == null
+    action: includeClosed
+        ? ConnectorAuditAction.refreshTasks
+        : externalId == null
         ? ConnectorAuditAction.search
         : ConnectorAuditAction.readItem,
     query: query ?? externalId ?? 'open',
@@ -81,6 +84,7 @@ class GitHubIssues {
           query,
           externalId,
           limit,
+          includeClosed,
         ).timeout(const Duration(seconds: 18));
       } on TimeoutException {
         throw const ConnectorFailure('GitHub MCP 连接超时，请稍后重试。');
@@ -103,6 +107,7 @@ class GitHubIssues {
     String? query,
     String? externalId,
     int limit,
+    bool includeClosed,
   ) async {
     final config = jsonDecode(account.configJson);
     if (account.kind != ConnectorKind.githubIssues ||
@@ -177,7 +182,7 @@ class GitHubIssues {
       'arguments': {
         'owner': repo.split('/').first,
         'repo': repo.split('/').last,
-        'state': 'OPEN',
+        if (!includeClosed) 'state': 'OPEN',
         'orderBy': 'UPDATED_AT',
         'direction': 'DESC',
         'perPage': 20,
@@ -203,7 +208,8 @@ class GitHubIssues {
           }
           when number > 0 &&
               title.trim().isNotEmpty &&
-              state.toUpperCase() == 'OPEN') {
+              (state.toUpperCase() == 'OPEN' ||
+                  includeClosed && state.toUpperCase() == 'CLOSED')) {
         if (title.contains(token) || title.length > 1024) throw _invalid;
         if (externalId != null && externalId != '$number') continue;
         if (term.isNotEmpty &&
@@ -216,7 +222,9 @@ class GitHubIssues {
             kind: account.kind,
             externalId: '$number',
             title: '#$number ${title.trim()}',
-            excerpt: '$repo · 未关闭',
+            completed: state.toUpperCase() == 'CLOSED',
+            excerpt:
+                '$repo · ${state.toUpperCase() == 'CLOSED' ? '已关闭' : '未关闭'}',
             sourceUrl: Uri.https('github.com', '/$repo/issues/$number'),
             fetchedAt: fetched,
           ),

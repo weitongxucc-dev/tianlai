@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../records/record.dart';
+import '../connectors/connector_contract.dart';
 import 'agent_contract.dart';
 import 'agent_provider.dart';
 import 'agent_runtime.dart';
@@ -64,7 +65,15 @@ Future<FollowUpDraft?> suggestFollowUp(
 }
 
 class FollowUp {
-  FollowUp(this.task, this.source, this.at, {this.remind = false, this.issue});
+  FollowUp(
+    this.task,
+    this.source,
+    this.at, {
+    this.remind = false,
+    this.issue,
+    this.day,
+  });
+  final String? day;
   final LinkedIssue? issue;
   final bool remind;
   final AgentTask task;
@@ -81,13 +90,22 @@ class FollowUp {
       input['source'] as String,
       due is int ? DateTime.fromMillisecondsSinceEpoch(due) : null,
       remind: input['remind'] == true,
-      issue: input['source'] == 'GitHub'
+      day: input['day'] as String?,
+      issue: const ['GitHub', 'Microsoft To Do'].contains(input['source'])
           ? LinkedIssue.parse(input['linkedIssue'])
           : null,
     );
   }
 
   String group(DateTime now) {
+    if (day != null) {
+      final today = now.toString().substring(0, 10);
+      return day == today
+          ? '今天'
+          : day!.compareTo(today) < 0
+          ? '已到时间'
+          : '接下来';
+    }
     final due = at;
     if (due == null) return '未定时间';
     if (!due.isAfter(now)) return '已到时间';
@@ -135,9 +153,10 @@ class FollowUpStore {
     bool? remind,
     LinkedIssue? issue,
     String? confirmedPrevious,
+    bool clearDay = false,
   }) async {
     final linked = original?.issue ?? issue;
-    if (linked != null && source != 'GitHub') {
+    if (linked != null && source != linked.source) {
       throw const RecordConflict('请核对事项来源。');
     }
     final title = draft.title.trim();
@@ -150,6 +169,7 @@ class FollowUpStore {
           '文件',
           '系统分享',
           'GitHub',
+          'Microsoft To Do',
           '对话草稿',
           '手动填写',
         }.contains(source)) {
@@ -160,6 +180,8 @@ class FollowUpStore {
       'source': source,
       if (linked != null) 'linkedIssue': linked.toJson(),
       'at': draft.at?.millisecondsSinceEpoch,
+      if (draft.at == null && !clearDay)
+        'day': ?(original == null ? linked?.dueDay : original.day),
       if (draft.at != null && (remind ?? original?.remind ?? false))
         'remind': true,
     };
@@ -193,13 +215,51 @@ class FollowUpStore {
     runtime.repository.notifyChanged();
   }
 
-  Future<void> finish(FollowUp item, {required bool done}) async {
+  Future<void> review(
+    FollowUp item,
+    ConnectorItem remote, {
+    required bool apply,
+  }) async {
+    final link = item.issue!;
+    final checked = link.checked(remote);
+    if (!link.changed(remote)) throw const RecordConflict('请重新刷新外部事项。');
+    if (apply && remote.completed) {
+      await finish(item, done: true, checkSource: true);
+      return;
+    }
+    final data = jsonDecode(item.task.inputJson) as Map<String, dynamic>;
+    data['linkedIssue'] = checked.toJson();
+    var title = item.task.title;
+    if (apply && link.renamed(remote)) {
+      title = remote.title.trim();
+      if (title.isEmpty || title.length > 80) {
+        throw const RecordConflict('标题超过 80 字，请保留后手动修改。');
+      }
+    }
+    if (apply && link.rescheduled(remote)) {
+      data['at'] = remote.dueAt?.millisecondsSinceEpoch;
+      data['day'] = remote.dueDay;
+      if (remote.dueAt == null) data.remove('remind');
+    }
+    await _update(item, {
+      'title': title,
+      'input_json': jsonEncode(data),
+    }, checkSource: true);
+    runtime.repository.notifyChanged();
+  }
+
+  Future<void> finish(
+    FollowUp item, {
+    required bool done,
+    bool checkSource = false,
+  }) async {
     await _update(
       item,
       {
         'status': (done ? AgentTaskStatus.succeeded : AgentTaskStatus.cancelled)
             .storageName,
       },
+      checkSource: checkSource,
       step: done
           ? AgentTaskStepStatus.succeeded
           : AgentTaskStepStatus.cancelled,
@@ -211,10 +271,14 @@ class FollowUpStore {
     FollowUp item,
     Map<String, Object?> changes, {
     AgentTaskStepStatus? step,
+    bool checkSource = false,
   }) async {
     final task = item.task;
     final now = DateTime.now().millisecondsSinceEpoch;
     await runtime.database.transaction((txn) async {
+      if (checkSource && !await item.issue!.available(txn)) {
+        throw const RecordConflict('来源已失效，请重新连接。');
+      }
       final count = await txn.update(
         'agent_tasks',
         {...changes, 'updated_at': now},

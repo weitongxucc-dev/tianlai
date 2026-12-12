@@ -786,6 +786,7 @@ class _CompanionScreenState extends State<CompanionScreen>
     final agenda = DailyAgenda(
       items: tasks,
       open: _openBrief,
+      externalHint: data.externalHint,
       now: widget.now,
       suggestion: data.deferredLeadIds.contains(agendaDismissId)
           ? null
