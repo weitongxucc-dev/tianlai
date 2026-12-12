@@ -2,11 +2,36 @@
 
 本文件是 GitHub Issues 的本地索引。产品行为仍以 [PRD.md](../PRD.md) 为准，视觉实现以 [DESIGN.md](../DESIGN.md) 为准；本文件只维护执行顺序、依赖和验收入口。Issue 编号与 GitHub Issue 标题中的 `TL-` 编号保持一致。
 
-## 2026-12-08 总控统一收口基线
+## 2026-12-12 后续 Issue 顺序
+
+本次核对时，远端 main 在 `305230e`，小米 8 日常版 0.2.21+33 对应本地 `3481a26`，两者相差 13 个提交。GitHub 原有 42 项开放，新增 4 项。以下 # 编号指 GitHub Issue，TL 编号见下方索引。先据此安排当前工作，后面的历史记录用于查证。
+
+### 先处理已有验收
+
+| 优先级 | 原 Issue | 下一步和完成依据 |
+| --- | --- | --- |
+| P0 | [#33 日常版集成](https://github.com/weitongxucc-dev/tianlai/issues/33) | 对照 13 个提交逐项整理版本与验收证据，核验日常版首开、旧数据可见、未授权时能正常使用。记录设备版本、代码落点和未覆盖项，再逐项评估关闭。 |
+| P0 | [#29 后台提醒](https://github.com/weitongxucc-dev/tianlai/issues/29)、[#37 日历与待办](https://github.com/weitongxucc-dev/tianlai/issues/37) | 隔离包验证安静时段跨夜、重启、撤权与点击通知冷启动。区分系统阻止、未触发和重复提醒。补 Android 13 以上通知权限证据。 |
+| P0 | [#42 GitHub MCP](https://github.com/weitongxucc-dev/tianlai/issues/42) | 用获准的测试仓库验证手机端真实读取、核对转待办、暂停及撤权。已有 CLI 导出、401 和模拟协议测试单列。账号验证可与 #43 的合成数据开发分开。 |
+
+### 下一批开发
+
+1. **先做 [#43](https://github.com/weitongxucc-dev/tianlai/issues/43)**。现在 GitHub 转待办只传标题，缺少连接、仓库和事项 ID。先让同一事项重复导入只产生一条有效待办，并验证跨账号隔离。
+2. **接着做 [#44](https://github.com/weitongxucc-dev/tianlai/issues/44)**。本人刷新后核对变化，首页保留一条建议。原项不在最近 20 条时不能推断已完成。涉及本机时间或完成状态的修改需本人确认。
+3. **独立推进 [#46](https://github.com/weitongxucc-dev/tianlai/issues/46)**。从其他应用分享一段文字，先核对再建待办。不需要邮箱读取授权，可在等待第三方联调时交付。
+4. **再接 [#45](https://github.com/weitongxucc-dev/tianlai/issues/45)**。从 Microsoft To Do 和 Google Tasks 中按本人实际使用与测试条件选一个。先验证一份清单的授权、时区、去重、改期和撤权。其他来源见[连接器接入顺序](personal-connectors.md)。
+
+### 旧单如何处理
+
+- **已有本地实施记录**。#25 至 #28、#30、#34、#36、#41 先对照原始验收条件复核，补上代码和验证链接后逐项判断。#31、#35、#38 至 #40 仍需实测相应系统选择器、授权成功或交接流程。
+- **需要真实服务或第二台设备**。#22 跟踪双端同步与媒体往返，#24、#32 跟踪飞书、在线模型及语音等分项。不要用本机或模拟结果代替服务验收。
+- **早期模块和总项**。#1 至 #21、#23 按下面的模块索引保留。UI 与设备验收优先归入 #21、#14，备份恢复归入 #11，主动陪伴归入 #16。先核对子项的剩余缺口，再决定总项是否能关闭。
+
+## 2026-12-08 总控统一收口基线（历史）
 
 用户已确认采用 [v3 三空间无框原型](../designs/prototypes/tianlai-v3-daylight-deepsea/README.md)（源自 `ai.html`）作为 UI/UX 核心基线，全项目文档已统一至 [PRD.md](../PRD.md) v1.4 与 [DESIGN.md](../DESIGN.md)（底部 4+1 外壳：`陪伴 · 生活 ·（中央进度环音乐）· 记忆 · 我的`；清透日常 / 深海沉浸 / 中性工具三空间无框体系）。三条并行线前期提交与 12-07 播放器捕捉进度已全部收拢到 `weitongxucc-dev/ui-ux-lead` 基线。
 
-本轮总控执行顺序（2026-12-08 现行唯一口径）：
+2026-12-08 执行记录：
 1. **P0（总控已完成，提交 `3282584`）**：迁移全局 [app_theme.dart](../apps/tianlai/lib/ui/app_theme.dart) 至三空间无框语义 token，重排 `main.dart` 的 4+1 外壳（`陪伴 · 生活 · 中央进度环音乐 · 记忆 · 我的`）与中性工具空间 [my_screen.dart](../apps/tianlai/lib/settings/my_screen.dart)。
 2. **P1（四线并行已完成并合入基线 `ab949ff`）**：
    - **音乐线（TL-003，`563379c`）**：深海沉浸播放器、等权收藏/羽毛菜单与无框深海捕捉回调；
@@ -145,6 +170,10 @@ GitHub 上 TL-001 至 TL-012 当前均保持 OPEN；本节把 Issue 状态与当
 | [TL-044](https://github.com/weitongxucc-dev/tianlai/issues/40) | P1 | 分时陪伴首页 | 上午行程、按次天气、白天跟进与晚间回顾 | TL-040、TL-043 | 见下方验证 |
 | [TL-045](https://github.com/weitongxucc-dev/tianlai/issues/41) | P1 | 陪伴主动建议 | 有依据时提示冲突、即将开始的安排、逾期事项或晚间记录 | TL-044 | 本机规则与真机隔离测试通过 |
 | [TL-046](https://github.com/weitongxucc-dev/tianlai/issues/42) | P1 | GitHub Issues 只读接入 | 官方 MCP 查询、转本机待办、gh 清单导出 | TL-042 | CLI 实测通过，MCP 待真实授权验证 |
+| [TL-047](https://github.com/weitongxucc-dev/tianlai/issues/43) | P0 | 事项来源与去重 | 保留原始身份和回链，避免重复提醒 | TL-038、TL-046 | 待开发 |
+| [TL-048](https://github.com/weitongxucc-dev/tianlai/issues/44) | P1 | 简报核对变化 | 手动刷新、差异核对和确认更新 | TL-045、TL-047 | 待开发 |
+| [TL-049](https://github.com/weitongxucc-dev/tianlai/issues/45) | P1 | 首个外部任务清单 | 本人选择清单，按日期和状态核对 | TL-047、TL-048 | 待选定首个服务 |
+| [TL-050](https://github.com/weitongxucc-dev/tianlai/issues/46) | P1 | Android 分享文字 | 单次选取邮件或文档文字，进入草稿或核对待办 | TL-038、TL-042 | 可独立开发 |
 
 ### TL-045 与 TL-046 验证（2026-12-12）
 
