@@ -2160,6 +2160,7 @@ class AgentRuntime {
     required List<String> steps,
     Map<String, Object?> input = const {},
     String? threadId,
+    bool waitingForUser = false,
   }) async {
     final cleanTitle = title.trim();
     final cleanSteps = [for (final step in steps) step.trim()]
@@ -2176,7 +2177,9 @@ class AgentRuntime {
         'thread_id': threadId,
         'title': cleanTitle,
         'input_json': jsonEncode(input),
-        'status': AgentTaskStatus.pending.storageName,
+        'status': (waitingForUser
+            ? AgentTaskStatus.waitingForUser
+            : AgentTaskStatus.pending).storageName,
         'current_step': 0,
         'created_at': now,
         'updated_at': now,
@@ -2243,6 +2246,8 @@ class AgentRuntime {
       final task = taskRows.single;
       final status = AgentTaskStatus.parse(task['status'] as String);
       if ({
+        AgentTaskStatus.waitingForUser,
+        AgentTaskStatus.paused,
         AgentTaskStatus.cancelled,
         AgentTaskStatus.succeeded,
       }.contains(status)) {

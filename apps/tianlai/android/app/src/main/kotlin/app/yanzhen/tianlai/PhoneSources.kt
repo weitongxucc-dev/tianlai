@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.CalendarContract
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.provider.Telephony
@@ -47,6 +48,21 @@ internal class PhoneSources(private val activity: Activity) {
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         try {
             when (call.method) {
+                "calendarAvailable" -> result.success(calendarEditor().resolveActivity(activity.packageManager) != null)
+                "calendarDraft" -> {
+                    val title = call.argument<String>("title")?.trim().orEmpty()
+                    val start = call.argument<Number>("start")?.toLong() ?: 0L
+                    if (title.length !in 1..80 || start <= System.currentTimeMillis() || start > 4102444800000L) {
+                        return result.error("invalid", "请核对标题与未来时间", null)
+                    }
+                    activity.startActivity(calendarEditor().apply {
+                        putExtra(CalendarContract.Events.TITLE, title)
+                        putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
+                        putExtra(CalendarContract.EXTRA_EVENT_END_TIME, start + 30 * 60000L)
+                    })
+                    // ACTION_INSERT does not attest to a calendar save.
+                    result.success(null)
+                }
                 "testPreview" -> if (activity.packageName.endsWith(".uitest")) {
                     result.success(preview(call.arguments as String, "测试", 0))
                 } else result.notImplemented()
@@ -88,6 +104,10 @@ internal class PhoneSources(private val activity: Activity) {
         } catch (_: SecurityException) {
             result.error("denied", "系统未允许这项访问", null)
         }
+    }
+
+    private fun calendarEditor() = Intent(Intent.ACTION_INSERT).apply {
+        setDataAndType(CalendarContract.Events.CONTENT_URI, "vnd.android.cursor.dir/event")
     }
 
     fun onPermission(code: Int): Boolean {

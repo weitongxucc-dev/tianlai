@@ -14,6 +14,8 @@ import 'agent_provider.dart';
 import 'agent_runtime.dart';
 import 'agent_task_runner.dart';
 import 'agent_voice_playback.dart';
+import 'follow_up_screen.dart';
+import 'follow_ups.dart';
 import 'phone_sources_screen.dart';
 
 /// Agent 的连续工作台。它只消费本地 runtime 已落盘的会话、来源、任务和
@@ -244,6 +246,19 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
     _inputFocus.requestFocus();
   }
 
+  Future<void> _followUps() async {
+    _interrupt();
+    _inputFocus.unfocus();
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => FollowUpScreen(
+          store: FollowUpStore(widget.runtime),
+          draft: _input.text,
+        ),
+      ),
+    );
+  }
+
   Future<void> _toggleReadReplies() async {
     _interrupt();
     if (_readReplies) {
@@ -377,6 +392,11 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
       ),
       actions: [
         IconButton(
+          tooltip: '我的待办',
+          onPressed: _busy ? null : _followUps,
+          icon: const Icon(Icons.checklist_rounded),
+        ),
+        IconButton(
           tooltip: '引用手机资料',
           onPressed: _busy ? null : _choosePhoneSource,
           icon: const Icon(Icons.phone_android_outlined),
@@ -468,7 +488,17 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
                 ],
                 if (state.tasks.isNotEmpty) ...[
                   const SizedBox(height: 16),
-                  for (final task in state.tasks) _nativeTask(task),
+                  for (final task in state.tasks)
+                    if (FollowUp.fromTask(task) case final item?)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(item.task.title),
+                        subtitle: Text('待办 · ${followUpTime(item.at)}'),
+                        onTap: _followUps,
+                        trailing: const Icon(Icons.chevron_right),
+                      )
+                    else
+                      _nativeTask(task),
                 ],
               ],
             ),

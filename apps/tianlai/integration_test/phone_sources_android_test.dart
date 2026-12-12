@@ -8,6 +8,22 @@ import 'package:tianlai/agent/phone_sources_screen.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('核对系统日历编辑器和无效时间拒绝，不创建日程', (tester) async {
+    expect(
+      p.basename((await getApplicationSupportDirectory()).parent.path),
+      'app.yanzhen.tianlai.uitest',
+    );
+    expect(await phoneChannel.invokeMethod<bool>('calendarAvailable'), isTrue);
+    await expectLater(
+      phoneChannel.invokeMethod<void>('calendarDraft', {
+        'title': '样例',
+        'start': 0,
+      }),
+      throwsA(
+        isA<PlatformException>().having((e) => e.code, 'code', 'invalid'),
+      ),
+    );
+  });
   testWidgets('隔离包未授权，拒绝读取。原生过滤只使用合成文字', (tester) async {
     final dir = await getApplicationSupportDirectory();
     expect(p.basename(dir.parent.path), 'app.yanzhen.tianlai.uitest');

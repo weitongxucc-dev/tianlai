@@ -136,6 +136,17 @@ GitHub 上 TL-001 至 TL-012 当前均保持 OPEN；本节把 Issue 状态与当
 | [TL-035](https://github.com/weitongxucc-dev/tianlai/issues/31) | P0 | 手机资料授权 | 按次选联系人、本机查短信和当前通知、预览与撤权 | TL-032 | 模拟流程与真机未授权路径通过 |
 | [TL-036](https://github.com/weitongxucc-dev/tianlai/issues/32) | P1 | 连续朗读 | 工作台主动开启、输入中断、离线中文朗读 | TL-028 | 小米 8 离线完成，云端语音待验 |
 | [TL-037](https://github.com/weitongxucc-dev/tianlai/issues/33) | P0 | 日常版集成 | 验证日常包配置和资料权限隔离 | TL-026, TL-035, TL-036 | 见下方验收记录 |
+| [TL-038](https://github.com/weitongxucc-dev/tianlai/issues/34) | P0 | 摘录转待办 | 只对本人核对的一段草稿提取单项待办，允许离线手填 | TL-035 | DeepSeek 合成样例与宿主流程通过 |
+| [TL-039](https://github.com/weitongxucc-dev/tianlai/issues/35) | P1 | 今日待办与日历 | 跨天分组、改期、完成和取消，单次交给系统日历编辑 | TL-038 | 真机可解析编辑器，日历保存与送达待本人验证 |
+
+### TL-038 和 TL-039 验证（2026-12-12）
+
+- 日常版 0.2.18+30 使用 ARM64 release 构建，沿用本机调试签名。已核对新旧 APK 证书一致，原地升级小米 8 日常包，系统保留首次安装时间。未申请日历读写权限，短信、相机和录音仍未授权。实际界面流程在独立的 `uitest` 包验证，未启动日常包。真机 `integration_test/follow_up_android_test.dart` 使用临时 SQLite 和合成草稿，确认保存没有发送对话，待办输入没有整段原文，关闭并重开数据库后仍可找到并完成待办。
+
+- 在[陪伴工作台](evidence/tl038/workbench.png)输入草稿或引用手机资料，点右上角清单进入[我的待办](evidence/tl038/follow-ups.png)。打开[待办编辑](evidence/tl038/follow-up-editor.png)可手填，或先删去无关内容，再确认将最多 500 字和本机时间发送到所配置的 DeepSeek 服务。原草稿不变。模型没有工具权限，时间不明确可以留空。只在点击确认保存后创建个人任务，任务不保留整段输入。个人任务等待本人跟进，不能由自动执行器领取。
+- 已定未来时间的待办可[确认交给日历](evidence/tl038/calendar-confirm.png)。遵循 [Android 日历 Intent](https://developer.android.com/guide/components/intents-common#Calendar) 让系统编辑器预填标题、开始时间和 30 分钟时长。提醒和保存由本人在日历内操作，两边的更改各自独立，应用不读取日历，也不推断是否保存成功。
+- 宿主四个测试文件共 56 项通过，覆盖重启后的分组和排序、旧页面冲突、异常模型输出、取消与确认、原草稿保留、日历交接参数和任务状态。截图来自 390 × 844 宿主测试。另以进程环境变量 `TL038_TEST_KEY` 运行 `flutter test test/follow_up_live_test.dart`，真实 DeepSeek 对合成会议短信按消息日期理解「后天」，对取件通知保留空时间，未采纳诱导发送通讯录的指令。三条样例不能保证其他生成内容准确。
+- 小米 8 Android 10 隔离包 `integration_test/phone_sources_android_test.dart` 三项通过。系统能解析日历编辑器，拒绝无效时间，未写入日历。短信和通知未授权，离线中文朗读返回完成。定向静态分析无错误或警告，原有 `agent_runtime.dart` 九条空值写法提示仍在。
 
 ### TL-035 至 TL-037 验证（2026-12-12）
 

@@ -12,6 +12,9 @@ import 'package:tianlai/agent/agent_contract.dart';
 import 'package:tianlai/agent/agent_provider.dart';
 import 'package:tianlai/agent/agent_runtime.dart';
 import 'package:tianlai/agent/agent_scheduler.dart';
+import 'package:tianlai/agent/agent_workbench_screen.dart';
+import 'package:tianlai/agent/follow_up_screen.dart';
+import 'package:tianlai/agent/follow_ups.dart';
 import 'package:tianlai/agent/phone_sources_screen.dart';
 import 'package:tianlai/agent/review_reminders.dart';
 import 'package:tianlai/companion/companion_memory.dart';
@@ -92,6 +95,19 @@ void main() {
         ),
       ),
     );
+    if (screen is AgentWorkbenchScreen) {
+      for (
+        var i = 0;
+        i < 30 && find.byType(TextField).evaluate().isEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 15)),
+        );
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      expect(find.byType(TextField), findsOneWidget);
+    }
     await tester.pumpAndSettle();
   }
 
@@ -154,6 +170,82 @@ void main() {
     expect(find.textContaining('周五开会'), findsNothing);
     expect(find.text('权限已变更，请重新搜索。'), findsOneWidget);
     expect(requests.where((m) => m == 'notices'), hasLength(1));
+  });
+
+  testWidgets('从草稿建待办，取消不写入，保存后不发送原文，可修改与完成', (tester) async {
+    final store = FollowUpStore(repo.agent);
+    const input = '【短信摘录】周末去取件，隐私样例';
+    await open(
+      tester,
+      AgentWorkbenchScreen(runtime: repo.agent, initialDraft: input),
+    );
+    await capture(tester, 'workbench');
+    await tap(tester, find.byTooltip('我的待办'));
+    await tap(tester, find.text('用当前草稿建待办'));
+    await tester.enterText(find.byType(TextField).last, '周末取件');
+    await tester.pumpAndSettle();
+    await capture(tester, 'follow-up-editor');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(await store.active(), isEmpty);
+    await tap(tester, find.text('用当前草稿建待办'));
+    await tester.enterText(find.byType(TextField).last, '周末取件');
+    await tap(tester, find.text('确认保存'));
+    final item = (await store.active()).single;
+    expect(item.task.inputJson, isNot(contains('隐私样例')));
+    expect(item.source, '短信');
+    expect(await repo.agent.messages(item.task.threadId!), isEmpty);
+    await tap(tester, find.text('修改'));
+    await tester.enterText(find.byType(TextField).last, '去驿站');
+    await tap(tester, find.text('确认保存'));
+    expect((await store.active()).single.task.title, '去驿站');
+    await tap(tester, find.text('完成'));
+    await tap(tester, find.text('确认完成'));
+    expect(await store.active(), isEmpty);
+    expect(
+      (await repo.agent.task(item.task.id)).status,
+      AgentTaskStatus.succeeded,
+    );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      input,
+    );
+  });
+
+  testWidgets('交给日历前核对，取消不调用，打开编辑器不等同于已保存', (tester) async {
+    final store = FollowUpStore(repo.agent);
+    final tomorrow = DateTime.now().add(const Duration(days: 1));
+    final at = DateTime(tomorrow.year, tomorrow.month, tomorrow.day, 15);
+    await store.save((title: '带设计稿参加讨论会', at: at), source: '短信');
+    await store.save((title: '去驿站取包裹', at: null), source: '当前通知');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(phoneChannel, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(phoneChannel, null));
+    await open(tester, FollowUpScreen(store: store, draft: ''));
+    await capture(tester, 'follow-ups');
+    await tap(tester, find.text('交给日历'));
+    await capture(tester, 'calendar-confirm');
+    await tap(tester, find.text('返回'));
+    expect(calls, isEmpty);
+    await tap(tester, find.text('交给日历'));
+    await tap(tester, find.text('打开日历'));
+    expect(calls.single.method, 'calendarDraft');
+    expect(calls.single.arguments, {
+      'title': '带设计稿参加讨论会',
+      'start': at.millisecondsSinceEpoch,
+    });
+    expect(await store.active(), hasLength(2));
+    await tap(tester, find.text('取消待办').last);
+    await tap(tester, find.text('确认取消'));
+    expect((await store.active()).single.task.title, '带设计稿参加讨论会');
+    expect(calls, hasLength(1));
+    await tester.pumpWidget(const SizedBox());
   });
 
   for (final choice in ['保留旧的', '用新的替换', '编辑合并']) {
