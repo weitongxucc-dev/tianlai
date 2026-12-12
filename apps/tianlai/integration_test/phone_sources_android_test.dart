@@ -8,6 +8,26 @@ import 'package:tianlai/agent/phone_sources_screen.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('单次定位需授权，文本按实际读取字节限制大小', (tester) async {
+    expect(
+      p.basename((await getApplicationSupportDirectory()).parent.path),
+      'app.yanzhen.tianlai.uitest',
+    );
+    expect(await phoneChannel.invokeMethod<bool>('locationGranted'), false);
+    await expectLater(
+      phoneChannel.invokeMethod<Object?>('approximateLocation'),
+      throwsA(isA<PlatformException>().having((e) => e.code, 'code', 'denied')),
+    );
+    await phoneChannel.invokeMethod<void>('cancelLocation');
+    final data = Uint8List(65536)..fillRange(0, 65536, 65);
+    expect(await phoneChannel.invokeMethod<Uint8List>('testText', data), data);
+    await expectLater(
+      phoneChannel.invokeMethod<Object?>('testText', Uint8List(65537)),
+      throwsA(
+        isA<PlatformException>().having((e) => e.code, 'code', 'tooLarge'),
+      ),
+    );
+  });
   testWidgets('日历未授权时拒绝查询，待办通知独立于定时回顾', (tester) async {
     expect(
       p.basename((await getApplicationSupportDirectory()).parent.path),

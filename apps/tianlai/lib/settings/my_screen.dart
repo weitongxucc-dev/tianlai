@@ -58,8 +58,9 @@ class _MyScreenState extends State<MyScreen> {
                       ),
                       title: '账号与本地加密库',
                       subtitle: '管理登录会话、账号隔离与同步状态',
-                      onTap: () =>
-                          _open(SyncAccountScreen(repository: widget.repository)),
+                      onTap: () => _open(
+                        SyncAccountScreen(repository: widget.repository),
+                      ),
                     ),
                   ],
                 ),
@@ -87,7 +88,7 @@ class _MyScreenState extends State<MyScreen> {
                   children: [
                     _ToolRow(
                       title: '手机资料与权限',
-                      subtitle: '联系人、短信与当前通知',
+                      subtitle: '联系人、文本文件、短信与当前通知',
                       onTap: () => _open(const PhoneSourcesScreen()),
                     ),
                     _ToolRow(

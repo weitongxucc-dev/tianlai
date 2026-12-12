@@ -218,7 +218,9 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
             hint: '日历',
           ),
     ];
-    const order = ['进行中', '今天', '全天', '已到时间', '接下来', '未定时间', '已结束'];
+    final order = compact && (time.hour >= 11 || time.hour < 5)
+        ? const ['进行中', '今天', '已到时间', '全天', '未定时间', '接下来', '已结束']
+        : const ['进行中', '今天', '全天', '已到时间', '接下来', '未定时间', '已结束'];
     lines.sort((a, b) {
       final group = order.indexOf(a.group).compareTo(order.indexOf(b.group));
       if (group != 0) return group;
@@ -227,6 +229,10 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
       );
       return a.group == '已到时间' ? -at : at;
     });
+    if (compact && (time.hour >= 11 || time.hour < 5)) {
+      final due = lines.indexWhere((line) => line.group == '已到时间');
+      if (due > 1) lines.insert(1, lines.removeAt(due));
+    }
     return lines;
   }
 
@@ -250,7 +256,9 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
         : all;
     final large = MediaQuery.textScalerOf(context).scale(14) > 19;
     final header = Text(
-      upcoming > 0
+      compact && time.hour >= 11 && time.hour < 18 && upcoming > 0
+          ? (shown.first.group == '进行中' ? '进行中' : '接下来')
+          : upcoming > 0
           ? '今天还有 $upcoming 项'
           : due > 0
           ? '$due 项待跟进'

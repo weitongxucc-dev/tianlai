@@ -353,7 +353,7 @@ class _EditorState extends State<_Editor> {
     if (widget.item != null) return widget.item!.source;
     final text = excerpt.text.trim();
     if (text.isEmpty) return '手动填写';
-    return RegExp(r'【(短信|当前通知|联系人)摘录】').firstMatch(text)?.group(1) ?? '对话草稿';
+    return RegExp(r'【(短信|当前通知|联系人|文件)摘录】').firstMatch(text)?.group(1) ?? '对话草稿';
   }
 
   @override

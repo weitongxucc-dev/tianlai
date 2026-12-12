@@ -20,6 +20,9 @@ import android.service.notification.NotificationListenerService
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.Executors
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
 import java.util.Calendar
 import java.util.TimeZone
 
@@ -39,6 +42,8 @@ class CurrentNotices : NotificationListenerService() {
 }
 
 internal class PhoneSources(private val activity: Activity) {
+    private val location = OneShotLocation(activity)
+    private var document: MethodChannel.Result? = null
     private val worker = Executors.newSingleThreadExecutor()
     private var pick: MethodChannel.Result? = null
     private var permission: MethodChannel.Result? = null
@@ -57,6 +62,28 @@ internal class PhoneSources(private val activity: Activity) {
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         try {
             when (call.method) {
+                "allowApproximate" -> location.authorize(result)
+                "locationGranted" -> result.success(location.granted)
+                "approximateLocation" -> location.locate(result)
+                "cancelLocation" -> {
+                    location.cancel()
+                    result.success(null)
+                }
+                "pickText" -> {
+                    if (document != null) return result.error("busy", "正在选取文件", null)
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "text/*"
+                        putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("text/plain", "text/markdown"))
+                        putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    activity.startActivityForResult(intent, 7354)
+                    document = result
+                }
+                "testText" -> if (activity.packageName.endsWith(".uitest")) {
+                    read(result) { (call.arguments as ByteArray).inputStream().use(::readTextBytes) }
+                } else result.notImplemented()
                 "agendaOff" -> {
                     calendarPrefs.edit().putBoolean("show", false).apply()
                     result.success(null)
@@ -144,6 +171,7 @@ internal class PhoneSources(private val activity: Activity) {
     }
 
     fun onPermission(code: Int): Boolean {
+        if (location.permission(code)) return true
         if (code == 7353) {
             val request = calendarRequest ?: return true
             calendarRequest = null
@@ -158,6 +186,20 @@ internal class PhoneSources(private val activity: Activity) {
     }
 
     fun onPicked(code: Int, status: Int, data: Intent?): Boolean {
+        if (code == 7354) {
+            val result = document ?: return true
+            document = null
+            val uri = data?.data
+            if (status != Activity.RESULT_OK || uri == null) result.success(null)
+            else if (uri.scheme != "content" || uri.authority.isNullOrBlank()) {
+                result.error("invalid", "文件来源无法核对", null)
+            } else read(result) {
+                // Never persist the picker grant, URI or original file.
+                activity.contentResolver.openInputStream(uri)?.use(::readTextBytes)
+                    ?: throw IOException()
+            }
+            return true
+        }
         if (code != 7351) return false
         val result = pick ?: return true
         pick = null
@@ -177,11 +219,30 @@ internal class PhoneSources(private val activity: Activity) {
         return true
     }
 
+    private class TooLarge : IOException()
+
+    private fun readTextBytes(input: InputStream): ByteArray {
+        val limit = 64 * 1024
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(4096)
+        while (true) {
+            val n = input.read(buffer, 0, minOf(buffer.size, limit + 1 - out.size()))
+            if (n < 0) return out.toByteArray()
+            if (n == 0) throw IOException()
+            if (out.size() + n > limit) throw TooLarge()
+            out.write(buffer, 0, n)
+        }
+    }
+
     private fun read(result: MethodChannel.Result, block: () -> Any) {
         worker.execute {
             try {
                 val value = block()
                 activity.runOnUiThread { if (!activity.isDestroyed) result.success(value) }
+            } catch (_: TooLarge) {
+                result.error("tooLarge", "文件超过 64 KB", null)
+            } catch (_: IOException) {
+                result.error("fileRead", "无法读取文件，请重新选择", null)
             } catch (_: SecurityException) {
                 result.error("denied", "访问受限或权限已撤回，请检查系统设置", null)
             } catch (_: RuntimeException) {
@@ -268,7 +329,12 @@ internal class PhoneSources(private val activity: Activity) {
         return mapOf("text" to text.substring(start, minOf(start + 160, text.length)), "time" to time)
     }
 
+    fun pause() = location.cancel()
+
     fun close() {
+        location.close()
+        document?.success(null)
+        document = null
         calendarRequest?.success(false)
         calendarRequest = null
         pick?.success(null)

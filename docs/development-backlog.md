@@ -140,8 +140,17 @@ GitHub 上 TL-001 至 TL-012 当前均保持 OPEN；本节把 Issue 状态与当
 | [TL-039](https://github.com/weitongxucc-dev/tianlai/issues/35) | P1 | 今日待办与日历 | 跨天分组、改期、完成和取消，单次交给系统日历编辑 | TL-038 | 真机可解析编辑器，日历保存与送达待本人验证 |
 | [TL-040](https://github.com/weitongxucc-dev/tianlai/issues/36) | P0 | 陪伴首页与每日简报 | 首屏整合问候、待办、活动和对话，简报展示详情 | TL-038 | 见下方界面验收 |
 | [TL-041](https://github.com/weitongxucc-dev/tianlai/issues/37) | P1 | 今日日历与待办提醒 | 日历只读授权，单条待办可开关后台提示 | TL-039 | 小米 8 未授权与合成通知通过 |
-| [TL-042](https://github.com/weitongxucc-dev/tianlai/issues/38) | P1 | 自选文件摘录 | 在已有手札附件入口之外，按次选择并核对要引用的文字 | TL-038 | 待开发 |
-| [TL-043](https://github.com/weitongxucc-dev/tianlai/issues/39) | P2 | 单次大致位置 | 仅前台主动选择，核对范围与撤权 | TL-035 | 待验证，本版没有申请定位权限 |
+| [TL-042](https://github.com/weitongxucc-dev/tianlai/issues/38) | P1 | 自选文件摘录 | 在已有手札附件入口之外，按次选择并核对要引用的文字 | TL-038 | 合成文本与大小边界通过 |
+| [TL-043](https://github.com/weitongxucc-dev/tianlai/issues/39) | P2 | 单次大致位置 | 仅前台主动选择，核对范围与撤权 | TL-035 | 真机未授权路径通过，成功路径为模拟 |
+| [TL-044](https://github.com/weitongxucc-dev/tianlai/issues/40) | P1 | 分时陪伴首页 | 上午行程、按次天气、白天跟进与晚间回顾 | TL-040、TL-043 | 见下方验证 |
+
+### TL-042 至 TL-044 验证（2026-12-12）
+
+- **日常版** 小米 8 从 0.2.19+31 原地升级到 0.2.20+32。ARM64 release 沿用本机调试签名，版本与签名匹配，首次安装时间不变。大致位置、短信和日历均未授权，未声明精确位置或后台定位。未启动日常包或检查私人数据。APK SHA-256 为 `746BCD6BFD8C311C050A62A8970DEF5B22EA0528ECB75586BCC4AD22E0FBF256`。
+- **文件摘录** 在陪伴对话右上角进入[引用手机资料](evidence/tl042/phone-sources.png)，通过 [Android 系统选择器](https://developer.android.com/training/data-storage/shared/documents-files) 按次选择本地 TXT 或 Markdown。按实际字节数限制为 64 KiB，严格解码 UTF-8，不持久化 URI 授权。支持查找和[选段核对](evidence/tl042/excerpt.png)，最多 500 字。只将核对过的摘录放进草稿，待办另行核对标题和时间。敏感词只能辅助检查，发送前仍需留意隐私。
+- **单次位置与天气** 使用 [Android 大致位置](https://developer.android.com/develop/sensors-and-location/location/permissions) 和手机网络定位，15 秒超时，不接受超过两分钟的位置。原生层将经纬度取整到 0.1°。[确认页面](evidence/tl042/weather-1.0.png)展示来源、时间、估计精度和取整结果，另有[双倍字号](evidence/tl042/weather-2.0.png)。确认外发后才查 [Open-Meteo](https://open-meteo.com/en/docs)。天气摘要只保留在前台内存，跨日或数据满一小时失效。取消可中断等待并丢弃返回值，无法撤回已发出的请求。个人版遵循[免费非商业条款](https://open-meteo.com/en/terms)，商用前需重新评估。
+- **首页** 查看[上午](evidence/tl042/home-1.0.png)、[白天](evidence/tl042/day.png)、[晚间](evidence/tl042/evening.png)、[130% 字号](evidence/tl042/home-1.3.png)和[340dp 双倍字号](evidence/tl042/home-2.0.png)。截图来自 Flutter 页面测试的合成数据，不含应用外壳底栏。白天和晚间用同一组数据模拟跨时段。完成数只统计本地当天成功结束的个人待办。
+- **实测范围** 相关 6 个 Flutter 测试文件共 68 项通过，补充长文定位和迟到响应断言后，界面文件 21 项再次通过。改动 Dart 文件静态分析通过。小米 8 隔离包 5 项通过，覆盖 65536 和 65537 字节、拒绝未授权定位等。系统能解析文本选择器，未打开用户文件或授予权限。开发机使用固定公共坐标请求天气成功，真实手机定位、真实文件提供方及手机联网查天气的完整流程未验证。
 
 ### TL-040 和 TL-041 验证（2026-12-12）
 

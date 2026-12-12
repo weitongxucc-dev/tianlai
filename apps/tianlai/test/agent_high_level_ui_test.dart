@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -16,6 +17,8 @@ import 'package:tianlai/agent/agent_workbench_screen.dart';
 import 'package:tianlai/agent/follow_up_screen.dart';
 import 'package:tianlai/agent/follow_ups.dart';
 import 'package:tianlai/agent/phone_sources_screen.dart';
+import 'package:tianlai/agent/text_excerpt.dart';
+import 'package:tianlai/companion/local_weather.dart';
 import 'package:tianlai/agent/review_reminders.dart';
 import 'package:tianlai/companion/companion_memory.dart';
 import 'package:tianlai/companion/companion_screen.dart';
@@ -157,6 +160,259 @@ void main() {
     await tester.tap(finder);
     await tester.pumpAndSettle();
   }
+
+  test('文本只接受非空 UTF-8，去 BOM 并拒绝二进制与超限输入', () {
+    expect(decodeDocument([239, 187, 191, ...utf8.encode('原文')]), '原文');
+    for (final data in [
+      [255],
+      [0, 1],
+      [32],
+      Uint8List(65537),
+    ]) {
+      expect(() => decodeDocument(data), throwsFormatException);
+    }
+  });
+
+  testWidgets('文件摘录需核对，取消和无权读取不写入，确认只带选段进草稿', (tester) async {
+    var tries = 0;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(phoneChannel, (call) async {
+      if (call.method == 'status') return {'sms': false, 'notices': false};
+      if (call.method != 'pickText') throw StateError(call.method);
+      tries++;
+      if (tries == 1) return null;
+      if (tries == 2) throw PlatformException(code: 'denied');
+      return utf8.encode('会议纪要\n整理照片\n仅在原文');
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(phoneChannel, null));
+    await open(tester, AgentWorkbenchScreen(runtime: repo.agent));
+    await tap(tester, find.byTooltip('引用手机资料'));
+    await tap(tester, find.text('文本文件'));
+    expect(find.text('摘录文字'), findsNothing);
+    await tap(tester, find.text('文本文件'));
+    expect(find.textContaining('权限受限'), findsOneWidget);
+    await tap(tester, find.text('文本文件'));
+    await tap(tester, find.text('核对全文'));
+    await tap(tester, find.text('取消'));
+    await tap(tester, find.text('文本文件'));
+    await tester.enterText(find.byType(TextField).first, '整理照片');
+    await tap(tester, find.byTooltip('查找下一处'));
+    await capture(tester, 'excerpt');
+    await tap(tester, find.text('核对选段'));
+    expect(find.textContaining('仅在原文'), findsNothing);
+    await tap(tester, find.text('放入输入框'));
+    expect(find.text('【文件摘录】整理照片'), findsOneWidget);
+    await tap(tester, find.byTooltip('每日简报与待办'));
+    await tap(tester, find.text('用当前草稿建待办'));
+    await tester.enterText(find.byType(TextField).last, '选出三张照片');
+    await tap(tester, find.text('确认保存'));
+    final item = (await FollowUpStore(repo.agent).active()).single;
+    expect(item.source, '文件');
+    expect(item.task.inputJson, isNot(contains('整理照片')));
+    expect(await repo.agent.messages(item.task.threadId!), isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('大字号长文需先裁剪，切到后台丢弃预览', (tester) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      phoneChannel,
+      (call) async => call.method == 'pickText'
+          ? utf8.encode('样例' * 300 + '末尾')
+          : <String, bool>{},
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(phoneChannel, null));
+    await open(
+      tester,
+      const PhoneSourcesScreen(select: true),
+      width: 340,
+      scale: 2,
+    );
+    await tap(tester, find.text('文本文件'));
+    expect(find.text('请先选段'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, '末尾');
+    await tap(tester, find.byTooltip('查找下一处'));
+    final editor = tester.state<EditableTextState>(
+      find.byType(EditableText).last,
+    );
+    final render = editor.renderEditable;
+    final end = render.getLocalRectForCaret(
+      editor.widget.controller.selection.extent,
+    );
+    expect(end.bottom, lessThanOrEqualTo(render.size.height + 1));
+    expect(find.text('核对选段'), findsOneWidget);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pumpAndSettle();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('摘录文字'), findsNothing);
+  });
+
+  test('天气响应拒绝过期、未知天气和无效数据', () {
+    final now = DateTime(2026, 12, 12, 10, 5);
+    String body(int code) => jsonEncode({
+      'current': {
+        'time': now.millisecondsSinceEpoch ~/ 1000,
+        'temperature_2m': 12.1,
+        'weather_code': code,
+      },
+    });
+    expect(LocalWeather.parse(body(61), now).tip, contains('伞'));
+    expect(() => LocalWeather.parse(body(100), now), throwsFormatException);
+    expect(
+      () => LocalWeather.parse(body(3), now.add(const Duration(hours: 2))),
+      throwsFormatException,
+    );
+    expect(() => LocalWeather.parse('{}', now), throwsFormatException);
+  });
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('定位和查天气分别确认，拒绝、取消、撤权不会查询 $scale', (tester) async {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      var allowed = false;
+      var fixes = 0;
+      var sent = 0;
+      final lateReply = Completer<LocalWeather>();
+      LocalWeather? shown;
+      messenger.setMockMethodCallHandler(phoneChannel, (call) async {
+        if (call.method == 'allowApproximate' ||
+            call.method == 'locationGranted') {
+          return allowed;
+        }
+        if (call.method == 'cancelLocation') return null;
+        if (call.method != 'approximateLocation') throw StateError(call.method);
+        fixes++;
+        return {
+          'lat10': 312,
+          'lon10': 1215,
+          'km': 3,
+          'time': DateTime.now().millisecondsSinceEpoch,
+        };
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(phoneChannel, null));
+      await open(
+        tester,
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => Navigator.push<void>(
+              context,
+              MaterialPageRoute(
+                builder: (_) => WeatherScreen(
+                  onWeather: (value) => shown = value,
+                  fetch: (area, client) async {
+                    sent++;
+                    expect(area.lat10, 312);
+                    if (sent == 1) throw const SocketException('offline');
+                    if (sent == 2) return lateReply.future;
+                    return LocalWeather(DateTime.now(), 12, '有雨', '出门记得带伞');
+                  },
+                ),
+              ),
+            ),
+            child: const Text('查天气'),
+          ),
+        ),
+        scale: scale,
+        width: scale == 2 ? 340 : 390,
+      );
+      Future<void> locate() async {
+        await tap(tester, find.text('获取一次大致位置'));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pumpAndSettle();
+      }
+
+      await tap(tester, find.text('查天气'));
+      expect(fixes, 0);
+      await locate();
+      expect(find.textContaining('未获得位置权限'), findsOneWidget);
+      allowed = true;
+      await locate();
+      expect(fixes, 1);
+      await capture(tester, 'weather-$scale');
+      await tap(tester, find.text('取消'));
+      await tap(tester, find.text('查天气'));
+      await locate();
+      allowed = false;
+      await tap(tester, find.text('发送坐标并查天气'));
+      expect(sent, 0);
+      expect(find.textContaining('纬度'), findsNothing);
+      allowed = true;
+      await locate();
+      await tap(tester, find.text('发送坐标并查天气'));
+      expect(find.textContaining('检查网络'), findsOneWidget);
+      await tap(tester, find.text('发送坐标并查天气'));
+      await tester.tap(find.text('取消'));
+      await tester.pump();
+      lateReply.complete(LocalWeather(DateTime.now(), 20, '晴', ''));
+      await tester.pumpAndSettle();
+      expect(shown, isNull);
+      await tap(tester, find.text('查天气'));
+      await locate();
+      await tap(tester, find.text('发送坐标并查天气'));
+      expect(shown?.degrees, 12);
+      expect(find.textContaining('Open-Meteo'), findsOneWidget);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pumpAndSettle();
+      expect(shown, isNull);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('白天保留下一件与到期待办，跨入晚间回顾完成数', (tester) async {
+    final today = DateTime.now();
+    var now = DateTime(today.year, today.month, today.day, 17);
+    final store = FollowUpStore(repo.agent);
+    await store.save((title: '已处理的事情', at: null), source: '手动填写');
+    await store.finish((await store.active()).single, done: true);
+    for (final (hour, title) in [
+      (16, '取回照片'),
+      (18, '买水果'),
+      (19, '晚饭'),
+      (20, '散步'),
+    ]) {
+      await store.save((
+        title: title,
+        at: DateTime(today.year, today.month, today.day, hour),
+      ), source: '文件');
+    }
+    await LifeStore.of(repo).saveSteps(now, 5628);
+    await open(tester, CompanionScreen(repository: repo, now: () => now));
+    expect(find.text('接下来'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('取回照片')).dy,
+      greaterThan(tester.getTopLeft(find.text('买水果')).dy),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 300)),
+    );
+    await tester.pumpAndSettle();
+    await capture(tester, 'day');
+    now = now.add(const Duration(hours: 1, minutes: 10));
+    await tester.pump(const Duration(minutes: 1));
+    for (var i = 0; i < 40 && find.text('晚上好。').evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 40));
+    }
+    expect(find.textContaining('完成 1 项'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('5628 步')).dy,
+      lessThan(tester.getTopLeft(find.text('每日简报')).dy),
+    );
+    await tester.pumpAndSettle();
+    await capture(tester, 'evening');
+    await tester.pumpWidget(const SizedBox());
+  });
 
   for (final scale in [1.0, 1.3, 2.0]) {
     testWidgets('陪伴首页展示真实顺序，日历关闭后不留标题 $scale', (tester) async {

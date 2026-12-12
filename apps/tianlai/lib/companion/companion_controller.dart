@@ -146,6 +146,8 @@ class CompanionData {
     required this.deferredLeadIds,
     required this.weekRecordings,
     required this.healthDays,
+    required this.todayRecords,
+    required this.completedToday,
     this.steps = const {},
     required this.albumPhotoCount,
   });
@@ -158,6 +160,8 @@ class CompanionData {
   final Set<String> deferredLeadIds;
   final int weekRecordings;
   final int healthDays;
+  final int todayRecords;
+  final int completedToday;
   final Map<DateTime, int> steps;
   final int albumPhotoCount;
 
@@ -201,12 +205,12 @@ CompanionGreeting buildCompanionGreeting({
       ? CompanionGreetingAction.openAlbum
       : null;
   return CompanionGreeting(
-    text: '${_timeOfDayGreeting(now)}$fact$photoSentence',
+    text: '${timeOfDayGreeting(now)}$fact$photoSentence',
     action: action,
   );
 }
 
-String _timeOfDayGreeting(DateTime now) {
+String timeOfDayGreeting(DateTime now) {
   final hour = now.hour;
   if (hour >= 5 && hour < 11) return '早上好。';
   if (hour >= 11 && hour < 13) return '中午好。';
@@ -275,6 +279,16 @@ class CompanionController {
           )
           .length,
       healthDays: history?.where((day) => day.metrics.hasNumbers).length ?? 0,
+      todayRecords: weekRecords
+          .where(
+            (entry) => !entry.createdAt.isBefore(
+              DateTime(now.year, now.month, now.day),
+            ),
+          )
+          .length,
+      completedToday: now.hour >= 18 || now.hour < 5
+          ? await FollowUpStore(repository.agent).completedOn(now)
+          : 0,
       steps: {
         if (history != null)
           for (final day in history)

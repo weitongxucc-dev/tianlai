@@ -224,6 +224,7 @@ class MainActivity : AudioServiceActivity() {
     }
 
     override fun onPause() {
+        phoneSources.pause()
         Log.i(TAG, "activity_pause state=${lifecycle.currentState} hasFocus=${hasWindowFocus()}")
         super.onPause()
     }

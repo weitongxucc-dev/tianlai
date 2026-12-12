@@ -95,6 +95,23 @@ class FollowUpStore {
   const FollowUpStore(this.runtime);
   final AgentRuntime runtime;
 
+  Future<int> completedOn(DateTime day) async {
+    final rows = await runtime.database.query(
+      'agent_tasks',
+      columns: ['input_json'],
+      where: 'status = ? AND updated_at >= ? AND updated_at < ?',
+      whereArgs: [
+        AgentTaskStatus.succeeded.storageName,
+        DateTime(day.year, day.month, day.day).millisecondsSinceEpoch,
+        DateTime(day.year, day.month, day.day + 1).millisecondsSinceEpoch,
+      ],
+    );
+    return rows.where((row) {
+      final input = jsonDecode(row['input_json'] as String);
+      return input is Map && input['kind'] == 'personal_follow_up';
+    }).length;
+  }
+
   Future<List<FollowUp>> active() async {
     final tasks = await runtime.tasks(includeFinished: false);
     final rows = tasks.map(FollowUp.fromTask).whereType<FollowUp>().toList();
@@ -115,7 +132,7 @@ class FollowUpStore {
     final title = draft.title.trim();
     if (title.isEmpty ||
         title.length > 80 ||
-        !const {'短信', '当前通知', '联系人', '对话草稿', '手动填写'}.contains(source)) {
+        !const {'短信', '当前通知', '联系人', '文件', '对话草稿', '手动填写'}.contains(source)) {
       throw const RecordConflict('请核对待办标题和来源。');
     }
     final input = {

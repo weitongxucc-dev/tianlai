@@ -23,6 +23,7 @@ import 'archive_screen.dart';
 import 'companion_controller.dart';
 import 'companion_scenes.dart';
 import 'memory_screen.dart';
+import 'local_weather.dart';
 
 class CompanionScreen extends StatefulWidget {
   const CompanionScreen({super.key, required this.repository, this.now});
@@ -36,7 +37,10 @@ class CompanionScreen extends StatefulWidget {
   State<CompanionScreen> createState() => _CompanionScreenState();
 }
 
-class _CompanionScreenState extends State<CompanionScreen> {
+class _CompanionScreenState extends State<CompanionScreen>
+    with WidgetsBindingObserver {
+  LocalWeather? _weather;
+  late DateTime _last;
   late final CompanionController _controller;
   late final Timer _dayClock;
   final TextEditingController _search = TextEditingController();
@@ -57,18 +61,16 @@ class _CompanionScreenState extends State<CompanionScreen> {
   void initState() {
     super.initState();
     _controller = CompanionController(widget.repository, now: widget.now);
-    var last = (widget.now ?? DateTime.now)();
-    _dayClock = Timer.periodic(const Duration(minutes: 1), (_) {
-      final current = (widget.now ?? DateTime.now)();
-      if (mounted && !DateUtils.isSameDay(current, last)) _reload();
-      last = current;
-    });
+    WidgetsBinding.instance.addObserver(this);
+    _last = (widget.now ?? DateTime.now)();
+    _dayClock = Timer.periodic(const Duration(minutes: 1), (_) => _checkTime());
     _content = _controller.load();
     widget.repository.addListener(_reload);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.repository.removeListener(_reload);
     _dayClock.cancel();
     _search.dispose();
@@ -76,6 +78,37 @@ class _CompanionScreenState extends State<CompanionScreen> {
     _input.dispose();
     _inputFocus.dispose();
     super.dispose();
+  }
+
+  void _checkTime() {
+    final current = (widget.now ?? DateTime.now)();
+    if (_weather?.fresh(current) == false) setState(() => _weather = null);
+    if (!DateUtils.isSameDay(current, _last) ||
+        timeOfDayGreeting(current) != timeOfDayGreeting(_last)) {
+      _reload();
+    }
+    _last = current;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused && _weather != null) {
+      setState(() => _weather = null);
+    }
+    if (state == AppLifecycleState.resumed) _checkTime();
+  }
+
+  void _openWeather() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => WeatherScreen(
+          current: _weather,
+          onWeather: (value) {
+            if (mounted) setState(() => _weather = value);
+          },
+        ),
+      ),
+    );
   }
 
   void _reload() {
@@ -729,6 +762,9 @@ class _CompanionScreenState extends State<CompanionScreen> {
     final greeting = data.greeting.text;
     final split = greeting.indexOf('。') + 1;
     final now = (widget.now ?? DateTime.now)();
+    final evening = now.hour >= 18 || now.hour < 5;
+    final weather = _weather;
+    final summary = greeting.substring(split);
     final tasks = data.agent.tasks
         .map(FollowUp.fromTask)
         .whereType<FollowUp>()
@@ -754,10 +790,26 @@ class _CompanionScreenState extends State<CompanionScreen> {
               ),
           ],
         ),
+        TextButton.icon(
+          style: TextButton.styleFrom(
+            padding: EdgeInsets.zero,
+            minimumSize: const Size(48, 48),
+            alignment: Alignment.centerLeft,
+            foregroundColor: colors.accentText,
+          ),
+          onPressed: _openWeather,
+          icon: const Icon(Icons.cloud_outlined, size: 20),
+          label: Text(
+            weather != null
+                ? '${weather.condition}  ${weather.degrees}°C'
+                : now.hour >= 5 && now.hour < 11
+                ? '出行天气'
+                : '附近天气',
+          ),
+        ),
         if (!wideText) ...[
-          const SizedBox(height: 8),
           Text(
-            greeting.substring(split).replaceFirst('。相册', '。\n相册'),
+            summary.replaceFirst('。相册', '。\n相册'),
             style: text.bodyMedium?.copyWith(color: colors.muted),
             maxLines: 3,
             overflow: TextOverflow.ellipsis,
@@ -830,22 +882,39 @@ class _CompanionScreenState extends State<CompanionScreen> {
             ),
           ],
         ),
-        if (wideText) Text(greeting.substring(split), style: text.bodyMedium),
+        if (wideText) Text(summary, style: text.bodyMedium),
+        if (weather != null)
+          Text(
+            '${weather.tip} · Open-Meteo ${weather.time.toLocal().toString().substring(11, 16)}',
+            style: text.bodySmall,
+          ),
         const SizedBox(height: 8),
         TianlaiGlassCard(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              DailyAgenda(items: tasks, open: _openBrief, now: widget.now),
+              if (evening)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10, bottom: 4),
+                  child: Text(
+                    '今日回顾  ·  记录 ${data.todayRecords} 条  ·  完成 ${data.completedToday} 项',
+                    style: text.titleMedium?.copyWith(color: colors.accentText),
+                  ),
+                ),
+              if (!evening)
+                DailyAgenda(items: tasks, open: _openBrief, now: widget.now),
               if (data.steps.isNotEmpty) ...[
-                const TianlaiRule(),
+                if (!evening) const TianlaiRule(),
                 WeeklySteps(
                   repository: widget.repository,
                   now: now,
                   values: data.steps,
                 ),
+                if (evening) const TianlaiRule(),
               ],
+              if (evening)
+                DailyAgenda(items: tasks, open: _openBrief, now: widget.now),
             ],
           ),
         ),

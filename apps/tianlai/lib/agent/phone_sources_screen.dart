@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../ui/app_theme.dart';
+import 'text_excerpt.dart';
 
 const phoneChannel = MethodChannel('app.yanzhen.tianlai/phone_sources');
 
@@ -93,7 +94,12 @@ class _PhoneSourcesState extends State<PhoneSourcesScreen>
     } on PlatformException catch (e) {
       if (mounted) {
         setState(
-          () => notice = e.code == 'denied' ? '权限受限，请检查系统设置。' : '来源暂不可用，请稍后重试。',
+          () => notice = switch (e.code) {
+            'denied' => '权限受限，请检查系统设置。',
+            'tooLarge' => '文件超过 64 KB，请先截取需要的段落。',
+            'fileRead' || 'invalid' => '无法读取所选内容，请重新选择。',
+            _ => '来源暂不可用，请稍后重试。',
+          },
         );
       }
       await refresh();
@@ -159,6 +165,39 @@ class _PhoneSourcesState extends State<PhoneSourcesScreen>
     }
   }
 
+  Future<void> chooseText() async {
+    final bytes = await phoneChannel.invokeMethod<Uint8List>('pickText');
+    if (!mounted || bytes == null) return;
+    if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.paused) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted ||
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.paused) {
+        return;
+      }
+    }
+    final String text;
+    try {
+      text = decodeDocument(bytes);
+    } on FormatException catch (e) {
+      setState(() => notice = e.message);
+      return;
+    }
+    final epoch = generation;
+    final excerpt = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(builder: (_) => TextExcerpt(text)),
+    );
+    if (!mounted || epoch != generation || excerpt == null) return;
+    if (RegExp(
+      r'验证码|密码|口令|password|sk-[a-z0-9_-]{16,}|private key',
+      caseSensitive: false,
+    ).hasMatch(excerpt)) {
+      setState(() => notice = '选段可能含有密码或密钥，请避开敏感内容。');
+      return;
+    }
+    await quote('文件', excerpt, detail: '请核对有无隐私信息。原文件不会保存到手札。');
+  }
+
   Future<void> chooseContact() async {
     final row = await phoneChannel.invokeMapMethod<String, String>('contact');
     if (!mounted || row == null) return;
@@ -178,7 +217,7 @@ class _PhoneSourcesState extends State<PhoneSourcesScreen>
       '放入输入框',
     );
     if (!mounted || !yes || epoch != generation) return;
-    if (label != '联系人') {
+    if (label == '短信' || label == '当前通知') {
       await refresh();
       if (!mounted || access[source] != true || epoch != generation) {
         if (mounted) {
@@ -238,6 +277,21 @@ class _PhoneSourcesState extends State<PhoneSourcesScreen>
               trailing: widget.select ? const Icon(Icons.chevron_right) : null,
               onTap: widget.select && !busy ? () => run(chooseContact) : null,
             ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.description_outlined),
+              title: const Text('文本文件'),
+              subtitle: const Text(
+                '单次选取本机 TXT 或 Markdown\nUTF-8 · 最大 64 KB · 仅摘录文字',
+              ),
+              trailing: widget.select ? const Icon(Icons.chevron_right) : null,
+              onTap: widget.select && !busy ? () => run(chooseText) : null,
+            ),
+            if (notice != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Text(notice!),
+              ),
             const Divider(height: 32),
             SegmentedButton<String>(
               segments: const [
@@ -303,11 +357,6 @@ class _PhoneSourcesState extends State<PhoneSourcesScreen>
               ),
             ],
             if (searching) const LinearProgressIndicator(),
-            if (notice != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Text(notice!),
-              ),
             for (final text in results)
               ListTile(
                 contentPadding: EdgeInsets.zero,
