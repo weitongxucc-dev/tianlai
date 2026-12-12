@@ -5,6 +5,7 @@ import '../life/life_store.dart';
 import '../records/record.dart';
 import '../records/record_repository.dart';
 import '../ui/app_theme.dart';
+import 'companion_memory.dart';
 
 /// 记录回顾的时间范围。边界都按本地日期计算，与记录列表的日期语义一致。
 enum CompanionRecordRange {
@@ -148,6 +149,7 @@ class CompanionData {
     required this.healthDays,
     required this.todayRecords,
     required this.completedToday,
+    required this.recentMemories,
     this.steps = const {},
     required this.albumPhotoCount,
   });
@@ -162,6 +164,7 @@ class CompanionData {
   final int healthDays;
   final int todayRecords;
   final int completedToday;
+  final List<String> recentMemories;
   final Map<DateTime, int> steps;
   final int albumPhotoCount;
 
@@ -260,6 +263,11 @@ class CompanionController {
         ? null
         : await LifeStore.of(repository).history(days: 7, endDay: now);
     return CompanionData(
+      recentMemories: hasQuery
+          ? const []
+          : (await CompanionMemoryStore(
+              repository.agent.database,
+            ).list(forModel: true)).take(10).map((m) => m.text).toList(),
       greeting: buildCompanionGreeting(
         now: now,
         weekRecords: weekRecords,

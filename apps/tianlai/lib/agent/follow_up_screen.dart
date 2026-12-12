@@ -331,8 +331,25 @@ class _FollowUpScreenState extends State<FollowUpScreen> {
   );
 }
 
+Future<void> reviewGitHubTask(
+  BuildContext context,
+  FollowUpStore store,
+  String title,
+) => Navigator.push<void>(
+  context,
+  MaterialPageRoute(
+    builder: (_) => _Editor(store: store, draft: '', issueTitle: title),
+  ),
+);
+
 class _Editor extends StatefulWidget {
-  const _Editor({required this.store, required this.draft, this.item});
+  const _Editor({
+    required this.store,
+    required this.draft,
+    this.item,
+    this.issueTitle,
+  });
+  final String? issueTitle;
   final FollowUpStore store;
   final String draft;
   final FollowUp? item;
@@ -341,7 +358,9 @@ class _Editor extends StatefulWidget {
 }
 
 class _EditorState extends State<_Editor> {
-  late final title = TextEditingController(text: widget.item?.task.title);
+  late final title = TextEditingController(
+    text: widget.item?.task.title ?? widget.issueTitle,
+  );
   late final excerpt = TextEditingController(text: widget.draft.trim());
   late DateTime? at = widget.item?.at;
   final token = AgentCancellationToken();
@@ -350,6 +369,7 @@ class _EditorState extends State<_Editor> {
   bool saving = false;
 
   String get source {
+    if (widget.issueTitle != null) return 'GitHub';
     if (widget.item != null) return widget.item!.source;
     final text = excerpt.text.trim();
     if (text.isEmpty) return '手动填写';

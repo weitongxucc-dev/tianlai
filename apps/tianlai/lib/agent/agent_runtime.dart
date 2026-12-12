@@ -9,6 +9,7 @@ import '../companion/companion_memory.dart';
 import '../connectors/connector_contract.dart';
 import '../connectors/connector_registry.dart';
 import '../connectors/feishu_connector.dart';
+import '../connectors/github_issues.dart';
 import '../life/life_models.dart';
 import '../life/life_store.dart';
 import '../records/record.dart';
@@ -70,6 +71,12 @@ class AgentRuntime {
             ? [await injected.readItem(externalId!)]
             : injected.search(query, limit: limit),
       );
+    }
+    if (account.kind == ConnectorKind.githubIssues) {
+      return GitHubIssues(
+        registry,
+        account.id,
+      ).read(query: query, externalId: externalId, limit: limit);
     }
     final adapter = FeishuReadOnlyConnector(
       connectorId: account.id,

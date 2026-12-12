@@ -7,6 +7,7 @@ import '../agent/agent_companion_controls.dart';
 import '../agent/agent_contract.dart';
 import '../agent/agent_workbench_screen.dart';
 import '../agent/daily_agenda.dart';
+import '../agent/agenda_suggestion.dart';
 import '../agent/follow_up_screen.dart';
 import '../agent/follow_ups.dart';
 import '../agent/weekly_steps.dart';
@@ -769,6 +770,39 @@ class _CompanionScreenState extends State<CompanionScreen>
         .map(FollowUp.fromTask)
         .whereType<FollowUp>()
         .toList();
+    final agenda = DailyAgenda(
+      items: tasks,
+      open: _openBrief,
+      now: widget.now,
+      suggestion: data.deferredLeadIds.contains(agendaDismissId)
+          ? null
+          : (
+              memories: data.recentMemories,
+              records: data.todayRecords,
+              completed: data.completedToday,
+              weather: weather == null
+                  ? null
+                  : (
+                      tip: weather.tip,
+                      source:
+                          '${weather.tip} · ${weather.condition} · Open-Meteo ${weather.time.toLocal().toString().substring(11, 16)}',
+                    ),
+              write: () {
+                _createRecord();
+              },
+              dismiss: () async {
+                try {
+                  await widget.repository.deferCompanionLead(
+                    agendaDismissId,
+                    (widget.now ?? DateTime.now)(),
+                  );
+                  if (mounted) _reload();
+                } catch (e) {
+                  if (mounted) showFailure(context, e);
+                }
+              },
+            ),
+    );
     final executing = data.agent.tasks.any(
       (task) => task.status == AgentTaskStatus.running,
     );
@@ -902,8 +936,7 @@ class _CompanionScreenState extends State<CompanionScreen>
                     style: text.titleMedium?.copyWith(color: colors.accentText),
                   ),
                 ),
-              if (!evening)
-                DailyAgenda(items: tasks, open: _openBrief, now: widget.now),
+              if (!evening) agenda,
               if (data.steps.isNotEmpty) ...[
                 if (!evening) const TianlaiRule(),
                 WeeklySteps(
@@ -913,8 +946,7 @@ class _CompanionScreenState extends State<CompanionScreen>
                 ),
                 if (evening) const TianlaiRule(),
               ],
-              if (evening)
-                DailyAgenda(items: tasks, open: _openBrief, now: widget.now),
+              if (evening) agenda,
             ],
           ),
         ),

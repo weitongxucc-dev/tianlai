@@ -1,4 +1,4 @@
-enum ConnectorKind { feishu }
+enum ConnectorKind { feishu, githubIssues }
 
 enum ConnectorPermission {
   readOnly('read_only'),

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../ui/app_theme.dart';
+import 'agenda_suggestion.dart';
 import 'follow_ups.dart';
 import 'phone_sources_screen.dart';
 
@@ -30,10 +31,12 @@ class DailyAgenda extends StatefulWidget {
     this.open,
     this.controls,
     this.summary,
+    this.suggestion,
     this.now,
   });
   final List<FollowUp> items;
   final Widget? summary;
+  final AgendaContext? suggestion;
   final Future<void> Function()? open;
   final Widget Function(FollowUp item)? controls;
   final DateTime Function()? now;
@@ -247,6 +250,27 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
     final colors = context.tianlai;
     final time = now;
     final all = _lines(time);
+    final scope = widget.suggestion;
+    final hint = scope == null || !compact
+        ? null
+        : suggestNext(time, [
+            for (final task in widget.items)
+              if (task.at case final at?)
+                (
+                  at: at,
+                  title: task.task.title,
+                  source: '待办 · ${task.source}',
+                  end: null,
+                ),
+            for (final event in events.take(50))
+              if (!event.all && event.end.isAfter(time))
+                (
+                  at: event.start,
+                  title: event.title,
+                  source: '日历',
+                  end: event.end,
+                ),
+          ], scope);
     final due = all.where((line) => line.group == '已到时间').length;
     final upcoming = all
         .where((line) => const ['今天', '进行中', '全天'].contains(line.group))
@@ -282,6 +306,13 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (hint != null && scope != null)
+          AgendaSuggestion(
+            key: ValueKey(hint.reason.hashCode),
+            hint: hint,
+            dismiss: scope.dismiss,
+            open: hint.action == '写今天' ? scope.write : _open,
+          ),
         if (large)
           Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,

@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tianlai/agent/agent_artifact_cards.dart';
+import 'package:tianlai/agent/agenda_suggestion.dart';
 import 'package:tianlai/agent/agent_contract.dart';
 import 'package:tianlai/agent/agent_provider.dart';
 import 'package:tianlai/agent/agent_runtime.dart';
@@ -160,6 +161,152 @@ void main() {
     await tester.tap(finder);
     await tester.pumpAndSettle();
   }
+
+  test('首页建议只用当次资料，重叠优先，未授权和无依据不补写', () {
+    final now = DateTime(2026, 12, 12, 9);
+    final plan = (
+      title: '去公园散步',
+      at: now.add(const Duration(minutes: 20)),
+      end: null,
+      source: '待办',
+    );
+    final AgendaContext scope = (
+      weather: (tip: '出门记得带伞', source: 'Open-Meteo · 有雨'),
+      memories: ['晚饭后喜欢散步', '无关样例'],
+      completed: 0,
+      records: 0,
+      write: () {},
+      dismiss: () async {},
+    );
+    final hint = suggestNext(now, [plan], scope)!;
+    expect(hint.headline, contains('带伞'));
+    expect(hint.reason, contains('晚饭后喜欢散步'));
+    expect(hint.reason, isNot(contains('无关样例')));
+    final AgendaContext empty = (
+      weather: null,
+      memories: <String>[],
+      completed: 0,
+      records: 0,
+      write: () {},
+      dismiss: () async {},
+    );
+    expect(suggestNext(now, [plan], empty)!.headline, '去公园散步 · 20 分钟后');
+    expect(suggestNext(now, [], empty), isNull);
+    expect(
+      suggestNext(now, [
+        plan,
+        (
+          title: '通话',
+          at: now,
+          end: now.add(const Duration(minutes: 30)),
+          source: '日历',
+        ),
+      ], scope)!.headline,
+      contains('重叠'),
+    );
+    expect(
+      suggestNext(now.add(const Duration(hours: 1)), [plan], empty)!.action,
+      '处理待办',
+    );
+    expect(
+      suggestNext(DateTime(2026, 12, 12, 19), [], (
+        weather: null,
+        memories: <String>[],
+        completed: 1,
+        records: 0,
+        write: () {},
+        dismiss: () async {},
+      ))!.action,
+      '写今天',
+    );
+  });
+
+  testWidgets('首页建议显示依据，今天收起不影响待办，次日恢复', (tester) async {
+    var now = DateTime(2026, 12, 12, 10);
+    final store = FollowUpStore(repo.agent);
+    await store.save((
+      title: '晨练',
+      at: now.add(const Duration(minutes: 25)),
+    ), source: '手动填写');
+    await open(tester, CompanionScreen(repository: repo, now: () => now));
+    await tap(tester, find.textContaining('25 分钟后'));
+    expect(find.textContaining('待办 · 手动填写'), findsOneWidget);
+    await capture(tester, 'suggestion');
+    await tap(tester, find.byTooltip('今天收起建议'));
+    await tester.pumpWidget(const SizedBox());
+    await open(tester, CompanionScreen(repository: repo, now: () => now));
+    expect(find.byTooltip('今天收起建议'), findsNothing);
+    expect((await store.active()).single.task.title, '晨练');
+    now = now.add(const Duration(days: 1));
+    await tester.pump(const Duration(minutes: 1));
+    for (
+      var i = 0;
+      i < 40 && find.byTooltip('今天收起建议').evaluate().isEmpty;
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 40));
+    }
+    expect(find.textContaining('完成或改期'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('GitHub 只读配置限制范围，令牌只进设备，取消转待办不写入', (tester) async {
+    const channel = MethodChannel('app.yanzhen.tianlai/connector_credentials');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final secrets = <String, Object?>{};
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      final id = call.arguments['connectorId'];
+      if (call.method == 'write') secrets[id] = call.arguments['secrets'];
+      if (call.method == 'delete') secrets.remove(id);
+      return call.method == 'read' ? secrets[id] : null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await open(tester, MyScreen(repository: repo));
+    await tap(tester, find.text('外部连接器'));
+    await capture(tester, 'connectors');
+    await tap(tester, find.text('添加 GitHub Issues'));
+    await capture(tester, 'github-scope');
+    await tester.enterText(find.byType(TextField).first, 'team/..');
+    await tap(tester, find.text('保存只读授权'));
+    expect(secrets, isEmpty);
+    await tester.enterText(find.byType(TextField).first, 'team/demo');
+    final sample = 'github_pat_${'fixture_' * 4}';
+    await tester.enterText(find.byType(TextField).last, sample);
+    await tap(tester, find.text('保存只读授权'));
+    final account = (await repo.agent.connectorAccounts()).single;
+    expect(account.kind, ConnectorKind.githubIssues);
+    expect(secrets[account.id], {'accessToken': sample});
+    expect(
+      (await repo.database.query('agent_connectors')).toString(),
+      isNot(contains(sample)),
+    );
+    expect(find.text('查看开放事项'), findsOneWidget);
+    await capture(tester, 'github');
+    final store = FollowUpStore(repo.agent);
+    Future<void> review() async {
+      unawaited(
+        reviewGitHubTask(tester.element(find.text('查看开放事项')), store, '#8 调整日程'),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await review();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(await store.active(), isEmpty);
+    await review();
+    await tap(tester, find.text('确认保存'));
+    final item = (await store.active()).single;
+    expect(item.source, 'GitHub');
+    expect(item.task.title, '#8 调整日程');
+    await tap(tester, find.text('撤销授权'));
+    expect(secrets, isEmpty);
+    expect(find.text('查看开放事项'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   test('文本只接受非空 UTF-8，去 BOM 并拒绝二进制与超限输入', () {
     expect(decodeDocument([239, 187, 191, ...utf8.encode('原文')]), '原文');
@@ -751,7 +898,7 @@ void main() {
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     await open(tester, MyScreen(repository: repo));
-    await tap(tester, find.text('外部连接器（飞书只读）'));
+    await tap(tester, find.text('外部连接器'));
     await tap(tester, find.text('添加飞书只读连接器'));
     const sample = 'fixture-only-access-value';
     for (final (i, value) in [

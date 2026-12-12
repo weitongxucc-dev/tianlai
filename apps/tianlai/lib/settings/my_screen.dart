@@ -99,7 +99,8 @@ class _MyScreenState extends State<MyScreen> {
                       ),
                     ),
                     _ToolRow(
-                      title: '外部连接器（飞书只读）',
+                      title: '外部连接器',
+                      subtitle: '飞书与 GitHub Issues · 只读',
                       onTap: () => _open(
                         ConnectorManageScreen(repository: widget.repository),
                       ),

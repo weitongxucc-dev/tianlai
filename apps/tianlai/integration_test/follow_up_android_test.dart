@@ -5,11 +5,69 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:tianlai/agent/agent_workbench_screen.dart';
 import 'package:tianlai/agent/follow_ups.dart';
+import 'package:tianlai/companion/companion_screen.dart';
+import 'package:tianlai/connectors/connector_contract.dart';
 import 'package:tianlai/records/record_repository.dart';
 import 'package:tianlai/ui/app_theme.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('隔离包核对首页建议、当天收起与设备连接凭据撤销', (tester) async {
+    final root = (await getApplicationSupportDirectory()).parent;
+    expect(p.basename(root.path), 'app.yanzhen.tianlai.uitest');
+    final dir = await (await getTemporaryDirectory()).createTemp('tl045-');
+    addTearDown(() => dir.delete(recursive: true));
+    final repo = await RecordRepository.open(p.join(dir.path, 'test.sqlite'));
+    addTearDown(repo.close);
+    final registry = repo.connectors;
+    const synthetic = 'test_device_fixture_do_not_use';
+    final account = await registry.register(
+      kind: ConnectorKind.githubIssues,
+      displayName: '隔离测试',
+      configJson: '{"repository":"fixture/demo"}',
+      secrets: {'accessToken': synthetic},
+    );
+    try {
+      expect(
+        (await registry.readCredentials(account.id))?['accessToken'],
+        synthetic,
+      );
+    } finally {
+      await registry.revoke(account.id);
+    }
+    await expectLater(
+      registry.readCredentials(account.id),
+      throwsA(isA<ConnectorRevoked>()),
+    );
+    final now = DateTime(2026, 12, 12, 10);
+    final store = FollowUpStore(repo.agent);
+    await store.save((
+      title: '#8 晨练',
+      at: now.add(const Duration(minutes: 25)),
+    ), source: 'GitHub');
+    tianlaiReduceMotionOverride.value = true;
+    addTearDown(() => tianlaiReduceMotionOverride.value = false);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: CompanionScreen(repository: repo, now: () => now),
+      ),
+    );
+    final suggestion = find.textContaining('25 分钟后');
+    for (var i = 0; i < 80 && suggestion.evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.tap(suggestion);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('待办 · GitHub'), findsOneWidget);
+    await tester.tap(find.byTooltip('今天收起建议'));
+    for (var i = 0; i < 80 && suggestion.evaluate().isNotEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(suggestion, findsNothing);
+    expect((await store.active()).single.task.title, '#8 晨练');
+    await tester.pumpWidget(const SizedBox());
+  });
   testWidgets('隔离包从合成草稿保存待办，重新打开数据库后完成', (tester) async {
     final root = (await getApplicationSupportDirectory()).parent;
     expect(p.basename(root.path), 'app.yanzhen.tianlai.uitest');

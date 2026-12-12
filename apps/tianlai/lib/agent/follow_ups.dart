@@ -132,7 +132,15 @@ class FollowUpStore {
     final title = draft.title.trim();
     if (title.isEmpty ||
         title.length > 80 ||
-        !const {'短信', '当前通知', '联系人', '文件', '对话草稿', '手动填写'}.contains(source)) {
+        !const {
+          '短信',
+          '当前通知',
+          '联系人',
+          '文件',
+          'GitHub',
+          '对话草稿',
+          '手动填写',
+        }.contains(source)) {
       throw const RecordConflict('请核对待办标题和来源。');
     }
     final input = {

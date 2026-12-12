@@ -6,6 +6,7 @@ import '../records/record_repository.dart';
 import '../ui/app_theme.dart';
 import 'connector_contract.dart';
 import 'connector_registry.dart';
+import 'github_screen.dart';
 
 class ConnectorManageScreen extends StatefulWidget {
   const ConnectorManageScreen({super.key, required this.repository});
@@ -120,13 +121,27 @@ class _ConnectorManageScreenState extends State<ConnectorManageScreen> {
           ListTile(
             title: Text(account.displayName),
             subtitle: Text(
-              '飞书只读 · ${active
+              '${account.kind == ConnectorKind.feishu ? "飞书" : "GitHub MCP"}只读 · ${active
                   ? '已启用'
                   : revoked
                   ? '已撤销'
                   : '已暂停'}',
             ),
           ),
+          if (account.kind == ConnectorKind.githubIssues && active)
+            ListTile(
+              title: const Text('查看开放事项'),
+              subtitle: const Text('最近更新的 20 条 · 可转为本机待办'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: working
+                  ? null
+                  : () => Navigator.push<void>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => GitHubList(widget.repository, account),
+                      ),
+                    ),
+            ),
           for (final (key, label) in _scopes)
             if (scope[key] case final List ids when ids.isNotEmpty)
               ListTile(
@@ -180,7 +195,7 @@ class _ConnectorManageScreenState extends State<ConnectorManageScreen> {
               if (snapshot.data!.isEmpty)
                 const Padding(
                   padding: EdgeInsets.only(bottom: 16),
-                  child: Text('还没有连接飞书。你可以选择允许查阅的文件夹、文档或会话。'),
+                  child: Text('只读取你选定的范围。可以随时暂停、查看调用记录或撤销连接。'),
                 ),
               for (final account in snapshot.data!) accountGroup(account),
               TianlaiToolGroup(
@@ -192,6 +207,20 @@ class _ConnectorManageScreenState extends State<ConnectorManageScreen> {
                       final saved = await showDialog<bool>(
                         context: context,
                         builder: (_) => _Registration(registry: registry),
+                      );
+                      if (mounted && saved == true) reload();
+                    },
+                  ),
+                  ListTile(
+                    title: const Text('添加 GitHub Issues'),
+                    subtitle: const Text('官方 MCP · 单个仓库 · 只读'),
+                    leading: const Icon(Icons.add),
+                    onTap: () async {
+                      final saved = await Navigator.push<bool>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => GitHubRegistration(registry),
+                        ),
                       );
                       if (mounted && saved == true) reload();
                     },

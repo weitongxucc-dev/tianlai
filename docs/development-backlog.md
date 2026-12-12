@@ -143,6 +143,15 @@ GitHub 上 TL-001 至 TL-012 当前均保持 OPEN；本节把 Issue 状态与当
 | [TL-042](https://github.com/weitongxucc-dev/tianlai/issues/38) | P1 | 自选文件摘录 | 在已有手札附件入口之外，按次选择并核对要引用的文字 | TL-038 | 合成文本与大小边界通过 |
 | [TL-043](https://github.com/weitongxucc-dev/tianlai/issues/39) | P2 | 单次大致位置 | 仅前台主动选择，核对范围与撤权 | TL-035 | 真机未授权路径通过，成功路径为模拟 |
 | [TL-044](https://github.com/weitongxucc-dev/tianlai/issues/40) | P1 | 分时陪伴首页 | 上午行程、按次天气、白天跟进与晚间回顾 | TL-040、TL-043 | 见下方验证 |
+| [TL-045](https://github.com/weitongxucc-dev/tianlai/issues/41) | P1 | 陪伴主动建议 | 有依据时提示冲突、即将开始的安排、逾期事项或晚间记录 | TL-044 | 本机规则与真机隔离测试通过 |
+| [TL-046](https://github.com/weitongxucc-dev/tianlai/issues/42) | P1 | GitHub Issues 只读接入 | 官方 MCP 查询、转本机待办、gh 清单导出 | TL-042 | CLI 实测通过，MCP 待真实授权验证 |
+
+### TL-045 与 TL-046 验证（2026-12-12）
+
+- **日常版** 小米 8 已从 0.2.20+32 原地更新至 0.2.21+33。ARM64 release 签名与旧版本一致，沿用本机调试证书。首次安装时间不变，短信、日历和大致位置仍未授权。仅核对安装结果及权限，未启动日常版。APK SHA-256 为 `BF8AAED1256E47180087055D75E957047650438D89CF7284E31BA6027A856B09`。改动文件静态分析无错误或警告，agent_runtime.dart 原有 9 条空值语法建议保留。
+- **主动建议** [390dp 首页](evidence/tl045/home-1.0.png)、[130% 字号](evidence/tl045/home-1.3.png)、[340dp 双倍字号](evidence/tl045/home-2.0.png)为合成资料截图。按下一项时间冲突、90 分钟内的安排、到期待办和晚间记录依次判断，最多一条。户外活动可关联当次查询的天气，按有限的活动关键词匹配最近十条可用的已确认记忆。展开依据后进入简报处理或写记录。当日收起仅保存标识和时间，不增加后台权限、通知或模型请求。
+- **外部连接** [连接列表](evidence/tl045/connectors.png)、[授权范围](evidence/tl045/github-scope.png)、[管理入口](evidence/tl045/github.png)使用合成配置。参见[个人连接器使用范围与接入顺序](personal-connectors.md)。开发机用 GitHub CLI 从本项目导出 20 条清单并核对出处。官方 MCP 端点无令牌返回 401。带凭据的握手、JSON 和事件流响应、只读过滤、调用审计及撤权以模拟传输验证，未将电脑端的凭据转移到手机。
+- **回归** 10 个 Flutter 测试文件共 94 项通过。小米 8 隔离包 2 项通过，覆盖本机合成 GitHub 待办的建议展开与当天收起、合成凭据写入读取与撤销、待办重开数据库后完成。没有授权真实外部账户、读取私人日历或发出主动通知。
 
 ### TL-042 至 TL-044 验证（2026-12-12）
 
