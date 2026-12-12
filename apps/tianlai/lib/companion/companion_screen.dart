@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,10 @@ import 'package:flutter/material.dart';
 import '../agent/agent_companion_controls.dart';
 import '../agent/agent_contract.dart';
 import '../agent/agent_workbench_screen.dart';
+import '../agent/daily_agenda.dart';
+import '../agent/follow_up_screen.dart';
+import '../agent/follow_ups.dart';
+import '../agent/weekly_steps.dart';
 import '../album/album_screen.dart';
 import '../album/album_store.dart';
 import '../records/record.dart';
@@ -33,6 +38,7 @@ class CompanionScreen extends StatefulWidget {
 
 class _CompanionScreenState extends State<CompanionScreen> {
   late final CompanionController _controller;
+  late final Timer _dayClock;
   final TextEditingController _search = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
   final _input = TextEditingController();
@@ -51,6 +57,12 @@ class _CompanionScreenState extends State<CompanionScreen> {
   void initState() {
     super.initState();
     _controller = CompanionController(widget.repository, now: widget.now);
+    var last = (widget.now ?? DateTime.now)();
+    _dayClock = Timer.periodic(const Duration(minutes: 1), (_) {
+      final current = (widget.now ?? DateTime.now)();
+      if (mounted && !DateUtils.isSameDay(current, last)) _reload();
+      last = current;
+    });
     _content = _controller.load();
     widget.repository.addListener(_reload);
   }
@@ -58,6 +70,7 @@ class _CompanionScreenState extends State<CompanionScreen> {
   @override
   void dispose() {
     widget.repository.removeListener(_reload);
+    _dayClock.cancel();
     _search.dispose();
     _searchFocus.dispose();
     _input.dispose();
@@ -696,104 +709,174 @@ class _CompanionScreenState extends State<CompanionScreen> {
     if (mounted) _reload();
   }
 
-  Widget _welcome(CompanionData data) => Builder(
-    builder: (context) {
-      final text = Theme.of(context).textTheme;
-      final greeting = data.greeting.text;
-      final greetingEnd = greeting.indexOf('。') + 1;
-      final executing = data.agent.tasks.any(
-        (task) => task.status == AgentTaskStatus.running,
+  Future<void> _openBrief() async {
+    _inputFocus.unfocus();
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => FollowUpScreen(
+          store: FollowUpStore(widget.repository.agent),
+          draft: _input.text,
+          now: widget.now,
+        ),
+      ),
+    );
+    if (mounted) _reload();
+  }
+
+  Widget _welcome(CompanionData data) {
+    final text = Theme.of(context).textTheme;
+    final colors = context.tianlai;
+    final greeting = data.greeting.text;
+    final split = greeting.indexOf('。') + 1;
+    final now = (widget.now ?? DateTime.now)();
+    final tasks = data.agent.tasks
+        .map(FollowUp.fromTask)
+        .whereType<FollowUp>()
+        .toList();
+    final executing = data.agent.tasks.any(
+      (task) => task.status == AgentTaskStatus.running,
+    );
+    final wideText =
+        MediaQuery.textScalerOf(context).scale(14) > 17 ||
+        MediaQuery.sizeOf(context).width < 366;
+    final heading = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(greeting.substring(0, split), style: text.headlineLarge),
+        const SizedBox(height: 4),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final part in briefDate(now).split('  '))
+              Text(
+                part,
+                style: text.titleMedium?.copyWith(color: colors.accentText),
+              ),
+          ],
+        ),
+        if (!wideText) ...[
+          const SizedBox(height: 8),
+          Text(
+            greeting.substring(split).replaceFirst('。相册', '。\n相册'),
+            style: text.bodyMedium?.copyWith(color: colors.muted),
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+        if (executing)
+          Text(AgentOrbPhase.executing.label, style: text.labelMedium),
+      ],
+    );
+    Widget sceneItem(CompanionScene scene) {
+      final count = switch (scene) {
+        CompanionScene.voice => '${data.weekRecordings} 条原音',
+        CompanionScene.health => '${data.healthDays} 天有记录',
+        CompanionScene.album => '${data.albumPhotoCount} 张照片',
+      };
+      final image = Image.asset(
+        scene.asset,
+        width: wideText ? 58 : 80,
+        height: wideText ? 58 : 68,
+        fit: BoxFit.contain,
+        excludeFromSemantics: true,
       );
-      return Column(
+      final label = Column(
+        crossAxisAlignment: wideText
+            ? CrossAxisAlignment.start
+            : CrossAxisAlignment.center,
         children: [
-          const SizedBox(height: 12),
           Text(
-            greeting.substring(0, greetingEnd),
-            style: text.headlineLarge,
-            textAlign: TextAlign.center,
+            scene.title,
+            textAlign: wideText ? TextAlign.start : TextAlign.center,
+            style: text.bodyMedium?.copyWith(
+              fontWeight: FontWeight.w600,
+              fontSize: 13,
+            ),
           ),
-          const SizedBox(height: 6),
-          Text(
-            greeting.substring(greetingEnd),
-            style: text.bodyMedium,
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 14),
-          AgentOrb(
-            phase: executing ? AgentOrbPhase.executing : AgentOrbPhase.idle,
-          ),
-          if (executing)
-            Text(AgentOrbPhase.executing.label, style: text.labelMedium),
-          const SizedBox(height: 12),
-          for (final scene in CompanionScene.values) ...[
-            TianlaiSpatialTap(
-              borderRadius: TianlaiRadii.feature,
-              onTap: scene == CompanionScene.album
-                  ? _openAlbum
-                  : () => _openAgentWorkbench(scene: scene),
-              child: TianlaiGlassCard(
-                borderRadius: TianlaiRadii.feature,
-                padding: const EdgeInsets.fromLTRB(8, 4, 12, 4),
+          const SizedBox(height: 3),
+          Text(count, style: text.bodySmall?.copyWith(color: colors.muted)),
+        ],
+      );
+      return TianlaiSpatialTap(
+        borderRadius: TianlaiRadii.feature,
+        onTap: scene == CompanionScene.album
+            ? _openAlbum
+            : () => _openAgentWorkbench(scene: scene),
+        child: wideText
+            ? Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Row(
                   children: [
-                    Image.asset(
-                      scene.asset,
-                      width: 74,
-                      height: 66,
-                      fit: BoxFit.contain,
-                      excludeFromSemantics: true,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(scene.title, style: text.titleMedium),
-                          Text(
-                            switch (scene) {
-                              CompanionScene.voice =>
-                                data.weekRecordings == 0
-                                    ? '近 7 天没有原音'
-                                    : '近 7 天有 ${data.weekRecordings} 条原音',
-                              CompanionScene.health =>
-                                data.healthDays == 0
-                                    ? '近 7 天没有身体记录'
-                                    : '近 7 天有 ${data.healthDays} 天留下数据',
-                              CompanionScene.album =>
-                                data.albumPhotoCount == 0
-                                    ? '还没有照片，打开相册添加'
-                                    : '${data.albumPhotoCount} 张照片 · 打开相册',
-                            },
-                            style: text.bodySmall?.copyWith(
-                              color: context.tianlai.muted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                    image,
+                    const SizedBox(width: 12),
+                    Expanded(child: label),
                     const Icon(Icons.chevron_right_rounded),
                   ],
                 ),
-              ),
+              )
+            : Column(children: [image, label]),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(child: heading),
+            AgentOrb(
+              size: wideText ? 96 : 160,
+              phase: executing ? AgentOrbPhase.executing : AgentOrbPhase.idle,
             ),
-            const SizedBox(height: 8),
           ],
-          Wrap(
-            alignment: WrapAlignment.center,
+        ),
+        if (wideText) Text(greeting.substring(split), style: text.bodyMedium),
+        const SizedBox(height: 8),
+        TianlaiGlassCard(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (data.greeting.action == CompanionGreetingAction.createRecord)
-                TextButton(
-                  key: const Key('companion-create-record'),
-                  onPressed: _createRecord,
-                  child: const Text('写下今天'),
+              DailyAgenda(items: tasks, open: _openBrief, now: widget.now),
+              if (data.steps.isNotEmpty) ...[
+                const TianlaiRule(),
+                WeeklySteps(
+                  repository: widget.repository,
+                  now: now,
+                  values: data.steps,
                 ),
-              TextButton(onPressed: _revisit, child: const Text('去年今日')),
+              ],
             ],
           ),
-        ],
-      );
-    },
-  );
+        ),
+        const SizedBox(height: 16),
+        if (wideText)
+          for (final scene in CompanionScene.values) sceneItem(scene)
+        else
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final scene in CompanionScene.values)
+                Expanded(child: sceneItem(scene)),
+            ],
+          ),
+        const SizedBox(height: 8),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 12,
+          children: [
+            if (data.greeting.action == CompanionGreetingAction.createRecord)
+              TextButton(
+                key: const Key('companion-create-record'),
+                onPressed: _createRecord,
+                child: const Text('写下今天'),
+              ),
+            TextButton(onPressed: _revisit, child: const Text('去年今日')),
+          ],
+        ),
+      ],
+    );
+  }
 
   Widget _rangeMenu<T extends Enum>({
     required List<T> values,

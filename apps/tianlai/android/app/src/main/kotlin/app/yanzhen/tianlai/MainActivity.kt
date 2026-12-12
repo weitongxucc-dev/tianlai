@@ -30,6 +30,7 @@ class MainActivity : AudioServiceActivity() {
     private val albumShareBridge = AlbumShareBridge()
     private var permissionResult: MethodChannel.Result? = null
     private var reviewPermission: MethodChannel.Result? = null
+    private var taskPermission = false
     private val handler = Handler(Looper.getMainLooper())
     private var testFocusRequest: AudioFocusRequest? = null
     private val testFocusListener = AudioManager.OnAudioFocusChangeListener { }
@@ -41,16 +42,17 @@ class MainActivity : AudioServiceActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/review")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "enable" -> {
+                    "enable", "allowTask" -> {
                         if (Build.VERSION.SDK_INT >= 33 &&
                             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                             if (reviewPermission != null) {
                                 result.error("busy", "正在请求通知权限", null)
                             } else {
                                 reviewPermission = result
+                                taskPermission = call.method == "allowTask"
                                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 603)
                             }
-                        } else result.success(ReviewReminder.enable(this))
+                        } else result.success(ReviewReminder.enable(this, call.method == "allowTask"))
                     }
                     "disable" -> result.success(ReviewReminder.disable(this))
                     "status" -> result.success(ReviewReminder.status(this))
@@ -277,7 +279,7 @@ class MainActivity : AudioServiceActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (phoneSources.onPermission(requestCode)) return
         if (requestCode == 603) {
-            reviewPermission?.success(ReviewReminder.enable(this))
+            reviewPermission?.success(ReviewReminder.enable(this, taskPermission))
             reviewPermission = null
             return
         }

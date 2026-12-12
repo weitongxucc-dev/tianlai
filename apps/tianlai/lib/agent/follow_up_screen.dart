@@ -4,7 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../ai/ai_config_device.dart';
+import '../companion/companion_memory.dart';
+import '../companion/memory_screen.dart';
 import '../ui/app_theme.dart';
+import 'daily_agenda.dart';
+import 'review_reminders.dart';
+import 'weekly_steps.dart';
 import 'agent_provider.dart';
 import 'follow_ups.dart';
 import 'phone_sources_screen.dart';
@@ -36,7 +41,13 @@ Future<bool> _confirm(
     false;
 
 class FollowUpScreen extends StatefulWidget {
-  const FollowUpScreen({super.key, required this.store, required this.draft});
+  const FollowUpScreen({
+    super.key,
+    required this.store,
+    required this.draft,
+    this.now,
+  });
+  final DateTime Function()? now;
   final FollowUpStore store;
   final String draft;
 
@@ -46,6 +57,9 @@ class FollowUpScreen extends StatefulWidget {
 
 class _FollowUpScreenState extends State<FollowUpScreen> {
   late Future<List<FollowUp>> items = widget.store.active();
+  Future<List<CompanionMemory>> _recent() =>
+      CompanionMemoryStore(widget.store.runtime.database).list(forModel: true);
+  late Future<List<CompanionMemory>> recent = _recent();
   late final Timer clock;
   final _busy = <String>{};
   @override
@@ -68,6 +82,7 @@ class _FollowUpScreenState extends State<FollowUpScreen> {
     final next = widget.store.active();
     setState(() {
       items = next;
+      recent = _recent();
     });
   }
 
@@ -148,10 +163,72 @@ class _FollowUpScreenState extends State<FollowUpScreen> {
   void _notice(String text) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
+  Future<void> _remind(FollowUp item) async {
+    if (!_busy.add(item.task.id)) return;
+    setState(() {});
+    try {
+      if (!item.remind) {
+        if (!await _confirm(
+              context,
+              '到时提示这条待办？',
+              '${item.task.title}\n${followUpTime(item.at)}\n\n后台仅提示有待办到期，22:00 至次日 09:00 顺延到早上。系统省电可能延迟通知。',
+              '开启提醒',
+            ) ||
+            !mounted) {
+          return;
+        }
+        if (!await ReviewReminders.allowTask()) {
+          if (mounted) _notice('未获通知权限，待办仍保留。');
+          return;
+        }
+      }
+      if (!mounted) return;
+      await widget.store.save(
+        (title: item.task.title, at: item.at),
+        source: item.source,
+        original: item,
+        remind: !item.remind,
+      );
+    } catch (_) {
+      if (mounted) _notice('未能更改提醒，请检查系统通知权限。');
+    } finally {
+      if (mounted) setState(() => _busy.remove(item.task.id));
+    }
+  }
+
+  Widget _controls(FollowUp item) {
+    final future = item.at?.isAfter(DateTime.now()) == true;
+    return PopupMenuButton<String>(
+      tooltip: '管理待办',
+      enabled: !_busy.contains(item.task.id),
+      icon: const Icon(Icons.more_horiz_rounded),
+      onSelected: (action) {
+        switch (action) {
+          case 'edit':
+            _edit(item);
+          case 'alert':
+            _remind(item);
+          default:
+            _act(item, action);
+        }
+      },
+      itemBuilder: (_) => [
+        const PopupMenuItem(value: 'done', child: Text('完成')),
+        const PopupMenuItem(value: 'edit', child: Text('修改')),
+        if (future || item.remind)
+          PopupMenuItem(
+            value: 'alert',
+            child: Text(item.remind ? '关闭提醒' : '到时提醒'),
+          ),
+        if (future) const PopupMenuItem(value: 'calendar', child: Text('交给日历')),
+        const PopupMenuItem(value: 'cancel', child: Text('取消待办')),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) => TianlaiSpaceScaffold(
-    space: TianlaiVisualSpace.tool,
-    appBar: AppBar(title: const Text('我的待办')),
+    appBar: AppBar(title: const Text('每日简报')),
     body: SafeArea(
       child: FutureBuilder<List<FollowUp>>(
         future: items,
@@ -163,76 +240,89 @@ class _FollowUpScreenState extends State<FollowUpScreen> {
             return const Center(child: CircularProgressIndicator());
           }
           final rows = snapshot.requireData;
-          final now = DateTime.now();
-          final groups = <String, List<FollowUp>>{};
-          for (final row in rows) {
-            (groups[row.group(now)] ??= []).add(row);
-          }
-          final theme = Theme.of(context).textTheme;
           return ListView(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
             children: [
-              Text('${now.month} 月 ${now.day} 日', style: theme.labelLarge),
-              const SizedBox(height: 8),
-              Text(
-                '今天 ${groups['今天']?.length ?? 0} 项，已到时间 ${groups['已到时间']?.length ?? 0} 项',
-                style: theme.headlineSmall,
-              ),
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: () => _edit(),
-                icon: const Icon(Icons.add),
-                label: Text(widget.draft.trim().isEmpty ? '新建待办' : '用当前草稿建待办'),
-              ),
-              const SizedBox(height: 12),
-              const Text('待办保存在应用中。如需系统提醒，可将定好时间的待办交给日历。'),
-              if (rows.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.only(top: 32),
-                  child: Text('还没有待办。可以先在陪伴对话中输入文字或引用手机资料。'),
-                ),
-              for (final entry in groups.entries) ...[
-                const SizedBox(height: 24),
-                Text(entry.key, style: theme.titleMedium),
-                for (final item in entry.value) ...[
-                  const SizedBox(height: 12),
-                  Text(item.task.title, style: theme.titleLarge),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
                   Text(
-                    '${followUpTime(item.at)} · ${item.source}',
-                    style: theme.bodyMedium,
+                    briefDate((widget.now ?? DateTime.now)()),
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
-                  Wrap(
-                    children: [
-                      TextButton(
-                        onPressed: _busy.contains(item.task.id)
-                            ? null
-                            : () => _act(item, 'done'),
-                        child: const Text('完成'),
-                      ),
-                      TextButton(
-                        onPressed: _busy.contains(item.task.id)
-                            ? null
-                            : () => _edit(item),
-                        child: const Text('修改'),
-                      ),
-                      if (item.at?.isAfter(now) == true)
-                        TextButton(
-                          onPressed: _busy.contains(item.task.id)
-                              ? null
-                              : () => _act(item, 'calendar'),
-                          child: const Text('交给日历'),
-                        ),
-                      TextButton(
-                        onPressed: _busy.contains(item.task.id)
-                            ? null
-                            : () => _act(item, 'cancel'),
-                        child: const Text('取消待办'),
-                      ),
-                    ],
+                  FilledButton.icon(
+                    onPressed: () => _edit(),
+                    icon: const Icon(Icons.add, size: 19),
+                    label: Text(
+                      widget.draft.trim().isEmpty ? '新建待办' : '用当前草稿建待办',
+                    ),
                   ),
-                  const Divider(),
                 ],
-              ],
+              ),
+              const SizedBox(height: 8),
+              DailyAgenda(
+                items: rows,
+                controls: _controls,
+                now: widget.now,
+                summary: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    WeeklySteps(
+                      repository: widget.store.runtime.repository,
+                      now: (widget.now ?? DateTime.now)(),
+                    ),
+                    FutureBuilder<List<CompanionMemory>>(
+                      future: recent,
+                      builder: (context, s) {
+                        if (s.hasError) {
+                          return TextButton(
+                            onPressed: _reload,
+                            child: const Text('重新读取近期记忆'),
+                          );
+                        }
+                        if (s.connectionState != ConnectionState.done ||
+                            s.data?.isNotEmpty != true) {
+                          return const SizedBox.shrink();
+                        }
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const TianlaiRule(),
+                            TextButton.icon(
+                              onPressed: () async {
+                                await Navigator.of(context).push<void>(
+                                  MaterialPageRoute(
+                                    builder: (_) => MemoryScreen(
+                                      repository:
+                                          widget.store.runtime.repository,
+                                    ),
+                                  ),
+                                );
+                                if (mounted) _reload();
+                              },
+                              icon: const Icon(
+                                Icons.bookmark_outline_rounded,
+                                size: 18,
+                              ),
+                              label: const Text('最近确认的记忆'),
+                            ),
+                            for (final memory in s.requireData.take(2))
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Text(
+                                  memory.text,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
             ],
           );
         },
@@ -388,7 +478,6 @@ class _EditorState extends State<_Editor> {
   Widget build(BuildContext context) => PopScope(
     canPop: !saving,
     child: TianlaiSpaceScaffold(
-      space: TianlaiVisualSpace.tool,
       appBar: AppBar(title: Text(widget.item == null ? '新建待办' : '修改待办')),
       body: SafeArea(
         child: ListView(

@@ -8,6 +8,31 @@ import 'package:tianlai/agent/phone_sources_screen.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('日历未授权时拒绝查询，待办通知独立于定时回顾', (tester) async {
+    expect(
+      p.basename((await getApplicationSupportDirectory()).parent.path),
+      'app.yanzhen.tianlai.uitest',
+    );
+    expect(await phoneChannel.invokeMethod<bool>('agendaStatus'), false);
+    await expectLater(
+      phoneChannel.invokeMethod<Object?>('agendaToday'),
+      throwsA(isA<PlatformException>().having((e) => e.code, 'code', 'denied')),
+    );
+    const channel = MethodChannel('app.yanzhen.tianlai/review');
+    expect(await channel.invokeMethod<String>('status'), 'off');
+    expect(await channel.invokeMethod<String>('allowTask'), 'on');
+    expect(await channel.invokeMethod<String>('status'), 'off');
+    try {
+      await channel.invokeMethod<void>(
+        'background',
+        '[{"task":true,"due":1,"start":0,"end":0}]',
+      );
+      await Future<void>.delayed(const Duration(seconds: 6));
+      expect(await channel.invokeMethod<int>('posted'), 1);
+    } finally {
+      await channel.invokeMethod<bool>('foreground');
+    }
+  });
   testWidgets('核对系统日历编辑器和无效时间拒绝，不创建日程', (tester) async {
     expect(
       p.basename((await getApplicationSupportDirectory()).parent.path),

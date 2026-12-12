@@ -18,6 +18,8 @@ import 'package:tianlai/agent/follow_ups.dart';
 import 'package:tianlai/agent/phone_sources_screen.dart';
 import 'package:tianlai/agent/review_reminders.dart';
 import 'package:tianlai/companion/companion_memory.dart';
+import 'package:tianlai/companion/companion_screen.dart';
+import 'package:tianlai/life/life_store.dart';
 import 'package:tianlai/companion/memory_screen.dart';
 import 'package:tianlai/connectors/connector_contract.dart';
 import 'package:tianlai/connectors/connector_registry.dart';
@@ -63,9 +65,14 @@ void main() {
   });
   tearDown(() => repo.close());
 
-  Future<void> open(WidgetTester tester, Widget screen) async {
+  Future<void> open(
+    WidgetTester tester,
+    Widget screen, {
+    double scale = 1,
+    double width = 390,
+  }) async {
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(390, 844);
+    tester.view.physicalSize = Size(width, 844);
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     tianlaiReduceMotionOverride.value = true;
@@ -74,6 +81,7 @@ void main() {
       await tester.runAsync(() async {
         for (final (family, file) in [
           ('Noto Sans SC', 'notosanssc'),
+          ('JetBrains Mono', 'jetbrainsmono'),
           ('Noto Serif SC', 'notoserifsc'),
         ]) {
           await (FontLoader(
@@ -91,10 +99,25 @@ void main() {
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
           theme: buildTheme(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
           home: screen,
         ),
       ),
     );
+    if (screen is CompanionScreen) {
+      for (var i = 0; i < 40 && find.text('每日简报').evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 15)),
+        );
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      expect(find.text('每日简报'), findsOneWidget);
+    }
     if (screen is AgentWorkbenchScreen) {
       for (
         var i = 0;
@@ -134,6 +157,115 @@ void main() {
     await tester.tap(finder);
     await tester.pumpAndSettle();
   }
+
+  for (final scale in [1.0, 1.3, 2.0]) {
+    testWidgets('陪伴首页展示真实顺序，日历关闭后不留标题 $scale', (tester) async {
+      final now = DateTime(2026, 12, 12, 10);
+      final store = FollowUpStore(repo.agent);
+      await store.save((
+        title: '取回洗好的照片',
+        at: DateTime(2026, 12, 12, 16),
+      ), source: '短信');
+      await store.save((
+        title: '和家人一起散步',
+        at: DateTime(2026, 12, 12, 19, 30),
+      ), source: '手动填写');
+      for (final (i, value) in [
+        3200,
+        6300,
+        5100,
+        8200,
+        4800,
+        7500,
+        4218,
+      ].indexed) {
+        await LifeStore.of(repo).saveSteps(DateTime(2026, 12, 6 + i), value);
+      }
+      var on = true;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(phoneChannel, (call) async {
+        if (call.method == 'agendaStatus') return on;
+        if (call.method == 'agendaOff') {
+          on = false;
+          return null;
+        }
+        if (call.method == 'agendaToday' && on) {
+          return [
+            {
+              'title': '设计讨论会',
+              'start': DateTime(2026, 12, 12, 11).millisecondsSinceEpoch,
+              'end': DateTime(2026, 12, 12, 12).millisecondsSinceEpoch,
+              'all': false,
+            },
+          ];
+        }
+        throw StateError(call.method);
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(phoneChannel, null));
+      await open(
+        tester,
+        CompanionScreen(repository: repo, now: () => now),
+        scale: scale,
+        width: scale == 2 ? 340 : 390,
+      );
+      expect(find.text('设计讨论会'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('设计讨论会')).dy,
+        lessThan(tester.getTopLeft(find.text('取回洗好的照片')).dy),
+      );
+      expect(find.text('4218 步'), findsOneWidget);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 300)),
+      );
+      await tester.pumpAndSettle();
+      await capture(tester, 'home-$scale');
+      await tap(tester, find.text('每日简报'));
+      await capture(tester, 'brief-$scale');
+      await tester.scrollUntilVisible(
+        find.text('显示今日日历'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('显示今日日历'));
+      expect(on, isFalse);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('设计讨论会'), findsNothing);
+      expect(find.text('取回洗好的照片'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('待办提醒需确认，拒绝不启用，关闭时不重复申请', (tester) async {
+    final store = FollowUpStore(repo.agent);
+    await store.save((
+      title: '出发去车站',
+      at: DateTime.now().add(const Duration(days: 2)),
+    ), source: '手动填写');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var attempts = 0;
+    messenger.setMockMethodCallHandler(ReviewReminders.channel, (call) async {
+      expect(call.method, 'allowTask');
+      return ++attempts == 1 ? 'blocked' : 'on';
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(ReviewReminders.channel, null),
+    );
+    await open(tester, FollowUpScreen(store: store, draft: ''));
+    for (final choice in ['返回', '开启提醒', '开启提醒']) {
+      await tap(tester, find.byTooltip('管理待办'));
+      await tap(tester, find.text('到时提醒'));
+      await tap(tester, find.text(choice));
+      expect((await store.active()).single.remind, attempts == 2);
+    }
+    expect(find.textContaining('已设提醒'), findsOneWidget);
+    await tap(tester, find.byTooltip('管理待办'));
+    await tap(tester, find.text('关闭提醒'));
+    expect((await store.active()).single.remind, isFalse);
+    expect(attempts, 2);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('手机资料单独申请和撤回，拒绝或预览后失权不返回摘录', (tester) async {
     final messenger = tester.binding.defaultBinaryMessenger;
@@ -180,7 +312,7 @@ void main() {
       AgentWorkbenchScreen(runtime: repo.agent, initialDraft: input),
     );
     await capture(tester, 'workbench');
-    await tap(tester, find.byTooltip('我的待办'));
+    await tap(tester, find.byTooltip('每日简报与待办'));
     await tap(tester, find.text('用当前草稿建待办'));
     await tester.enterText(find.byType(TextField).last, '周末取件');
     await tester.pumpAndSettle();
@@ -195,10 +327,12 @@ void main() {
     expect(item.task.inputJson, isNot(contains('隐私样例')));
     expect(item.source, '短信');
     expect(await repo.agent.messages(item.task.threadId!), isEmpty);
+    await tap(tester, find.byTooltip('管理待办'));
     await tap(tester, find.text('修改'));
     await tester.enterText(find.byType(TextField).last, '去驿站');
     await tap(tester, find.text('确认保存'));
     expect((await store.active()).single.task.title, '去驿站');
+    await tap(tester, find.byTooltip('管理待办'));
     await tap(tester, find.text('完成'));
     await tap(tester, find.text('确认完成'));
     expect(await store.active(), isEmpty);
@@ -223,16 +357,19 @@ void main() {
     final messenger = tester.binding.defaultBinaryMessenger;
     final calls = <MethodCall>[];
     messenger.setMockMethodCallHandler(phoneChannel, (call) async {
+      if (call.method == 'agendaStatus') return false;
       calls.add(call);
       return null;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(phoneChannel, null));
     await open(tester, FollowUpScreen(store: store, draft: ''));
     await capture(tester, 'follow-ups');
+    await tap(tester, find.byTooltip('管理待办').first);
     await tap(tester, find.text('交给日历'));
     await capture(tester, 'calendar-confirm');
     await tap(tester, find.text('返回'));
     expect(calls, isEmpty);
+    await tap(tester, find.byTooltip('管理待办').first);
     await tap(tester, find.text('交给日历'));
     await tap(tester, find.text('打开日历'));
     expect(calls.single.method, 'calendarDraft');
@@ -241,7 +378,8 @@ void main() {
       'start': at.millisecondsSinceEpoch,
     });
     expect(await store.active(), hasLength(2));
-    await tap(tester, find.text('取消待办').last);
+    await tap(tester, find.byTooltip('管理待办').last);
+    await tap(tester, find.text('取消待办'));
     await tap(tester, find.text('确认取消'));
     expect((await store.active()).single.task.title, '带设计稿参加讨论会');
     expect(calls, hasLength(1));

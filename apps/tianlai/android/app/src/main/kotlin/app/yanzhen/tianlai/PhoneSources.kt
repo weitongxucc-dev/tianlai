@@ -6,6 +6,8 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
+import android.content.ContentUris
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -18,6 +20,8 @@ import android.service.notification.NotificationListenerService
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.Executors
+import java.util.Calendar
+import java.util.TimeZone
 
 /** No posted-event collection or history. Look up active notifications only on request. */
 class CurrentNotices : NotificationListenerService() {
@@ -38,6 +42,11 @@ internal class PhoneSources(private val activity: Activity) {
     private val worker = Executors.newSingleThreadExecutor()
     private var pick: MethodChannel.Result? = null
     private var permission: MethodChannel.Result? = null
+    private var calendarRequest: MethodChannel.Result? = null
+    private val calendarPrefs = activity.getSharedPreferences("agenda", Context.MODE_PRIVATE)
+    private val calendarGranted get() = activity.checkSelfPermission(Manifest.permission.READ_CALENDAR) ==
+        PackageManager.PERMISSION_GRANTED
+    private val calendarEnabled get() = calendarPrefs.getBoolean("show", false) && calendarGranted
     private val smsGranted get() = activity.checkSelfPermission(Manifest.permission.READ_SMS) ==
         PackageManager.PERMISSION_GRANTED
     private val noticesGranted get() = if (Build.VERSION.SDK_INT >= 27)
@@ -48,6 +57,30 @@ internal class PhoneSources(private val activity: Activity) {
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         try {
             when (call.method) {
+                "agendaOff" -> {
+                    calendarPrefs.edit().putBoolean("show", false).apply()
+                    result.success(null)
+                }
+                "agendaOn" -> {
+                    if (calendarRequest != null) return result.error("busy", "正在请求授权", null)
+                    if (calendarGranted) {
+                        calendarPrefs.edit().putBoolean("show", true).apply()
+                        result.success(true)
+                    } else {
+                        activity.requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), 7353)
+                        calendarRequest = result
+                    }
+                }
+                "agendaStatus" -> {
+                    if (!calendarGranted) calendarPrefs.edit().remove("show").apply()
+                    result.success(calendarEnabled)
+                }
+                "agendaToday" -> read(result) {
+                    if (!calendarEnabled) throw SecurityException()
+                    val events = today()
+                    if (!calendarEnabled) throw SecurityException()
+                    events
+                }
                 "calendarAvailable" -> result.success(calendarEditor().resolveActivity(activity.packageManager) != null)
                 "calendarDraft" -> {
                     val title = call.argument<String>("title")?.trim().orEmpty()
@@ -111,6 +144,13 @@ internal class PhoneSources(private val activity: Activity) {
     }
 
     fun onPermission(code: Int): Boolean {
+        if (code == 7353) {
+            val request = calendarRequest ?: return true
+            calendarRequest = null
+            calendarPrefs.edit().putBoolean("show", calendarGranted).apply()
+            request.success(calendarGranted)
+            return true
+        }
         if (code != 7352) return false
         permission?.success(smsGranted)
         permission = null
@@ -148,6 +188,43 @@ internal class PhoneSources(private val activity: Activity) {
                 result.error("unavailable", "来源暂不可用，请检查系统权限后重试", null)
             }
         }
+    }
+
+    // All-day instances use UTC day boundaries. Timed events use the device timezone.
+    private fun today(): List<Map<String, Any>> {
+        val day = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(day.get(Calendar.YEAR), day.get(Calendar.MONTH), day.get(Calendar.DAY_OF_MONTH))
+        }
+        val start = day.timeInMillis
+        val allStart = utc.timeInMillis
+        day.add(Calendar.DAY_OF_MONTH, 1)
+        val end = day.timeInMillis
+        val allEnd = allStart + 86400000L
+        val uri = CalendarContract.Instances.CONTENT_URI.buildUpon()
+        ContentUris.appendId(uri, minOf(start, allStart))
+        ContentUris.appendId(uri, maxOf(end, allEnd))
+        val fields = arrayOf("title", "begin", "end", "allDay")
+        val selection = "visible = 1 AND (eventStatus IS NULL OR eventStatus != 2) AND " +
+            "((allDay = 0 AND begin < ? AND end > ?) OR (allDay = 1 AND begin < ? AND end > ?))"
+        val args = arrayOf(end, start, allEnd, allStart).map { it.toString() }.toTypedArray()
+        val rows = mutableListOf<Map<String, Any>>()
+        activity.contentResolver.query(uri.build(), fields, selection, args, "begin ASC")?.use {
+            while (it.moveToNext() && rows.size < 51) {
+                val all = it.getInt(3) == 1
+                val title = it.getString(0).orEmpty()
+                rows.add(mapOf("title" to title.take(100).ifBlank { "未命名日程" },
+                    "start" to if (all) start else it.getLong(1),
+                    "end" to if (all) end else it.getLong(2), "all" to all))
+            }
+        } ?: error("Calendar unavailable")
+        return rows
     }
 
     private fun inbox(term: String): List<Map<String, Any>> {
@@ -192,6 +269,8 @@ internal class PhoneSources(private val activity: Activity) {
     }
 
     fun close() {
+        calendarRequest?.success(false)
+        calendarRequest = null
         pick?.success(null)
         permission?.success(false)
         worker.shutdownNow()

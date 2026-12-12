@@ -40,12 +40,12 @@ class ReviewReminder : BroadcastReceiver() {
             else -> "on"
         }
 
-        fun enable(c: Context): String {
+        fun enable(c: Context, forTask: Boolean = false): String {
             notifications(c).createNotificationChannel(
-                NotificationChannel(CHANNEL, "定时回顾", NotificationManager.IMPORTANCE_DEFAULT)
+                NotificationChannel(CHANNEL, "回顾与待办", NotificationManager.IMPORTANCE_DEFAULT)
             )
             if (!allowed(c)) return "blocked"
-            prefs(c).edit().putBoolean("enabled", true).apply()
+            if (!forTask) prefs(c).edit().putBoolean("enabled", true).apply()
             return "on"
         }
 
@@ -68,7 +68,7 @@ class ReviewReminder : BroadcastReceiver() {
         // One reminder per outstanding plan. Opening the app consumes overdue
         // windows in SQLite and calculates the following occurrence.
         private fun process(c: Context, windows: JSONArray, deliver: Boolean) {
-            if (status(c) != "on") {
+            if (!allowed(c)) {
                 clear(c)
                 return
             }
@@ -76,8 +76,12 @@ class ReviewReminder : BroadcastReceiver() {
             val remaining = JSONArray()
             var next = Long.MAX_VALUE
             var due = false
+            var taskDue = false
+            val reviewsEnabled = status(c) == "on"
             for (i in 0 until windows.length()) {
                 val plan = windows.getJSONObject(i)
+                val task = plan.optBoolean("task")
+                if (!task && !reviewsEnabled) continue
                 val at = Calendar.getInstance().apply { timeInMillis = maxOf(now, plan.getLong("due")) }
                 val start = plan.getInt("start")
                 val end = plan.getInt("end")
@@ -93,6 +97,7 @@ class ReviewReminder : BroadcastReceiver() {
                 }
                 if (deliver && at.timeInMillis <= now) {
                     due = true
+                    taskDue = taskDue || task
                 } else {
                     remaining.put(plan.put("due", at.timeInMillis))
                     next = minOf(next, at.timeInMillis)
@@ -112,7 +117,7 @@ class ReviewReminder : BroadcastReceiver() {
                 notifications(c).notify(ID, Notification.Builder(c, CHANNEL)
                     .setSmallIcon(android.R.drawable.ic_popup_reminder)
                     .setContentTitle("天籁之声")
-                    .setContentText("有一份回顾等你查看")
+                    .setContentText(if (taskDue) "有待办已到时间" else "有一份回顾等你查看")
                     .setVisibility(Notification.VISIBILITY_PRIVATE)
                     .setContentIntent(open)
                     .setOnlyAlertOnce(true)

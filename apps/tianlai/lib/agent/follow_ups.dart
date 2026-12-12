@@ -63,7 +63,8 @@ Future<FollowUpDraft?> suggestFollowUp(
 }
 
 class FollowUp {
-  FollowUp(this.task, this.source, this.at);
+  FollowUp(this.task, this.source, this.at, {this.remind = false});
+  final bool remind;
   final AgentTask task;
   final String source;
   final DateTime? at;
@@ -77,6 +78,7 @@ class FollowUp {
       task,
       input['source'] as String,
       due is int ? DateTime.fromMillisecondsSinceEpoch(due) : null,
+      remind: input['remind'] == true,
     );
   }
 
@@ -108,6 +110,7 @@ class FollowUpStore {
     FollowUpDraft draft, {
     required String source,
     FollowUp? original,
+    bool? remind,
   }) async {
     final title = draft.title.trim();
     if (title.isEmpty ||
@@ -119,6 +122,8 @@ class FollowUpStore {
       'kind': 'personal_follow_up',
       'source': source,
       'at': draft.at?.millisecondsSinceEpoch,
+      if (draft.at != null && (remind ?? original?.remind ?? false))
+        'remind': true,
     };
     if (original == null) {
       final thread = await runtime.generalThread();

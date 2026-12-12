@@ -6,11 +6,33 @@ import 'package:tianlai/agent/agent_contract.dart';
 import 'package:tianlai/agent/agent_provider.dart';
 import 'package:tianlai/agent/agent_task_runner.dart';
 import 'package:tianlai/agent/follow_ups.dart';
+import 'package:tianlai/agent/review_reminders.dart';
 import 'package:tianlai/records/record.dart';
 import 'package:tianlai/records/record_repository.dart';
 
 void main() {
   sqfliteFfiInit();
+  test('按条提醒默认关闭，跨日静默顺延，清除时间同时关闭', () async {
+    final repo = await RecordRepository.open(
+      inMemoryDatabasePath,
+      factory: databaseFactoryFfiNoIsolate,
+    );
+    addTearDown(repo.close);
+    final store = FollowUpStore(repo.agent);
+    final draft = (title: '带上相机', at: DateTime(2026, 12, 31, 22));
+    await store.save(draft, source: '手动填写');
+    final item = (await store.active()).single;
+    expect(ReviewReminders.delivery(item), isNull);
+    await store.save(draft, source: item.source, original: item, remind: true);
+    final armed = (await store.active()).single;
+    expect(ReviewReminders.delivery(armed), DateTime(2027, 1, 1, 9));
+    await store.save(
+      (title: draft.title, at: null),
+      source: item.source,
+      original: armed,
+    );
+    expect((await store.active()).single.remind, isFalse);
+  });
   test('不执行工具，日期溢出、额外字段和缺少标题均不产生提议', () async {
     final now = DateTime(2026, 12, 12);
     for (final response in <AgentProviderResponse>[

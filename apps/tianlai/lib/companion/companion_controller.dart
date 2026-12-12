@@ -1,4 +1,5 @@
 import '../agent/agent_contract.dart';
+import '../agent/follow_ups.dart';
 import '../album/album_store.dart';
 import '../life/life_store.dart';
 import '../records/record.dart';
@@ -145,6 +146,7 @@ class CompanionData {
     required this.deferredLeadIds,
     required this.weekRecordings,
     required this.healthDays,
+    this.steps = const {},
     required this.albumPhotoCount,
   });
 
@@ -156,6 +158,7 @@ class CompanionData {
   final Set<String> deferredLeadIds;
   final int weekRecordings;
   final int healthDays;
+  final Map<DateTime, int> steps;
   final int albumPhotoCount;
 
   bool get hasQuery => query.trim().isNotEmpty;
@@ -249,12 +252,9 @@ class CompanionController {
       until: photoRange.end(now),
     );
     final deferredLeadIds = await repository.deferredCompanionLeadIds(now);
-    final health = hasQuery
-        ? 0
-        : (await LifeStore.of(repository).history(
-            days: 7,
-            endDay: now,
-          )).where((day) => day.metrics.hasNumbers).length;
+    final history = hasQuery
+        ? null
+        : await LifeStore.of(repository).history(days: 7, endDay: now);
     return CompanionData(
       greeting: buildCompanionGreeting(
         now: now,
@@ -274,7 +274,12 @@ class CompanionController {
                 entry.primaryKind == 'audio',
           )
           .length,
-      healthDays: health,
+      healthDays: history?.where((day) => day.metrics.hasNumbers).length ?? 0,
+      steps: {
+        if (history != null)
+          for (final day in history)
+            if (day.metrics.steps case final reading?) day.day: reading.value,
+      },
       albumPhotoCount: photoCount,
     );
   }
@@ -379,6 +384,7 @@ class CompanionController {
     }
     for (final task in tasks) {
       if (task.status == AgentTaskStatus.paused) continue;
+      if (FollowUp.fromTask(task) != null) continue;
       final steps = taskSteps[task.id] ?? const <AgentTaskStep>[];
       final step = steps
           .where((item) => item.position >= task.currentStep)

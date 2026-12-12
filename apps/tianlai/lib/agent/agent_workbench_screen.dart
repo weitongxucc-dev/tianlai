@@ -392,7 +392,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
       ),
       actions: [
         IconButton(
-          tooltip: '我的待办',
+          tooltip: '每日简报与待办',
           onPressed: _busy ? null : _followUps,
           icon: const Icon(Icons.checklist_rounded),
         ),

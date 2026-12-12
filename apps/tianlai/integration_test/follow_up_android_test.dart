@@ -43,7 +43,7 @@ void main() {
         ),
       );
       await wait(find.byType(TextField));
-      await tap(find.byTooltip('我的待办'));
+      await tap(find.byTooltip('每日简报与待办'));
     }
 
     await open(draft);
@@ -53,7 +53,7 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     await tap(find.text('确认保存'));
-    await wait(find.text('完成'));
+    await wait(find.byTooltip('管理待办'));
     final task = (await FollowUpStore(repo.agent).active()).single.task;
     expect(task.title, '带设计稿');
     expect(task.inputJson, isNot(contains('讨论会')));
@@ -64,6 +64,7 @@ void main() {
     repo = await RecordRepository.open(dbPath);
     await open('');
     await wait(find.text('带设计稿'));
+    await tap(find.byTooltip('管理待办'));
     await tap(find.text('完成'));
     await tap(find.text('确认完成'));
     await wait(find.textContaining('还没有待办'));

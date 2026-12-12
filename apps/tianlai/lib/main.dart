@@ -11,6 +11,7 @@ import 'package:tianlai_music/tianlai_music.dart';
 
 import 'agent/agent_workbench_screen.dart';
 import 'agent/review_reminders.dart';
+import 'agent/follow_ups.dart';
 import 'companion/companion_screen.dart';
 import 'companion/memory_screen.dart';
 import 'life/life_screen.dart';
@@ -196,10 +197,14 @@ class _TianlaiHomeState extends State<TianlaiHome> with WidgetsBindingObserver {
 
   Future<void> _armReviews(int epoch) async {
     try {
-      if (await ReviewReminders.status() != 'on') return;
-      final plans = await widget.repository.scheduler.listSchedules();
+      final tasks = await FollowUpStore(widget.repository.agent).active();
+      final enabled = await ReviewReminders.status() == 'on';
+      if (!enabled && !tasks.any((task) => task.remind)) return;
+      final plans = enabled
+          ? await widget.repository.scheduler.listSchedules()
+          : null;
       if (mounted && epoch == _reviewEpoch) {
-        await ReviewReminders.background(plans);
+        await ReviewReminders.background(plans ?? const [], tasks: tasks);
       }
     } catch (error) {
       if (mounted) showFailure(context, error);
