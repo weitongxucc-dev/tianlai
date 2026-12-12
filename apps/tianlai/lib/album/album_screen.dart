@@ -296,6 +296,7 @@ class _AlbumScreenState extends State<AlbumScreen> {
     floatingActionButton: _hasPhotos
         ? FloatingActionButton.extended(
             key: const Key('album-add-photo'),
+            shape: const StadiumBorder(),
             onPressed: _addPhoto,
             icon: const Icon(Icons.add_photo_alternate_outlined),
             label: const Text('添加照片'),

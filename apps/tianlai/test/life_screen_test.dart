@@ -102,6 +102,37 @@ void main() {
   late Directory temporary;
   late RecordRepository repository;
 
+  testWidgets('生活页停留到跨年，自动加载新一天并恢复录入按钮', (tester) async {
+    var now = DateTime(2026, 12, 31, 23, 59);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: LifeScreen(
+          repository: repository,
+          sources: LifeSources.notConnected,
+          now: () => now,
+        ),
+      ),
+    );
+    await waitFor(tester, find.text('记录一餐'));
+    expect(find.textContaining('2026年12月31日'), findsWidgets);
+    now = DateTime(2027);
+    await tester.pump(const Duration(minutes: 1));
+    await waitFor(tester, find.textContaining('2027年1月1日'));
+    await waitFor(tester, find.text('记录一餐'));
+    expect(
+      tester
+          .widget<IconButton>(
+            find.byWidgetPredicate(
+              (w) => w is IconButton && w.tooltip == '指标录入',
+            ),
+          )
+          .onPressed,
+      isNotNull,
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
   setUp(() async {
     temporary = await Directory.systemTemp.createTemp('tianlai-life-screen-');
     repository = await RecordRepository.open(

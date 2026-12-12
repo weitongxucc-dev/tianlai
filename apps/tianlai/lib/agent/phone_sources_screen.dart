@@ -262,7 +262,7 @@ class _PhoneSourcesState extends State<PhoneSourcesScreen>
     final title = sms ? '短信' : '当前通知';
     return TianlaiSpaceScaffold(
       space: TianlaiVisualSpace.tool,
-      appBar: AppBar(title: Text(widget.select ? '引用手机资料' : '手机资料与权限')),
+      appBar: tianlaiDetailBar(context, widget.select ? '引用手机资料' : '手机资料与权限'),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),

@@ -259,7 +259,8 @@ class CompanionController {
 
   // Capture all filters before the first await. Typing never loads the chat
   // thread, model provider, calendar or the rest of the home screen.
-  Future<CompanionResults> load() => hasQuery ? _search() : loadHome();
+  Future<CompanionResults> load({bool lookupOnly = false}) =>
+      hasQuery || lookupOnly ? _search() : loadHome();
 
   Future<CompanionResults> _search() async {
     final now = _now();
@@ -277,6 +278,9 @@ class CompanionController {
       from: photosRange.start(now),
       until: photosRange.end(now),
     );
+    if (term.isEmpty) {
+      return CompanionResults(query: keyword, records: records, photos: photos);
+    }
     final tasks = await FollowUpStore(repository.agent).active();
     final memories = await CompanionMemoryStore(
       repository.database,

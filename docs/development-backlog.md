@@ -1,10 +1,26 @@
 # 天籁之声开发 Issue Backlog
 
-本文件是 GitHub Issues 的本地索引。产品行为仍以 [PRD.md](../PRD.md) 为准，视觉实现以 [DESIGN.md](../DESIGN.md) 为准；本文件只维护执行顺序、依赖和验收入口。Issue 编号与 GitHub Issue 标题中的 `TL-` 编号保持一致。
+本文件是 GitHub Issues 的本地索引。产品行为仍以 [PRD.md](../PRD.md) 为准，视觉实现以 [DESIGN.md](../DESIGN.md) 为准；本文件只维护执行顺序、依赖和验收入口。GitHub # 编号与标题中的 TL 编号分别列示，#16 起二者不等。
 
 ## 2026-12-12 后续 Issue 顺序
 
-本轮优先核对本机日程与提醒。GitHub 连接验收按本人要求暂缓。以下 # 编号指 GitHub Issue，TL 编号见下方索引。
+优先修复 [#49 操作与返回](https://github.com/weitongxucc-dev/tianlai/issues/49) 和 [#50 视觉统一](https://github.com/weitongxucc-dev/tianlai/issues/50)，再做提醒与主动陪伴。本轮只用电脑和合成资料。参见 [56 条 Issue 核对表与路线图](issue-review-2026-12-12.md) 和 [按钮走查及改版前后截图](evidence/tl053/README.md)。产品内 GitHub 连接仍暂缓。
+
+### 补齐历史链接与新一轮工作
+
+| 编号 | 优先级 | 事项 | 进展与下一步 |
+| --- | --- | --- | --- |
+| [TL-013](https://github.com/weitongxucc-dev/tianlai/issues/13) | P0 | UI 设计收口与真机截图基线 | 电脑视觉对照归 #50，保留真机验收 |
+| [TL-014](https://github.com/weitongxucc-dev/tianlai/issues/14) | P0 | Android 真机可靠性与系统边界收口 | Android 手势、权限与系统交接，关联 #49 |
+| [TL-015](https://github.com/weitongxucc-dev/tianlai/issues/15) | P1 | Agent 基础闭环与本地恢复收口 | 核对任务中断和恢复，长任务见 #55 |
+| [TL-053](https://github.com/weitongxucc-dev/tianlai/issues/49) | P0 | 全站逐层走查按钮、栏目跳转、返回与草稿状态 | 本轮已修主路径，见走查记录，余下按动作补测 |
+| [TL-054](https://github.com/weitongxucc-dev/tianlai/issues/50) | P0 | 统一一级页面和二三级工具页的标题、操作与视觉层级 | 本轮已统一主栏，继续核对弹层、失败与大字号 |
+| [TL-055](https://github.com/weitongxucc-dev/tianlai/issues/51) | P1 | 主动陪伴结合已授权的近期生活变化与确认记忆 | 下一批，先验证依据、关闭和撤权 |
+| [TL-056](https://github.com/weitongxucc-dev/tianlai/issues/52) | P1 | 真实声音收藏与熟悉音色回复的选择、标注及退出 | 真实声音与合成音分开标识，选择与退出 |
+| [TL-057](https://github.com/weitongxucc-dev/tianlai/issues/53) | P1 | 留给小桐的只读集合、版本预览与访问范围 | 核对只读集合、版本与访问范围 |
+| [TL-058](https://github.com/weitongxucc-dev/tianlai/issues/54) | P2 | 歌曲换音色的可行性、样本授权与原件保留 | 后续探索，先核对样本授权与原件保留 |
+| [TL-059](https://github.com/weitongxucc-dev/tianlai/issues/55) | P1 | 跨天多步任务的中断、恢复、复用与结果回链 | 验证中断、跨天、续做与结果回链 |
+| [TL-060](https://github.com/weitongxucc-dev/tianlai/issues/56) | P1 | 音乐来源、歌词、离线与切换网络的完整验收 | 验证来源、歌词、断网重连与本地可用性 |
 
 ### 先处理已有验收
 
@@ -14,7 +30,7 @@
 | P0 | [#29 后台提醒](https://github.com/weitongxucc-dev/tianlai/issues/29)、[#37 日历与待办](https://github.com/weitongxucc-dev/tianlai/issues/37) | 隔离包验证安静时段跨夜、重启、撤权与点击通知冷启动。区分系统阻止、未触发和重复提醒。补 Android 13 以上通知权限证据。 |
 | 暂缓 | [#42 GitHub MCP](https://github.com/weitongxucc-dev/tianlai/issues/42) | 本轮不处理账户连接与验收。 |
 
-### 下一批开发
+### 前一批连接器进展
 
 1. **已实现 [#43](https://github.com/weitongxucc-dev/tianlai/issues/43)**。0.2.22 新导入的 GitHub 待办保留连接、仓库和事项 ID。同一事项重复导入只产生一条有效待办。旧版仅有标题的待办不自动关联。
 2. **已实现 [#44](https://github.com/weitongxucc-dev/tianlai/issues/44)**。本人刷新后核对变化，首页保留一条建议。原项不在最近 20 条时不能推断已完成。涉及本机时间或完成状态的修改需本人确认。

@@ -430,7 +430,7 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
   @override
   Widget build(BuildContext context) => TianlaiSpaceScaffold(
     space: TianlaiVisualSpace.tool,
-    appBar: AppBar(title: const Text('账号与本地加密库')),
+    appBar: tianlaiDetailBar(context, '账号与本地加密库'),
     body: Builder(builder: _body),
   );
 

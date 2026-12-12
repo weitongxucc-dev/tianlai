@@ -255,7 +255,7 @@ class _FollowUpScreenState extends State<FollowUpScreen> {
 
   @override
   Widget build(BuildContext context) => TianlaiSpaceScaffold(
-    appBar: AppBar(title: const Text('每日简报')),
+    appBar: tianlaiDetailBar(context, '每日简报'),
     body: SafeArea(
       child: FutureBuilder<List<FollowUp>>(
         future: items,
@@ -692,7 +692,7 @@ class _EditorState extends State<_Editor> {
   Widget build(BuildContext context) => PopScope(
     canPop: !saving,
     child: TianlaiSpaceScaffold(
-      appBar: AppBar(title: Text(widget.item == null ? '新建待办' : '修改待办')),
+      appBar: tianlaiDetailBar(context, widget.item == null ? '新建待办' : '修改待办'),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),

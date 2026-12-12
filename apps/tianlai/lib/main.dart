@@ -30,7 +30,6 @@ import 'settings/my_screen.dart';
 import 'share/share_inbox.dart';
 import 'sync/cloud_sync.dart';
 import 'ui/app_theme.dart';
-import 'ui/acoustic_icon.dart';
 import 'media/audio_stop_recovery.dart';
 
 void main() {
@@ -181,6 +180,17 @@ class TianlaiHome extends StatefulWidget {
 
 class _TianlaiHomeState extends State<TianlaiHome> with WidgetsBindingObserver {
   int _selected = 0;
+  int? _shortcutOrigin;
+
+  void _select(int tab, {bool shortcut = false}) {
+    if (tab == _selected) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _shortcutOrigin = shortcut ? _selected : null;
+      _selected = tab;
+    });
+  }
+
   late Future<void> _musicStartup;
   late final ShareInboxController _shareInbox;
   MusicSession? _musicSession;
@@ -203,7 +213,7 @@ class _TianlaiHomeState extends State<TianlaiHome> with WidgetsBindingObserver {
       });
     }
     _resumeReviews();
-    _musicStartup = widget.initializePlayback();
+    _musicStartup = Future<void>.sync(widget.initializePlayback);
     // Initialization can fail before the music route first subscribes.
     _musicStartup.ignore();
     _shareInbox = ShareInboxController(
@@ -321,7 +331,7 @@ class _TianlaiHomeState extends State<TianlaiHome> with WidgetsBindingObserver {
           result.text,
         );
       case ShareChoice.chat:
-        setState(() => _selected = 0);
+        _select(0);
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(const SnackBar(content: Text('已追加到对话草稿，尚未发送')));
@@ -332,7 +342,7 @@ class _TianlaiHomeState extends State<TianlaiHome> with WidgetsBindingObserver {
   /// 已确认的手札内容进入草稿后切到生活页。
   void _showShareDraft(RecordDraft draft) {
     if (!mounted) return;
-    setState(() => _selected = 1);
+    _select(1);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final messenger = ScaffoldMessenger.of(context);
@@ -518,17 +528,31 @@ class _TianlaiHomeState extends State<TianlaiHome> with WidgetsBindingObserver {
       future: _musicStartup,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
+          return Scaffold(
+            appBar: AppBar(title: const Text('音乐')),
+            body: const Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CircularProgressIndicator(),
+                  SizedBox(height: 16),
+                  Text('正在打开音乐…'),
+                ],
+              ),
+            ),
           );
         }
         if (snapshot.hasError) {
+          final failedStartup = _musicStartup;
           return Scaffold(
             appBar: AppBar(title: const Text('音乐')),
             body: LoadFailure(
-              error: snapshot.error!,
+              error: '音乐播放服务未能启动，请稍后重试。',
               onRetry: () {
-                final startup = widget.initializePlayback();
+                // A second tap can reach the previous button before the next frame.
+                if (!identical(_musicStartup, failedStartup)) return;
+                final startup = Future<void>.sync(widget.initializePlayback);
+                startup.ignore();
                 updateRoute(() {
                   _musicStartup = startup;
                 });
@@ -564,82 +588,100 @@ class _TianlaiHomeState extends State<TianlaiHome> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final pages = [
-      CompanionScreen(repository: widget.repository),
+      CompanionScreen(
+        repository: widget.repository,
+        onMemory: () => _select(2, shortcut: true),
+      ),
       LifeScreen(repository: widget.repository),
       MemoryScreen(repository: widget.repository),
       MyScreen(repository: widget.repository),
     ];
-    final isToolSpace = _selected == 3;
     final tokens = context.tianlai;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final body = IndexedStack(index: _selected, children: pages);
-        if (constraints.maxWidth >= 700) {
-          return Scaffold(
-            body: Row(
-              children: [
-                NavigationRail(
-                  leading: Padding(
-                    padding: const EdgeInsets.only(bottom: 16),
-                    child: TianlaiMusicAction(
-                      session: _musicSession,
-                      onOpen: _openMusic,
-                    ),
+    return PopScope(
+      canPop: _shortcutOrigin == null,
+      onPopInvokedWithResult: (didPop, _) {
+        final origin = _shortcutOrigin;
+        if (!didPop && origin != null) _select(origin);
+      },
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final body = IndexedStack(
+            index: _selected,
+            children: [
+              for (final (index, page) in pages.indexed)
+                TickerMode(
+                  enabled: index == _selected,
+                  child: ExcludeFocus(
+                    excluding: index != _selected,
+                    child: page,
                   ),
-                  selectedIndex: _selected,
-                  onDestinationSelected: (value) =>
-                      setState(() => _selected = value),
-                  labelType: NavigationRailLabelType.all,
-                  destinations: const [
-                    NavigationRailDestination(
-                      icon: Icon(Icons.auto_awesome_outlined),
-                      selectedIcon: Icon(Icons.auto_awesome),
-                      label: Text('陪伴'),
-                    ),
-                    NavigationRailDestination(
-                      icon: Icon(Icons.schedule_outlined),
-                      selectedIcon: Icon(Icons.schedule),
-                      label: Text('生活'),
-                    ),
-                    NavigationRailDestination(
-                      icon: Icon(Icons.psychology_outlined),
-                      selectedIcon: Icon(Icons.psychology),
-                      label: Text('记忆'),
-                    ),
-                    NavigationRailDestination(
-                      icon: Icon(Icons.tune_outlined),
-                      selectedIcon: Icon(Icons.tune),
-                      label: Text('我的'),
-                    ),
-                  ],
                 ),
-                const VerticalDivider(width: 1),
-                Expanded(child: body),
-              ],
+            ],
+          );
+          if (constraints.maxWidth >= 700) {
+            return Scaffold(
+              body: Row(
+                children: [
+                  NavigationRail(
+                    leading: Padding(
+                      padding: const EdgeInsets.only(bottom: 16),
+                      child: TianlaiMusicAction(
+                        session: _musicSession,
+                        onOpen: _openMusic,
+                      ),
+                    ),
+                    selectedIndex: _selected,
+                    onDestinationSelected: _select,
+                    labelType: NavigationRailLabelType.all,
+                    destinations: const [
+                      NavigationRailDestination(
+                        icon: Icon(Icons.auto_awesome_outlined),
+                        selectedIcon: Icon(Icons.auto_awesome),
+                        label: Text('陪伴'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.schedule_outlined),
+                        selectedIcon: Icon(Icons.schedule),
+                        label: Text('生活'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.psychology_outlined),
+                        selectedIcon: Icon(Icons.psychology),
+                        label: Text('记忆'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.tune_outlined),
+                        selectedIcon: Icon(Icons.tune),
+                        label: Text('我的'),
+                      ),
+                    ],
+                  ),
+                  const VerticalDivider(width: 1),
+                  Expanded(child: body),
+                ],
+              ),
+            );
+          }
+          return Scaffold(
+            body: body,
+            bottomNavigationBar: AnimatedContainer(
+              duration: tianlaiMotionDuration(context),
+              decoration: BoxDecoration(
+                color: tokens.surfaceRaised,
+                border: Border(top: BorderSide(color: tokens.line)),
+              ),
+              child: _ContentsBar(
+                musicAction: TianlaiMusicAction(
+                  session: _musicSession,
+                  onOpen: _openMusic,
+                ),
+                selected: _selected,
+                onSelected: _select,
+              ),
             ),
           );
-        }
-        return Scaffold(
-          body: body,
-          bottomNavigationBar: AnimatedContainer(
-            duration: tianlaiMotionDuration(context),
-            decoration: BoxDecoration(
-              color: isToolSpace
-                  ? const Color(0xf5ffffff)
-                  : const Color(0xebf7fafc),
-              border: Border(top: BorderSide(color: tokens.line)),
-            ),
-            child: _ContentsBar(
-              musicAction: TianlaiMusicAction(
-                session: _musicSession,
-                onOpen: _openMusic,
-              ),
-              selected: _selected,
-              onSelected: (value) => setState(() => _selected = value),
-            ),
-          ),
-        );
-      },
+        },
+      ),
     );
   }
 }
@@ -703,9 +745,9 @@ class TianlaiMusicAction extends StatelessWidget {
                       ],
                     ),
                     child: const Center(
-                      child: AcousticIcon(
-                        AcousticGlyph.music,
-                        size: 20,
+                      child: Icon(
+                        Icons.music_note_rounded,
+                        size: 26,
                         color: Colors.white,
                       ),
                     ),
@@ -769,10 +811,22 @@ class _ContentsBar extends StatelessWidget {
   final ValueChanged<int> onSelected;
 
   static const _items = [
-    (label: '陪伴', icon: Icons.auto_awesome_outlined),
-    (label: '生活', icon: Icons.schedule_outlined),
-    (label: '记忆', icon: Icons.psychology_outlined),
-    (label: '我的', icon: Icons.tune_outlined),
+    (label: '陪伴', icon: Icons.forum_outlined, active: Icons.forum_rounded),
+    (
+      label: '生活',
+      icon: Icons.calendar_today_outlined,
+      active: Icons.calendar_today_rounded,
+    ),
+    (
+      label: '记忆',
+      icon: Icons.bookmark_border_rounded,
+      active: Icons.bookmark_rounded,
+    ),
+    (
+      label: '我的',
+      icon: Icons.person_outline_rounded,
+      active: Icons.person_rounded,
+    ),
   ];
 
   @override
@@ -797,7 +851,6 @@ class _ContentsBar extends StatelessWidget {
                   child: Semantics(
                     button: true,
                     selected: index == selected,
-                    label: _items[index].label,
                     child: InkWell(
                       borderRadius: TianlaiRadii.control,
                       onTap: () => onSelected(index),
@@ -811,11 +864,13 @@ class _ContentsBar extends StatelessWidget {
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             Icon(
-                              _items[index].icon,
-                              size: 20,
+                              index == selected
+                                  ? _items[index].active
+                                  : _items[index].icon,
+                              size: 24,
                               color: index == selected
-                                  ? tokens.accent
-                                  : tokens.placeholder,
+                                  ? tokens.accentText
+                                  : tokens.muted,
                             ),
                             const SizedBox(height: 3),
                             Text(
@@ -824,13 +879,13 @@ class _ContentsBar extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               textAlign: TextAlign.center,
                               style: text.labelSmall?.copyWith(
-                                fontSize: 11,
+                                fontSize: 12,
                                 fontWeight: index == selected
                                     ? FontWeight.w600
                                     : FontWeight.w400,
                                 color: index == selected
-                                    ? tokens.accent
-                                    : tokens.placeholder,
+                                    ? tokens.accentText
+                                    : tokens.muted,
                               ),
                             ),
                           ],

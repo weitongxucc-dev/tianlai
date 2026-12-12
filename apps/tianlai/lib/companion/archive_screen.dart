@@ -11,7 +11,8 @@ import '../ui/acoustic_icon.dart';
 import '../ui/app_theme.dart';
 
 class ArchiveScreen extends StatefulWidget {
-  const ArchiveScreen({super.key, required this.repository});
+  const ArchiveScreen({super.key, required this.repository, this.onLookup});
+  final VoidCallback? onLookup;
   final RecordRepository repository;
   @override
   State<ArchiveScreen> createState() => _ArchiveScreenState();
@@ -65,13 +66,10 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
   @override
   Widget build(BuildContext context) => TianlaiSpaceScaffold(
     space: TianlaiVisualSpace.tool,
-    appBar: AppBar(
-      toolbarHeight: MediaQuery.textScalerOf(context).scale(16) > 21 ? 88 : 64,
-      title: const Text('数据、备份与未来交付', maxLines: 2),
-    ),
+    appBar: tianlaiDetailBar(context, '数据、备份与未来交付'),
     body: SafeArea(
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
         children: [
           TianlaiToolGroup(
             children: [
@@ -79,9 +77,12 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
                 leading: const AcousticIcon(AcousticGlyph.search, size: 20),
                 title: const Text('本机查找'),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: _busy ? null : () => Navigator.pop(context, true),
+                onTap: _busy
+                    ? null
+                    : widget.onLookup ?? () => Navigator.pop(context, true),
               ),
               ListTile(
+                leading: const Icon(Icons.auto_stories_outlined),
                 title: const Text('留给小桐预览'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: _busy

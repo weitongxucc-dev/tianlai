@@ -236,11 +236,14 @@ class CloudSync {
         limit: 30,
       );
       final conflicts = <Map<String, Object?>>[];
-      final inbox = await txn.query(
-        'sync_inbox',
-        where: 'owner_id = ? AND state = ?',
-        whereArgs: [settings['owner_id'], 'conflict'],
-      );
+      final ownerId = settings['owner_id'];
+      final inbox = ownerId == null
+          ? const <Map<String, Object?>>[]
+          : await txn.query(
+              'sync_inbox',
+              where: 'owner_id = ? AND state = ?',
+              whereArgs: [ownerId, 'conflict'],
+            );
       final byConflictId = <String, Map<String, Object?>>{};
       for (final row in inbox) {
         final envelope =

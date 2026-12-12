@@ -4,6 +4,7 @@ import '../ai/ai_config_screen.dart';
 import '../agent/phone_sources_screen.dart';
 import '../album/album_screen.dart';
 import '../companion/archive_screen.dart';
+import '../companion/companion_screen.dart';
 import '../connectors/connector_manage_screen.dart';
 import '../life/life_sources_screen.dart';
 import '../records/record_repository.dart';
@@ -28,39 +29,65 @@ class _MyScreenState extends State<MyScreen> {
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
   }
 
+  void _archive() => _open(
+    ArchiveScreen(
+      repository: widget.repository,
+      onLookup: () => _open(
+        CompanionScreen(repository: widget.repository, lookupOnly: true),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     return TianlaiSpaceScaffold(
       space: TianlaiVisualSpace.tool,
+      appBar: tianlaiSectionBar(context, "我的"),
       body: Builder(
         builder: (context) {
           final tokens = context.tianlai;
           final text = Theme.of(context).textTheme;
           return SafeArea(
+            top: false,
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 4, 4, 16),
-                  child: Text('我的', style: text.headlineSmall),
-                ),
                 TianlaiToolGroup(
                   children: [
                     _ToolRow(
-                      leading: CircleAvatar(
-                        radius: 20,
-                        backgroundColor: tokens.surfaceSunken,
-                        foregroundColor: tokens.ink,
-                        child: const Icon(
-                          Icons.person_outline_rounded,
-                          size: 20,
-                        ),
-                      ),
+                      icon: Icons.person_outline_rounded,
                       title: '账号与本地加密库',
-                      subtitle: '管理登录会话、账号隔离与同步状态',
+                      subtitle: '登录、设备与同步',
                       onTap: () => _open(
                         SyncAccountScreen(repository: widget.repository),
                       ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                TianlaiToolGroup(
+                  children: [
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      alignment: WrapAlignment.spaceEvenly,
+                      children: [
+                        TextButton.icon(
+                          icon: const Icon(
+                            Icons.photo_library_outlined,
+                            size: 20,
+                          ),
+                          label: const Text('小桐相册'),
+                          onPressed: () =>
+                              _open(AlbumScreen(repository: widget.repository)),
+                        ),
+                        TextButton.icon(
+                          icon: const Icon(Icons.menu_book_rounded, size: 20),
+                          label: const Text('全部手札记录'),
+                          onPressed: () => _open(
+                            RecordsScreen(repository: widget.repository),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -69,12 +96,14 @@ class _MyScreenState extends State<MyScreen> {
                 TianlaiToolGroup(
                   children: [
                     _ToolRow(
+                      icon: Icons.chat_bubble_outline_rounded,
                       title: '语音与对话模型',
-                      trailingText: 'MiniMax / DeepSeek',
+                      subtitle: 'MiniMax 与 DeepSeek',
                       onTap: () =>
                           _open(AiConfigScreen(repository: widget.repository)),
                     ),
                     _ToolRow(
+                      icon: Icons.graphic_eq_rounded,
                       title: '熟悉的声音与音色',
                       subtitle: '真实声音收藏与合成音色管理',
                       onTap: () =>
@@ -87,11 +116,13 @@ class _MyScreenState extends State<MyScreen> {
                 TianlaiToolGroup(
                   children: [
                     _ToolRow(
+                      icon: Icons.phonelink_lock_rounded,
                       title: '手机资料与权限',
-                      subtitle: '联系人、文本文件、短信与当前通知',
+                      subtitle: '联系人、短信、通知与文件',
                       onTap: () => _open(const PhoneSourcesScreen()),
                     ),
                     _ToolRow(
+                      icon: Icons.monitor_heart_outlined,
                       title: 'Health Connect 与来源',
                       subtitle: '步数、体重、血压的自动读取权限',
                       onTap: () => _open(
@@ -99,6 +130,7 @@ class _MyScreenState extends State<MyScreen> {
                       ),
                     ),
                     _ToolRow(
+                      icon: Icons.hub_outlined,
                       title: '外部连接器',
                       subtitle: '飞书与 GitHub Issues · 只读',
                       onTap: () => _open(
@@ -106,10 +138,10 @@ class _MyScreenState extends State<MyScreen> {
                       ),
                     ),
                     _ToolRow(
+                      icon: Icons.inventory_2_outlined,
                       title: '本地备份与留给小桐',
-                      subtitle: 'ZIP 导出恢复、未来可见集合预览',
-                      onTap: () =>
-                          _open(ArchiveScreen(repository: widget.repository)),
+                      subtitle: '导出、恢复与只读预览',
+                      onTap: _archive,
                     ),
                     ValueListenableBuilder<bool>(
                       valueListenable: tianlaiReduceMotionOverride,
@@ -118,6 +150,10 @@ class _MyScreenState extends State<MyScreen> {
                           horizontal: 16,
                           vertical: 4,
                         ),
+                        secondary: Icon(
+                          Icons.motion_photos_off_outlined,
+                          color: tokens.accentText,
+                        ),
                         title: Text(
                           '减少动态效果',
                           style: text.bodyMedium?.copyWith(
@@ -125,33 +161,13 @@ class _MyScreenState extends State<MyScreen> {
                           ),
                         ),
                         subtitle: Text(
-                          '暂停光球呼吸与黑胶唱片旋转',
-                          style: text.bodySmall?.copyWith(
-                            color: tokens.placeholder,
-                          ),
+                          '暂停光球和唱片动画',
+                          style: text.bodySmall?.copyWith(color: tokens.muted),
                         ),
                         value: reduced,
                         onChanged: (value) =>
                             tianlaiReduceMotionOverride.value = value,
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 18),
-                _SectionLabel('内容档案'),
-                TianlaiToolGroup(
-                  children: [
-                    _ToolRow(
-                      title: '小桐相册',
-                      subtitle: '年龄分组、故事、成长对照与金句分享',
-                      onTap: () =>
-                          _open(AlbumScreen(repository: widget.repository)),
-                    ),
-                    _ToolRow(
-                      title: '全部手札记录',
-                      subtitle: '按时间线、日历、筛选与草稿浏览',
-                      onTap: () =>
-                          _open(RecordsScreen(repository: widget.repository)),
                     ),
                   ],
                 ),
@@ -175,9 +191,10 @@ class _SectionLabel extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
       child: Text(
         label,
-        style: Theme.of(
-          context,
-        ).textTheme.bodySmall?.copyWith(color: tokens.placeholder),
+        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+          color: tokens.muted,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }
@@ -186,75 +203,24 @@ class _SectionLabel extends StatelessWidget {
 class _ToolRow extends StatelessWidget {
   const _ToolRow({
     required this.title,
-    this.subtitle,
-    this.trailingText,
-    this.leading,
+    required this.subtitle,
+    required this.icon,
     required this.onTap,
   });
-
   final String title;
-  final String? subtitle;
-  final String? trailingText;
-  final Widget? leading;
+  final String subtitle;
+  final IconData icon;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final tokens = context.tianlai;
-    final text = Theme.of(context).textTheme;
-    return InkWell(
-      onTap: onTap,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 54),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: Row(
-            children: [
-              if (leading != null) ...[leading!, const SizedBox(width: 12)],
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      title,
-                      style: text.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w500,
-                        color: tokens.ink,
-                      ),
-                    ),
-                    if (subtitle != null) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitle!,
-                        style: text.bodySmall?.copyWith(
-                          color: tokens.placeholder,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              if (trailingText != null) ...[
-                const SizedBox(width: 8),
-                Text(
-                  trailingText!,
-                  style: numerals(
-                    text.bodySmall?.copyWith(color: tokens.muted) ??
-                        TextStyle(fontSize: 12, color: tokens.muted),
-                  ),
-                ),
-              ],
-              const SizedBox(width: 4),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 18,
-                color: tokens.placeholder,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => ListTile(
+    contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+    leading: MediaQuery.textScalerOf(context).scale(16) > 22
+        ? null
+        : Icon(icon, size: 22, color: context.tianlai.accentText),
+    title: Text(title),
+    subtitle: Text(subtitle),
+    trailing: const Icon(Icons.chevron_right_rounded, size: 20),
+    onTap: onTap,
+  );
 }

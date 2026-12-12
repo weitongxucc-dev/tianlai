@@ -111,43 +111,53 @@ class _MusicScreenState extends State<MusicScreen> {
   Widget build(BuildContext context) => FutureBuilder<MusicSession>(
     future: _session,
     builder: (context, snapshot) {
+      Widget withBack(Widget body) => Navigator.canPop(context)
+          ? Scaffold(
+              appBar: AppBar(title: const Text('音乐')),
+              body: body,
+            )
+          : body;
       if (snapshot.hasError) {
-        return Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.library_music_outlined, size: 44),
-                const SizedBox(height: 12),
-                const Text('曲库暂时无法打开'),
-                Text('${snapshot.error}', textAlign: TextAlign.center),
-                const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: () => setState(() {
-                    _session = _open();
-                  }),
-                  child: const Text('重试'),
-                ),
-              ],
+        return withBack(
+          Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.library_music_outlined, size: 44),
+                  const SizedBox(height: 12),
+                  const Text('曲库暂时无法打开'),
+                  Text('${snapshot.error}', textAlign: TextAlign.center),
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    onPressed: () => setState(() {
+                      _session = _open();
+                    }),
+                    child: const Text('重试'),
+                  ),
+                ],
+              ),
             ),
           ),
         );
       }
       final session = snapshot.data;
       if (session == null) {
-        return Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-              const SizedBox(height: 16),
-              Text('正在打开曲库', style: Theme.of(context).textTheme.bodySmall),
-            ],
+        return withBack(
+          Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                const SizedBox(height: 16),
+                Text('正在打开曲库', style: Theme.of(context).textTheme.bodySmall),
+              ],
+            ),
           ),
         );
       }
@@ -525,10 +535,23 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                padding: EdgeInsets.fromLTRB(
+                  Navigator.canPop(context) ? 4 : 20,
+                  4,
+                  8,
+                  0,
+                ),
                 child: Row(
                   children: [
-                    Expanded(child: Text('音乐', style: text.headlineSmall)),
+                    if (Navigator.canPop(context)) const BackButton(),
+                    Expanded(
+                      child: Text(
+                        '音乐',
+                        style: Navigator.canPop(context)
+                            ? text.titleLarge
+                            : text.headlineSmall,
+                      ),
+                    ),
                     if (session.songs.isNotEmpty) ...[
                       IconButton(
                         tooltip: '新建歌单',

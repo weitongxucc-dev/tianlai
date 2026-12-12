@@ -30,7 +30,16 @@ import 'memory_screen.dart';
 import 'local_weather.dart';
 
 class CompanionScreen extends StatefulWidget {
-  const CompanionScreen({super.key, required this.repository, this.now});
+  const CompanionScreen({
+    super.key,
+    required this.repository,
+    this.now,
+    this.onMemory,
+    this.lookupOnly = false,
+  });
+
+  final VoidCallback? onMemory;
+  final bool lookupOnly;
 
   final RecordRepository repository;
 
@@ -50,7 +59,7 @@ class _CompanionScreenState extends State<CompanionScreen>
   final TextEditingController _search = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
   final _input = TextEditingController();
-  late final VoidCallback _detachShare;
+  VoidCallback? _detachShare;
   final _inputFocus = FocusNode();
   final _searchAnchor = GlobalKey();
   bool _openingConversation = false;
@@ -67,20 +76,27 @@ class _CompanionScreenState extends State<CompanionScreen>
   void initState() {
     super.initState();
     _controller = CompanionController(widget.repository, now: widget.now);
-    _detachShare = ShareDraftTargets.of(widget.repository).register((excerpt) {
-      if (!mounted || _openingConversation) return false;
-      final text = [_input.text, excerpt].where((s) => s.isNotEmpty).join('\n');
-      _input.value = TextEditingValue(
-        text: text,
-        selection: TextSelection.collapsed(offset: text.length),
-      );
-      _inputType = AgentInputType.text;
-      return true;
-    });
+    if (!widget.lookupOnly) {
+      _detachShare = ShareDraftTargets.of(widget.repository).register((
+        excerpt,
+      ) {
+        if (!mounted || _openingConversation) return false;
+        final text = [
+          _input.text,
+          excerpt,
+        ].where((s) => s.isNotEmpty).join('\n');
+        _input.value = TextEditingValue(
+          text: text,
+          selection: TextSelection.collapsed(offset: text.length),
+        );
+        _inputType = AgentInputType.text;
+        return true;
+      });
+    }
     WidgetsBinding.instance.addObserver(this);
     _last = (widget.now ?? DateTime.now)();
     _dayClock = Timer.periodic(const Duration(minutes: 1), (_) => _checkTime());
-    _content = _controller.load();
+    _content = _controller.load(lookupOnly: widget.lookupOnly);
     widget.repository.addListener(_reload);
   }
 
@@ -89,7 +105,7 @@ class _CompanionScreenState extends State<CompanionScreen>
     WidgetsBinding.instance.removeObserver(this);
     widget.repository.removeListener(_reload);
     _dayClock.cancel();
-    _detachShare();
+    _detachShare?.call();
     _search.dispose();
     _searchFocus.dispose();
     _input.dispose();
@@ -129,7 +145,7 @@ class _CompanionScreenState extends State<CompanionScreen>
   }
 
   void _reload() {
-    _content = _controller.load();
+    _content = _controller.load(lookupOnly: widget.lookupOnly);
     if (mounted) setState(() {});
   }
 
@@ -298,62 +314,67 @@ class _CompanionScreenState extends State<CompanionScreen>
 
   @override
   Widget build(BuildContext context) => TianlaiSpaceScaffold(
-    appBar: AppBar(
-      centerTitle: true,
-      leading: PopupMenuButton<String>(
-        tooltip: '陪伴设置',
-        icon: const Icon(Icons.menu_rounded),
-        onSelected: (action) {
-          switch (action) {
-            case 'search':
-              _focusSearch();
-            case 'archive':
-              _openArchive();
-            case 'voice':
-              _openVoices();
-          }
-        },
-        itemBuilder: (_) => const [
-          PopupMenuItem(value: 'search', child: Text('本机查找')),
-          PopupMenuItem(value: 'archive', child: Text('搜索与备份恢复')),
-          PopupMenuItem(value: 'voice', child: Text('声音管理')),
-        ],
-      ),
-      title: TianlaiSpatialTap(
-        borderRadius: TianlaiRadii.pill,
-        onTap: _openAgentWorkbench,
-        child: const TianlaiGlassCard(
-          borderRadius: TianlaiRadii.pill,
-          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-          child: Text(
-            '继续对话',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 16),
-          ),
-        ),
-      ),
-      actions: [
-        IconButton(
-          tooltip: '本机查找',
-          icon: const Icon(Icons.search_rounded),
-          onPressed: _focusSearch,
-        ),
-        IconButton(
-          tooltip: '记忆与待确认提议',
-          icon: const Icon(Icons.bookmark_outline_rounded),
-          onPressed: () async {
-            await Navigator.push<void>(
-              context,
-              MaterialPageRoute(
-                builder: (_) => MemoryScreen(repository: widget.repository),
+    appBar: widget.lookupOnly
+        ? tianlaiDetailBar(context, '本机查找')
+        : tianlaiSectionBar(
+            context,
+            '陪伴',
+            actions: [
+              if (MediaQuery.textScalerOf(context).scale(14) > 18 ||
+                  MediaQuery.sizeOf(context).width < 360)
+                IconButton(
+                  tooltip: '继续对话',
+                  onPressed: _openAgentWorkbench,
+                  icon: const Icon(Icons.forum_outlined),
+                )
+              else
+                TextButton(
+                  onPressed: _openAgentWorkbench,
+                  child: const Text('继续对话'),
+                ),
+              IconButton(
+                tooltip: '本机查找',
+                icon: const Icon(Icons.search_rounded),
+                onPressed: _focusSearch,
               ),
-            );
-            if (mounted) _reload();
-          },
-        ),
-      ],
-    ),
+              IconButton(
+                tooltip: '记忆与待确认提议',
+                icon: const Icon(Icons.bookmark_outline_rounded),
+                onPressed:
+                    widget.onMemory ??
+                    () async {
+                      await Navigator.push<void>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              MemoryScreen(repository: widget.repository),
+                        ),
+                      );
+                      if (mounted) _reload();
+                    },
+              ),
+
+              PopupMenuButton<String>(
+                tooltip: '陪伴设置',
+                icon: const Icon(Icons.more_horiz_rounded),
+                onSelected: (action) {
+                  switch (action) {
+                    case 'search':
+                      _focusSearch();
+                    case 'archive':
+                      _openArchive();
+                    case 'voice':
+                      _openVoices();
+                  }
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'search', child: Text('本机查找')),
+                  PopupMenuItem(value: 'archive', child: Text('搜索与备份恢复')),
+                  PopupMenuItem(value: 'voice', child: Text('声音管理')),
+                ],
+              ),
+            ],
+          ),
     body: SafeArea(
       top: false,
       child: Column(
@@ -371,7 +392,7 @@ class _CompanionScreenState extends State<CompanionScreen>
                 final data = snapshot.requireData;
                 if (_returnToSearch &&
                     snapshot.connectionState == ConnectionState.done &&
-                    data is CompanionData) {
+                    !data.hasQuery) {
                   _returnToSearch = false;
                   WidgetsBinding.instance.addPostFrameCallback((_) {
                     if (mounted && !_controller.hasQuery) _revealSearch();
@@ -384,14 +405,15 @@ class _CompanionScreenState extends State<CompanionScreen>
               },
             ),
           ),
-          AgentComposer(
-            controller: _input,
-            focusNode: _inputFocus,
-            onChanged: (_) => _inputType = AgentInputType.text,
-            onCapture: () => openAgentCapture(context, widget.repository),
-            onVoice: _dictate,
-            onSend: () => _openAgentWorkbench(send: true),
-          ),
+          if (!widget.lookupOnly)
+            AgentComposer(
+              controller: _input,
+              focusNode: _inputFocus,
+              onChanged: (_) => _inputType = AgentInputType.text,
+              onCapture: () => openAgentCapture(context, widget.repository),
+              onVoice: _dictate,
+              onSend: () => _openAgentWorkbench(send: true),
+            ),
         ],
       ),
     ),
@@ -424,6 +446,7 @@ class _CompanionScreenState extends State<CompanionScreen>
                   constraints: const BoxConstraints(minHeight: 50),
                   child: TextField(
                     key: const Key('companion-search'),
+                    autofocus: widget.lookupOnly,
                     controller: _search,
                     focusNode: _searchFocus,
                     textInputAction: TextInputAction.search,

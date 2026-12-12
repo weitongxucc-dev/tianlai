@@ -91,10 +91,22 @@ class _MetricCard extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(metric.label, style: secondary),
+              Row(
+                children: [
+                  Expanded(child: Text(metric.label, style: text.titleMedium)),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 18,
+                    color: tokens.muted,
+                  ),
+                ],
+              ),
               const SizedBox(height: 4),
               if (day == null)
-                Text('待记录', style: text.bodyMedium)
+                Text(
+                  '待记录',
+                  style: text.bodyMedium?.copyWith(color: tokens.muted),
+                )
               else ...[
                 Wrap(
                   spacing: 4,
@@ -102,7 +114,9 @@ class _MetricCard extends StatelessWidget {
                   children: [
                     Text(
                       metric.valueLabel(day)!,
-                      style: numerals(text.titleMedium!).copyWith(fontSize: 17),
+                      style: numerals(
+                        text.titleMedium!,
+                      ).copyWith(fontSize: 20, color: tokens.accentText),
                     ),
                     Text(metric.unit, style: secondary),
                   ],

@@ -37,6 +37,8 @@ void main() {
     expect(find.text('小桐相册'), findsOneWidget);
     expect(find.text('全部手札记录'), findsOneWidget);
 
+    await tester.scrollUntilVisible(find.text('减少动态效果').hitTestable(), 180);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('减少动态效果'));
     await tester.pumpAndSettle();
     expect(tianlaiReduceMotionOverride.value, isTrue);

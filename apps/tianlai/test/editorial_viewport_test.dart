@@ -161,7 +161,11 @@ void main() {
         }
       }
 
-      Future<void> show(Widget page, {bool dark = false}) async {
+      Future<void> show(
+        Widget page, {
+        bool dark = false,
+        bool detail = false,
+      }) async {
         await tester.pumpWidget(
           RepaintBoundary(
             key: boundary,
@@ -174,11 +178,24 @@ void main() {
               locale: const Locale('zh', 'CN'),
               localizationsDelegates: GlobalMaterialLocalizations.delegates,
               supportedLocales: const [Locale('zh', 'CN')],
-              home: page,
+              // A detail screen mounted as home loses its automatic BackButton.
+              home: detail ? const Scaffold() : page,
+              initialRoute: detail ? '/detail' : '/',
+              routes: {if (detail) '/detail': (_) => page},
             ),
           ),
         );
         await settle();
+        if (detail) {
+          expect(
+            (page is RecordingScreen
+                    ? find.byTooltip('返回并保留原音')
+                    : find.byType(BackButton))
+                .hitTestable(),
+            findsOneWidget,
+            reason: page.runtimeType.toString(),
+          );
+        }
       }
 
       Future<void> check(String page) async {
@@ -240,19 +257,19 @@ void main() {
       await settle();
       for (final scale in [1.0, 1.3, 2.0]) {
         tester.platformDispatcher.textScaleFactorTestValue = scale;
-        await show(AiConfigScreen(repository: db));
+        await show(AiConfigScreen(repository: db), detail: true);
         expect(find.text('模型用途'), findsOneWidget);
         await check('ai-config-$scale');
-        await show(RecordingScreen(repository: db));
+        await show(RecordingScreen(repository: db), detail: true);
         await tester.tap(find.byKey(const Key('microphone-permission')));
         await settle();
         expect(find.textContaining('未获得麦克风权限'), findsOneWidget);
         await check('recording-$scale');
-        await show(VoiceScreen(repository: db));
+        await show(VoiceScreen(repository: db), detail: true);
         await check(scale == 1 ? '1.2' : 'voice-$scale');
       }
       tester.platformDispatcher.clearTextScaleFactorTestValue();
-      await show(ArchiveScreen(repository: db));
+      await show(ArchiveScreen(repository: db), detail: true);
       await check('1.3');
       await tester.tap(find.text('留给小桐预览'));
       await settle();
@@ -262,6 +279,12 @@ void main() {
       expect(find.text('合成测试记录'), findsOneWidget);
       expect(find.byType(TextField), findsNothing);
       await home('我的');
+      await tester.scrollUntilVisible(
+        find.text('全部手札记录'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await settle();
       await tester.tap(find.text('全部手札记录'));
       await settle();
       await check('02');
@@ -271,7 +294,7 @@ void main() {
       await tester.tap(find.text('草稿箱'));
       await settle();
       expect(find.text('还没有未完成的草稿。'), findsOneWidget);
-      await show(RecordDetail(repository: db, entryId: entry.id));
+      await show(RecordDetail(repository: db, entryId: entry.id), detail: true);
       await check('2.2');
       await tester.enterText(find.byType(TextField).last, '追加验收');
       await tester.pump();
@@ -289,6 +312,25 @@ void main() {
       await tester.tap(find.text('小桐相册'));
       await settle();
       await check('03');
+      final addPhoto = find.byKey(const Key('album-add-photo'));
+      final button = tester.widget<FloatingActionButton>(addPhoto);
+      final bounds = tester.getRect(addPhoto);
+      final outline =
+          (button.shape ??
+                  Theme.of(
+                    tester.element(addPhoto),
+                  ).floatingActionButtonTheme.shape)!
+              .getOuterPath(bounds);
+      for (final control in [
+        find.text('添加照片'),
+        find.byIcon(Icons.add_photo_alternate_outlined),
+      ]) {
+        final child = tester.getRect(
+          find.descendant(of: addPhoto, matching: control),
+        );
+        expect(outline.contains(child.centerLeft), isTrue);
+        expect(outline.contains(child.centerRight), isTrue);
+      }
       const ch = MethodChannel('app.yanzhen.tianlai/attachments');
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -348,7 +390,10 @@ void main() {
       expect(find.text('缺少拍摄日期'), findsOneWidget);
       await tester.tap(find.byType(BackButton));
       await settle();
-      await show(AlbumPhotoDetail(repository: db, photoId: photo.id));
+      await show(
+        AlbumPhotoDetail(repository: db, photoId: photo.id),
+        detail: true,
+      );
       await check('3.2');
       expect(find.text('白昼'), findsNothing);
       expect(find.text('暗房'), findsNothing);
@@ -372,23 +417,44 @@ void main() {
       await check('4.1');
       await show(
         Scaffold(
-          body: MusicLibraryView(
-            session: music,
-            onCreateRecord: (_) {},
-            recordsBuilder: (_, _) => const SizedBox(),
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => Navigator.push<void>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => Scaffold(
+                    body: MusicLibraryView(
+                      session: music,
+                      onCreateRecord: (_) {},
+                      recordsBuilder: (_, _) => const SizedBox(),
+                    ),
+                  ),
+                ),
+              ),
+              child: const Text('进入曲库'),
+            ),
           ),
         ),
       );
+      await tester.tap(find.text('进入曲库'));
+      await settle();
+      expect(find.byType(BackButton).hitTestable(), findsOneWidget);
       await check('05');
       await tester.tap(find.byTooltip('音乐来源与导入'));
       await settle();
       await check('5.2');
+      await tester.binding.handlePopRoute();
+      await settle();
+      await tester.tap(find.byType(BackButton));
+      await settle();
+      expect(find.text('进入曲库'), findsOneWidget);
       await show(
         MusicPlaylistScreen(
           session: music,
           playlistId: music.customPlaylists.single.id,
           onOpenPlayer: () {},
         ),
+        detail: true,
       );
       await check('5.1');
       await tester.tap(find.textContaining('播放队列 ('));

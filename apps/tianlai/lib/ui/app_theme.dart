@@ -89,11 +89,7 @@ abstract final class TianlaiElevation {
     ),
   ];
   static const toolCard = <BoxShadow>[
-    BoxShadow(
-      color: Color(0x0a122033),
-      blurRadius: 4,
-      offset: Offset(0, 1),
-    ),
+    BoxShadow(color: Color(0x0a122033), blurRadius: 4, offset: Offset(0, 1)),
   ];
 }
 
@@ -399,7 +395,7 @@ TianlaiThemeTokens tokensForSpace(TianlaiVisualSpace space) {
         surfaceTint: Color(0xffe8eef5),
         ink: Color(0xff122033),
         muted: Color(0xff4d6075),
-        placeholder: Color(0xff8496aa),
+        placeholder: Color(0xff5c7085),
         line: Color(0x0f122033),
         accent: Color(0xff1b76d2),
         accentSoft: Color(0xffd9eefc),
@@ -424,22 +420,22 @@ TianlaiThemeTokens tokensForSpace(TianlaiVisualSpace space) {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
-            Color(0xffd8eefd),
-            Color(0xffecf6fe),
-            Color(0xfff6fafd),
-            Color(0xfff8fbfd),
+            Color(0xffe0f0ff),
+            Color(0xffedf5fc),
+            Color(0xfff4f8fc),
+            Color(0xfff6f9fc),
           ],
           stops: [0.0, 0.32, 0.68, 1.0],
         ),
         surface: Color(0xfff6fafd),
         surfaceRaised: Color(0xffffffff),
         surfaceSunken: Color(0xffeaf6fd),
-        surfaceGlass: Color(0xdbffffff),
+        surfaceGlass: Color(0xfffcfdff),
         surfaceInput: Color(0xf0ffffff),
         surfaceTint: Color(0xffeaf6fd),
         ink: Color(0xff122033),
         muted: Color(0xff4d6075),
-        placeholder: Color(0xff8496aa),
+        placeholder: Color(0xff546b82),
         line: Color(0x0f122033),
         accent: Color(0xff1b76d2),
         accentSoft: Color(0xffd9eefc),
@@ -469,6 +465,27 @@ TianlaiThemeTokens tokensFor(Brightness brightness) =>
 extension TianlaiThemeAccess on BuildContext {
   TianlaiThemeTokens get tianlai => TianlaiThemeTokens.of(this);
 }
+
+/// Same title baseline on all four destinations. Pushed pages keep Android's
+/// own back button and reserve its space before the title.
+AppBar tianlaiSectionBar(
+  BuildContext context,
+  String title, {
+  List<Widget> actions = const [],
+}) {
+  final nested = ModalRoute.of(context)?.canPop ?? false;
+  return AppBar(
+    titleSpacing: nested ? 4 : TianlaiSpacing.page,
+    toolbarHeight: MediaQuery.textScalerOf(context).scale(16) > 22 ? 76 : 64,
+    title: Text(title, style: Theme.of(context).textTheme.headlineLarge),
+    actions: [...actions, const SizedBox(width: 8)],
+  );
+}
+
+AppBar tianlaiDetailBar(BuildContext context, String title) => AppBar(
+  toolbarHeight: MediaQuery.textScalerOf(context).scale(16) > 22 ? 104 : 56,
+  title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
+);
 
 /// 等宽数字：日期、时长、生理指标统一使用 `JetBrains Mono` 与等宽数字特性。
 TextStyle numerals(TextStyle style, {bool tabular = true}) => style.copyWith(
@@ -632,11 +649,19 @@ ThemeData buildTheme({
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
-      titleSpacing: TianlaiSpacing.page,
+      titleSpacing: 4,
       toolbarHeight: 56,
-      titleTextStyle: text.headlineSmall,
+      titleTextStyle: text.titleLarge,
       iconTheme: IconThemeData(color: tokens.ink),
       actionsIconTheme: IconThemeData(color: tokens.ink),
+    ),
+    listTileTheme: ListTileThemeData(
+      minVerticalPadding: 10,
+      horizontalTitleGap: 12,
+      minLeadingWidth: 22,
+      titleTextStyle: text.titleMedium,
+      subtitleTextStyle: text.bodySmall,
+      iconColor: tokens.muted,
     ),
     cardTheme: CardThemeData(
       color: tokens.surfaceRaised,
@@ -731,9 +756,7 @@ ThemeData buildTheme({
       showCheckmark: false,
     ),
     switchTheme: SwitchThemeData(
-      thumbColor: WidgetStateProperty.resolveWith(
-        (states) => Colors.white,
-      ),
+      thumbColor: WidgetStateProperty.resolveWith((states) => Colors.white),
       trackColor: WidgetStateProperty.resolveWith(
         (states) => states.contains(WidgetState.selected)
             ? tokens.accent
@@ -995,7 +1018,10 @@ class _TianlaiSpatialTapState extends State<TianlaiSpatialTap> {
             },
       child: AnimatedScale(
         scale: (!reduce && _pressed) ? 0.92 : 1.0,
-        duration: tianlaiMotionDuration(context, duration: TianlaiMotion.spatial),
+        duration: tianlaiMotionDuration(
+          context,
+          duration: TianlaiMotion.spatial,
+        ),
         curve: TianlaiMotion.expressiveSpring,
         child: widget.child,
       ),
@@ -1024,10 +1050,8 @@ class TianlaiSurface extends StatelessWidget {
   final EdgeInsets? padding;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: padding ?? const EdgeInsets.all(16),
-    child: child,
-  );
+  Widget build(BuildContext context) =>
+      Padding(padding: padding ?? const EdgeInsets.all(16), child: child);
 }
 
 /// 横向极细分隔线。
@@ -1041,66 +1065,6 @@ class TianlaiRule extends StatelessWidget {
     padding: EdgeInsets.only(left: indent),
     child: Container(height: 1, color: color ?? context.tianlai.line),
   );
-}
-
-/// 页面顶部大标题栏：保留清爽排版，不压重边框。
-class TianlaiPageHeader extends StatelessWidget {
-  const TianlaiPageHeader({
-    super.key,
-    required this.overline,
-    required this.title,
-    this.trailing,
-    this.rule = false,
-  });
-
-  final String overline;
-  final String title;
-  final Widget? trailing;
-  final bool rule;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final tokens = context.tianlai;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        TianlaiSpacing.page,
-        10,
-        TianlaiSpacing.page - 8,
-        0,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (overline.trim().isNotEmpty || trailing != null)
-            Row(
-              children: [
-                Expanded(
-                  child: overline.trim().isEmpty
-                      ? const SizedBox.shrink()
-                      : Text(
-                          overline,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: numerals(
-                            text.bodySmall?.copyWith(color: tokens.muted) ??
-                                TextStyle(fontSize: 12, color: tokens.muted),
-                          ),
-                        ),
-                ),
-                ?trailing,
-              ],
-            ),
-          const SizedBox(height: 2),
-          Text(title, style: text.headlineLarge),
-          if (rule) ...[
-            const SizedBox(height: 12),
-            Container(height: 1, color: tokens.line),
-          ],
-        ],
-      ),
-    );
-  }
 }
 
 /// 小节标题：干净无冗余框线。

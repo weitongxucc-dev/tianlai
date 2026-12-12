@@ -20,7 +20,13 @@ import 'life_timeline.dart';
 import 'life_trend.dart';
 
 class LifeScreen extends StatefulWidget {
-  const LifeScreen({super.key, required this.repository, this.sources});
+  const LifeScreen({
+    super.key,
+    required this.repository,
+    this.sources,
+    this.now,
+  });
+  final DateTime Function()? now;
 
   final RecordRepository repository;
   final LifeSources? sources;
@@ -51,7 +57,7 @@ class _LifeContent {
 
 enum _LifeAction { filter, journal, sources, day, album }
 
-class _LifeScreenState extends State<LifeScreen> {
+class _LifeScreenState extends State<LifeScreen> with WidgetsBindingObserver {
   late final LifeSources _sources = widget.sources ?? defaultLifeSources();
   late final LifeStore _store = LifeStore.of(
     widget.repository,
@@ -64,11 +70,27 @@ class _LifeScreenState extends State<LifeScreen> {
   final _rationale = HealthRationaleRequests();
   StreamSubscription<void>? _rationaleSubscription;
 
-  DateTime get _day => _selectedDay ?? lifeDay(DateTime.now());
+  late final Timer _clock;
+  DateTime get _now => (widget.now ?? DateTime.now)();
+  late DateTime _today = lifeDay(_now);
+  DateTime get _day => _selectedDay ?? _today;
+  void _checkDay() {
+    final day = lifeDay(_now);
+    if (_today == day) return;
+    _today = day;
+    if (_selectedDay == null) _refresh();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _checkDay();
+  }
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _clock = Timer.periodic(const Duration(minutes: 1), (_) => _checkDay());
     _content = _load(_day);
     widget.repository.addListener(_refresh);
     _rationaleSubscription = _rationale.requests.listen(
@@ -81,6 +103,8 @@ class _LifeScreenState extends State<LifeScreen> {
 
   @override
   void dispose() {
+    _clock.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     widget.repository.removeListener(_refresh);
     _rationaleSubscription?.cancel();
     _rationale.dispose();
@@ -88,9 +112,7 @@ class _LifeScreenState extends State<LifeScreen> {
   }
 
   Future<_LifeContent> _load(DateTime day) async {
-    final sync = day == lifeDay(DateTime.now())
-        ? await _store.syncAutomatic(day)
-        : null;
+    final sync = day == lifeDay(_now) ? await _store.syncAutomatic(day) : null;
     final (history, diet, records) = await (
       _store.history(endDay: day),
       _store.dietFor(day),
@@ -159,7 +181,7 @@ class _LifeScreenState extends State<LifeScreen> {
   }
 
   Future<void> _openCalendar(BuildContext context, DateTime day) async {
-    final today = lifeDay(DateTime.now());
+    final today = lifeDay(_now);
     final selected = await showDatePicker(
       context: context,
       initialDate: day,
@@ -175,7 +197,7 @@ class _LifeScreenState extends State<LifeScreen> {
   }
 
   Future<void> _inputPage(_LifeContent content) async {
-    if (content.metrics.day != lifeDay(DateTime.now())) {
+    if (content.metrics.day != lifeDay(_now)) {
       await _openDay(content.metrics.day);
       return;
     }
@@ -193,7 +215,7 @@ class _LifeScreenState extends State<LifeScreen> {
       _open(LifeDayScreen(repository: widget.repository, day: day));
 
   Future<void> _addDiet(BuildContext context, DateTime day) async {
-    final now = DateTime.now();
+    final now = _now;
     final eatenAt = day == lifeDay(now)
         ? now
         : DateTime(day.year, day.month, day.day, now.hour, now.minute);
@@ -221,25 +243,86 @@ class _LifeScreenState extends State<LifeScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => TianlaiSpaceScaffold(
-    space: TianlaiVisualSpace.daylight,
-    body: SafeArea(
-      child: FutureBuilder<_LifeContent>(
-        future: _content,
-        builder: (context, snapshot) {
-          final day = _day;
-          final data = snapshot.data;
-          final content = data?.metrics.day == day ? data : null;
-          return RefreshIndicator(
+  Widget build(BuildContext context) => FutureBuilder<_LifeContent>(
+    future: _content,
+    builder: (context, snapshot) {
+      final day = _day;
+      final data = snapshot.data;
+      final content = data?.metrics.day == day ? data : null;
+      return TianlaiSpaceScaffold(
+        appBar: tianlaiSectionBar(
+          context,
+          '生活',
+          actions: [
+            IconButton(
+              tooltip: '日历',
+              onPressed: () => _openCalendar(context, day),
+              icon: const Icon(Icons.calendar_today_outlined),
+            ),
+            IconButton(
+              tooltip: '指标录入',
+              onPressed: content == null ? null : () => _inputPage(content),
+              icon: const Icon(Icons.add),
+            ),
+            PopupMenuButton<_LifeAction>(
+              tooltip: '生活选项',
+              onSelected: (action) {
+                switch (action) {
+                  case _LifeAction.filter:
+                    setState(() => _journalOnly = !_journalOnly);
+                  case _LifeAction.journal:
+                    _open(RecordsScreen(repository: widget.repository));
+                  case _LifeAction.sources:
+                    _openSources();
+                  case _LifeAction.day:
+                    _openDay(day);
+                  case _LifeAction.album:
+                    _open(AlbumScreen(repository: widget.repository));
+                }
+              },
+              itemBuilder: (_) => [
+                CheckedPopupMenuItem(
+                  value: _LifeAction.filter,
+                  checked: _journalOnly,
+                  child: const Text('仅看手札'),
+                ),
+                const PopupMenuItem(
+                  value: _LifeAction.journal,
+                  child: Text('全部手札'),
+                ),
+                const PopupMenuItem(
+                  value: _LifeAction.sources,
+                  child: Text('自动来源'),
+                ),
+                const PopupMenuItem(
+                  value: _LifeAction.day,
+                  child: Text('当天详情'),
+                ),
+                const PopupMenuItem(
+                  value: _LifeAction.album,
+                  child: Text('小桐相册'),
+                ),
+              ],
+            ),
+          ],
+        ),
+        body: SafeArea(
+          top: false,
+          child: RefreshIndicator(
             onRefresh: _refreshAwait,
             child: CustomScrollView(
               key: const PageStorageKey('life-timeline-scroll'),
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
                   sliver: SliverToBoxAdapter(
-                    child: _header(context, day, content),
+                    child: Text(
+                      '${dateLabel(day)} · ${lifeWeekdayLabel(day)}',
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: context.tianlai.muted,
+                      ),
+                    ),
                   ),
                 ),
                 if (snapshot.hasError)
@@ -258,78 +341,11 @@ class _LifeScreenState extends State<LifeScreen> {
                 const SliverToBoxAdapter(child: SizedBox(height: 24)),
               ],
             ),
-          );
-        },
-      ),
-    ),
-  );
-
-  Widget _header(BuildContext context, DateTime day, _LifeContent? content) {
-    final text = Theme.of(context).textTheme;
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '${dateLabel(day)} · ${lifeWeekdayLabel(day)}',
-                style: numerals(text.bodySmall!).copyWith(
-                  color: context.tianlai.muted,
-                  fontFamilyFallback: const ['Noto Sans SC'],
-                ),
-              ),
-              Text('生活', style: text.headlineLarge),
-            ],
           ),
         ),
-        IconButton(
-          tooltip: '日历',
-          onPressed: () => _openCalendar(context, day),
-          icon: const Icon(Icons.calendar_today_outlined),
-        ),
-        IconButton(
-          tooltip: '指标录入',
-          onPressed: content == null ? null : () => _inputPage(content),
-          icon: const Icon(Icons.add),
-        ),
-        PopupMenuButton<_LifeAction>(
-          tooltip: '生活选项',
-          onSelected: (action) {
-            switch (action) {
-              case _LifeAction.filter:
-                setState(() => _journalOnly = !_journalOnly);
-              case _LifeAction.journal:
-                _open(RecordsScreen(repository: widget.repository));
-              case _LifeAction.sources:
-                _openSources();
-              case _LifeAction.day:
-                _openDay(day);
-              case _LifeAction.album:
-                _open(AlbumScreen(repository: widget.repository));
-            }
-          },
-          itemBuilder: (_) => [
-            CheckedPopupMenuItem(
-              value: _LifeAction.filter,
-              checked: _journalOnly,
-              child: const Text('仅看手札'),
-            ),
-            const PopupMenuItem(
-              value: _LifeAction.journal,
-              child: Text('全部手札'),
-            ),
-            const PopupMenuItem(
-              value: _LifeAction.sources,
-              child: Text('自动来源'),
-            ),
-            const PopupMenuItem(value: _LifeAction.day, child: Text('当天详情')),
-            const PopupMenuItem(value: _LifeAction.album, child: Text('小桐相册')),
-          ],
-        ),
-      ],
-    );
-  }
+      );
+    },
+  );
 
   List<Widget> _contentSlivers(BuildContext context, _LifeContent content) {
     final day = content.metrics.day;

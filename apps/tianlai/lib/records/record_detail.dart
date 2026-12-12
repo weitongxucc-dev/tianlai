@@ -399,7 +399,7 @@ class TranscriptionScreen extends StatelessWidget {
   final RecordEntry entry;
   @override
   Widget build(BuildContext context) => TianlaiSpaceScaffold(
-    appBar: AppBar(title: const Text('录音与转写对照')),
+    appBar: tianlaiDetailBar(context, '录音与转写对照'),
     body: ListView(
       padding: const EdgeInsets.all(20),
       children: [

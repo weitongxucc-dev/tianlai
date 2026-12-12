@@ -242,8 +242,9 @@ class _MemoryScreenState extends State<MemoryScreen> {
               .toList() ??
           const <CompanionMemory>[];
       return TianlaiSpaceScaffold(
-        appBar: AppBar(
-          title: Text('记忆', style: Theme.of(context).textTheme.headlineMedium),
+        appBar: tianlaiSectionBar(
+          context,
+          '记忆',
           actions: [
             if (_editing != null)
               TextButton(
@@ -275,7 +276,6 @@ class _MemoryScreenState extends State<MemoryScreen> {
                 child: const Text('纠正'),
               ),
             ],
-            const SizedBox(width: 12),
           ],
         ),
         body: SafeArea(
@@ -316,15 +316,26 @@ class _MemoryScreenState extends State<MemoryScreen> {
       },
     );
     return ListView(
-      padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
       children: [
         TianlaiGlassCard(
-          borderRadius: TianlaiRadii.feature,
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('我对你的了解', style: text.titleLarge),
+              Row(
+                children: [
+                  Icon(
+                    Icons.bookmark_rounded,
+                    size: 20,
+                    color: context.tianlai.accentText,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text('我对你的了解', style: text.titleLarge)),
+                  if (active.isNotEmpty)
+                    Text('${active.length} 条', style: text.bodySmall),
+                ],
+              ),
               const SizedBox(height: 12),
               if (active.isEmpty && _editing == null) ...[
                 const Text('我还没有记住你的偏好。'),
@@ -379,9 +390,29 @@ class _MemoryScreenState extends State<MemoryScreen> {
           ),
         ),
         const SizedBox(height: 24),
-        Text('待确认', style: text.titleLarge),
-        const SizedBox(height: 8),
-        if (proposals.isEmpty) const Text('目前没有待确认的提议。'),
+        if (proposals.isEmpty)
+          Row(
+            children: [
+              Icon(
+                Icons.check_circle_outline_rounded,
+                size: 20,
+                color: context.tianlai.muted,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '目前没有待确认的提议。',
+                  style: text.bodyMedium?.copyWith(
+                    color: context.tianlai.muted,
+                  ),
+                ),
+              ),
+            ],
+          )
+        else ...[
+          Text('待确认', style: text.titleLarge),
+          const SizedBox(height: 8),
+        ],
         for (final item in proposals)
           if (view.conflicts.any((c) => c.proposalId == item.proposal.id))
             for (final conflict in view.conflicts.where(

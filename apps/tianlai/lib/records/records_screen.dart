@@ -269,16 +269,7 @@ class _RecordsScreenState extends State<RecordsScreen> {
     final body = SafeArea(
       child: Column(
         children: [
-          if (!widget.embedded)
-            TianlaiPageHeader(
-              overline: widget.song == null ? '只在此处' : '这首歌的记录',
-              title: widget.song == null ? '记录' : '歌曲记录',
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: _actions(context),
-              ),
-            )
-          else
+          if (widget.embedded)
             Padding(
               padding: const EdgeInsets.fromLTRB(8, 2, 8, 0),
               child: Row(
@@ -334,10 +325,10 @@ class _RecordsScreenState extends State<RecordsScreen> {
                     },
                   ),
                   trailing: Image.asset(
-                    'assets/editorial/microphone.webp',
+                    TianlaiVisualAssets.objectVoiceJournal,
                     width: 65,
                     height: 52,
-                    fit: BoxFit.cover,
+                    fit: BoxFit.contain,
                   ),
                   onTap: _openCalendar,
                 ),
@@ -568,7 +559,10 @@ class _RecordsScreenState extends State<RecordsScreen> {
     }
     return TianlaiSpaceScaffold(
       space: TianlaiVisualSpace.daylight,
-      // 刊头已经在 body 里排好；这里不再叠一层 AppBar。
+      appBar: AppBar(
+        title: Text(widget.song == null ? '记录' : '歌曲记录'),
+        actions: _actions(context),
+      ),
       body: body,
       // 页脚动作条替代悬浮按钮：贴着内容底边，不浮在内容上。
       bottomNavigationBar: DecoratedBox(

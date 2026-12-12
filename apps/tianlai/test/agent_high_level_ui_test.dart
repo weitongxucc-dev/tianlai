@@ -114,6 +114,7 @@ void main() {
     Widget screen, {
     double scale = 1,
     double width = 390,
+    bool awaitShell = false,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = Size(width, 844);
@@ -153,7 +154,7 @@ void main() {
         ),
       ),
     );
-    if (screen is CompanionScreen) {
+    if (screen is CompanionScreen || awaitShell) {
       for (var i = 0; i < 40 && find.text('每日简报').evaluate().isEmpty; i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 15)),
@@ -213,6 +214,228 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> startShell(
+    WidgetTester tester,
+    double scale, {
+    Future<void> Function()? playback,
+  }) async {
+    const share = MethodChannel('app.yanzhen.tianlai/share');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(share, (call) async {
+      if (call.method == 'takePending') return [];
+      throw StateError(call.method);
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(share, null));
+    final now = DateTime.now();
+    final store = FollowUpStore(repo.agent);
+    await store.save((
+      title: '取回冲洗好的照片',
+      at: DateTime(now.year, now.month, now.day, 16, 30),
+    ), source: '手动填写');
+    await LifeStore.of(repo).saveSteps(now, 5276);
+    await insertRecord(
+      repo,
+      id: 'hike',
+      title: '河边的傍晚',
+      body: '今天走了另一条回家的路。',
+      createdAt: now,
+    );
+    final memories = CompanionMemoryStore(repo.database);
+    await memories.confirm(
+      await CompanionMemoryStore.sourceOn(repo.database, 'hike'),
+      '我喜欢在晚饭后沿河散步。',
+    );
+    await open(
+      tester,
+      TianlaiHome(
+        repository: repo,
+        storageDirectory: Directory.systemTemp,
+        initializePlayback: playback ?? () async {},
+      ),
+      scale: scale,
+      width: scale > 1 ? 340 : 390,
+      awaitShell: true,
+    );
+    await waitForLocal(tester, find.text('每日简报'));
+  }
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('全站走查 首页与跨栏查找 $scale', (tester) async {
+      await startShell(tester, scale);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 400)),
+      );
+      await tester.pumpAndSettle();
+      await capture(tester, 'companion-$scale');
+      await tap(tester, find.text('生活').last);
+      await waitForLocal(tester, find.text('记录一餐'));
+      await capture(tester, 'life-$scale');
+      await tap(tester, find.text('记忆').last);
+      await waitForLocal(tester, find.text('我对你的了解'));
+      await capture(tester, 'memory-$scale');
+      await tap(tester, find.text('我的').last);
+      await capture(tester, 'settings-$scale');
+      final archive = find.text('本地备份与留给小桐');
+      await tester.scrollUntilVisible(
+        archive,
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tap(tester, archive);
+      await waitForLocal(tester, find.text('本机查找'));
+      await capture(tester, 'archive-$scale');
+      await tap(tester, find.text('本机查找'));
+      final search = find.byKey(const Key('companion-search'));
+      expect(search, findsOneWidget);
+      expect(tester.widget<TextField>(search).focusNode!.hasFocus, isTrue);
+      await tester.enterText(search, '散步');
+      await waitForLocal(tester, find.text('记忆结果'));
+      await capture(tester, 'lookup-$scale');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('留给小桐预览'), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.text('本地备份与留给小桐'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('全站走查 中央音乐连点只开一层，失败重试后加载中也可返回', (tester) async {
+    final pending = Completer<void>();
+    var calls = 0;
+    await startShell(
+      tester,
+      1,
+      playback: () async {
+        if (++calls == 1) throw StateError('播放服务未就绪');
+        await pending.future;
+      },
+    );
+    await tap(tester, find.text('生活').last);
+    final music = find.byTooltip('音乐');
+    final spot = tester.getCenter(music.hitTestable());
+    await tester.tapAt(spot);
+    await tester.tapAt(spot);
+    await tester.pumpAndSettle();
+    final retry = find.text('重新读取');
+    expect(retry.hitTestable(), findsOneWidget);
+    expect(find.textContaining('Bad state'), findsNothing);
+    await capture(tester, 'music-error');
+    await tester.tap(retry);
+    await tester.tap(retry);
+    await tester.pump();
+    expect(calls, 2);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('正在打开音乐…'), findsOneWidget);
+    await capture(tester, 'music-loading');
+    await tap(tester, find.byType(BackButton));
+    expect(find.text('记录一餐').hitTestable(), findsOneWidget);
+    pending.complete();
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('全站走查 记忆入口与撤权后实时更新', (tester) async {
+    await startShell(tester, 1);
+    await tap(tester, find.byTooltip('记忆与待确认提议'));
+    await waitForLocal(tester, find.text('我对你的了解'));
+    expect(find.byTooltip('音乐'), findsOneWidget);
+    final store = CompanionMemoryStore(repo.database);
+    await store.stop((await store.list()).single);
+    repo.notifyChanged();
+    await waitForLocal(tester, find.text('我还没有记住你的偏好。'));
+    expect(find.text('我喜欢在晚饭后沿河散步。'), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('每日简报'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets('全站走查 我的各组入口和三级返回', (tester) async {
+    await startShell(tester, 1);
+    final input = find.byType(TextField).last;
+    await tester.enterText(input, '尚未发送的文字');
+    await tap(tester, find.text('我的').last);
+    expect(tester.testTextInput.isVisible, isFalse);
+    for (final (entry, title) in [
+      ('账号与本地加密库', '账号与本地加密库'),
+      ('小桐相册', '小桐相册'),
+      ('全部手札记录', '记录'),
+      ('语音与对话模型', 'AI 配置'),
+      ('熟悉的声音与音色', '声音管理'),
+      ('手机资料与权限', '手机资料与权限'),
+      ('Health Connect 与来源', '自动来源'),
+      ('外部连接器', '外部连接器'),
+      ('本地备份与留给小桐', '数据、备份与未来交付'),
+    ]) {
+      final row = find.text(entry);
+      await tester.scrollUntilVisible(
+        row,
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await waitForLocal(
+        tester,
+        find.descendant(of: find.byType(AppBar), matching: find.text(title)),
+      );
+      final back = find.byType(BackButton);
+      expect(back.hitTestable(), findsOneWidget, reason: entry);
+      if (entry == '小桐相册') {
+        await tap(tester, find.byTooltip('成长故事'));
+        await waitForLocal(tester, find.text('成长故事'));
+        await tap(tester, back);
+        expect(find.byTooltip('成长故事'), findsOneWidget);
+      }
+      if (entry == '全部手札记录') {
+        await tap(tester, find.byKey(const Key('record-calendar')));
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('new-record')), findsOneWidget);
+      }
+      await tap(tester, back);
+      expect(row.hitTestable(), findsOneWidget, reason: entry);
+    }
+    await tap(tester, find.text('陪伴').last);
+    expect(
+      tester.widget<TextField>(find.byType(TextField).last).controller?.text,
+      '尚未发送的文字',
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('全站走查 简报新建取消与生活历史逐层返回', (tester) async {
+    await startShell(tester, 1);
+    await tap(tester, find.text('每日简报'));
+    await tap(tester, find.text('新建待办'));
+    expect(find.text('确认保存'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(await FollowUpStore(repo.agent).active(), hasLength(1));
+    await tap(tester, find.byType(BackButton));
+    await tap(tester, find.text('生活').last);
+    await tap(tester, find.byKey(const ValueKey('life-metric-steps')));
+    await waitForLocal(tester, find.text('步数历史'));
+    await tap(tester, find.byType(BackButton));
+    await tap(tester, find.byTooltip('指标录入'));
+    expect(find.text('今日生活录入'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tap(tester, find.byTooltip('生活选项'));
+    await tap(
+      tester,
+      find.ancestor(
+        of: find.text('仅看手札'),
+        matching: find.byWidgetPredicate((w) => w is CheckedPopupMenuItem),
+      ),
+    );
+    expect(find.text('显示全部'), findsOneWidget);
+    await tap(tester, find.text('显示全部'));
+    expect(find.text('记录一餐'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
   for (final scale in [1.0, 1.55]) {
     testWidgets('简报手动核对与撤回完成 $scale', (tester) async {
       final account = await repo.connectors.register(
