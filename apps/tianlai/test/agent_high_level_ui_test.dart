@@ -196,6 +196,17 @@ void main() {
     });
   }
 
+  Future<void> waitForLocal(WidgetTester tester, Finder finder) async {
+    for (var i = 0; i < 80 && finder.evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(finder, findsWidgets);
+    await tester.pumpAndSettle();
+  }
+
   Future<void> tap(WidgetTester tester, Finder finder) async {
     await tester.ensureVisible(finder);
     await tester.tap(finder);
@@ -287,6 +298,12 @@ void main() {
     expect(task.day, '2026-12-12');
     expect(task.at, isNull);
     expect(task.remind, false);
+    await open(
+      tester,
+      CompanionScreen(repository: repo, now: () => DateTime(2026, 12, 12, 10)),
+    );
+    expect(find.text('今日待办 1 项'), findsOneWidget);
+    expect(find.textContaining('此前未完'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -516,10 +533,19 @@ void main() {
     );
     expect(find.text('系统分享'), findsOneWidget);
     await capture(tester, 'share-review');
-    await tap(tester, find.text('追加到对话草稿'));
+    await tester.tap(find.text('追加到对话草稿'));
+    // The share route can close before the home database read has finished.
+    await waitForLocal(tester, find.text('每日简报'));
     expect(find.text('【系统分享摘录】下周二开会，带设计稿'), findsOneWidget);
     expect(await repo.readDraft('share:cold'), isNull);
-    await tap(tester, find.text('继续对话'));
+    await tester.tap(find.text('继续对话'));
+    await waitForLocal(
+      tester,
+      find.descendant(
+        of: find.byType(AgentWorkbenchScreen),
+        matching: find.byType(TextField),
+      ),
+    );
     await deliver('hot', '出发前带好车票');
     await tap(tester, find.text('追加到对话草稿'));
     expect(find.text('【系统分享摘录】下周二开会，带设计稿\n【系统分享摘录】出发前带好车票'), findsOneWidget);
@@ -777,12 +803,143 @@ void main() {
     });
   }
 
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('本机查找同名待办、记忆回源与筛选 $scale', (tester) async {
+      final store = FollowUpStore(repo.agent);
+      final now = DateTime(2026, 12, 12, 9);
+      await insertRecord(
+        repo,
+        id: 'lake',
+        title: '湖边的冬日清晨',
+        body: '风很轻，芦苇在岸边摇动。',
+        createdAt: now,
+      );
+      final memory = CompanionMemoryStore(repo.database);
+      await memory.confirm(
+        await CompanionMemoryStore.sourceOn(repo.database, 'lake'),
+        '喜欢清晨沿湖边散步',
+      );
+      for (final source in ['文件', '手动填写']) {
+        await store.save((
+          title: '整理湖边照片',
+          at: source == '文件' ? now : null,
+        ), source: source);
+      }
+      await open(
+        tester,
+        CompanionScreen(repository: repo, now: () => now),
+        scale: scale,
+        width: scale == 2 ? 340 : 390,
+      );
+      await tap(tester, find.byTooltip('本机查找'));
+      final search = find.byKey(const Key('companion-search'));
+      await tester.enterText(search, '清晨');
+      await tester.enterText(search, '湖边');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await waitForLocal(tester, find.text('喜欢清晨沿湖边散步'));
+      await capture(tester, 'search-$scale');
+      await tap(tester, find.text('喜欢清晨沿湖边散步'));
+      await waitForLocal(tester, find.textContaining('芦苇'));
+      await tester.pageBack();
+      await waitForLocal(tester, find.text('记忆结果'));
+      await tap(tester, find.text('待办').first);
+      await waitForLocal(tester, find.text('待办结果'));
+      expect(find.text('整理湖边照片'), findsNWidgets(2));
+      final item = (await store.active()).last;
+      await tap(tester, find.byKey(ValueKey('follow-up:${item.task.id}')));
+      await waitForLocal(tester, find.text('修改待办'));
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(await store.active(), hasLength(2));
+      await memory.stop((await memory.list()).single);
+      repo.notifyChanged();
+      await tester.pump();
+      await tap(tester, find.text('记忆').first);
+      await waitForLocal(tester, find.text('没有找到可用的已确认记忆'));
+      expect(find.text('喜欢清晨沿湖边散步'), findsNothing);
+      await tap(tester, find.byKey(const Key('companion-clear-search')));
+      await waitForLocal(tester, find.text('今日晨报'));
+      await tester.pumpWidget(const SizedBox());
+    });
+    testWidgets('空回顾、凌晨恢复与晨报分界 $scale', (tester) async {
+      var now = DateTime(2026, 12, 12, 23, 59);
+      await open(
+        tester,
+        CompanionScreen(repository: repo, now: () => now),
+        scale: scale,
+        width: scale == 2 ? 340 : 390,
+      );
+      expect(find.textContaining('今日回顾'), findsOneWidget);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      now = DateTime(2026, 12, 13, 0, 1);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await waitForLocal(tester, find.textContaining('昨日回顾'));
+      await tap(tester, find.textContaining('昨日回顾'));
+      await waitForLocal(tester, find.text('这一天没有新增记录。'));
+      expect(find.text('2026年12月12日'), findsOneWidget);
+      await tester.pageBack();
+      now = DateTime(2026, 12, 13, 5);
+      await tester.pump(const Duration(minutes: 1));
+      await waitForLocal(tester, find.text('今日晨报'));
+      expect(find.text('今日待办 0 项'), findsOneWidget);
+      expect(find.textContaining('昨日回顾'), findsNothing);
+      now = DateTime(2026, 12, 13, 11);
+      await tester.pump(const Duration(minutes: 1));
+      await waitForLocal(tester, find.text('中午好。'));
+      expect(find.text('今日晨报'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('晨报标出日历截断，今天早些时候到期的任务只计入今天', (tester) async {
+    final day = DateTime(2026, 12, 12);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(phoneChannel, (call) async {
+      if (call.method == 'agendaStatus') return true;
+      if (call.method == 'agendaToday') {
+        return List.generate(
+          51,
+          (i) => {
+            'title': '日程 $i',
+            'start': day.millisecondsSinceEpoch,
+            'end': day.add(const Duration(days: 1)).millisecondsSinceEpoch,
+            'all': true,
+          },
+        );
+      }
+      throw StateError(call.method);
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(phoneChannel, null));
+    final store = FollowUpStore(repo.agent);
+    await store.save((
+      title: '早餐',
+      at: DateTime(2026, 12, 12, 8),
+    ), source: '手动填写');
+    await store.save((
+      title: '另一天',
+      at: DateTime(2026, 12, 13, 8),
+    ), source: '手动填写');
+    await open(
+      tester,
+      CompanionScreen(repository: repo, now: () => DateTime(2026, 12, 12, 9)),
+    );
+    expect(find.text('日历 50+ 项'), findsOneWidget);
+    expect(find.text('今日待办 1 项'), findsOneWidget);
+    expect(find.textContaining('此前未完'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('白天保留下一件与到期待办，跨入晚间回顾完成数', (tester) async {
     final today = DateTime.now();
     var now = DateTime(today.year, today.month, today.day, 17);
     final store = FollowUpStore(repo.agent);
     await store.save((title: '已处理的事情', at: null), source: '手动填写');
     await store.finish((await store.active()).single, done: true);
+    await insertRecord(repo, id: 'walk', title: '在公园听见了鸟鸣', createdAt: now);
     for (final (hour, title) in [
       (16, '取回照片'),
       (18, '买水果'),
@@ -821,6 +978,15 @@ void main() {
     );
     await tester.pumpAndSettle();
     await capture(tester, 'evening');
+    await tap(tester, find.textContaining('完成 1 项'));
+    await waitForLocal(tester, find.text('已处理的事情'));
+    expect(find.text('在公园听见了鸟鸣'), findsOneWidget);
+    await capture(tester, 'review');
+    await tap(tester, find.text('买水果'));
+    await waitForLocal(tester, find.text('修改待办'));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(await store.active(), hasLength(4));
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -828,6 +994,10 @@ void main() {
     testWidgets('陪伴首页展示真实顺序，日历关闭后不留标题 $scale', (tester) async {
       final now = DateTime(2026, 12, 12, 10);
       final store = FollowUpStore(repo.agent);
+      await store.save((
+        title: '归还图书',
+        at: DateTime(2026, 12, 11, 17),
+      ), source: '手动填写');
       await store.save((
         title: '取回洗好的照片',
         at: DateTime(2026, 12, 12, 16),
@@ -875,6 +1045,9 @@ void main() {
         width: scale == 2 ? 340 : 390,
       );
       expect(find.text('设计讨论会'), findsOneWidget);
+      expect(find.text('今日待办 2 项'), findsOneWidget);
+      expect(find.text('此前未完 1 项'), findsOneWidget);
+      expect(find.text('日历 1 项'), findsOneWidget);
       expect(
         tester.getTopLeft(find.text('设计讨论会')).dy,
         lessThan(tester.getTopLeft(find.text('取回洗好的照片')).dy),
@@ -898,6 +1071,7 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(find.text('设计讨论会'), findsNothing);
+      expect(find.text('日历 1 项'), findsNothing);
       expect(find.text('取回洗好的照片'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });

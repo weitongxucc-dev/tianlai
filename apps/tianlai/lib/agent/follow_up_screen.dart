@@ -46,6 +46,26 @@ Future<bool> _confirm(
     ) ??
     false;
 
+Future<void> editFollowUp(
+  BuildContext context,
+  FollowUpStore store,
+  FollowUp item,
+) async {
+  try {
+    final current = FollowUp.fromTask(await store.runtime.task(item.task.id));
+    if (current == null) throw const RecordConflict('这项待办已结束。');
+    if (!context.mounted) return;
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _Editor(store: store, draft: '', item: current),
+      ),
+    );
+  } catch (error) {
+    if (context.mounted) showFailure(context, error);
+  }
+}
+
 class FollowUpScreen extends StatefulWidget {
   static const routeName = '/daily-brief';
   const FollowUpScreen({
@@ -94,14 +114,11 @@ class _FollowUpScreenState extends State<FollowUpScreen> {
   }
 
   Future<void> _edit([FollowUp? item]) async {
+    if (item != null) return editFollowUp(context, widget.store, item);
     await Navigator.push<void>(
       context,
       MaterialPageRoute(
-        builder: (_) => _Editor(
-          store: widget.store,
-          draft: item == null ? widget.draft : '',
-          item: item,
-        ),
+        builder: (_) => _Editor(store: widget.store, draft: widget.draft),
       ),
     );
   }

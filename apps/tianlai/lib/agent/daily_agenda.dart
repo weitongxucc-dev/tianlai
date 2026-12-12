@@ -76,6 +76,7 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
   }
 
   List<CalendarEntry> events = [];
+  DateTime? calendarDay;
   int epoch = 0;
   late final Timer clock;
   DateTime get now => (widget.now ?? DateTime.now)();
@@ -114,7 +115,10 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) {
       epoch++;
-      setState(() => events = []);
+      setState(() {
+        calendarDay = null;
+        events = [];
+      });
     } else if (state == AppLifecycleState.resumed && !busy) {
       _read();
     }
@@ -129,6 +133,7 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
       if (!mounted || ticket != epoch) return;
       setState(() {
         enabled = on;
+        calendarDay = null;
         events = [];
         error = null;
       });
@@ -153,7 +158,10 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
           ));
         }
       }
-      setState(() => events = rows);
+      setState(() {
+        calendarDay = day;
+        events = rows;
+      });
     } on MissingPluginException {
       if (mounted && ticket == epoch) {
         setState(() {
@@ -231,24 +239,25 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
           hint: item.source,
         ),
       for (final event in events.take(50))
-        if (event.start.isBefore(
-              DateTime(time.year, time.month, time.day + 1),
-            ) &&
-            event.end.isAfter(DateUtils.dateOnly(time)))
-          (
-            title: event.title,
-            at: event.start,
-            end: event.end,
-            task: null,
-            group: event.all
-                ? '全天'
-                : !event.end.isAfter(time)
-                ? '已结束'
-                : !event.start.isAfter(time)
-                ? '进行中'
-                : '今天',
-            hint: '日历',
-          ),
+        if (DateUtils.isSameDay(calendarDay, time))
+          if (event.start.isBefore(
+                DateTime(time.year, time.month, time.day + 1),
+              ) &&
+              event.end.isAfter(DateUtils.dateOnly(time)))
+            (
+              title: event.title,
+              at: event.start,
+              end: event.end,
+              task: null,
+              group: event.all
+                  ? '全天'
+                  : !event.end.isAfter(time)
+                  ? '已结束'
+                  : !event.start.isAfter(time)
+                  ? '进行中'
+                  : '今天',
+              hint: '日历',
+            ),
     ];
     final order = compact && (time.hour >= 11 || time.hour < 5)
         ? const ['进行中', '今天', '已到时间', '全天', '未定时间', '接下来', '已结束']
@@ -311,8 +320,17 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
       shown.remove(timed[clash.second]);
     }
     final large = MediaQuery.textScalerOf(context).scale(14) > 19;
+    final morning = compact && time.hour >= 5 && time.hour < 11;
+    final today = time.toString().substring(0, 10);
+    final earlier = morning
+        ? widget.items
+              .where((item) => (item.dueDay?.compareTo(today) ?? 0) < 0)
+              .length
+        : 0;
     final header = Text(
-      compact && time.hour >= 11 && time.hour < 18 && upcoming > 0
+      morning
+          ? '今日晨报'
+          : compact && time.hour >= 11 && time.hour < 18 && upcoming > 0
           ? (shown.first.group == '进行中' ? '进行中' : '接下来')
           : upcoming > 0
           ? '今天还有 $upcoming 项'
@@ -354,13 +372,39 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
           Row(
             children: [
               Expanded(child: header),
-              if (due > 0 && upcoming > 0)
+              if (!morning && due > 0 && upcoming > 0)
                 Text(
                   '$due 项待跟进',
                   style: t.bodySmall?.copyWith(color: colors.muted),
                 ),
               action,
             ],
+          ),
+        if (morning)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Wrap(
+              spacing: 14,
+              runSpacing: 4,
+              children: [
+                Text(
+                  '今日待办 ${widget.items.where((item) => item.dueDay == today).length} 项',
+                ),
+                if (enabled &&
+                    error == null &&
+                    DateUtils.isSameDay(calendarDay, time))
+                  Text(
+                    events.length > 50
+                        ? '日历 50+ 项'
+                        : '日历 ${all.where((line) => line.task == null).length} 项',
+                  ),
+                if (earlier > 0)
+                  Text(
+                    '此前未完 $earlier 项',
+                    style: t.bodyMedium?.copyWith(color: colors.accentText),
+                  ),
+              ],
+            ),
           ),
         if (!compact && hasReminders && taskAccess == false)
           Wrap(

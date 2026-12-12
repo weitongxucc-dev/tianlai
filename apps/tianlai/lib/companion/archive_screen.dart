@@ -77,7 +77,7 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
             children: [
               ListTile(
                 leading: const AcousticIcon(AcousticGlyph.search, size: 20),
-                title: const Text('查找记录与照片'),
+                title: const Text('本机查找'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: _busy ? null : () => Navigator.pop(context, true),
               ),

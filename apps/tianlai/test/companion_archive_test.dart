@@ -372,7 +372,7 @@ void main() {
     await _openArchive(tester);
     await _find(tester, find.text('文字记录与补充 1 条'));
     expect(find.text('已登记媒体原件 ${tinyPng.length} B'), findsOneWidget);
-    await tester.tap(find.text('查找记录与照片'));
+    await tester.tap(find.text('本机查找'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await _find(tester, _search);

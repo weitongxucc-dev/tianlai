@@ -10,12 +10,75 @@ import 'package:tianlai/agent/linked_issue.dart';
 import 'package:tianlai/connectors/microsoft_todo.dart';
 import 'package:tianlai/main.dart';
 import 'package:tianlai/companion/companion_screen.dart';
+import 'package:tianlai/companion/companion_memory.dart';
+import '../test/companion_test_support.dart';
 import 'package:tianlai/connectors/connector_contract.dart';
 import 'package:tianlai/records/record_repository.dart';
 import 'package:tianlai/ui/app_theme.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('隔离包从晚间回顾查到同主题记忆与待办，撤权后只保留本人记录', (tester) async {
+    final root = (await getApplicationSupportDirectory()).parent;
+    expect(p.basename(root.path), 'app.yanzhen.tianlai.uitest');
+    final dir = await (await getTemporaryDirectory()).createTemp('tl052-');
+    addTearDown(() => dir.delete(recursive: true));
+    final repo = await RecordRepository.open(p.join(dir.path, 'test.sqlite'));
+    addTearDown(repo.close);
+    final day = DateUtils.dateOnly(DateTime.now());
+    await insertRecord(repo, id: 'walk', title: '湖边记录', createdAt: day);
+    final memory = CompanionMemoryStore(repo.database);
+    await memory.confirm(
+      await CompanionMemoryStore.sourceOn(repo.database, 'walk'),
+      '喜欢湖边散步',
+    );
+    final store = FollowUpStore(repo.agent);
+    await store.save((title: '收好相机', at: null), source: '手动填写');
+    await store.finish((await store.active()).single, done: true);
+    await store.save((title: '整理湖边照片', at: null), source: '手动填写');
+    tianlaiReduceMotionOverride.value = true;
+    addTearDown(() => tianlaiReduceMotionOverride.value = false);
+    Future<void> waitFor(Finder finder) async {
+      for (var i = 0; i < 90 && finder.evaluate().isEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(finder, findsOneWidget);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: CompanionScreen(
+          repository: repo,
+          now: () => day.add(const Duration(hours: 20)),
+        ),
+      ),
+    );
+    final review = find.textContaining('完成 1 项');
+    await waitFor(review);
+    await tester.tap(review);
+    await waitFor(find.text('收好相机'));
+    expect(find.text('湖边记录'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('本机查找'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('companion-search')), '湖边');
+    await waitFor(find.text('喜欢湖边散步'));
+    expect(find.text('整理湖边照片'), findsOneWidget);
+    await repo.database.update(
+      'entries',
+      {'allow_ai': 0},
+      where: 'id = ?',
+      whereArgs: ['walk'],
+    );
+    repo.notifyChanged();
+    await tester.pump();
+    await waitFor(find.byKey(const ValueKey('companion-record:walk')));
+    expect(find.text('喜欢湖边散步'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
   testWidgets('隔离设备合成清单读取、日期导入、同项去重和撤权', (tester) async {
     final root = (await getApplicationSupportDirectory()).parent;
     expect(p.basename(root.path), 'app.yanzhen.tianlai.uitest');

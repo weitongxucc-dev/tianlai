@@ -4,7 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tianlai/companion/companion_controller.dart';
+import 'package:tianlai/companion/companion_memory.dart';
+import 'package:tianlai/agent/follow_ups.dart';
 import 'package:tianlai/records/record_repository.dart';
+import 'package:tianlai/records/record.dart';
 
 import 'companion_test_support.dart';
 
@@ -24,6 +27,110 @@ void main() {
   tearDown(() async {
     await repository.close();
     await temporary.delete(recursive: true);
+  });
+
+  test('跨年凌晨只回看昨日，今天问候独立，完成时间按半开区间', () async {
+    final store = FollowUpStore(repository.agent);
+    final yesterday = DateTime(2026, 12, 31);
+    final today = DateTime(2027);
+    for (final (id, instant) in [
+      ('before', yesterday.subtract(const Duration(milliseconds: 1))),
+      ('start', yesterday),
+      ('end', today),
+      ('later', today.add(const Duration(hours: 1))),
+    ]) {
+      await insertRecord(repository, id: id, title: id, createdAt: instant);
+      await store.save((title: id, at: null), source: '手动填写');
+      final task = (await store.active()).single;
+      await store.finish(task, done: true);
+      await repository.database.update(
+        'agent_tasks',
+        {'updated_at': instant.millisecondsSinceEpoch},
+        where: 'id=?',
+        whereArgs: [task.task.id],
+      );
+    }
+    expect((await store.completedOn(yesterday)).single.title, 'start');
+    var time = DateTime(2027, 1, 1, 4, 59);
+    final controller = CompanionController(repository, now: () => time);
+    final home = await controller.loadHome();
+    expect(home.todayRecords, 2);
+    expect(home.reviewDate, yesterday);
+    expect(home.reviewCount, 1);
+    expect(home.completedCount, 1);
+    time = DateTime(2027, 1, 1, 5);
+    expect((await controller.loadHome()).reviewDate, today);
+  });
+
+  test('查找快照独立，覆盖十条以外的记忆，停用、修订和母记录撤权实时生效', () async {
+    final now = DateTime.now();
+    final db = repository.database;
+    final store = CompanionMemoryStore(db);
+    await insertRecord(repository, id: 'parent', title: '小溪旁', createdAt: now);
+    await insertRecord(
+      repository,
+      id: 'child',
+      parentId: 'parent',
+      createdAt: now,
+    );
+    final source = await CompanionMemoryStore.sourceOn(db, 'child');
+    for (var i = 0; i < 12; i++) {
+      await store.confirm(source, '小溪 Track $i');
+    }
+    final controller = CompanionController(repository)..query = ' 小溪 ';
+    final pending = controller.load();
+    controller.query = 'track 11';
+    final first = await pending;
+    expect(first.query, '小溪');
+    expect(first.memories, hasLength(12));
+    final match = (await controller.load()).memories.single;
+    expect(match.text, '小溪 Track 11');
+    await store.stop(match);
+    expect((await controller.load()).memories, isEmpty);
+    controller.query = '小溪';
+    await db.update(
+      'entries',
+      {'revision': 2},
+      where: 'id=?',
+      whereArgs: ['child'],
+    );
+    expect((await controller.load()).memories, isEmpty);
+    await store.confirm(
+      await CompanionMemoryStore.sourceOn(db, 'child'),
+      '小溪新记忆',
+    );
+    expect((await controller.load()).memories, hasLength(1));
+    await db.update(
+      'entries',
+      {'allow_ai': 0},
+      where: 'id=?',
+      whereArgs: ['parent'],
+    );
+    final result = await controller.load();
+    expect(result.memories, isEmpty);
+    expect(result.records.single.id, 'parent');
+    expect(await repository.agent.threads(), isEmpty);
+  });
+
+  test('本机能查到关闭 AI 参考的音乐随感正文，保留歌曲关联', () async {
+    await repository.save(
+      RecordDraft(
+        id: 'draft-song',
+        scope: 'song',
+        entryId: 'song-entry',
+        kind: DraftKind.create,
+        targetId: null,
+        baseRevision: null,
+        occurredAt: DateTime.now(),
+        body: '听见了弦乐',
+        allowAi: false,
+        song: const SongSnapshot(id: 'song', title: '暮光', artist: '乐队'),
+      ),
+    );
+    final result = await (CompanionController(repository)..query = '弦乐').load();
+    expect(result.records.single.song?.title, '暮光');
+    expect(result.memories, isEmpty);
+    expect(result.followUps, isEmpty);
   });
 
   test('问候使用今天的真实记录和相册照片数', () async {
@@ -47,7 +154,10 @@ void main() {
       capturedAt: DateTime(2026, 11, 1),
     );
 
-    final data = await CompanionController(repository, now: () => now).load();
+    final data = await CompanionController(
+      repository,
+      now: () => now,
+    ).loadHome();
 
     expect(data.greeting.text, '晚上好。今天写了 1 条，最后一条是《今天的事》。相册有 1 张照片。');
     expect(data.greeting.action, isNull);
@@ -59,7 +169,7 @@ void main() {
     final data = await CompanionController(
       repository,
       now: () => DateTime(2026, 11, 16, 9),
-    ).load();
+    ).loadHome();
 
     expect(data.greeting.text, startsWith('早上好。'));
     expect(data.greeting.text, contains('还没有记录'));
@@ -80,7 +190,7 @@ void main() {
     final data = await CompanionController(
       repository,
       now: () => DateTime(2026, 11, 16, 20),
-    ).load();
+    ).loadHome();
 
     expect(data.greeting.text, contains('最近 7 天还没有记录'));
     expect(data.greeting.text, contains('上次是 2026年10月1日《旧记录》'));
@@ -106,7 +216,7 @@ void main() {
     final data = await CompanionController(
       repository,
       now: () => DateTime(2026, 11, 16, 20),
-    ).load();
+    ).loadHome();
 
     expect(data.agent.tasks.single.title, '整理周末记录');
     expect(data.agent.leads.single.title, '整理周末记录');
@@ -134,7 +244,7 @@ void main() {
     final data = await CompanionController(
       repository,
       now: () => DateTime(2026, 11, 16, 20),
-    ).load();
+    ).loadHome();
 
     expect(data.agent.leads.single.title, '今天留下的内容可以回看');
     expect(data.agent.leads.single.sourceId, 'today-lead');

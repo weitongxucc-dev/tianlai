@@ -8,6 +8,7 @@ import 'agent_runtime.dart';
 import 'linked_issue.dart';
 
 typedef FollowUpDraft = ({String title, DateTime? at});
+typedef CompletedFollowUp = ({String title, String source, DateTime finished});
 
 String followUpTime(DateTime? value) =>
     value == null ? '未定时间' : value.toLocal().toString().substring(0, 16);
@@ -97,6 +98,9 @@ class FollowUp {
     );
   }
 
+  String? get dueDay => day ?? at?.toLocal().toString().substring(0, 10);
+  String get scheduleLabel => day ?? followUpTime(at);
+
   String group(DateTime now) {
     if (day != null) {
       final today = now.toString().substring(0, 10);
@@ -118,10 +122,11 @@ class FollowUpStore {
   const FollowUpStore(this.runtime);
   final AgentRuntime runtime;
 
-  Future<int> completedOn(DateTime day) async {
+  Future<List<CompletedFollowUp>> completedOn(DateTime day) async {
     final rows = await runtime.database.query(
       'agent_tasks',
-      columns: ['input_json'],
+      columns: ['title', 'input_json', 'updated_at'],
+      orderBy: 'updated_at DESC, id',
       where: 'status = ? AND updated_at >= ? AND updated_at < ?',
       whereArgs: [
         AgentTaskStatus.succeeded.storageName,
@@ -129,10 +134,20 @@ class FollowUpStore {
         DateTime(day.year, day.month, day.day + 1).millisecondsSinceEpoch,
       ],
     );
-    return rows.where((row) {
+    final completed = <CompletedFollowUp>[];
+    for (final row in rows) {
       final input = jsonDecode(row['input_json'] as String);
-      return input is Map && input['kind'] == 'personal_follow_up';
-    }).length;
+      if (input is Map && input['kind'] == 'personal_follow_up') {
+        completed.add((
+          title: row['title'] as String,
+          source: input['source'] as String,
+          finished: DateTime.fromMillisecondsSinceEpoch(
+            row['updated_at'] as int,
+          ),
+        ));
+      }
+    }
+    return completed;
   }
 
   Future<List<FollowUp>> active() async {

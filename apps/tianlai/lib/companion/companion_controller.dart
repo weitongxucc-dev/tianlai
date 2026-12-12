@@ -138,40 +138,58 @@ class CompanionAgentData {
   bool get isEmpty => leads.isEmpty;
 }
 
-class CompanionData {
+class CompanionResults {
+  const CompanionResults({
+    required this.records,
+    required this.photos,
+    required this.query,
+    this.memories = const [],
+    this.followUps = const [],
+  });
+  final List<RecordEntry> records;
+  final List<AlbumPhotoHit> photos;
+  final String query;
+  final List<CompanionMemory> memories;
+  final List<FollowUp> followUps;
+  bool get hasQuery => query.isNotEmpty;
+}
+
+DateTime reviewDay(DateTime now) =>
+    DateTime(now.year, now.month, now.day - (now.hour < 5 ? 1 : 0));
+
+class CompanionData extends CompanionResults {
   final AgendaHint? externalHint;
   const CompanionData({
     this.externalHint,
     required this.greeting,
-    required this.records,
-    required this.photos,
-    required this.query,
+    required super.records,
+    required super.photos,
+    required super.query,
     required this.agent,
     required this.deferredLeadIds,
     required this.weekRecordings,
     required this.healthDays,
     required this.todayRecords,
-    required this.completedToday,
+    required this.reviewDate,
+    required this.reviewCount,
+    required this.completedCount,
     required this.recentMemories,
     this.steps = const {},
     required this.albumPhotoCount,
   });
 
   final CompanionGreeting greeting;
-  final List<RecordEntry> records;
-  final List<AlbumPhotoHit> photos;
-  final String query;
   final CompanionAgentData agent;
   final Set<String> deferredLeadIds;
   final int weekRecordings;
   final int healthDays;
   final int todayRecords;
-  final int completedToday;
+  final DateTime reviewDate;
+  final int reviewCount;
+  final int completedCount;
   final List<String> recentMemories;
   final Map<DateTime, int> steps;
   final int albumPhotoCount;
-
-  bool get hasQuery => query.trim().isNotEmpty;
 }
 
 /// 根据本地时间和本机真实数据生成一条问候。
@@ -239,8 +257,49 @@ class CompanionController {
 
   bool get hasQuery => query.trim().isNotEmpty;
 
-  Future<CompanionData> load() async {
+  // Capture all filters before the first await. Typing never loads the chat
+  // thread, model provider, calendar or the rest of the home screen.
+  Future<CompanionResults> load() => hasQuery ? _search() : loadHome();
+
+  Future<CompanionResults> _search() async {
     final now = _now();
+    final keyword = query.trim();
+    final term = keyword.toLowerCase();
+    final recordsRange = recordRange;
+    final photosRange = photoRange;
+    final records = await repository.recordsInRange(
+      search: keyword,
+      from: recordsRange.start(now),
+      until: recordsRange.end(now),
+    );
+    final photos = await repository.album.searchPhotos(
+      search: keyword,
+      from: photosRange.start(now),
+      until: photosRange.end(now),
+    );
+    final tasks = await FollowUpStore(repository.agent).active();
+    final memories = await CompanionMemoryStore(
+      repository.database,
+    ).list(forModel: true);
+    return CompanionResults(
+      query: keyword,
+      records: records,
+      photos: photos,
+      memories: memories
+          .where((m) => m.text.toLowerCase().contains(term))
+          .toList(),
+      followUps: tasks
+          .where((item) => item.task.title.toLowerCase().contains(term))
+          .toList(),
+    );
+  }
+
+  Future<CompanionData> loadHome() async {
+    final now = _now();
+    final day = reviewDay(now);
+    final today = DateTime(now.year, now.month, now.day);
+    final recordsRange = recordRange;
+    final photosRange = photoRange;
     final tomorrow = DateTime(now.year, now.month, now.day + 1);
     final weekStart = DateTime(now.year, now.month, now.day - 6);
     final weekRecords = await repository.recordsInRange(
@@ -252,26 +311,25 @@ class CompanionController {
         : await repository.latest();
     final photoCount = await repository.album.count();
     final records = await repository.recordsInRange(
-      search: query,
-      from: recordRange.start(now),
-      until: recordRange.end(now),
+      from: recordsRange.start(now),
+      until: recordsRange.end(now),
     );
     final photos = await repository.album.searchPhotos(
-      search: query,
-      from: photoRange.start(now),
-      until: photoRange.end(now),
+      from: photosRange.start(now),
+      until: photosRange.end(now),
     );
     final deferredLeadIds = await repository.deferredCompanionLeadIds(now);
-    final history = hasQuery
-        ? null
-        : await LifeStore.of(repository).history(days: 7, endDay: now);
+    final history = await LifeStore.of(
+      repository,
+    ).history(days: 7, endDay: now);
+    final todayCount = weekRecords
+        .where((entry) => !entry.createdAt.isBefore(today))
+        .length;
     return CompanionData(
-      externalHint: hasQuery ? null : await repository.agent.externalBrief.hint(),
-      recentMemories: hasQuery
-          ? const []
-          : (await CompanionMemoryStore(
-              repository.agent.database,
-            ).list(forModel: true)).take(10).map((m) => m.text).toList(),
+      externalHint: await repository.agent.externalBrief.hint(),
+      recentMemories: (await CompanionMemoryStore(
+        repository.agent.database,
+      ).list(forModel: true)).take(10).map((m) => m.text).toList(),
       greeting: buildCompanionGreeting(
         now: now,
         weekRecords: weekRecords,
@@ -280,7 +338,7 @@ class CompanionController {
       ),
       records: records,
       photos: photos,
-      query: query.trim(),
+      query: '',
       agent: await _loadAgent(records: weekRecords, photos: photos),
       deferredLeadIds: deferredLeadIds,
       weekRecordings: weekRecords
@@ -290,21 +348,24 @@ class CompanionController {
                 entry.primaryKind == 'audio',
           )
           .length,
-      healthDays: history?.where((day) => day.metrics.hasNumbers).length ?? 0,
-      todayRecords: weekRecords
-          .where(
-            (entry) => !entry.createdAt.isBefore(
-              DateTime(now.year, now.month, now.day),
-            ),
-          )
-          .length,
-      completedToday: now.hour >= 18 || now.hour < 5
-          ? await FollowUpStore(repository.agent).completedOn(now)
+      healthDays: history.where((day) => day.metrics.hasNumbers).length,
+      todayRecords: todayCount,
+      reviewDate: day,
+      reviewCount: day == today
+          ? todayCount
+          : weekRecords
+                .where(
+                  (entry) =>
+                      !entry.createdAt.isBefore(day) &&
+                      entry.createdAt.isBefore(today),
+                )
+                .length,
+      completedCount: now.hour >= 18 || now.hour < 5
+          ? (await FollowUpStore(repository.agent).completedOn(day)).length
           : 0,
       steps: {
-        if (history != null)
-          for (final day in history)
-            if (day.metrics.steps case final reading?) day.day: reading.value,
+        for (final day in history)
+          if (day.metrics.steps case final reading?) day.day: reading.value,
       },
       albumPhotoCount: photoCount,
     );
