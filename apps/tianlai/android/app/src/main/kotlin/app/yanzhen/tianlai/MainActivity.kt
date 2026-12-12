@@ -30,6 +30,7 @@ class MainActivity : AudioServiceActivity() {
     private val albumShareBridge = AlbumShareBridge()
     private var permissionResult: MethodChannel.Result? = null
     private var reviewPermission: MethodChannel.Result? = null
+    private lateinit var reviews: MethodChannel
     private var taskPermission = false
     private val handler = Handler(Looper.getMainLooper())
     private var testFocusRequest: AudioFocusRequest? = null
@@ -39,8 +40,8 @@ class MainActivity : AudioServiceActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/phone_sources")
             .setMethodCallHandler(phoneSources::handle)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/review")
-            .setMethodCallHandler { call, result ->
+        reviews = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/review")
+        reviews.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "enable", "allowTask" -> {
                         if (Build.VERSION.SDK_INT >= 33 &&
@@ -56,16 +57,29 @@ class MainActivity : AudioServiceActivity() {
                     }
                     "disable" -> result.success(ReviewReminder.disable(this))
                     "status" -> result.success(ReviewReminder.status(this))
+                    "taskAccess" -> result.success(ReviewReminder.allowed(this))
+                    "settings" -> try {
+                        startActivity(ReviewReminder.settings(this))
+                        result.success(null)
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        result.error("unavailable", "请在系统设置中检查天籁通知", null)
+                    }
                     "posted" -> if (packageName == "app.yanzhen.tianlai.uitest") {
                         result.success(getSystemService(android.app.NotificationManager::class.java)
                             .activeNotifications.count { it.notification.channelId == "review_reminders" })
                     } else result.notImplemented()
-                    "foreground" -> {
-                        ReviewReminder.clear(this)
-                        val open = intent.getBooleanExtra("openReview", false)
-                        intent.removeExtra("openReview")
-                        result.success(open)
-                    }
+                    "testOpenReminder" -> if (packageName == "app.yanzhen.tianlai.uitest") {
+                        val posted = getSystemService(android.app.NotificationManager::class.java)
+                            .activeNotifications.singleOrNull {
+                                it.notification.channelId == "review_reminders" &&
+                                    it.notification.extras.getString(android.app.Notification.EXTRA_TEXT) == call.arguments
+                            }
+                        if (posted == null) result.success(false) else {
+                            posted.notification.contentIntent.send()
+                            result.success(true)
+                        }
+                    } else result.notImplemented()
+                    "foreground" -> result.success(ReviewReminder.foreground(this, intent))
                     "background" -> {
                         ReviewReminder.arm(this, call.arguments as String)
                         result.success(null)
@@ -232,6 +246,10 @@ class MainActivity : AudioServiceActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (::reviews.isInitialized &&
+            (intent.getBooleanExtra("openReview", false) || intent.getBooleanExtra("openTask", false))) {
+            reviews.invokeMethod("opened", null)
+        }
         healthBridge.onRationaleIntent(intent, deliverNow = true)
         // 热启动：应用在前台或后台时继续接收分享。
         shareBridge.onNewIntent(intent)

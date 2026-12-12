@@ -21,6 +21,7 @@ class ReviewReminder : BroadcastReceiver() {
     companion object {
         private const val CHANNEL = "review_reminders"
         private const val ID = 3033
+        private const val TASK_ID = 3034
         private fun prefs(c: Context) = c.getSharedPreferences(CHANNEL, Context.MODE_PRIVATE)
         private fun notifications(c: Context) = c.getSystemService(NotificationManager::class.java)
         private fun alarms(c: Context) = c.getSystemService(AlarmManager::class.java)
@@ -28,7 +29,7 @@ class ReviewReminder : BroadcastReceiver() {
             c, ID, Intent(c, ReviewReminder::class.java), PendingIntent.FLAG_IMMUTABLE
         )
 
-        private fun allowed(c: Context): Boolean {
+        fun allowed(c: Context): Boolean {
             val manager = notifications(c)
             return manager.areNotificationsEnabled() &&
                 manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
@@ -51,14 +52,40 @@ class ReviewReminder : BroadcastReceiver() {
 
         fun disable(c: Context): String {
             prefs(c).edit().putBoolean("enabled", false).apply()
-            clear(c)
+            notifications(c).cancel(ID)
+            val pending = prefs(c).getString("windows", null)
+            if (pending != null) process(c, JSONArray(pending), deliver = false)
             return "off"
         }
 
-        fun clear(c: Context) {
+        private fun clear(c: Context, opened: String? = null) {
             prefs(c).edit().remove("windows").apply()
             alarms(c).cancel(trigger(c))
-            notifications(c).cancel(ID)
+            if (opened != "task") notifications(c).cancel(ID)
+            if (opened != "review") notifications(c).cancel(TASK_ID)
+        }
+
+        fun foreground(c: Context, intent: Intent): String? {
+            val target = when {
+                intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0 -> null
+                intent.getBooleanExtra("openTask", false) -> "task"
+                intent.getBooleanExtra("openReview", false) -> "review"
+                else -> null
+            }
+            intent.removeExtra("openTask")
+            intent.removeExtra("openReview")
+            clear(c, target)
+            return target
+        }
+
+        fun settings(c: Context): Intent {
+            val manager = notifications(c)
+            return if (manager.areNotificationsEnabled() && manager.getNotificationChannel(CHANNEL) != null)
+                Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, c.packageName)
+                    .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, CHANNEL)
+            else Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, c.packageName)
         }
 
         fun arm(c: Context, windows: String) {
@@ -75,7 +102,7 @@ class ReviewReminder : BroadcastReceiver() {
             val now = System.currentTimeMillis()
             val remaining = JSONArray()
             var next = Long.MAX_VALUE
-            var due = false
+            var reviewDue = false
             var taskDue = false
             val reviewsEnabled = status(c) == "on"
             for (i in 0 until windows.length()) {
@@ -96,10 +123,9 @@ class ReviewReminder : BroadcastReceiver() {
                     at.set(Calendar.MILLISECOND, 0)
                 }
                 if (deliver && at.timeInMillis <= now) {
-                    due = true
-                    taskDue = taskDue || task
+                    if (task) taskDue = true else reviewDue = true
                 } else {
-                    remaining.put(plan.put("due", at.timeInMillis))
+                    remaining.put(plan)
                     next = minOf(next, at.timeInMillis)
                 }
             }
@@ -109,20 +135,30 @@ class ReviewReminder : BroadcastReceiver() {
             } else {
                 alarms(c).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, trigger(c))
             }
-            if (due && allowed(c)) {
-                val open = PendingIntent.getActivity(c, ID, Intent(c, MainActivity::class.java)
-                    .putExtra("openReview", true)
+            if (reviewDue) post(c, false)
+            if (taskDue) post(c, true)
+        }
+
+        private fun post(c: Context, task: Boolean) {
+            if (!allowed(c)) return
+            val id = if (task) TASK_ID else ID
+            val open = PendingIntent.getActivity(c, id, Intent(c, MainActivity::class.java)
+                    .putExtra(if (task) "openTask" else "openReview", true)
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                    PendingIntent.FLAG_IMMUTABLE)
-                notifications(c).notify(ID, Notification.Builder(c, CHANNEL)
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            try {
+                notifications(c).notify(id, Notification.Builder(c, CHANNEL)
                     .setSmallIcon(android.R.drawable.ic_popup_reminder)
                     .setContentTitle("天籁之声")
-                    .setContentText(if (taskDue) "有待办已到时间" else "有一份回顾等你查看")
+                    .setContentText(if (task) "有待办已到时间" else "有一份回顾等你查看")
                     .setVisibility(Notification.VISIBILITY_PRIVATE)
                     .setContentIntent(open)
                     .setOnlyAlertOnce(true)
                     .setAutoCancel(true)
                     .build())
+            } catch (_: SecurityException) {
+                // Notification permission can be revoked between the check and notify().
+                if (!allowed(c)) clear(c)
             }
         }
     }

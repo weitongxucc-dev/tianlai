@@ -17,8 +17,29 @@ class ReviewReminders {
       await channel.invokeMethod<String>(enabled ? 'enable' : 'disable') ??
       'off';
 
-  static Future<bool> foreground() async =>
-      await channel.invokeMethod<bool>('foreground') ?? false;
+  static Future<String?> foreground() =>
+      channel.invokeMethod<String>('foreground');
+
+  static Future<bool?> taskAccess() async {
+    try {
+      return await channel.invokeMethod<bool>('taskAccess');
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  static Future<bool> openSettings() async {
+    try {
+      await channel.invokeMethod<void>('settings');
+      return true;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
 
   static Future<bool> allowTask() async =>
       await channel.invokeMethod<String>('allowTask') == 'on';

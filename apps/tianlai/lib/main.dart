@@ -45,6 +45,7 @@ class TianlaiBootstrap extends StatefulWidget {
 }
 
 class _TianlaiBootstrapState extends State<TianlaiBootstrap> {
+  final _routes = ReminderRoutes();
   late Future<(RecordRepository, Directory)> _startup;
   @override
   void initState() {
@@ -90,6 +91,7 @@ class _TianlaiBootstrapState extends State<TianlaiBootstrap> {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
+    navigatorObservers: [_routes],
     builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.dark.copyWith(
         statusBarColor: Colors.transparent,
@@ -142,10 +144,23 @@ class _TianlaiBootstrapState extends State<TianlaiBootstrap> {
           );
         }
         final (repository, directory) = snapshot.data!;
-        return TianlaiHome(repository: repository, storageDirectory: directory);
+        return TianlaiHome(
+          repository: repository,
+          storageDirectory: directory,
+          routes: _routes,
+        );
       },
     ),
   );
+}
+
+class ReminderRoutes extends NavigatorObserver {
+  String? current;
+
+  @override
+  void didChangeTop(Route<dynamic> topRoute, Route<dynamic>? previousTopRoute) {
+    current = topRoute.settings.name;
+  }
 }
 
 class TianlaiHome extends StatefulWidget {
@@ -153,11 +168,13 @@ class TianlaiHome extends StatefulWidget {
     super.key,
     required this.repository,
     required this.storageDirectory,
+    this.routes,
     this.initializePlayback = initializeMusicPlayback,
   });
   final RecordRepository repository;
   final Directory storageDirectory;
   final Future<void> Function() initializePlayback;
+  final ReminderRoutes? routes;
   @override
   State<TianlaiHome> createState() => _TianlaiHomeState();
 }
@@ -169,11 +186,22 @@ class _TianlaiHomeState extends State<TianlaiHome> with WidgetsBindingObserver {
   MusicSession? _musicSession;
   Timer? _reviewTimer;
   int _reviewEpoch = 0;
+  String? _pendingReminder;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (Platform.isAndroid) {
+      ReviewReminders.channel.setMethodCallHandler((call) async {
+        if (mounted &&
+            call.method == 'opened' &&
+            WidgetsBinding.instance.lifecycleState ==
+                AppLifecycleState.resumed) {
+          _resumeReviews();
+        }
+      });
+    }
     _resumeReviews();
     _musicStartup = widget.initializePlayback();
     // Initialization can fail before the music route first subscribes.
@@ -222,19 +250,33 @@ class _TianlaiHomeState extends State<TianlaiHome> with WidgetsBindingObserver {
 
   Future<void> _checkReviews(int epoch, {bool resume = false}) async {
     try {
-      final open =
-          resume && Platform.isAndroid && await ReviewReminders.foreground();
+      if (resume && Platform.isAndroid) {
+        final target = await ReviewReminders.foreground();
+        if (target == 'task' || target == 'review') _pendingReminder = target;
+      }
       if (!mounted || epoch != _reviewEpoch) return;
       await widget.repository.scheduler.runDueSchedules();
-      if (open && mounted && epoch == _reviewEpoch) {
-        unawaited(
-          Navigator.of(context).push<void>(
-            MaterialPageRoute(
-              builder: (_) =>
-                  AgentWorkbenchScreen(runtime: widget.repository.agent),
+      if (_pendingReminder != null && mounted && epoch == _reviewEpoch) {
+        final task = _pendingReminder == 'task';
+        final name = task
+            ? FollowUpScreen.routeName
+            : AgentWorkbenchScreen.routeName;
+        _pendingReminder = null;
+        if (widget.routes?.current != name) {
+          unawaited(
+            Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                settings: RouteSettings(name: name),
+                builder: (_) => task
+                    ? FollowUpScreen(
+                        store: FollowUpStore(widget.repository.agent),
+                        draft: '',
+                      )
+                    : AgentWorkbenchScreen(runtime: widget.repository.agent),
+              ),
             ),
-          ),
-        );
+          );
+        }
       }
     } catch (error) {
       if (mounted) showFailure(context, error);
@@ -249,6 +291,7 @@ class _TianlaiHomeState extends State<TianlaiHome> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    if (Platform.isAndroid) ReviewReminders.channel.setMethodCallHandler(null);
     _reviewTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _shareInbox.dispose();

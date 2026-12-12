@@ -4,7 +4,7 @@
 
 ## 2026-12-12 后续 Issue 顺序
 
-本次核对时，远端 main 在 `305230e`，小米 8 日常版 0.2.21+33 对应本地 `3481a26`，两者相差 13 个提交。GitHub 原有 42 项开放，新增 4 项。以下 # 编号指 GitHub Issue，TL 编号见下方索引。先据此安排当前工作，后面的历史记录用于查证。
+本轮优先核对本机日程与提醒。GitHub 连接验收按本人要求暂缓。以下 # 编号指 GitHub Issue，TL 编号见下方索引。
 
 ### 先处理已有验收
 
@@ -12,14 +12,14 @@
 | --- | --- | --- |
 | P0 | [#33 日常版集成](https://github.com/weitongxucc-dev/tianlai/issues/33) | 对照 13 个提交逐项整理版本与验收证据，核验日常版首开、旧数据可见、未授权时能正常使用。记录设备版本、代码落点和未覆盖项，再逐项评估关闭。 |
 | P0 | [#29 后台提醒](https://github.com/weitongxucc-dev/tianlai/issues/29)、[#37 日历与待办](https://github.com/weitongxucc-dev/tianlai/issues/37) | 隔离包验证安静时段跨夜、重启、撤权与点击通知冷启动。区分系统阻止、未触发和重复提醒。补 Android 13 以上通知权限证据。 |
-| P0 | [#42 GitHub MCP](https://github.com/weitongxucc-dev/tianlai/issues/42) | 用获准的测试仓库验证手机端真实读取、核对转待办、暂停及撤权。已有 CLI 导出、401 和模拟协议测试单列。账号验证可与 #43 的合成数据开发分开。 |
+| 暂缓 | [#42 GitHub MCP](https://github.com/weitongxucc-dev/tianlai/issues/42) | 本轮不处理账户连接与验收。 |
 
 ### 下一批开发
 
 1. **已实现 [#43](https://github.com/weitongxucc-dev/tianlai/issues/43)**。0.2.22 新导入的 GitHub 待办保留连接、仓库和事项 ID。同一事项重复导入只产生一条有效待办。旧版仅有标题的待办不自动关联。
-2. **接着做 [#44](https://github.com/weitongxucc-dev/tianlai/issues/44)**。本人刷新后核对变化，首页保留一条建议。原项不在最近 20 条时不能推断已完成。涉及本机时间或完成状态的修改需本人确认。
+2. **已实现 [#44](https://github.com/weitongxucc-dev/tianlai/issues/44)**。本人刷新后核对变化，首页保留一条建议。原项不在最近 20 条时不能推断已完成。涉及本机时间或完成状态的修改需本人确认。
 3. **已实现 [#46](https://github.com/weitongxucc-dev/tianlai/issues/46)**。从其他应用分享一段文字，先核对再建待办。不需要邮箱读取授权。
-4. **再接 [#45](https://github.com/weitongxucc-dev/tianlai/issues/45)**。从 Microsoft To Do 和 Google Tasks 中按本人实际使用与测试条件选一个。先验证一份清单的授权、时区、去重、改期和撤权。其他来源见[连接器接入顺序](personal-connectors.md)。
+4. **试验实现 [#45](https://github.com/weitongxucc-dev/tianlai/issues/45)**。Microsoft To Do 待专用应用与测试账号。其他来源见[连接器接入顺序](personal-connectors.md)。
 
 ### 旧单如何处理
 
@@ -164,7 +164,7 @@ GitHub 上 TL-001 至 TL-012 当前均保持 OPEN；本节把 Issue 状态与当
 | [TL-038](https://github.com/weitongxucc-dev/tianlai/issues/34) | P0 | 摘录转待办 | 只对本人核对的一段草稿提取单项待办，允许离线手填 | TL-035 | DeepSeek 合成样例与宿主流程通过 |
 | [TL-039](https://github.com/weitongxucc-dev/tianlai/issues/35) | P1 | 今日待办与日历 | 跨天分组、改期、完成和取消，单次交给系统日历编辑 | TL-038 | 真机可解析编辑器，日历保存与送达待本人验证 |
 | [TL-040](https://github.com/weitongxucc-dev/tianlai/issues/36) | P0 | 陪伴首页与每日简报 | 首屏整合问候、待办、活动和对话，简报展示详情 | TL-038 | 见下方界面验收 |
-| [TL-041](https://github.com/weitongxucc-dev/tianlai/issues/37) | P1 | 今日日历与待办提醒 | 日历只读授权，单条待办可开关后台提示 | TL-039 | 小米 8 未授权与合成通知通过 |
+| [TL-041](https://github.com/weitongxucc-dev/tianlai/issues/37) | P1 | 今日日历与待办提醒 | 日历只读授权，单条待办可开关后台提示 | TL-039 | 通知分流和简报状态已实现，真实日历与跨夜仍待验 |
 | [TL-042](https://github.com/weitongxucc-dev/tianlai/issues/38) | P1 | 自选文件摘录 | 在已有手札附件入口之外，按次选择并核对要引用的文字 | TL-038 | 合成文本与大小边界通过 |
 | [TL-043](https://github.com/weitongxucc-dev/tianlai/issues/39) | P2 | 单次大致位置 | 仅前台主动选择，核对范围与撤权 | TL-035 | 真机未授权路径通过，成功路径为模拟 |
 | [TL-044](https://github.com/weitongxucc-dev/tianlai/issues/40) | P1 | 分时陪伴首页 | 上午行程、按次天气、白天跟进与晚间回顾 | TL-040、TL-043 | 见下方验证 |
@@ -174,6 +174,15 @@ GitHub 上 TL-001 至 TL-012 当前均保持 OPEN；本节把 Issue 状态与当
 | [TL-048](https://github.com/weitongxucc-dev/tianlai/issues/44) | P1 | 简报核对变化 | 手动刷新、差异核对和确认更新 | TL-045、TL-047 | 合成数据通过，真实 GitHub 联调见 #42 |
 | [TL-049](https://github.com/weitongxucc-dev/tianlai/issues/45) | P1 | 首个外部任务清单 | 本人选择清单，按日期和状态核对 | TL-047、TL-048 | Microsoft To Do 试验实现，待应用 ID 与专用账号验收 |
 | [TL-050](https://github.com/weitongxucc-dev/tianlai/issues/46) | P1 | Android 分享文字 | 单次选取邮件或文档文字，进入草稿或核对待办 | TL-038、TL-042 | 合成分享和真机热投递通过 |
+
+### TL-033、TL-041 与 TL-045 提醒及日程核对（2026-12-12）
+
+- 日常版 0.2.24+36 ARM64 release，SHA-256 `EE59F6DD0D21EA6E37C614127BCE649972B16818AB894B94464B93D9447820D1`。小米 8 已从 0.2.23 原地升级，首次安装时间、签名及 17 项权限声明保持不变。短信、日历和大致位置未授权。改动范围静态检查通过。
+- 同类到期窗口合并为一条通知，回顾与待办分开显示。待办打开每日简报，回顾打开工作台。回顾开关与单条待办提醒分别控制。重新收到系统启动、更新、时区或时间变更广播时，按剩余窗口重新核对。未新增权限，不在通知里展示标题。
+- 首页与简报共用重叠判断，已结束、全天和只有日期的条目不参与；一项结束时另一项开始不冲突。简报将首组冲突单列，调整待办需要本人确认保存。夜间提示显示具体顺延时间，系统禁用通知时可前往设置。[简报](evidence/reminders/conflict.png) · [大字号](evidence/reminders/large.png) · [模拟撤权](evidence/reminders/blocked.png)。
+- Windows 宿主 17 个测试文件共 157 项通过。小米 8 / Android 10 运行 `flutter test --no-pub --flavor uitest -d <设备ID> integration_test/review_reminder_android_test.dart`，2 项通过。合成时间窗口触发实际通知，应用在运行时通过系统 PendingIntent 分别进入简报和工作台。验证重复待办合并、静默、停用、回顾取消与本机来源。原截图通道不可用，改用 Flutter 渲染边界采集后完整重测。
+- Android 15（API 35）只读模拟器副本安装独立 uitest 目标，系统包信息确认 POST_NOTIFICATIONS 允许、撤销两种状态。三次启动均遇到模拟器宿主异常退出，后两次 Windows 进程返回 -1073741819。未验证 Android 15 撤权后的应用显示、权限弹窗和通知点击冷启动。真实日历、跨夜省电、整机重启与系统强制停止后的送达仍未验证。使用非精确闹钟，系统可能延迟提醒。
+- 冷启动复测可从 apps/tianlai 执行 `flutter build apk --debug --flavor uitest -t integration_test/reminder_cold_start.dart`。仅在空白隔离环境安装，测试账号无需登录。先允许测试包通知，在当地白天非静默时段首次启动。独立数据库生成两分钟后到期的合成待办，退到后台并确认系统回收应用进程后，点击通知应直接到每日简报。若进程仍在，只能计为热启动。测试环境撤销系统通知后重新进入简报，检查提示和设置入口。勿用系统强制停止代替系统回收。
 
 ### TL-048 与 TL-049 验证（2026-12-12）
 

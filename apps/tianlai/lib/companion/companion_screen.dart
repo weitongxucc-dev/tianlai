@@ -713,6 +713,7 @@ class _CompanionScreenState extends State<CompanionScreen>
     try {
       await Navigator.of(context).push<void>(
         MaterialPageRoute(
+          settings: const RouteSettings(name: AgentWorkbenchScreen.routeName),
           builder: (_) => AgentWorkbenchScreen(
             runtime: widget.repository.agent,
             initialDraft: _input.text,
@@ -760,6 +761,7 @@ class _CompanionScreenState extends State<CompanionScreen>
     _inputFocus.unfocus();
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
+        settings: const RouteSettings(name: FollowUpScreen.routeName),
         builder: (_) => FollowUpScreen(
           store: FollowUpStore(widget.repository.agent),
           draft: _input.text,

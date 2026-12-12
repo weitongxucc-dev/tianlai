@@ -903,15 +903,127 @@ void main() {
     });
   }
 
+  test('冲突覆盖今天较晚的重叠、相同时间和正在进行的日历，结束边界与跨日不算', () {
+    final now = DateTime(2026, 12, 12, 10);
+    PlanMoment plan(int start, [int? end]) => (
+      title: '同名',
+      source: end == null ? '待办' : '日历',
+      at: now.add(Duration(hours: start)),
+      end: end == null ? null : now.add(Duration(hours: end)),
+    );
+    expect(firstConflict(now, [plan(1), plan(2, 4), plan(3)]), (
+      first: 1,
+      second: 2,
+    ));
+    expect(firstConflict(now, [plan(1), plan(1)]), isNotNull);
+    expect(firstConflict(now, [plan(-2, 1), plan(-1, 2)]), isNotNull);
+    expect(
+      firstConflict(now, [plan(1, 2), plan(2), plan(14), plan(14)]),
+      isNull,
+    );
+    expect(firstConflict(now, [plan(-1), plan(-1)]), isNull);
+  });
+
+  for (final scale in [1.0, 1.65]) {
+    testWidgets('简报冲突可直接修改，返回不写入，失去日历权限后清除冲突 $scale', (tester) async {
+      final now = DateTime(2026, 12, 12, 10);
+      final store = FollowUpStore(repo.agent);
+      await store.save(
+        (title: '去取修好的相机', at: DateTime(2026, 12, 12, 11, 30)),
+        source: '手动填写',
+        remind: true,
+      );
+      await store.save(
+        (title: '给家人回电话', at: DateTime(2026, 12, 12, 22, 30)),
+        source: '手动填写',
+        remind: true,
+      );
+      var calendar = true;
+      var access = true;
+      var settings = 0;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(ReviewReminders.channel, (call) async {
+        if (call.method == 'taskAccess') return access;
+        if (call.method == 'settings') {
+          settings++;
+          return null;
+        }
+        throw StateError(call.method);
+      });
+      messenger.setMockMethodCallHandler(phoneChannel, (call) async {
+        if (call.method == 'agendaStatus') return calendar;
+        if (call.method == 'agendaToday' && calendar) {
+          return [
+            {
+              'title': '周末读书会',
+              'start': DateTime(2026, 12, 12, 11).millisecondsSinceEpoch,
+              'end': DateTime(2026, 12, 12, 12).millisecondsSinceEpoch,
+              'all': false,
+            },
+          ];
+        }
+        throw StateError(call.method);
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(phoneChannel, null);
+        messenger.setMockMethodCallHandler(ReviewReminders.channel, null);
+      });
+      await open(
+        tester,
+        FollowUpScreen(store: store, draft: '', now: () => now),
+        scale: scale,
+        width: scale == 1 ? 390 : 350,
+      );
+      expect(find.text('时间有重叠'), findsOneWidget);
+      expect(find.text('去取修好的相机'), findsOneWidget);
+      expect(find.text('周末读书会'), findsOneWidget);
+      expect(find.textContaining('静默顺延至12月13日 09:00'), findsOneWidget);
+      await capture(tester, scale == 1 ? 'clash' : 'clash-large');
+      await tap(tester, find.text('调整待办'));
+      expect(find.text('修改待办'), findsOneWidget);
+      expect(find.text('去取修好的相机'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect((await store.active()).first.at, DateTime(2026, 12, 12, 11, 30));
+      calendar = false;
+      access = false;
+      Future<void> resume() async {
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        await tester.pump();
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await resume();
+      expect(find.text('时间有重叠'), findsNothing);
+      expect(find.text('周末读书会'), findsNothing);
+      expect(find.textContaining('已设提醒'), findsNothing);
+      expect(find.textContaining('通知已关闭'), findsNWidgets(2));
+      await capture(tester, scale == 1 ? 'permissions' : 'permissions-large');
+      await tap(tester, find.text('检查通知设置'));
+      expect(settings, 1);
+      access = true;
+      await resume();
+      expect(find.text('检查通知设置'), findsNothing);
+      expect(find.textContaining('已设提醒'), findsOneWidget);
+      expect((await store.active()).every((t) => t.remind), true);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   testWidgets('待办提醒需确认，拒绝不启用，关闭时不重复申请', (tester) async {
     final store = FollowUpStore(repo.agent);
+    final now = DateTime.now();
     await store.save((
       title: '出发去车站',
-      at: DateTime.now().add(const Duration(days: 2)),
+      at: DateTime(now.year, now.month, now.day + 2, 12),
     ), source: '手动填写');
     final messenger = tester.binding.defaultBinaryMessenger;
     var attempts = 0;
     messenger.setMockMethodCallHandler(ReviewReminders.channel, (call) async {
+      if (call.method == 'taskAccess') return attempts == 2;
       expect(call.method, 'allowTask');
       return ++attempts == 1 ? 'blocked' : 'on';
     });

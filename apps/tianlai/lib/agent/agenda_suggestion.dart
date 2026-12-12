@@ -24,6 +24,26 @@ String _time(DateTime time) => time.toString().substring(11, 16);
 String _basis(PlanMoment plan) =>
     '${plan.source} · ${plan.at.month}月${plan.at.day}日 ${_time(plan.at)}  ${plan.title}';
 
+/// Calendar intervals are half-open. A task has a start time and no duration.
+/// Return indices so two identically named tasks stay independently editable.
+({int first, int second})? firstConflict(DateTime now, List<PlanMoment> plans) {
+  final tomorrow = DateTime(now.year, now.month, now.day + 1);
+  final order = [
+    for (final (i, p) in plans.indexed)
+      if (p.at.isBefore(tomorrow) &&
+          (p.end?.isAfter(now) ?? !p.at.isBefore(now)))
+        i,
+  ]..sort((a, b) => plans[a].at.compareTo(plans[b].at));
+  for (var i = 1; i < order.length; i++) {
+    final a = plans[order[i - 1]];
+    final b = plans[order[i]];
+    if (a.at.isAtSameMomentAs(b.at) || a.end?.isAfter(b.at) == true) {
+      return (first: order[i - 1], second: order[i]);
+    }
+  }
+  return null;
+}
+
 /// All inputs are local display data. Suggestions do not start tools or send notifications.
 AgendaHint? suggestNext(
   DateTime now,
@@ -37,27 +57,17 @@ AgendaHint? suggestNext(
           .toList()
         ..sort((a, b) => a.at.compareTo(b.at));
   final next = upcoming.firstOrNull;
+  final clash = firstConflict(now, plans);
+  if (clash != null) {
+    final a = plans[clash.first];
+    final b = plans[clash.second];
+    return (
+      headline: '${_time(b.at)} 的安排有重叠，看看时间',
+      reason: '${_basis(a)}\n${_basis(b)}',
+      action: '查看安排',
+    );
+  }
   if (next != null) {
-    final others = [...plans]..remove(next);
-    final clash = others
-        .where(
-          (p) =>
-              (p.at.isAtSameMomentAs(next.at) ||
-              (p.end != null &&
-                  p.at.isBefore(next.at) &&
-                  p.end!.isAfter(next.at)) ||
-              (next.end != null &&
-                  p.at.isAfter(next.at) &&
-                  next.end!.isAfter(p.at))),
-        )
-        .firstOrNull;
-    if (clash != null) {
-      return (
-        headline: '${_time(next.at)} 的安排有重叠，看看时间',
-        reason: '${_basis(next)}\n${_basis(clash)}',
-        action: '查看安排',
-      );
-    }
     final minutes = (next.at.difference(now).inSeconds / 60).ceil().clamp(
       1,
       1440,

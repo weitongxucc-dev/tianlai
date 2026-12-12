@@ -22,6 +22,7 @@ import 'phone_sources_screen.dart';
 /// Agent 的连续工作台。它只消费本地 runtime 已落盘的会话、来源、任务和
 /// 记忆提议，模型和外部连接器由 runtime 之外的适配层接入。
 class AgentWorkbenchScreen extends StatefulWidget {
+  static const routeName = '/workbench';
   const AgentWorkbenchScreen({
     super.key,
     required this.runtime,
@@ -265,6 +266,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
     _inputFocus.unfocus();
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
+        settings: const RouteSettings(name: FollowUpScreen.routeName),
         builder: (_) => FollowUpScreen(
           store: FollowUpStore(widget.runtime),
           draft: _input.text,

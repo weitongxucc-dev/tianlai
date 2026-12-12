@@ -47,6 +47,7 @@ Future<bool> _confirm(
     false;
 
 class FollowUpScreen extends StatefulWidget {
+  static const routeName = '/daily-brief';
   const FollowUpScreen({
     super.key,
     required this.store,
@@ -281,6 +282,7 @@ class _FollowUpScreenState extends State<FollowUpScreen> {
               DailyAgenda(
                 items: rows,
                 controls: _controls,
+                edit: _edit,
                 now: widget.now,
                 summary: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,

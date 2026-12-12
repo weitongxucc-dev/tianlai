@@ -6,6 +6,7 @@ import '../ui/app_theme.dart';
 import 'agenda_suggestion.dart';
 import 'follow_ups.dart';
 import 'phone_sources_screen.dart';
+import 'review_reminders.dart';
 
 String briefDate(DateTime day) =>
     '${day.month}月${day.day}日  星期${'一二三四五六日'[day.weekday - 1]}';
@@ -19,6 +20,7 @@ typedef CalendarEntry = ({
 typedef _Line = ({
   String title,
   DateTime? at,
+  DateTime? end,
   FollowUp? task,
   String group,
   String hint,
@@ -30,6 +32,7 @@ class DailyAgenda extends StatefulWidget {
     required this.items,
     this.open,
     this.controls,
+    this.edit,
     this.summary,
     this.suggestion,
     this.externalHint,
@@ -41,6 +44,7 @@ class DailyAgenda extends StatefulWidget {
   final AgendaHint? externalHint;
   final Future<void> Function()? open;
   final Widget Function(FollowUp item)? controls;
+  final ValueChanged<FollowUp>? edit;
   final DateTime Function()? now;
   @override
   State<DailyAgenda> createState() => _DailyAgendaState();
@@ -51,6 +55,26 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
   bool enabled = false;
   bool busy = false;
   String? error;
+  bool? taskAccess;
+  int accessEpoch = 0;
+  bool get hasReminders => widget.items.any((item) => item.remind);
+
+  Future<void> _checkAccess() async {
+    final request = ++accessEpoch;
+    if (!hasReminders) return;
+    final value = await ReviewReminders.taskAccess();
+    if (mounted && request == accessEpoch) setState(() => taskAccess = value);
+  }
+
+  @override
+  void didUpdateWidget(DailyAgenda oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (hasReminders != oldWidget.items.any((t) => t.remind)) {
+      taskAccess = null;
+      _checkAccess();
+    }
+  }
+
   List<CalendarEntry> events = [];
   int epoch = 0;
   late final Timer clock;
@@ -97,6 +121,7 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
   }
 
   Future<void> _read() async {
+    _checkAccess();
     final ticket = ++epoch;
     final day = now;
     try {
@@ -200,6 +225,7 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
         (
           title: item.task.title,
           at: item.at,
+          end: null,
           task: item,
           group: item.group(time),
           hint: item.source,
@@ -212,6 +238,7 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
           (
             title: event.title,
             at: event.start,
+            end: event.end,
             task: null,
             group: event.all
                 ? '全天'
@@ -253,38 +280,36 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
     final time = now;
     final all = _lines(time);
     final scope = widget.suggestion;
+    final timed = all
+        .where(
+          (line) =>
+              line.at != null && line.group != '全天' && line.group != '已结束',
+        )
+        .toList();
+    final plans = <PlanMoment>[
+      for (final line in timed)
+        (
+          at: line.at!,
+          title: line.title,
+          source: line.task == null ? '日历' : '待办 · ${line.hint}',
+          end: line.end,
+        ),
+    ];
+    final clash = compact ? null : firstConflict(time, plans);
     final hint = scope == null || !compact
         ? null
-        : suggestNext(
-            time,
-            [
-              for (final task in widget.items)
-                if (task.at case final at?)
-                  (
-                    at: at,
-                    title: task.task.title,
-                    source: '待办 · ${task.source}',
-                    end: null,
-                  ),
-              for (final event in events.take(50))
-                if (!event.all && event.end.isAfter(time))
-                  (
-                    at: event.start,
-                    title: event.title,
-                    source: '日历',
-                    end: event.end,
-                  ),
-            ],
-            scope,
-            external: widget.externalHint,
-          );
+        : suggestNext(time, plans, scope, external: widget.externalHint);
     final due = all.where((line) => line.group == '已到时间').length;
     final upcoming = all
         .where((line) => const ['今天', '进行中', '全天'].contains(line.group))
         .length;
     final shown = compact
         ? all.where((line) => line.group != '已结束').take(3).toList()
-        : all;
+        : [...all];
+    if (clash != null) {
+      shown.remove(timed[clash.first]);
+      shown.remove(timed[clash.second]);
+    }
     final large = MediaQuery.textScalerOf(context).scale(14) > 19;
     final header = Text(
       compact && time.hour >= 11 && time.hour < 18 && upcoming > 0
@@ -337,7 +362,36 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
               action,
             ],
           ),
-        if (shown.isEmpty)
+        if (!compact && hasReminders && taskAccess == false)
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                '系统已关闭通知，待办仍保留',
+                style: t.bodyMedium?.copyWith(color: colors.error),
+              ),
+              TextButton(
+                onPressed: () async {
+                  if (!await ReviewReminders.openSettings() && mounted) {
+                    setState(() => error = '请到系统设置中开启天籁的通知。');
+                  }
+                },
+                child: const Text('检查通知设置'),
+              ),
+            ],
+          ),
+        if (clash != null) ...[
+          Text(
+            '时间有重叠',
+            style: t.titleMedium?.copyWith(color: colors.accentText),
+          ),
+          for (final i in [clash.first, clash.second])
+            _overlap(plans[i], timed[i].task, time, large),
+          const SizedBox(height: 10),
+          const TianlaiRule(),
+        ],
+        if (shown.isEmpty && clash == null)
           InkWell(
             onTap: compact ? _open : null,
             child: Padding(
@@ -353,7 +407,7 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
         for (int i = 0; i < shown.length; i++) ...[
           if (!compact &&
               (i == 0
-                  ? shown[i].group != '今天'
+                  ? clash != null || shown[i].group != '今天'
                   : shown[i].group != shown[i - 1].group))
             Padding(
               padding: const EdgeInsets.only(top: 12, bottom: 4),
@@ -403,6 +457,72 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
     );
   }
 
+  Widget _overlap(PlanMoment plan, FollowUp? task, DateTime time, bool large) {
+    String clockOf(DateTime date) => DateUtils.isSameDay(date, time)
+        ? date.toString().substring(11, 16)
+        : '${date.month}/${date.day} ${date.toString().substring(11, 16)}';
+    final range = plan.end == null
+        ? clockOf(plan.at)
+        : '${clockOf(plan.at)}–${clockOf(plan.end!)}';
+    final t = Theme.of(context).textTheme;
+    final detail = [
+      range,
+      task == null ? '日历 · 只读' : task.source,
+      if (task?.remind == true) _reminderLabel(task!, time),
+    ].where((s) => s.isNotEmpty).join(' · ');
+    final info = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(plan.title, style: t.bodyLarge),
+        Text(
+          detail,
+          style: t.bodySmall?.copyWith(color: context.tianlai.muted),
+        ),
+      ],
+    );
+    final actions = task == null
+        ? null
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (widget.edit != null)
+                TextButton(
+                  onPressed: () => widget.edit!(task),
+                  child: const Text('调整待办'),
+                ),
+              if (widget.controls != null) widget.controls!(task),
+            ],
+          );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: large
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [info, ?actions],
+            )
+          : Row(
+              children: [
+                Expanded(child: info),
+                ?actions,
+              ],
+            ),
+    );
+  }
+
+  String _reminderLabel(FollowUp item, DateTime time) {
+    final delivery = ReviewReminders.delivery(item);
+    if (delivery == null || !delivery.isAfter(time)) return '';
+    if (taskAccess == false) return '通知已关闭';
+    if (taskAccess == null) return '提醒权限待核对';
+    if (delivery != item.at) {
+      final day = DateUtils.isSameDay(time, delivery)
+          ? '今天'
+          : '${delivery.month}月${delivery.day}日';
+      return '静默顺延至$day 09:00';
+    }
+    return '已设提醒';
+  }
+
   Widget _row(_Line line, DateTime time, bool first, bool large) {
     final t = Theme.of(context).textTheme;
     final colors = context.tianlai;
@@ -424,8 +544,8 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
       if (task?.day != null) '仅日期',
       if (!today && at != null && line.group != '全天') clock!,
       if (line.group == '已到时间' || line.group == '进行中') line.group,
-      if (task?.remind == true) '已设提醒',
-    ].join(' · ');
+      if (task?.remind == true) _reminderLabel(task!, time),
+    ].where((label) => label.isNotEmpty).join(' · ');
     final label = Text(
       stamp,
       style:

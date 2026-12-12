@@ -162,6 +162,19 @@ class _ScheduleSheetState extends State<_ScheduleSheet>
                 child: Text(reminder == 'off' ? '开启提醒' : '关闭提醒'),
               ),
             ),
+          if (reminder == 'blocked')
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () async {
+                  if (!await ReviewReminders.openSettings() &&
+                      context.mounted) {
+                    showFailure(context, '请到系统设置中开启天籁的通知。');
+                  }
+                },
+                child: const Text('检查通知设置'),
+              ),
+            ),
           const SizedBox(height: 12),
           if (snapshot.hasError)
             LoadFailure(error: snapshot.error!, onRetry: reload)
