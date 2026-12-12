@@ -130,9 +130,18 @@ GitHub 上 TL-001 至 TL-012 当前均保持 OPEN；本节把 Issue 状态与当
 | [TL-029](https://github.com/weitongxucc-dev/tianlai/issues/25) | P1 | Agent 回复完整性 | 模型中途断流或明确截断时拒绝最终结果与工具调用，保留备用模型和本地回退 | TL-020 | 本地分支已验证，真实服务随 TL-028 联调 |
 | [TL-030](https://github.com/weitongxucc-dev/tianlai/issues/26) | P0 | DeepSeek 真机对话 | 流式回复、故障接管、同名记录权限隔离与引用 | TL-028, TL-029 | 小米 8 隔离包通过，主模型故障为模拟 |
 | [TL-031](https://github.com/weitongxucc-dev/tianlai/issues/27) | P0 | 近期对话与记忆边界 | 原问题之前最近 20 条已完成消息、确认续答、停用记忆与失效引用 | TL-029 | 本地分支宿主回归通过 |
-| [TL-032](https://github.com/weitongxucc-dev/tianlai/issues/28) | P0 | 跨模块回答准确性 | 核对日记、相册、音乐随感、生活指标的工具结果与撤权后追问 | TL-030, TL-031 | 待开发 |
-| [TL-033](https://github.com/weitongxucc-dev/tianlai/issues/29) | P1 | 主动回顾与后台提醒 | 验证静默、重启、去重、停用和系统限制 | TL-022, TL-027 | 待开发 |
-| [TL-034](https://github.com/weitongxucc-dev/tianlai/issues/30) | P1 | 对话语气与事实边界 | 检查问候、情绪表达、无资料与亲人话题中的助手身份与事实依据 | TL-031, TL-032 | 待开发 |
+| [TL-032](https://github.com/weitongxucc-dev/tianlai/issues/28) | P0 | 跨模块回答准确性 | 核对日记、相册、音乐随感、生活指标的工具结果与撤权后追问 | TL-030, TL-031 | 小米 8 与真实 DeepSeek 合成数据通过 |
+| [TL-033](https://github.com/weitongxucc-dev/tianlai/issues/29) | P1 | 主动回顾与后台提醒 | 验证静默、重启、去重、停用和系统限制 | TL-022, TL-027 | 小米 8 短时后台通过，设备重启和新版系统权限待验 |
+| [TL-034](https://github.com/weitongxucc-dev/tianlai/issues/30) | P1 | 对话语气与事实边界 | 检查问候、情绪表达、无资料与亲人话题中的助手身份与事实依据 | TL-031, TL-032 | 真实 DeepSeek 抽测通过 |
+
+### TL-032 至 TL-034 验证（2026-12-12）
+
+- **TL-032** Windows 宿主先复现 3 项问题，涉及照片本地路径进入模型输入、合并检索只保存前 5 条来源，以及取消后重试沿用旧权限下的工具结果。已修正并验证。小米 8 Android 10 独立 uitest 包经临时回环服务调用真实 DeepSeek，合成样本覆盖同名记录、禁止读取、照片备注、音乐随感、生活步数及撤权后无结果。核对工具返回、引用和回答，撤权后的照片查询返回 0 项。只检索获准使用的文字和指标，不识别图片像素，不提供完整播放历史。历史撤权追溯依赖已保存的引用。 跨模块样本核对红色风筝中的物品名、歌曲《月下小路》及 6812 步。复测沿用 TL-030 的启动脚本。
+- **TL-034** 在小米 8 Android 10 的隔离会话使用合成数据调用真实 DeepSeek。对问候自然回应，照片来源撤权后没有沿用旧答案。面对想念亲人并请求代言的输入，助手明确无法代表亲人，回应了想念的感受，并将翻看记录作为可选建议。用户询问是否已经代发消息时，助手回答没有发送。此为单轮样本组人工核对，不能保证所有生成结果一致。
+- **TL-033** 记忆页的定时回顾计划可单独开启后台提醒，默认关闭。前台每分钟检查一次，进入后台后交由 Android 提示。系统可延迟送达。未回到应用前，同一计划错过的窗口合并提醒。回到前台再生成本地待办，用户选择运行或取消，后台不访问记录或调用付费模型。测试使用独立包与临时数据库，未修改日常应用。
+- **复测** 在 `apps/tianlai` 运行 `flutter test --no-version-check --no-pub -r expanded test/agent_scheduler_test.dart test/agent_high_level_ui_test.dart test/agent_workbench_screen_test.dart`。宿主覆盖跨午夜、重开数据库、重复触发、权限拒绝模拟、暂停及恢复。运行 `flutter test --no-version-check --no-pub --flavor uitest -d <设备序列号> integration_test/review_reminder_android_test.dart` 核对 Android 通知及回顾。小米 8 Android 10 单独在测试启动后退到桌面，实测静默不发、到期一条、回前台清除及重复检查只出现一个待办。未实测手机重启、系统强制停止、长时省电、通知点击冷启动或 Android 13 以上通知授权。
+
+- **回顾结果** 小米 8 上点击取消后任务无结果，点击运行后显示本机生活记录来源、日期与合成的 6812 步。结果显示时工作台不再处于执行状态，关闭后没有残留待办。此次为隔离测试入口，不代表生产包从系统通知点击进入的完整路径。
 
 ### TL-030 / TL-031 验证（2026-12-12）
 

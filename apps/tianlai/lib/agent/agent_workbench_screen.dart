@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
@@ -653,7 +654,35 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen> {
     if (_runningTaskId != null) return;
     setState(() => _runningTaskId = taskId);
     try {
-      await AgentTaskRunner(widget.runtime).run(taskId);
+      final task = await AgentTaskRunner(widget.runtime).run(taskId);
+      if (!mounted || task.status != AgentTaskStatus.succeeded) return;
+      final raw = task.resultJson;
+      if (raw == null) return;
+      final result = jsonDecode(raw);
+      if (result case {
+        'tool': 'query_life_metrics',
+        'metrics': final Map<String, Object?> metrics,
+      }) {
+        // The task has finished. Refresh the workbench while the result is open.
+        unawaited(showModalBottomSheet<void>(
+          context: context,
+          useSafeArea: true,
+          showDragHandle: true,
+          builder: (context) => SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(task.title, style: Theme.of(context).textTheme.titleLarge),
+                const Text('来源：本机生活记录'),
+                AgentArtifactCard(
+                  artifact: {'kind': 'life_metrics', ...metrics},
+                ),
+              ],
+            ),
+          ),
+        ));
+      }
     } catch (error) {
       if (mounted) showFailure(context, error);
     } finally {

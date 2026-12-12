@@ -12,6 +12,7 @@ import 'package:tianlai/agent/agent_contract.dart';
 import 'package:tianlai/agent/agent_provider.dart';
 import 'package:tianlai/agent/agent_runtime.dart';
 import 'package:tianlai/agent/agent_scheduler.dart';
+import 'package:tianlai/agent/review_reminders.dart';
 import 'package:tianlai/companion/companion_memory.dart';
 import 'package:tianlai/companion/memory_screen.dart';
 import 'package:tianlai/connectors/connector_contract.dart';
@@ -160,8 +161,29 @@ void main() {
   }
 
   testWidgets('新建每周只读回顾，调整静默时段、暂停恢复与删除', (tester) async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var allowed = false;
+    List<dynamic>? windows;
+    messenger.setMockMethodCallHandler(ReviewReminders.channel, (call) async {
+      if (call.method == 'background') {
+        windows = jsonDecode(call.arguments as String) as List;
+        return null;
+      }
+      if (call.method == 'enable') return allowed ? 'on' : 'blocked';
+      return 'off';
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(ReviewReminders.channel, null),
+    );
     await open(tester, MemoryScreen(repository: repo));
     await tap(tester, find.byTooltip('定时回顾计划'));
+    await tap(tester, find.text('开启提醒'));
+    expect(find.textContaining('通知未获允许'), findsOneWidget);
+    await tap(tester, find.text('关闭提醒'));
+    allowed = true;
+    await tap(tester, find.text('开启提醒'));
+    expect(find.textContaining('系统省电'), findsOneWidget);
     await tap(tester, find.text('新建回顾计划'));
     await tap(tester, find.text('每日').last);
     await tap(tester, find.text('每周').last);
@@ -181,6 +203,11 @@ void main() {
       plan = (await repo.scheduler.listSchedules()).single;
       expect(plan.enabled, enabled);
       expect(plan.quietStartHour, 21);
+      await ReviewReminders.background([plan]);
+      expect(windows, [
+        if (enabled)
+          {'due': plan.nextRunAt.millisecondsSinceEpoch, 'start': 21, 'end': 9},
+      ]);
     }
     await tap(tester, find.text('删除计划'));
     await tap(tester, find.text('删除'));
@@ -358,6 +385,9 @@ void main() {
       ),
     );
     await waitForTask('启动回顾');
+    await due('前台回顾');
+    await tester.pump(const Duration(minutes: 1, seconds: 1));
+    await waitForTask('前台回顾');
     await due('恢复回顾');
     for (var i = 0; i < 2; i++) {
       for (final state in const [
@@ -374,7 +404,7 @@ void main() {
     }
     expect(
       (await repo.agent.tasks()).map((t) => t.title),
-      unorderedEquals(['启动回顾', '恢复回顾']),
+      unorderedEquals(['启动回顾', '前台回顾', '恢复回顾']),
     );
     await tester.pumpWidget(const SizedBox());
   });

@@ -10,6 +10,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tianlai/agent/agent_contract.dart';
 import 'package:tianlai/agent/agent_voice_playback.dart';
 import 'package:tianlai/agent/agent_workbench_screen.dart';
+import 'package:tianlai/life/life_store.dart';
 import 'package:tianlai/voice/voice_service.dart';
 import 'package:tianlai/records/record.dart';
 import 'package:tianlai/records/record_detail.dart';
@@ -173,6 +174,31 @@ void main() {
     await pumpUntil(tester, detail);
     expect(find.textContaining('切换原因：主用连接超时'), findsOneWidget);
     expect(find.textContaining('耗时 ${audit.durationMs} ms'), findsOneWidget);
+  });
+
+  testWidgets('回顾点击运行后显示本地数值与来源，取消不产生结果', (tester) async {
+    await LifeStore.of(repository).saveSteps(DateTime.now(), 6812);
+    Future<String> review(String name) => repository.agent.createTask(
+      title: name,
+      steps: [name],
+      input: {'tool': 'query_life_metrics', 'days': 1},
+    );
+    final cancelled = await review('待取消回顾');
+    await tester.pumpWidget(screen(repository));
+    await pumpUntil(tester, find.text('取消'));
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('待取消回顾'), findsNothing);
+    final task = await repository.agent.task(cancelled);
+    expect(task.status, AgentTaskStatus.cancelled);
+    expect(task.resultJson, isNull);
+    await tester.pumpWidget(const SizedBox());
+    await review('今日回顾');
+    await tester.pumpWidget(screen(repository));
+    await pumpUntil(tester, find.text('运行'));
+    await tester.tap(find.text('运行'));
+    await pumpUntil(tester, find.text('来源：本机生活记录'));
+    expect(find.textContaining('6812 步'), findsOneWidget);
   });
 
   testWidgets('工作台从 runtime 读取任务和待确认记忆', (tester) async {

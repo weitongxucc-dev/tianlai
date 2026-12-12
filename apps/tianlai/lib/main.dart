@@ -9,6 +9,8 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:tianlai_music/tianlai_music.dart';
 
+import 'agent/agent_workbench_screen.dart';
+import 'agent/review_reminders.dart';
 import 'companion/companion_screen.dart';
 import 'companion/memory_screen.dart';
 import 'life/life_screen.dart';
@@ -162,12 +164,14 @@ class _TianlaiHomeState extends State<TianlaiHome> with WidgetsBindingObserver {
   late Future<void> _musicStartup;
   late final ShareInboxController _shareInbox;
   MusicSession? _musicSession;
+  Timer? _reviewTimer;
+  int _reviewEpoch = 0;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    widget.repository.scheduler.runDueSchedules().ignore();
+    _resumeReviews();
     _musicStartup = widget.initializePlayback();
     // Initialization can fail before the music route first subscribes.
     _musicStartup.ignore();
@@ -182,12 +186,62 @@ class _TianlaiHomeState extends State<TianlaiHome> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      widget.repository.scheduler.runDueSchedules().ignore();
+      _resumeReviews();
+    } else if (state == AppLifecycleState.paused) {
+      _reviewTimer?.cancel();
+      final epoch = ++_reviewEpoch;
+      if (Platform.isAndroid) unawaited(_armReviews(epoch));
+    }
+  }
+
+  Future<void> _armReviews(int epoch) async {
+    try {
+      if (await ReviewReminders.status() != 'on') return;
+      final plans = await widget.repository.scheduler.listSchedules();
+      if (mounted && epoch == _reviewEpoch) {
+        await ReviewReminders.background(plans);
+      }
+    } catch (error) {
+      if (mounted) showFailure(context, error);
+    }
+  }
+
+  void _resumeReviews() {
+    _reviewTimer?.cancel();
+    final epoch = ++_reviewEpoch;
+    unawaited(_checkReviews(epoch, resume: true));
+  }
+
+  Future<void> _checkReviews(int epoch, {bool resume = false}) async {
+    try {
+      final open =
+          resume && Platform.isAndroid && await ReviewReminders.foreground();
+      if (!mounted || epoch != _reviewEpoch) return;
+      await widget.repository.scheduler.runDueSchedules();
+      if (open && mounted && epoch == _reviewEpoch) {
+        unawaited(
+          Navigator.of(context).push<void>(
+            MaterialPageRoute(
+              builder: (_) =>
+                  AgentWorkbenchScreen(runtime: widget.repository.agent),
+            ),
+          ),
+        );
+      }
+    } catch (error) {
+      if (mounted) showFailure(context, error);
+    }
+    if (mounted && epoch == _reviewEpoch) {
+      _reviewTimer = Timer(
+        const Duration(minutes: 1),
+        () => _checkReviews(epoch),
+      );
     }
   }
 
   @override
   void dispose() {
+    _reviewTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _shareInbox.dispose();
     super.dispose();

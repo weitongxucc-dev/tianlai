@@ -28,12 +28,46 @@ class MainActivity : AudioServiceActivity() {
     private val localSpeech by lazy { LocalSpeechBridge(this) }
     private val albumShareBridge = AlbumShareBridge()
     private var permissionResult: MethodChannel.Result? = null
+    private var reviewPermission: MethodChannel.Result? = null
     private val handler = Handler(Looper.getMainLooper())
     private var testFocusRequest: AudioFocusRequest? = null
     private val testFocusListener = AudioManager.OnAudioFocusChangeListener { }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/review")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "enable" -> {
+                        if (Build.VERSION.SDK_INT >= 33 &&
+                            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                            if (reviewPermission != null) {
+                                result.error("busy", "正在请求通知权限", null)
+                            } else {
+                                reviewPermission = result
+                                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 603)
+                            }
+                        } else result.success(ReviewReminder.enable(this))
+                    }
+                    "disable" -> result.success(ReviewReminder.disable(this))
+                    "status" -> result.success(ReviewReminder.status(this))
+                    "posted" -> if (packageName == "app.yanzhen.tianlai.uitest") {
+                        result.success(getSystemService(android.app.NotificationManager::class.java)
+                            .activeNotifications.count { it.notification.channelId == "review_reminders" })
+                    } else result.notImplemented()
+                    "foreground" -> {
+                        ReviewReminder.clear(this)
+                        val open = intent.getBooleanExtra("openReview", false)
+                        intent.removeExtra("openReview")
+                        result.success(open)
+                    }
+                    "background" -> {
+                        ReviewReminder.arm(this, call.arguments as String)
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/original_audio")
             .setMethodCallHandler { call, result ->
                 val id = call.argument<String>("id")
@@ -233,6 +267,11 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 603) {
+            reviewPermission?.success(ReviewReminder.enable(this))
+            reviewPermission = null
+            return
+        }
         if (healthBridge.onRequestPermissionsResult(requestCode, permissions, grantResults)) return
         if (attachmentBridge.onRequestPermissionsResult(requestCode, grantResults)) return
         if (requestCode == 602) {

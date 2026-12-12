@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../ui/app_theme.dart';
 import 'agent_scheduler.dart';
+import 'review_reminders.dart';
 
 Future<void> showAgentScheduleSheet(
   BuildContext context,
@@ -33,9 +35,40 @@ class _ScheduleSheet extends StatefulWidget {
   State<_ScheduleSheet> createState() => _ScheduleSheetState();
 }
 
-class _ScheduleSheetState extends State<_ScheduleSheet> {
+class _ScheduleSheetState extends State<_ScheduleSheet>
+    with WidgetsBindingObserver {
   late var schedules = widget.scheduler.listSchedules();
   bool busy = false;
+  String? reminder;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    refreshReminder();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !busy) refreshReminder();
+  }
+
+  Future<void> refreshReminder() async {
+    try {
+      final value = await ReviewReminders.status();
+      if (mounted && !busy) setState(() => reminder = value);
+    } on MissingPluginException {
+      // Android notifications are unavailable on other platforms.
+    } on PlatformException catch (e) {
+      if (mounted) showFailure(context, e);
+    }
+  }
 
   void reload() {
     final next = widget.scheduler.listSchedules();
@@ -107,7 +140,28 @@ class _ScheduleSheetState extends State<_ScheduleSheet> {
         padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
         children: [
           Text('定时回顾计划', style: Theme.of(context).textTheme.titleLarge),
-          const Text('打开应用或回到前台时检查到期计划。静默时段内的回顾顺延。'),
+          const Text('回顾到期后会出现在工作台。静默时段顺延，回到应用时补查错过的计划。'),
+          if (reminder != null)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('后台提醒'),
+              subtitle: Text(switch (reminder) {
+                'blocked' => '通知未获允许。请在系统设置中允许通知，回到应用后检查开关。',
+                'on' => '只提示有回顾待看。系统省电可能延迟提醒。',
+                _ => '通知不显示私人内容，后台不调用模型。',
+              }),
+              trailing: TextButton(
+                onPressed: busy
+                    ? null
+                    : () => change(() async {
+                        final next = await ReviewReminders.setEnabled(
+                          reminder == 'off',
+                        );
+                        if (mounted) setState(() => reminder = next);
+                      }),
+                child: Text(reminder == 'off' ? '开启提醒' : '关闭提醒'),
+              ),
+            ),
           const SizedBox(height: 12),
           if (snapshot.hasError)
             LoadFailure(error: snapshot.error!, onRetry: reload)
