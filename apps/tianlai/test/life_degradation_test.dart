@@ -123,7 +123,7 @@ void main() {
     // 状态行直接进入自动来源页，再在那里发起授权。
     await tester.tap(find.text('健康数据未授权'));
     await tester.pumpAndSettle();
-    expect(find.text('自动来源'), findsWidgets);
+    expect(find.text('健康数据'), findsWidgets);
     final authorize = find.widgetWithText(FilledButton, '授权');
     await tester.ensureVisible(authorize);
     await tester.tap(authorize);

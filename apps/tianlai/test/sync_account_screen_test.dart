@@ -107,13 +107,11 @@ void main() {
             .space,
         TianlaiVisualSpace.tool,
       );
-      expect(find.textContaining('此安装未配置云端项目'), findsOneWidget);
-      expect(
-        tester
-            .widget<FilledButton>(find.widgetWithText(FilledButton, '立即同步'))
-            .onPressed,
-        isNull,
-      );
+      expect(find.textContaining('这个版本暂不支持云端同步'), findsOneWidget);
+      expect(find.text('立即同步'), findsNothing);
+      expect(find.text('重试'), findsNothing);
+      expect(find.text('登录并同步'), findsNothing);
+      expect(find.textContaining('条待上传'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('本机暂无媒体原件'),
         150,

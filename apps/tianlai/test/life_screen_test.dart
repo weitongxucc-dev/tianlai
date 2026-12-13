@@ -263,7 +263,7 @@ void main() {
 
     await tester.tap(find.text('健康数据未授权'));
     await tester.pumpAndSettle();
-    expect(find.text('自动来源'), findsWidgets);
+    expect(find.text('健康数据'), findsWidgets);
   });
 
   testWidgets('体重越界时留在面板里说明范围，合法后再写入', (tester) async {

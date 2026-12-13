@@ -387,7 +387,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
     try {
       final service = await _service();
       if (!service.configured) {
-        throw const VoiceFailure('先在 AI 配置里填写 MiniMax key，才能合成声音。');
+        throw const VoiceFailure('先在「对话与语音」里填写 MiniMax 密钥，才能合成声音。');
       }
       final voiceId = selection.substring('standard:'.length);
       final bytes = await service.synthesize(

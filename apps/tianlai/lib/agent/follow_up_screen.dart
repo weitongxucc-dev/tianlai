@@ -612,7 +612,7 @@ class _EditorState extends State<_Editor> {
     try {
       await _confirmExtraction(text);
     } catch (_) {
-      if (mounted) setState(() => notice = '未能读取模型配置，可直接填写标题与时间。');
+      if (mounted) setState(() => notice = '暂时无法使用在线服务，可直接填写标题与时间。');
     } finally {
       _checking = false;
     }

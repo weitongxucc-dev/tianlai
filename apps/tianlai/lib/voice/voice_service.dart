@@ -58,9 +58,9 @@ String describeVoiceCode(
             '请在 MiniMax 控制台开通「语音克隆」的按量付费 API key，再回到这里重试。';
       }
       return '当前 MiniMax 套餐不支持这个语音合成模型。'
-          '请到 AI 配置更换「语音合成模型」，或升级套餐后再试。';
+          '请到「对话与语音」更换「语音合成模型」，或升级套餐后再试。';
     case 1004:
-      return 'MiniMax 拒绝了当前 key（鉴权失败），请到 AI 配置检查。';
+      return 'MiniMax 未接受这个密钥，请到「对话与语音」检查。';
     case 1008:
       return 'MiniMax 账户余额不足，本次没有生成声音。';
     case 1002:
@@ -129,8 +129,9 @@ class VoiceService {
     int pitch = 0,
     Map<String, String> pronunciation = const {},
   }) async {
-    if (!standardVoices.any((v) => v.id == voiceId))
+    if (!standardVoices.any((v) => v.id == voiceId)) {
       throw const VoiceFailure('仅可使用预置 AI 朗读音色。');
+    }
     if (!configured) throw const VoiceNotConfigured();
     final content = text.trim();
     if (content.isEmpty) throw const VoiceFailure('没有可合成的文字。');

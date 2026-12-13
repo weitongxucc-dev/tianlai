@@ -292,7 +292,7 @@ class _LifeScreenState extends State<LifeScreen> with WidgetsBindingObserver {
                 ),
                 const PopupMenuItem(
                   value: _LifeAction.sources,
-                  child: Text('自动来源'),
+                  child: Text('健康数据'),
                 ),
                 const PopupMenuItem(
                   value: _LifeAction.day,

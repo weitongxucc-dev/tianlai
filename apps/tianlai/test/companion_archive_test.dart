@@ -15,7 +15,7 @@ import 'package:tianlai/ui/app_theme.dart';
 
 import 'companion_test_support.dart';
 
-const _archiveTitle = '数据、备份与未来交付';
+const _archiveTitle = '备份与找回记录';
 const _backupChannel = MethodChannel('app.yanzhen.tianlai/backup');
 final _search = find.byKey(const Key('companion-search'));
 
@@ -45,7 +45,7 @@ Future<void> _openArchive(WidgetTester tester) async {
   await tester.tap(find.byTooltip('陪伴设置'));
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 400));
-  await tester.tap(find.text('搜索与备份恢复'));
+  await tester.tap(find.text('查找与备份'));
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 400));
   expect(find.text(_archiveTitle), findsOneWidget);
@@ -157,7 +157,7 @@ void main() {
     await tester.scrollUntilVisible(
       preview,
       200,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: find.byType(Scrollable).last,
     );
     await _find(tester, preview.hitTestable());
     await tester.tap(preview);
@@ -384,8 +384,8 @@ void main() {
     );
 
     await _openArchive(tester);
-    await tester.tap(find.widgetWithText(FilledButton, '生成 ZIP 归档'));
-    await _find(tester, find.text('导出本机资料'));
+    await tester.tap(find.text('保存一份副本'));
+    await _find(tester, find.text('要带走哪些内容？'));
     await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.widgetWithText(FilledButton, '导出'));
     await _waitFor(tester, () => bridgeCalls.contains('saveFile'));
@@ -414,15 +414,15 @@ void main() {
       await home(tester, source: other, scale: 2);
       await _openArchive(tester);
       await _find(tester, find.text('文字记录与补充 0 条'));
-      final restore = find.widgetWithText(TextButton, '从归档恢复');
+      final restore = find.text('从副本找回');
       await tester.scrollUntilVisible(
         restore,
         200,
-        scrollable: find.byType(Scrollable).first,
+        scrollable: find.byType(Scrollable).last,
       );
       await tester.pump();
       await tester.tap(restore);
-      await _find(tester, find.text('恢复本机资料？'));
+      await _find(tester, find.text('并入这台手机？'));
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.textContaining('校验通过。记录及补充 1 条，相册照片 1 张'), findsOneWidget);
       expect(find.text('确认恢复'), findsOneWidget);
@@ -440,7 +440,7 @@ void main() {
       await tester.tap(cancel);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('恢复本机资料？'), findsNothing);
+      expect(find.text('并入这台手机？'), findsNothing);
       expect(
         await tester.runAsync(() => other.database.query('backup_imports')),
         isEmpty,

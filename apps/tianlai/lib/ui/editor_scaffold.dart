@@ -13,9 +13,11 @@ class TianlaiEditorScaffold extends StatefulWidget {
     required this.saving,
     required this.onSave,
     this.errorText,
+    this.space = TianlaiVisualSpace.daylight,
     this.saveLabel = '保存',
   });
 
+  final TianlaiVisualSpace space;
   final String title;
   final Widget body;
   final bool changed;
@@ -71,11 +73,15 @@ class _TianlaiEditorScaffoldState extends State<TianlaiEditorScaffold> {
       canPop: !widget.changed && !widget.saving,
       onPopInvokedWithResult: _back,
       child: TianlaiSpaceScaffold(
+        space: widget.space,
         appBar: AppBar(
-          centerTitle: true,
+          centerTitle: widget.space != TianlaiVisualSpace.tool,
           toolbarHeight: large ? 104 : 64,
           title: Text(
             widget.title,
+            style: widget.space == TianlaiVisualSpace.tool && !large
+                ? Theme.of(context).textTheme.headlineLarge
+                : null,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),

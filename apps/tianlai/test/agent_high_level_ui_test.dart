@@ -35,6 +35,12 @@ import 'package:tianlai/companion/memory_screen.dart';
 import 'package:tianlai/connectors/connector_contract.dart';
 import 'package:tianlai/connectors/connector_registry.dart';
 import 'package:tianlai/main.dart';
+import 'package:tianlai/ai/ai_config_screen.dart';
+import 'package:tianlai/sync/cloud_sync.dart';
+import 'package:tianlai/sync/sync_queue.dart' show SupabaseProject;
+import 'package:tianlai/sync/sync_account_screen.dart';
+import 'package:tianlai/companion/archive_screen.dart';
+import 'package:tianlai/connectors/connector_manage_screen.dart';
 import 'package:tianlai/records/record_editor.dart';
 import 'package:tianlai/records/record_repository.dart';
 import 'package:tianlai/settings/my_screen.dart';
@@ -106,6 +112,25 @@ class _FixtureConnector implements ReadOnlyConnector {
     excerpt: '隔离的外部测试文本',
     sourceUrl: Uri.https('example.feishu.cn', '/docx/$externalId'),
     fetchedAt: DateTime.utc(2026, 12, 1),
+  );
+}
+
+class _AccountPreview extends CloudSync {
+  _AccountPreview(super.repository);
+  @override
+  SupabaseProject get project => const SupabaseProject(
+    projectUrl: 'https://example.test',
+    publishableKey: 'fixture',
+  );
+  @override
+  Future<CloudSyncSummary> summary() async => CloudSyncSummary(
+    session: null,
+    owner: null,
+    pending: 0,
+    queue: [],
+    lastRun: null,
+    conflicts: [],
+    originals: [],
   );
 }
 
@@ -197,7 +222,9 @@ void main() {
   Future<void> capture(WidgetTester tester, String name) async {
     final dir = Platform.environment['TL027_CAPTURES'];
     if (dir == null) return;
-    if (name.startsWith('origins-')) {
+    if (name.startsWith('origins-') ||
+        name.startsWith('copy-') ||
+        name.startsWith('archive-')) {
       const path = TianlaiVisualAssets.objectMemoryEnvelope;
       await tester.runAsync(
         () => precacheImage(
@@ -571,7 +598,7 @@ void main() {
       await capture(tester, 'memory-$scale');
       await tap(tester, find.text('我的').last);
       await capture(tester, 'settings-$scale');
-      final archive = find.text('本地备份与留给小桐');
+      final archive = find.text('备份与找回记录');
       await tester.scrollUntilVisible(
         archive,
         250,
@@ -593,7 +620,7 @@ void main() {
       expect(find.text('留给小桐预览'), findsOneWidget);
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
-      expect(find.text('本地备份与留给小桐'), findsOneWidget);
+      expect(find.text('备份与找回记录'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
   }
@@ -1069,6 +1096,174 @@ void main() {
     expect(find.text('每日简报'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
+  for (final scale in [1.0, 2.0]) {
+    Future<void> showTool(WidgetTester tester, Widget page) async {
+      await open(
+        tester,
+        Builder(
+          builder: (ctx) => Scaffold(
+            body: TextButton(
+              onPressed: () => Navigator.push<void>(
+                ctx,
+                MaterialPageRoute(builder: (_) => page),
+              ),
+              child: const Text('打开'),
+            ),
+          ),
+        ),
+        scale: scale,
+        width: scale == 1 ? 390 : 340,
+      );
+      await tap(tester, find.text('打开'));
+    }
+
+    testWidgets('第五批 登录与注册的切换不带入密码 $scale', (tester) async {
+      await showTool(
+        tester,
+        SyncAccountScreen(repository: repo, cloud: _AccountPreview(repo)),
+      );
+      await capture(tester, 'account-$scale');
+      await tester.enterText(find.byType(TextField).first, 'demo@example.test');
+      await tester.enterText(find.byType(TextField).last, 'sample');
+      await tap(tester, find.byTooltip('显示密码'));
+      expect(
+        tester.widget<TextField>(find.byType(TextField).last).obscureText,
+        isFalse,
+      );
+      await tester.scrollUntilVisible(
+        find.text('注册'),
+        -150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('注册'));
+      final password = tester.widget<TextField>(find.byType(TextField).last);
+      expect(password.controller!.text, isEmpty);
+      expect(password.obscureText, isTrue);
+      await capture(tester, 'signup-$scale');
+      await tester.scrollUntilVisible(
+        find.text('注册并同步'),
+        140,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('注册并同步'));
+      expect(find.text('密码至少 8 位。'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('第五批 在线服务下钻与清除取消 $scale', (tester) async {
+      const channel = MethodChannel('app.yanzhen.tianlai/ai_config');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'read');
+        return <String, String>{};
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await showTool(tester, AiConfigScreen(repository: repo));
+      expect(find.byType(TextField), findsNothing);
+      await capture(tester, 'services-$scale');
+      await tap(tester, find.text('文字对话与润色'));
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).obscureText,
+        isTrue,
+      );
+      await capture(tester, 'service-key-$scale');
+      await tester.enterText(find.byType(TextField), 'fixture-only');
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('继续编辑'));
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        'fixture-only',
+      );
+      await tester.enterText(find.byType(TextField), '');
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('文字对话与润色'));
+      await tester.scrollUntilVisible(
+        find.text('高级设置'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tap(tester, find.text('高级设置'));
+      expect(find.byType(TextField), findsNWidgets(7));
+      await tap(tester, find.text('高级设置'));
+      await tester.scrollUntilVisible(
+        find.text('清除本机服务设置'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tap(tester, find.text('清除本机服务设置'));
+      await tap(tester, find.text('取消'));
+      expect(find.text('清除服务设置？'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('第五批 手机资料不主动授权 $scale', (tester) async {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(phoneChannel, (call) async {
+        expect(call.method, 'status');
+        return {'sms': false, 'notices': true};
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(phoneChannel, null));
+      await showTool(tester, const PhoneSourcesScreen());
+      await capture(tester, 'access-$scale');
+      expect(find.text('已允许'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('申请短信权限'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('申请短信权限'));
+      await capture(tester, 'allow-$scale');
+      await tap(tester, find.text('取消'));
+      await tap(tester, find.text('当前通知'));
+      expect(find.text('在系统设置中撤回权限'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('第五批 飞书范围表单取消 $scale', (tester) async {
+      await showTool(tester, ConnectorManageScreen(repository: repo));
+      await waitForLocal(tester, find.text('连接飞书'));
+      await capture(tester, 'sources-$scale');
+      await tap(tester, find.text('连接飞书'));
+      await capture(tester, 'feishu-$scale');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 290);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byType(TextField).last);
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('保存授权'));
+      expect(find.text('请填写显示名和访问令牌。').hitTestable(), findsOneWidget);
+      await tap(tester, find.text('取消'));
+      expect(await repo.agent.connectorAccounts(), isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('第五批 备份附加范围默认关闭 $scale', (tester) async {
+      await showTool(tester, ArchiveScreen(repository: repo));
+      await waitForLocal(tester, find.textContaining('文字记录与补充'));
+      await capture(tester, 'copy-$scale');
+      await tester.ensureVisible(find.text('保存一份副本'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存一份副本'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 450));
+      expect(
+        tester
+            .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
+            .map((e) => e.value),
+        [false, false, false],
+      );
+      await capture(tester, 'include-$scale');
+      await tap(tester, find.text('取消'));
+      expect(find.text('导出'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('全站走查 我的各组入口和三级返回', (tester) async {
     await startShell(tester, 1);
     final input = find.byType(TextField).last;
@@ -1076,15 +1271,15 @@ void main() {
     await tap(tester, find.text('我的').last);
     expect(tester.testTextInput.isVisible, isFalse);
     for (final (entry, title) in [
-      ('账号与本地加密库', '账号与本地加密库'),
+      ('账号与同步', '账号与同步'),
       ('小桐相册', '小桐相册'),
       ('全部手札记录', '记录'),
-      ('语音与对话模型', 'AI 配置'),
+      ('对话与语音', '对话与语音'),
       ('熟悉的声音与音色', '声音管理'),
-      ('手机资料与权限', '手机资料与权限'),
-      ('Health Connect 与来源', '自动来源'),
-      ('外部连接器', '外部连接器'),
-      ('本地备份与留给小桐', '数据、备份与未来交付'),
+      ('手机资料', '手机资料'),
+      ('健康数据', '健康数据'),
+      ('其他应用', '其他应用'),
+      ('备份与找回记录', '备份与找回记录'),
     ]) {
       final row = find.text(entry);
       await tester.scrollUntilVisible(
@@ -1098,6 +1293,8 @@ void main() {
         tester,
         find.descendant(of: find.byType(AppBar), matching: find.text(title)),
       );
+      if (entry == '健康数据') await capture(tester, 'health');
+      if (entry == '账号与同步') await capture(tester, 'local-account');
       final back = find.byType(BackButton);
       expect(back.hitTestable(), findsOneWidget, reason: entry);
       if (entry == '小桐相册') {
@@ -1107,6 +1304,11 @@ void main() {
         expect(find.byTooltip('成长故事'), findsOneWidget);
       }
       if (entry == '全部手札记录') {
+        await tap(tester, find.byTooltip('草稿与更多操作'));
+        expect(find.text('从副本找回'), findsOneWidget);
+        await tap(tester, find.text('保存一份副本'));
+        expect(find.textContaining('ZIP 文件未加密'), findsOneWidget);
+        await tap(tester, find.text('取消'));
         await tap(tester, find.byKey(const Key('record-calendar')));
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
@@ -1460,7 +1662,7 @@ void main() {
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     await open(tester, MyScreen(repository: repo));
-    await tap(tester, find.text('外部连接器'));
+    await tap(tester, find.text('其他应用'));
     await capture(tester, 'connectors');
     await tap(tester, find.text('添加 GitHub Issues'));
     await capture(tester, 'github-scope');
@@ -1525,6 +1727,7 @@ void main() {
     await tap(tester, find.text('确认保存'));
     expect((await store.active()).single.task.id, isNot(item.task.id));
     await tap(tester, find.text('撤销授权'));
+    await tap(tester, find.text('确认撤销'));
     expect(secrets, isEmpty);
     expect(find.text('查看开放事项'), findsNothing);
     await tester.pumpWidget(const SizedBox());
@@ -2495,14 +2698,14 @@ void main() {
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     await open(tester, MyScreen(repository: repo));
-    await tap(tester, find.text('外部连接器'));
-    await tap(tester, find.text('添加飞书只读连接器'));
+    await tap(tester, find.text('其他应用'));
+    await tap(tester, find.text('连接飞书'));
     const sample = 'fixture-only-access-value';
     for (final (i, value) in [
-      '测试工作区',
       'folder1',
       'doc1',
       'chat1',
+      '测试工作区',
       'https://example.feishu.cn',
       sample,
     ].indexed) {
@@ -2518,6 +2721,11 @@ void main() {
       isNot(contains(sample)),
     );
     expect(jsonDecode(account.configJson)['documentIds'], ['doc1']);
+    expect(find.text('文件夹 1 · 文档 1 · 会话 1'), findsOneWidget);
+    expect(find.text('文档 ID'), findsNothing);
+    await tap(tester, find.text('读取范围'));
+    expect(find.text('文档 ID'), findsOneWidget);
+    await tap(tester, find.text('读取范围'));
     await tap(tester, find.text('允许读取'));
     expect(
       (await repo.connectors.account(account.id))!.status,
@@ -2531,12 +2739,18 @@ void main() {
       query: sample,
     );
     await capture(tester, 'connectors');
-    await tap(tester, find.text('脱敏调用审计'));
+    await tap(tester, find.text('查看读取记录'));
     expect(find.textContaining('已脱敏'), findsOneWidget);
+    await capture(tester, 'read-log');
     expect(find.textContaining(sample), findsNothing);
     Navigator.pop(tester.element(find.textContaining('已脱敏')));
     await tester.pumpAndSettle();
     await tap(tester, find.text('撤销授权'));
+    await capture(tester, 'revoke');
+    await tap(tester, find.text('取消'));
+    expect(secrets, isNotEmpty);
+    await tap(tester, find.text('撤销授权'));
+    await tap(tester, find.text('确认撤销'));
     expect(secrets, isEmpty);
     expect((await repo.agent.connectorAccounts(activeOnly: true)), isEmpty);
     expect(find.text('已撤销授权并清除本机凭据。'), findsOneWidget);

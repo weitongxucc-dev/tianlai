@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../ui/app_theme.dart';
+import '../ui/tool_intro.dart';
+import '../ui/tool_choices.dart';
+import '../ui/dialog_actions.dart';
 import 'text_excerpt.dart';
 
 const phoneChannel = MethodChannel('app.yanzhen.tianlai/phone_sources');
@@ -74,7 +77,12 @@ class _PhoneSourcesState extends State<PhoneSourcesScreen>
         });
       }
     } on MissingPluginException {
-      if (mounted) setState(() => notice = '此设备不支持手机资料。');
+      if (mounted) {
+        setState(() {
+          access = {};
+          notice = '此设备不支持手机资料。';
+        });
+      }
     }
   }
 
@@ -121,20 +129,13 @@ class _PhoneSourcesState extends State<PhoneSourcesScreen>
       context: context,
       builder: (ctx) {
         dialog = ctx;
-        return AlertDialog(
-          title: Text(title),
-          content: Text(body),
-          scrollable: true,
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(label),
-            ),
-          ],
+        return ToolConfirmation(
+          title: title,
+          body: Text(body),
+          confirm: label,
+          icon: label == '继续'
+              ? Icons.phonelink_lock_rounded
+              : Icons.format_quote_rounded,
         );
       },
     );
@@ -259,21 +260,31 @@ class _PhoneSourcesState extends State<PhoneSourcesScreen>
   Widget build(BuildContext context) {
     final sms = source == 'sms';
     final enabled = access[source] == true;
+    final text = Theme.of(context).textTheme;
+    String status(String key) => switch (access[key]) {
+      true => '已允许',
+      false => '未允许',
+      null => '状态未知',
+    };
     final title = sms ? '短信' : '当前通知';
     return TianlaiSpaceScaffold(
       space: TianlaiVisualSpace.tool,
-      appBar: tianlaiDetailBar(context, widget.select ? '引用手机资料' : '手机资料与权限'),
+      appBar: tianlaiDetailBar(context, widget.select ? '引用手机资料' : '手机资料'),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
           children: [
-            Text(widget.select ? '选一条，先在本机预览。' : '在陪伴对话右上角点手机图标，选择要引用的内容。'),
+            ToolIntro(
+              '每次由你选择',
+              widget.select ? '先在本机预览，确认后放入输入框。' : '在陪伴对话中点手机图标，选好内容再决定是否发送。',
+              ToolDrawing.access,
+            ),
             const SizedBox(height: 16),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.contacts_outlined),
               title: const Text('联系人'),
-              subtitle: const Text('每次由你选择一人，只引用姓名'),
+              subtitle: const Text('只引用所选联系人的姓名，不带号码'),
               trailing: widget.select ? const Icon(Icons.chevron_right) : null,
               onTap: widget.select && !busy ? () => run(chooseContact) : null,
             ),
@@ -282,7 +293,7 @@ class _PhoneSourcesState extends State<PhoneSourcesScreen>
               leading: const Icon(Icons.description_outlined),
               title: const Text('文本文件'),
               subtitle: const Text(
-                '单次选取本机 TXT 或 Markdown\nUTF-8 · 最大 64 KB · 仅摘录文字',
+                '只摘录选中的文字 · TXT 或 Markdown\nUTF-8 · 最大 64 KB',
               ),
               trailing: widget.select ? const Icon(Icons.chevron_right) : null,
               onTap: widget.select && !busy ? () => run(chooseText) : null,
@@ -292,42 +303,43 @@ class _PhoneSourcesState extends State<PhoneSourcesScreen>
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 child: Text(notice!),
               ),
-            const Divider(height: 32),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'sms', label: Text('短信')),
-                ButtonSegment(value: 'notices', label: Text('当前通知')),
-              ],
-              selected: {source},
-              onSelectionChanged: busy
+            const SizedBox(height: 10),
+            const TianlaiRule(),
+            const SizedBox(height: 18),
+            Text('搜索时才读取', style: text.titleLarge),
+            ToolChoices(
+              first: '短信',
+              second: '当前通知',
+              firstHint: status('sms'),
+              secondHint: status('notices'),
+              secondSelected: !sms,
+              onSelect: busy
                   ? null
-                  : (v) => setState(() {
+                  : (notifications) => setState(() {
                       generation++;
-                      source = v.single;
+                      source = notifications ? 'notices' : 'sms';
                       results = [];
                       notice = null;
                       query.clear();
                     }),
             ),
-            const SizedBox(height: 20),
-            Text(
-              enabled ? '已获系统授权' : '未获系统授权',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 16),
             Text(
               sms
                   ? '仅查最近 7 天内最新的 50 条收件箱短信，设备可能限制授权。'
                   : '仅查通知栏里仍可见的内容，无法获取完整聊天记录。',
             ),
             const SizedBox(height: 8),
-            Text('只在你发起搜索时读取，最多显示 5 条。疑似验证码等内容会被过滤，请核对后再引用。'),
-            if (!enabled)
-              Padding(
-                padding: const EdgeInsets.only(top: 14),
-                child: FilledButton(
-                  onPressed: busy ? null : () => run(authorize),
-                  child: Text(sms ? '申请短信权限' : '设置通知使用权'),
+            Text('最多显示 5 条，过滤疑似验证码。引用前请再次核对。', style: text.bodyMedium),
+            if (!enabled && access.containsKey(source))
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 14),
+                  child: FilledButton(
+                    onPressed: busy ? null : () => run(authorize),
+                    child: Text(sms ? '申请短信权限' : '设置通知使用权'),
+                  ),
                 ),
               ),
             if (enabled && widget.select) ...[
@@ -364,7 +376,7 @@ class _PhoneSourcesState extends State<PhoneSourcesScreen>
                 trailing: const Icon(Icons.add_circle_outline),
                 onTap: () => quote(title, text),
               ),
-            if (sms || enabled)
+            if ((sms && access.containsKey(source)) || enabled)
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton(

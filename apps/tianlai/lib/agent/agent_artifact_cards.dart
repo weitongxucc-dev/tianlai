@@ -51,7 +51,7 @@ class AgentArtifactCard extends StatelessWidget {
   Widget _connectorResults(BuildContext context) {
     final items = _rows(artifact['items']);
     return _section(context, '外部待核实资料', [
-      _detail(context, _text(artifact['connectorName']) ?? '外部连接器'),
+      _detail(context, _text(artifact['connectorName']) ?? '其他应用'),
       if (items.isEmpty) const Text('授权范围内没有找到相关资料。'),
       for (final item in items) ...[
         const SizedBox(height: 8),

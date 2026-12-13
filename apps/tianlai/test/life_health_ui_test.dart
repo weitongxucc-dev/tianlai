@@ -162,10 +162,9 @@ void main() {
     );
     await waitFor(tester, find.text('未安装'));
     expect(find.textContaining('到应用商店安装'), findsOneWidget);
-    final authorize = tester.widget<FilledButton>(
-      find.widgetWithText(FilledButton, '授权'),
-    );
-    expect(authorize.onPressed, isNull);
+    expect(find.widgetWithText(FilledButton, '授权'), findsNothing);
+    expect(find.text('在系统里撤销授权'), findsNothing);
+    expect(reader.permissionRequests, 0);
   });
 
   testWidgets('撤销授权后：数值保留、来源改标手动、提示可重新授权', (tester) async {

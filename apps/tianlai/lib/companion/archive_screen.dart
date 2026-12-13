@@ -66,90 +66,103 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
   @override
   Widget build(BuildContext context) => TianlaiSpaceScaffold(
     space: TianlaiVisualSpace.tool,
-    appBar: tianlaiDetailBar(context, '数据、备份与未来交付'),
+    appBar: tianlaiDetailBar(context, '备份与找回记录'),
     body: SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-        children: [
-          TianlaiToolGroup(
-            children: [
-              ListTile(
-                leading: const AcousticIcon(AcousticGlyph.search, size: 20),
-                title: const Text('本机查找'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: _busy
-                    ? null
-                    : widget.onLookup ?? () => Navigator.pop(context, true),
-              ),
-              ListTile(
-                leading: const Icon(Icons.auto_stories_outlined),
-                title: const Text('留给小桐预览'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: _busy
-                    ? null
-                    : () => Navigator.of(context).push<void>(
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              ReaderPreview(repository: widget.repository),
+      child: Builder(
+        builder: (context) {
+          final text = Theme.of(context).textTheme;
+          final colors = context.tianlai;
+          return ListTileTheme(
+            contentPadding: EdgeInsets.zero,
+            iconColor: colors.accentText,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+              children: [
+                Text('这台手机里', style: text.titleLarge),
+                const SizedBox(height: 10),
+                FutureBuilder<_ArchiveStats>(
+                  future: _stats,
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return LoadFailure(
+                        error: snapshot.error!,
+                        onRetry: _refresh,
+                      );
+                    }
+                    if (!snapshot.hasData) {
+                      return const LinearProgressIndicator();
+                    }
+                    return _usage(context, snapshot.requireData);
+                  },
+                ),
+                const SizedBox(height: 14),
+                ListTile(
+                  leading: const AcousticIcon(AcousticGlyph.search, size: 20),
+                  title: const Text('本机查找'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: _busy
+                      ? null
+                      : widget.onLookup ?? () => Navigator.pop(context, true),
+                ),
+                const TianlaiRule(),
+                const SizedBox(height: 20),
+                Text('换手机时', style: text.titleLarge),
+                ListTile(
+                  leading: const Icon(Icons.file_upload_outlined),
+                  title: const Text('保存一份副本'),
+                  subtitle: const Text('在旧手机上选好内容，存成 ZIP 文件'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: _busy ? null : () => _run(exportArchive),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.file_download_outlined),
+                  title: const Text('从副本找回'),
+                  subtitle: const Text('在新手机上选择文件，核对后并入本机'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: _busy ? null : () => _run(restoreArchive),
+                ),
+                if (_busy)
+                  const LinearProgressIndicator(semanticsLabel: '正在处理副本'),
+                const SizedBox(height: 14),
+                const TianlaiRule(),
+                InkWell(
+                  onTap: _busy
+                      ? null
+                      : () => Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                ReaderPreview(repository: widget.repository),
+                          ),
                         ),
-                      ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          TianlaiToolGroup(
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      '本机归档概览',
-                      style: Theme.of(context).textTheme.titleLarge,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 18),
+                    child: Row(
+                      children: [
+                        Image.asset(
+                          TianlaiVisualAssets.objectMemoryEnvelope,
+                          width: 72,
+                          height: 72,
+                          excludeFromSemantics: true,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('留给小桐预览', style: text.titleMedium),
+                              Text('看看她能读到什么。私密内容会隐藏。', style: text.bodyMedium),
+                            ],
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right),
+                      ],
                     ),
-                    const SizedBox(height: 8),
-                    FutureBuilder<_ArchiveStats>(
-                      future: _stats,
-                      builder: (context, snapshot) {
-                        if (snapshot.hasError) {
-                          return LoadFailure(
-                            error: snapshot.error!,
-                            onRetry: _refresh,
-                          );
-                        }
-                        if (!snapshot.hasData) {
-                          return const LinearProgressIndicator();
-                        }
-                        return _usage(context, snapshot.requireData);
-                      },
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      '带得走的完整归档',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 6),
-                    const Text('生成含记录、相册与本机原件的 ZIP。恢复前会先校验并预览可恢复的资料。'),
-                    const SizedBox(height: 12),
-                    _archiveButtons(),
-                    if (_busy) ...[
-                      const SizedBox(height: 8),
-                      const LinearProgressIndicator(semanticsLabel: '正在处理归档'),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ],
+              ],
+            ),
+          );
+        },
       ),
     ),
   );
@@ -200,9 +213,11 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
           ),
           const SizedBox(height: 8),
         ],
-        const Divider(),
-        const SizedBox(height: 6),
-        Text('文字记录与补充 ${stats.recordCount} 条', style: text.bodyMedium),
+
+        Text(
+          '文字记录与补充 ${stats.recordCount} 条',
+          style: numerals(text.titleMedium!),
+        ),
         Text(
           totalBytes == 0 ? '还没有登记媒体原件' : '已登记媒体原件 ${_byteLabel(totalBytes)}',
           style: text.bodyMedium,
@@ -217,35 +232,6 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
     >= 1024 => '${(bytes / 1024).toStringAsFixed(1)} KB',
     _ => '$bytes B',
   };
-
-  Widget _archiveButtons() {
-    final export = FilledButton(
-      onPressed: _busy ? null : () => _run(exportArchive),
-      child: const Text('生成 ZIP 归档', textAlign: TextAlign.center),
-    );
-    final restore = TextButton(
-      onPressed: _busy ? null : () => _run(restoreArchive),
-      child: const Text('从归档恢复', textAlign: TextAlign.center),
-    );
-    return LayoutBuilder(
-      builder: (context, box) {
-        final largeText = MediaQuery.textScalerOf(context).scale(16) > 21;
-        if (largeText || box.maxWidth < 280) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [export, const SizedBox(height: 8), restore],
-          );
-        }
-        return Row(
-          children: [
-            Expanded(child: export),
-            const SizedBox(width: 12),
-            Expanded(child: restore),
-          ],
-        );
-      },
-    );
-  }
 }
 
 class ReaderPreview extends StatefulWidget {

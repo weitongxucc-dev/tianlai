@@ -68,7 +68,10 @@ void main() {
       'v3-device-e2e-',
     );
     final support = await getApplicationSupportDirectory();
-    final dbPath = path.join(support.path, '${path.basename(root.path)}.sqlite');
+    final dbPath = path.join(
+      support.path,
+      '${path.basename(root.path)}.sqlite',
+    );
     final repo = await RecordRepository.open(dbPath);
     addTearDown(() async {
       await repo.close();
@@ -100,7 +103,12 @@ void main() {
     // 3. 注入隔离演示数据（生活指标 + 音乐随感 + 长期记忆）并重载首页实拍新版液态光球两帧
     final today = lifeDay(DateTime.now());
     final life = LifeStore.of(repo);
-    await life.saveBloodPressure(today, systolic: 118, diastolic: 76, pulse: 66);
+    await life.saveBloodPressure(
+      today,
+      systolic: 118,
+      diastolic: 76,
+      pulse: 66,
+    );
     await life.saveWeight(today, 64.2);
     await life.saveSteps(today, 7350);
 
@@ -175,13 +183,13 @@ void main() {
       await settle(tester);
     }
 
-    await openTool('语音与对话模型', find.text('模型用途'));
+    await openTool('对话与语音', find.text('谁来处理'));
     await shot(tester, 'v3-mi8-10-ai-config');
     await backToMy();
     await openTool('熟悉的声音与音色', find.text('真实原音与 AI 朗读'));
     await shot(tester, 'v3-mi8-11-voices');
     await backToMy();
-    await openTool('本地备份与留给小桐', find.textContaining('文字记录与补充'));
+    await openTool('备份与找回记录', find.textContaining('文字记录与补充'));
     await shot(tester, 'v3-mi8-12-archive');
     await tester.tap(find.text('留给小桐预览'));
     await waitFor(tester, find.text('晚风里的旋律').hitTestable());
@@ -247,7 +255,9 @@ void main() {
     expect(songNotes, hasLength(1));
     expect(songNotes.single.body, contains('小米8真机深海听歌手记'));
     expect(songNotes.single.song?.positionMs, closeTo(22000, 1000));
-    debugPrint('MI8_DEEPSEA_CAPTURE_OK songId=${session.current!.reference.id}');
+    debugPrint(
+      'MI8_DEEPSEA_CAPTURE_OK songId=${session.current!.reference.id}',
+    );
 
     // 4. 在真机上验证 Personal Agent S1-S2 工作台 Artifact 卡片与草稿确认/撤销流
     final agentRuntime = AgentRuntime(
@@ -385,7 +395,9 @@ void main() {
       at: DateTime(2026, 12, 8, 23, 15),
     );
     expect(
-      quietRuns.every((run) => run.status == AgentScheduleRunStatus.deferredQuiet),
+      quietRuns.every(
+        (run) => run.status == AgentScheduleRunStatus.deferredQuiet,
+      ),
       isTrue,
     );
 

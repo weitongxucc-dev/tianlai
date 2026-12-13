@@ -18,36 +18,40 @@ Future<void> exportArchive(
     final proceed = await showDialog<bool>(
       context: context,
       builder: (dialog) => StatefulBuilder(
-        builder: (context, update) => AlertDialog(
-          title: const Text('导出本机资料'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CheckboxListTile(
-                title: const Text('包含原曲文件'),
-                subtitle: const Text('歌曲资料与歌单始终导出'),
-                value: includeSongs,
-                onChanged: (v) => update(() => includeSongs = v ?? false),
-              ),
-              CheckboxListTile(
-                title: const Text('包含音色与试听文件'),
-                value: includeVoices,
-                onChanged: (v) => update(() => includeVoices = v ?? false),
-              ),
-              CheckboxListTile(
-                title: const Text('包含陪伴记忆与会话'),
-                value: includeMemories,
-                onChanged: (v) => update(() => includeMemories = v ?? false),
-              ),
-            ],
-          ),
-          actions: [
-            DialogCancelButton(onPressed: () => Navigator.pop(dialog)),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialog, true),
-              child: const Text('导出'),
+        builder: (context, update) => ToolConfirmation(
+          title: '要带走哪些内容？',
+          confirm: '导出',
+          icon: Icons.file_upload_outlined,
+          body: ListTileTheme(
+            contentPadding: EdgeInsets.zero,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text('副本包含记录、相册和本机原件，也可能包含私密内容。ZIP 文件未加密，请妥善保管。'),
+                const SizedBox(height: 14),
+                const TianlaiRule(),
+                const SizedBox(height: 12),
+                Text('还可以带上', style: Theme.of(context).textTheme.titleMedium),
+                CheckboxListTile(
+                  title: const Text('包含原曲文件'),
+                  subtitle: const Text('歌曲资料与歌单始终导出'),
+                  value: includeSongs,
+                  onChanged: (v) => update(() => includeSongs = v ?? false),
+                ),
+                CheckboxListTile(
+                  title: const Text('包含音色与试听文件'),
+                  value: includeVoices,
+                  onChanged: (v) => update(() => includeVoices = v ?? false),
+                ),
+                CheckboxListTile(
+                  title: const Text('包含陪伴记忆与会话'),
+                  value: includeMemories,
+                  onChanged: (v) => update(() => includeMemories = v ?? false),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -98,16 +102,11 @@ Future<void> restoreArchive(
     if (!context.mounted) return;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('恢复本机资料？'),
-        content: Text(summary),
-        actions: [
-          DialogCancelButton(onPressed: () => Navigator.pop(context, false)),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('确认恢复'),
-          ),
-        ],
+      builder: (_) => ToolConfirmation(
+        title: '并入这台手机？',
+        icon: Icons.file_download_outlined,
+        body: Text(summary),
+        confirm: '确认恢复',
       ),
     );
     if (confirmed != true || !context.mounted) return;

@@ -376,7 +376,7 @@ class _CompanionScreenState extends State<CompanionScreen>
                 },
                 itemBuilder: (_) => const [
                   PopupMenuItem(value: 'search', child: Text('本机查找')),
-                  PopupMenuItem(value: 'archive', child: Text('搜索与备份恢复')),
+                  PopupMenuItem(value: 'archive', child: Text('查找与备份')),
                   PopupMenuItem(value: 'voice', child: Text('声音管理')),
                 ],
               ),

@@ -495,9 +495,21 @@ AppBar tianlaiSectionBar(
   );
 }
 
-AppBar tianlaiDetailBar(BuildContext context, String title) => AppBar(
+AppBar tianlaiDetailBar(
+  BuildContext context,
+  String title, {
+  List<Widget>? actions,
+}) => AppBar(
+  actions: actions,
   toolbarHeight: MediaQuery.textScalerOf(context).scale(16) > 22 ? 104 : 56,
-  title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
+  title: Text(
+    title,
+    maxLines: 2,
+    overflow: TextOverflow.ellipsis,
+    style: MediaQuery.textScalerOf(context).scale(16) > 22
+        ? Theme.of(context).textTheme.titleLarge
+        : Theme.of(context).textTheme.headlineLarge,
+  ),
 );
 
 /// 等宽数字：日期、时长、生理指标统一使用 MiSans 与等宽数字特性。
@@ -720,7 +732,7 @@ ThemeData buildTheme({
       style: FilledButton.styleFrom(
         minimumSize: const Size(48, 48),
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-        shape: const RoundedRectangleBorder(borderRadius: TianlaiRadii.control),
+        shape: const StadiumBorder(),
         textStyle: text.labelLarge,
         backgroundColor: tokens.accent,
         foregroundColor: tokens.onAccent,
@@ -830,9 +842,11 @@ ThemeData buildTheme({
     dialogTheme: DialogThemeData(
       backgroundColor: tokens.surfaceRaised,
       surfaceTintColor: Colors.transparent,
-      shape: const RoundedRectangleBorder(borderRadius: TianlaiRadii.surface),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
       titleTextStyle: text.titleLarge,
-      contentTextStyle: text.bodyMedium,
+      contentTextStyle: text.bodyLarge,
     ),
     datePickerTheme: DatePickerThemeData(
       backgroundColor: tokens.surfaceRaised,
@@ -857,7 +871,7 @@ ThemeData buildTheme({
         fontWeight: TianlaiType.body,
       ),
       actionTextColor: const Color(0xff67ccf2),
-      shape: const StadiumBorder(),
+      shape: const RoundedRectangleBorder(borderRadius: TianlaiRadii.control),
       insetPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
     ),
   );

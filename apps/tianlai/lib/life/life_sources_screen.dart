@@ -81,8 +81,8 @@ class _LifeSourcesScreenState extends State<LifeSourcesScreen> {
 
   @override
   Widget build(BuildContext context) => TianlaiSpaceScaffold(
-    space: TianlaiVisualSpace.daylight,
-    appBar: AppBar(title: const Text('自动来源')),
+    space: TianlaiVisualSpace.tool,
+    appBar: tianlaiDetailBar(context, '健康数据'),
     body: FutureBuilder<LifeSourceStatus?>(
       future: _status,
       builder: (context, snapshot) {
@@ -96,6 +96,16 @@ class _LifeSourcesScreenState extends State<LifeSourcesScreen> {
         return ListView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
           children: [
+            Text('自动读取', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 6),
+            Text(
+              status?.isAvailable == true
+                  ? '随时可以在系统里撤销授权。已经记下的数值会保留，也可以继续手动填写。'
+                  : '暂时无法自动读取。你可以在「生活」里手动记录。',
+            ),
+            const SizedBox(height: 16),
+            const TianlaiRule(),
+            const SizedBox(height: 16),
             if (status == null) _noSource() else _sourceCard(status),
             const SizedBox(height: 12),
             TextButton.icon(
@@ -109,15 +119,13 @@ class _LifeSourcesScreenState extends State<LifeSourcesScreen> {
     ),
   );
 
-  Widget _noSource() => TianlaiSurface(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('还没有可自动读取的来源', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 6),
-        Text('步数、体重、血压可先手动录入。', style: Theme.of(context).textTheme.bodySmall),
-      ],
-    ),
+  Widget _noSource() => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text('还没有可自动读取的来源', style: Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height: 6),
+      Text('步数、体重、血压可先手动录入。', style: Theme.of(context).textTheme.bodySmall),
+    ],
   );
 
   Widget _sourceCard(LifeSourceStatus status) {
@@ -125,56 +133,60 @@ class _LifeSourcesScreenState extends State<LifeSourcesScreen> {
     final muted =
         tokens?.muted ?? Theme.of(context).colorScheme.onSurfaceVariant;
     final canAuthorize = status.isAvailable;
-    return TianlaiSurface(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.monitor_heart_outlined, size: 20, color: muted),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  status.source,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.monitor_heart_outlined, size: 20, color: muted),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                status.source,
+                style: Theme.of(context).textTheme.titleMedium,
               ),
-              Chip(
-                label: Text(status.state.label),
-                visualDensity: VisualDensity.compact,
+            ),
+            Flexible(
+              child: Text(
+                status.state.label,
+                style: Theme.of(context).textTheme.bodySmall,
               ),
-            ],
-          ),
-          const SizedBox(height: 10),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        if (canAuthorize) ...[
           _statusLine('授权', status.authorizationLabel),
           for (final kind in LifeMetricKind.values)
             _statusLine(kind.label, status.metricLabel(kind)),
-          if (status.message != null) ...[
-            const SizedBox(height: 8),
-            Text(status.message!, style: Theme.of(context).textTheme.bodySmall),
-          ],
-          const SizedBox(height: 12),
+        ],
+        if (status.message != null) ...[
+          const SizedBox(height: 8),
+          Text(status.message!, style: Theme.of(context).textTheme.bodyMedium),
+        ],
+        const SizedBox(height: 12),
+        if (canAuthorize)
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
               FilledButton(
-                onPressed: _busy || !canAuthorize ? null : _authorize,
+                onPressed: _busy ? null : _authorize,
                 child: Text(status.granted.isEmpty ? '授权' : '重新授权'),
               ),
-              OutlinedButton(
-                onPressed: canAuthorize ? _openSystemSettings : null,
-                child: const Text('在系统里撤销授权'),
-              ),
+              if (status.granted.isNotEmpty)
+                TextButton(
+                  onPressed: _openSystemSettings,
+                  child: const Text('在系统里撤销授权'),
+                ),
             ],
           ),
-        ],
-      ),
+      ],
     );
   }
 
   Widget _statusLine(String label, String value) => Padding(
-    padding: const EdgeInsets.only(top: 2),
+    padding: const EdgeInsets.symmetric(vertical: 8),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

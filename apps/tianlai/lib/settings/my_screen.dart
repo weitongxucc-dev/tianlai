@@ -15,7 +15,7 @@ import '../sync/cloud_sync.dart';
 import '../ui/app_theme.dart';
 import '../voice/voice_screen.dart';
 
-/// 「我的」中性工具空间：集中承载账号同步、模型配置、连接器与隐私、
+/// 「我的」中性工具空间：集中承载账号同步、模型配置、资料与隐私、
 /// 本地加密备份、留给小桐权限与声音收藏。零氛围渐变、零多余标签。
 class MyScreen extends StatefulWidget {
   const MyScreen({super.key, required this.repository});
@@ -51,7 +51,7 @@ class _MyScreenState extends State<MyScreen> {
       else
         '已登录',
       if (cloud.project == null)
-        '仅本机'
+        '记录保存在本机'
       else if (pending > 0)
         '$pending 项待同步'
       else if (last == null)
@@ -173,10 +173,7 @@ class _MyScreenState extends State<MyScreen> {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        Text(
-                                          '账号与本地加密库',
-                                          style: text.titleLarge,
-                                        ),
+                                        Text('账号与同步', style: text.titleLarge),
                                         const SizedBox(height: 4),
                                         Text(
                                           data?.account ??
@@ -217,13 +214,13 @@ class _MyScreenState extends State<MyScreen> {
                     },
                   ),
                   const SizedBox(height: 20),
-                  _SectionLabel('模型与声音'),
+                  _SectionLabel('陪伴'),
                   Column(
                     children: [
                       _ToolRow(
                         icon: Icons.chat_bubble_outline_rounded,
-                        title: '语音与对话模型',
-                        subtitle: 'MiniMax 与 DeepSeek',
+                        title: '对话与语音',
+                        subtitle: '设置在线服务，查看资料去向',
                         onTap: () => _open(
                           AiConfigScreen(repository: widget.repository),
                         ),
@@ -231,34 +228,34 @@ class _MyScreenState extends State<MyScreen> {
                       _ToolRow(
                         icon: Icons.graphic_eq_rounded,
                         title: '熟悉的声音与音色',
-                        subtitle: '真实声音收藏与合成音色管理',
+                        subtitle: '收藏原声，管理合成音色',
                         onTap: () =>
                             _open(VoiceScreen(repository: widget.repository)),
                       ),
                     ],
                   ),
                   const SizedBox(height: 18),
-                  _SectionLabel('连接器与隐私'),
+                  _SectionLabel('资料与隐私'),
                   Column(
                     children: [
                       _ToolRow(
                         icon: Icons.phonelink_lock_rounded,
-                        title: '手机资料与权限',
+                        title: '手机资料',
                         subtitle: '联系人、短信、通知与文件',
                         onTap: () => _open(const PhoneSourcesScreen()),
                       ),
                       _ToolRow(
                         icon: Icons.monitor_heart_outlined,
-                        title: 'Health Connect 与来源',
-                        subtitle: '步数、体重、血压的自动读取权限',
+                        title: '健康数据',
+                        subtitle: '自动读取步数、体重和血压',
                         onTap: () => _open(
                           LifeSourcesScreen(repository: widget.repository),
                         ),
                       ),
                       _ToolRow(
                         icon: Icons.hub_outlined,
-                        title: '外部连接器',
-                        subtitle: '飞书与 GitHub Issues · 只读',
+                        title: '其他应用',
+                        subtitle: '查看可读取的文档和待办',
                         onTap: () => _open(
                           ConnectorManageScreen(repository: widget.repository),
                         ),
@@ -266,13 +263,13 @@ class _MyScreenState extends State<MyScreen> {
                     ],
                   ),
                   const SizedBox(height: 18),
-                  _SectionLabel('数据与交付'),
+                  _SectionLabel('记录与设置'),
                   Column(
                     children: [
                       _ToolRow(
                         icon: Icons.inventory_2_outlined,
-                        title: '本地备份与留给小桐',
-                        subtitle: '导出、恢复与只读预览',
+                        title: '备份与找回记录',
+                        subtitle: '换手机、保存副本或预览留给小桐的内容',
                         onTap: _archive,
                       ),
                       _ToolRow(

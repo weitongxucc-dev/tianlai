@@ -26,11 +26,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('我的'), findsOneWidget);
-    expect(find.text('账号与本地加密库'), findsOneWidget);
-    expect(find.text('语音与对话模型'), findsOneWidget);
+    expect(find.text('资料与隐私'), findsOneWidget);
+    expect(find.textContaining('连接器'), findsNothing);
+    expect(find.textContaining('加密库'), findsNothing);
+    expect(find.text('账号与同步'), findsOneWidget);
+    expect(find.text('对话与语音'), findsOneWidget);
     expect(find.text('熟悉的声音与音色'), findsOneWidget);
-    expect(find.text('Health Connect 与来源'), findsOneWidget);
-    expect(find.text('本地备份与留给小桐'), findsOneWidget);
+    expect(find.text('健康数据'), findsOneWidget);
+    expect(find.text('备份与找回记录'), findsOneWidget);
     expect(find.text('减少动态效果'), findsOneWidget);
 
     await tester.scrollUntilVisible(find.text('小桐相册'), 200);

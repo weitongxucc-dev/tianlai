@@ -259,7 +259,7 @@ void main() {
       for (final scale in [1.0, 1.3, 2.0]) {
         tester.platformDispatcher.textScaleFactorTestValue = scale;
         await show(AiConfigScreen(repository: db), detail: true);
-        expect(find.text('模型用途'), findsOneWidget);
+        expect(find.text('谁来处理'), findsOneWidget);
         await check('ai-config-$scale');
         await show(RecordingScreen(repository: db), detail: true);
         await tester.tap(find.byKey(const Key('microphone-permission')));
