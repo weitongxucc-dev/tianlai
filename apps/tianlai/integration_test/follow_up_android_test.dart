@@ -205,8 +205,8 @@ void main() {
     await inject('合成热启动会议');
     await waitFor(find.text('核对并建待办'));
     await tester.tap(find.text('核对并建待办'));
-    await waitFor(find.text('待办标题'));
-    await tester.enterText(find.byType(TextField).last, '带设计稿');
+    await waitFor(find.byKey(const Key('follow-up-title')));
+    await tester.enterText(find.byKey(const Key('follow-up-title')), '带设计稿');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('确认保存'));
@@ -333,8 +333,8 @@ void main() {
 
     await open(draft);
     await tap(find.text('用当前草稿建待办'));
-    await wait(find.text('待办标题'));
-    await tester.enterText(find.byType(TextField).last, '带设计稿');
+    await wait(find.byKey(const Key('follow-up-title')));
+    await tester.enterText(find.byKey(const Key('follow-up-title')), '带设计稿');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     await tap(find.text('确认保存'));

@@ -18,6 +18,7 @@ import 'review_reminders.dart';
 import 'weekly_steps.dart';
 import 'agent_provider.dart';
 import 'follow_ups.dart';
+import 'follow_up_schedule.dart';
 import 'linked_issue.dart';
 import 'phone_sources_screen.dart';
 
@@ -584,24 +585,13 @@ class _EditorState extends State<_Editor> {
     super.dispose();
   }
 
-  Future<void> _time() async {
-    final now = DateTime.now();
-    final current = at?.isAfter(now) == true ? at! : now;
-    final date = await showDatePicker(
-      context: context,
-      initialDate: current,
-      firstDate: DateUtils.dateOnly(now),
-      lastDate: DateTime(2099, 12, 31),
-    );
-    if (!mounted || date == null) return;
-    final time = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(current),
-    );
-    if (!mounted || time == null) return;
+  void _schedule(DateTime? date, TimeOfDay? time) {
+    if (busy || saving) return;
     setState(() {
-      at = DateTime(date.year, date.month, date.day, time.hour, time.minute);
-      day = null;
+      at = date == null || time == null
+          ? null
+          : DateTime(date.year, date.month, date.day, time.hour, time.minute);
+      day = time == null ? date?.toString().substring(0, 10) : null;
       _error = null;
       notice = null;
     });
@@ -656,7 +646,7 @@ class _EditorState extends State<_Editor> {
     if (!await _confirm(
           context,
           '交给 DeepSeek 提取？',
-          '以下文字和本机时间会发送到 ${uri.host}，可能产生费用。结果会替换下方标题和时间，请核对后保存。\n\n$text',
+          '以下文字和本机时间会发送到 ${uri.host}，可能产生费用。结果会替换当前标题和时间，请核对后保存。\n\n$text',
           '确认提取',
         ) ||
         !mounted) {
@@ -715,6 +705,7 @@ class _EditorState extends State<_Editor> {
         original: widget.item,
         issue: widget.issue,
         clearDay: day == null,
+        selectedDay: day,
         confirmedPrevious: widget.confirmedPrevious,
       );
       if (mounted) Navigator.pop(context);
@@ -742,6 +733,50 @@ class _EditorState extends State<_Editor> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.radio_button_unchecked_rounded,
+                  color: context.tianlai.accentText,
+                  size: 22,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextField(
+                    key: const Key('follow-up-title'),
+                    controller: title,
+                    onChanged: _changedText,
+                    enabled: !busy && !saving,
+                    maxLength: 80,
+                    minLines: 1,
+                    maxLines: 3,
+                    textInputAction: TextInputAction.done,
+                    style: Theme.of(context).textTheme.headlineLarge,
+                    decoration: InputDecoration(
+                      hintText: '想做的一件事',
+                      hintStyle: Theme.of(context).textTheme.headlineLarge
+                          ?.copyWith(color: context.tianlai.placeholder),
+                      counterText: title.text.characters.length < 65
+                          ? ''
+                          : null,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            const Divider(),
+            const SizedBox(height: 12),
+            IgnorePointer(
+              ignoring: busy || saving,
+              child: FollowUpSchedule(day: day, at: at, onChanged: _schedule),
+            ),
+            const SizedBox(height: 20),
+            const Divider(),
+            const SizedBox(height: 14),
             if (widget.issueTitle != null && widget.item != null)
               const Text('已关联这条事项，正在查看已有待办。'),
             if (widget.item?.issue ?? widget.issue case final issue?)
@@ -762,53 +797,31 @@ class _EditorState extends State<_Editor> {
                 ),
               ),
               const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: busy || saving ? null : _extract,
-                icon: const Icon(Icons.auto_awesome_outlined),
-                label: const Text('用 DeepSeek 提取'),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: busy || saving ? null : _extract,
+                  icon: const Icon(Icons.auto_awesome_outlined),
+                  label: const Text('用 DeepSeek 提取'),
+                ),
               ),
               if (busy) const LinearProgressIndicator(),
               const SizedBox(height: 20),
             ],
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                child: Column(
-                  children: [
-                    TextField(
-                      controller: title,
-                      onChanged: _changedText,
-                      enabled: !busy && !saving,
-                      maxLength: 80,
-                      minLines: 1,
-                      maxLines: 3,
-                      textInputAction: TextInputAction.done,
-                      decoration: const InputDecoration(labelText: '待办标题'),
-                    ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.event_outlined),
-                      title: Text(dueLabel(day, at)),
-                      onTap: busy || saving ? null : _time,
-                      trailing: at == null && day == null
-                          ? const Icon(Icons.chevron_right)
-                          : IconButton(
-                              onPressed: busy || saving
-                                  ? null
-                                  : () => setState(() {
-                                      at = null;
-                                      day = null;
-                                      _error = null;
-                                      notice = null;
-                                    }),
-                              tooltip: '清除时间',
-                              icon: const Icon(Icons.clear),
-                            ),
-                    ),
-                  ],
-                ),
+            if (widget.draft.trim().isEmpty &&
+                (widget.item?.issue ?? widget.issue) == null)
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 6,
+                children: [
+                  Icon(
+                    Icons.edit_calendar_outlined,
+                    size: 17,
+                    color: context.tianlai.muted,
+                  ),
+                  Text(source, style: Theme.of(context).textTheme.bodyMedium),
+                ],
               ),
-            ),
             if (notice != null)
               Padding(
                 padding: const EdgeInsets.only(top: 12),

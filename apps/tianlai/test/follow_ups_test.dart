@@ -12,6 +12,48 @@ import 'package:tianlai/records/record_repository.dart';
 
 void main() {
   sqfliteFfiInit();
+  test('仅日期可以改期和清除，拒绝无效日期或同时选择时分', () async {
+    final repo = await RecordRepository.open(
+      inMemoryDatabasePath,
+      factory: databaseFactoryFfiNoIsolate,
+    );
+    addTearDown(repo.close);
+    final store = FollowUpStore(repo.agent);
+    final draft = (title: '选一张照片', at: null);
+    await store.save(draft, source: '手动填写', selectedDay: '2028-02-29');
+    final saved = (await store.active()).single;
+    expect(saved.group(DateTime(2028, 2, 29)), '今天');
+    expect(ReviewReminders.delivery(saved), isNull);
+    await store.save(
+      draft,
+      original: saved,
+      source: saved.source,
+      selectedDay: '2028-03-01',
+    );
+    final updated = (await store.active()).single;
+    expect(updated.day, '2028-03-01');
+    await expectLater(
+      store.save(draft, source: saved.source, selectedDay: '2027-02-29'),
+      throwsA(isA<RecordConflict>()),
+    );
+    await expectLater(
+      store.save(
+        (title: draft.title, at: DateTime(2028, 3, 2)),
+        source: saved.source,
+        selectedDay: '2028-03-01',
+      ),
+      throwsA(isA<RecordConflict>()),
+    );
+    await store.save(
+      draft,
+      original: updated,
+      source: updated.source,
+      clearDay: true,
+    );
+    final cleared = (await store.active()).single;
+    expect(cleared.day, isNull);
+    expect(cleared.at, isNull);
+  });
   test('按条提醒默认关闭，跨日静默顺延，清除时间同时关闭', () async {
     final repo = await RecordRepository.open(
       inMemoryDatabasePath,

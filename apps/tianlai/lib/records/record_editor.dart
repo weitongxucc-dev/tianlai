@@ -8,6 +8,7 @@ import '../media/attachment_store.dart';
 import '../media/original_audio_player.dart';
 import '../media/recording_store.dart';
 import 'record.dart';
+import 'journal_paper.dart';
 import 'record_calendar.dart';
 import 'record_detail.dart';
 import 'record_repository.dart';
@@ -93,6 +94,7 @@ class _RecordEditorState extends State<RecordEditor> {
   Future<void> _draftWrites = Future.value();
   Object? _draftError;
   int _pendingWrites = 0;
+  bool _stored = false;
   bool _saving = false;
   bool _discarding = false;
   bool _hasAudio = false;
@@ -140,6 +142,7 @@ class _RecordEditorState extends State<RecordEditor> {
   }
 
   void _changed() {
+    if (_draft.title == _title.text && _draft.body == _body.text) return;
     _draft = _draft.withContent(
       title: _title.text,
       body: _body.text,
@@ -156,6 +159,7 @@ class _RecordEditorState extends State<RecordEditor> {
     _draftWrites = _draftWrites.then((_) async {
       try {
         await widget.repository.saveDraft(snapshot);
+        _stored = true;
         _draftError = null;
       } catch (error) {
         _draftError = error;
@@ -352,14 +356,16 @@ class _RecordEditorState extends State<RecordEditor> {
   }
 
   Widget _browse() {
-    if (_tab == 2)
+    if (_tab == 2) {
       return FutureBuilder(
         future: widget.repository.listDrafts(),
         builder: (context, s) {
-          if (s.hasError)
+          if (s.hasError) {
             return LoadFailure(error: s.error!, onRetry: () => setState(() {}));
-          if (!s.hasData)
+          }
+          if (!s.hasData) {
             return const Center(child: CircularProgressIndicator());
+          }
           return ListView(
             padding: const EdgeInsets.all(20),
             children: [
@@ -391,6 +397,7 @@ class _RecordEditorState extends State<RecordEditor> {
           );
         },
       );
+    }
     return FutureBuilder(
       future: widget.repository.list(
         date: _tab == 1 ? _browseDay : null,
@@ -437,6 +444,20 @@ class _RecordEditorState extends State<RecordEditor> {
   @override
   Widget build(BuildContext context) {
     final busy = _saving || _discarding || _attachmentBusy;
+    final text = Theme.of(context).textTheme;
+    final large = MediaQuery.textScalerOf(context).scale(16) > 21;
+    final status = _draftError != null
+        ? '未写入'
+        : _pendingWrites > 0
+        ? '正在保存草稿…'
+        : _stored
+        ? '草稿已保存'
+        : widget.recovered
+        ? '已恢复草稿'
+        : _draft.kind == DraftKind.append
+        ? '补充'
+        : '手札';
+    const lineHeight = 30 / 17;
     return PopScope(
       canPop: !busy && _draftError == null && _pendingWrites == 0,
       onPopInvokedWithResult: (didPop, result) {
@@ -444,6 +465,8 @@ class _RecordEditorState extends State<RecordEditor> {
       },
       child: TianlaiSpaceScaffold(
         appBar: AppBar(
+          centerTitle: true,
+          toolbarHeight: large ? 92 : 60,
           leading: IconButton(
             onPressed: busy ? null : _back,
             tooltip: '返回并保留草稿',
@@ -458,7 +481,7 @@ class _RecordEditorState extends State<RecordEditor> {
               _draft.kind == DraftKind.create &&
                   widget.initial.albumPhotoId == null
               ? PreferredSize(
-                  preferredSize: const Size.fromHeight(50),
+                  preferredSize: Size.fromHeight(large ? 72 : 50),
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(
@@ -469,14 +492,36 @@ class _RecordEditorState extends State<RecordEditor> {
                           '草稿箱',
                           '已标记',
                         ].indexed)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 2),
-                            child: ChoiceChip(
-                              label: Text(label),
-                              selected: _tab == index,
-                              onSelected: busy
+                          Semantics(
+                            selected: _tab == index,
+                            child: TextButton(
+                              onPressed: busy
                                   ? null
-                                  : (_) => setState(() => _tab = index),
+                                  : () {
+                                      FocusScope.of(context).unfocus();
+                                      setState(() => _tab = index);
+                                    },
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    label,
+                                    style: text.bodyMedium?.copyWith(
+                                      color: _tab == index
+                                          ? context.tianlai.accentText
+                                          : context.tianlai.muted,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Container(
+                                    width: 22,
+                                    height: 2,
+                                    color: _tab == index
+                                        ? context.tianlai.accentText
+                                        : Colors.transparent,
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                       ],
@@ -485,23 +530,27 @@ class _RecordEditorState extends State<RecordEditor> {
                 )
               : null,
           actions: [
-            IconButton(
-              onPressed:
-                  busy ||
-                      _tab != 0 ||
-                      (_body.text.trim().isEmpty &&
-                          !_hasAudio &&
-                          !_hasAttachment)
-                  ? null
-                  : _save,
-              tooltip: '保存记录',
-              icon: _saving
-                  ? const SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : Icon(Icons.check, color: context.tianlai.accentText),
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: Tooltip(
+                message: '保存记录',
+                child: TextButton(
+                  onPressed:
+                      busy ||
+                          _tab != 0 ||
+                          (_body.text.trim().isEmpty &&
+                              !_hasAudio &&
+                              !_hasAttachment)
+                      ? null
+                      : _save,
+                  child: _saving
+                      ? const SizedBox.square(
+                          dimension: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('保存', style: TextStyle(fontSize: 16)),
+                ),
+              ),
             ),
           ],
         ),
@@ -513,20 +562,37 @@ class _RecordEditorState extends State<RecordEditor> {
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
                     children: [
-                      if (_draftError != null ||
-                          _pendingWrites > 0 ||
-                          widget.recovered) ...[
+                      JournalDateline(
+                        date: _draft.occurredAt,
+                        onTap: _draft.kind == DraftKind.append
+                            ? null
+                            : _pickDate,
+                        status: status,
+                      ),
+                      if (_draftError != null)
                         Text(
-                          _draftError != null
-                              ? '草稿保存失败：$_draftError'
-                              : _pendingWrites > 0
-                              ? '正在保存草稿…'
-                              : '已恢复草稿',
-                          style: Theme.of(context).textTheme.bodySmall,
+                          '草稿保存失败：$_draftError',
+                          style: text.bodySmall?.copyWith(
+                            color: context.tianlai.error,
+                          ),
                         ),
-                        const SizedBox(height: 20),
-                      ] else
-                        const SizedBox(height: 8),
+                      const SizedBox(height: 16),
+                      if (_draft.kind != DraftKind.append)
+                        TextField(
+                          key: const Key('record-title'),
+                          controller: _title,
+                          style: Theme.of(context).textTheme.headlineSmall,
+                          maxLines: null,
+                          decoration: const InputDecoration(
+                            hintText: '标题',
+                            filled: false,
+                            contentPadding: EdgeInsets.zero,
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                          ),
+                        ),
+                      const SizedBox(height: 12),
                       FutureBuilder<List<RecordingDraft>>(
                         future: _originals,
                         builder: (context, snapshot) => Column(
@@ -594,10 +660,49 @@ class _RecordEditorState extends State<RecordEditor> {
                                   }
                                 },
                               ),
-                            Wrap(
-                              spacing: 8,
+                          ],
+                        ),
+                      ),
+                      CustomPaint(
+                        painter: JournalLines(
+                          MediaQuery.textScalerOf(context).scale(17) *
+                              lineHeight,
+                          context.tianlai.accentText.withValues(alpha: .14),
+                        ),
+                        child: TextField(
+                          key: const Key('record-body'),
+                          controller: _body,
+                          minLines: 5,
+                          maxLines: null,
+                          style: text.bodyLarge?.copyWith(
+                            fontSize: 17,
+                            height: lineHeight,
+                          ),
+                          strutStyle: const StrutStyle(
+                            fontSize: 17,
+                            height: lineHeight,
+                          ),
+                          keyboardType: TextInputType.multiline,
+                          decoration: InputDecoration(
+                            hintText: _draft.kind == DraftKind.append
+                                ? '继续写下后来想到的…'
+                                : '今天，有什么想留下来？',
+                            filled: false,
+                            contentPadding: EdgeInsets.zero,
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Wrap(
+                              spacing: 4,
                               children: [
-                                OutlinedButton.icon(
+                                TextButton.icon(
                                   key: const Key('add-image-attachment'),
                                   onPressed: _attachmentBusy
                                       ? null
@@ -607,7 +712,7 @@ class _RecordEditorState extends State<RecordEditor> {
                                   icon: const Icon(Icons.photo_outlined),
                                   label: const Text('照片'),
                                 ),
-                                OutlinedButton.icon(
+                                TextButton.icon(
                                   key: const Key('add-video-attachment'),
                                   onPressed: _attachmentBusy
                                       ? null
@@ -617,7 +722,7 @@ class _RecordEditorState extends State<RecordEditor> {
                                   icon: const Icon(Icons.videocam_outlined),
                                   label: const Text('视频'),
                                 ),
-                                OutlinedButton.icon(
+                                TextButton.icon(
                                   key: const Key('add-link-attachment'),
                                   onPressed: _attachmentBusy ? null : _addLink,
                                   icon: const Icon(Icons.link),
@@ -625,44 +730,15 @@ class _RecordEditorState extends State<RecordEditor> {
                                 ),
                               ],
                             ),
-                          ],
-                        ),
-                      ),
-                      if (_draft.kind != DraftKind.append)
-                        TextField(
-                          key: const Key('record-title'),
-                          controller: _title,
-                          style: Theme.of(context).textTheme.headlineSmall,
-                          maxLines: null,
-                          decoration: const InputDecoration(
-                            hintText: '标题',
-                            filled: false,
-                            contentPadding: EdgeInsets.zero,
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
                           ),
-                        ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        key: const Key('record-body'),
-                        controller: _body,
-                        minLines: 9,
-                        maxLines: null,
-                        style: Theme.of(context).textTheme.bodyLarge,
-                        keyboardType: TextInputType.multiline,
-                        decoration: InputDecoration(
-                          hintText: _draft.kind == DraftKind.append
-                              ? '继续写下后来想到的…'
-                              : '今天，有什么想留下来？',
-                          filled: false,
-                          contentPadding: EdgeInsets.zero,
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                        ),
+                          if (!large)
+                            Text(
+                              '${_body.text.characters.length} 字',
+                              style: text.bodySmall,
+                            ),
+                        ],
                       ),
-                      const SizedBox(height: 24),
+                      const SizedBox(height: 4),
                       if (_draft.song case final song?)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 16),
@@ -686,17 +762,6 @@ class _RecordEditorState extends State<RecordEditor> {
                               ),
                             ],
                           ),
-                        ),
-                      if (_draft.kind != DraftKind.append)
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('发生日期'),
-                          subtitle: Text(dateLabel(_draft.occurredAt)),
-                          trailing: const Icon(
-                            Icons.calendar_today_outlined,
-                            size: 20,
-                          ),
-                          onTap: _pickDate,
                         ),
                       const Divider(height: 28),
                       SwitchListTile.adaptive(

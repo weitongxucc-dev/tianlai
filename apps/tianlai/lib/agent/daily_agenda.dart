@@ -81,6 +81,7 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
   late final Timer clock;
   DateTime get now => (widget.now ?? DateTime.now)();
   bool get compact => widget.open != null;
+  Object? _expanded;
 
   @override
   void initState() {
@@ -460,7 +461,7 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
                 style: t.labelLarge?.copyWith(color: colors.muted),
               ),
             ),
-          _row(shown[i], time, i == 0, large),
+          _row(shown[i], time, i == 0, large, i),
         ],
         if (!compact) ...[
           const SizedBox(height: 16),
@@ -567,7 +568,7 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
     return '已设提醒';
   }
 
-  Widget _row(_Line line, DateTime time, bool first, bool large) {
+  Widget _row(_Line line, DateTime time, bool first, bool large, int index) {
     final t = Theme.of(context).textTheme;
     final colors = context.tianlai;
     final at = line.at;
@@ -601,13 +602,15 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
                 fontWeight: active ? TianlaiType.emphasis : TianlaiType.body,
               ),
     );
+    final identity = task?.task.id ?? (line.title, line.at, line.end, index);
+    final expanded = compact && _expanded == identity;
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           line.title,
-          maxLines: compact ? 2 : null,
-          overflow: compact ? TextOverflow.ellipsis : null,
+          maxLines: compact && !expanded ? 2 : null,
+          overflow: compact && !expanded ? TextOverflow.ellipsis : null,
           style: t.bodyLarge?.copyWith(
             fontWeight: active ? TianlaiType.emphasis : TianlaiType.body,
           ),
@@ -626,7 +629,116 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
       line.hint,
       style: t.bodySmall?.copyWith(color: colors.muted),
     );
-    final control = compact || task == null ? null : widget.controls!(task);
+    if (compact) {
+      final details = task == null
+          ? (line.group == '全天'
+                ? '全天'
+                : '${followUpTime(line.at)} – ${followUpTime(line.end)}')
+          : task.scheduleLabel;
+      final accent = active || expanded ? colors.accentText : colors.muted;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            expanded: expanded,
+            child: InkWell(
+              key: ValueKey('agenda-moment-$index'),
+              onTap: () =>
+                  setState(() => _expanded = expanded ? null : identity),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 58),
+                child: Row(
+                  children: [
+                    if (!large)
+                      SizedBox(
+                        width: MediaQuery.textScalerOf(context).scale(53),
+                        child: label,
+                      ),
+                    SizedBox(
+                      width: 24,
+                      height: 58,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Container(
+                            width: 1,
+                            color: colors.accentText.withValues(alpha: .22),
+                          ),
+                          Container(
+                            width: 11,
+                            height: 11,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: active || expanded
+                                  ? accent
+                                  : colors.surface,
+                              border: Border.all(color: accent, width: 1.5),
+                              boxShadow: active || expanded
+                                  ? [
+                                      BoxShadow(
+                                        color: accent.withValues(alpha: .12),
+                                        spreadRadius: 4,
+                                      ),
+                                    ]
+                                  : null,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 5),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [if (large) label, content, source],
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      expanded
+                          ? Icons.keyboard_arrow_up
+                          : Icons.keyboard_arrow_down,
+                      size: 20,
+                      color: accent,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (expanded)
+            Padding(
+              padding: EdgeInsets.only(
+                left: large
+                    ? 0
+                    : MediaQuery.textScalerOf(context).scale(53) + 32,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    task == null ? '只读日历 · $details' : details,
+                    style: t.bodyMedium,
+                  ),
+                  Wrap(
+                    children: [
+                      if (task != null && widget.edit != null)
+                        TextButton(
+                          onPressed: () => widget.edit!(task),
+                          child: const Text('调整待办'),
+                        ),
+                      TextButton(onPressed: _open, child: const Text('查看全部安排')),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+        ],
+      );
+    }
+    final control = task == null ? null : widget.controls!(task);
     final marker = Icon(
       task == null
           ? Icons.calendar_today_outlined
@@ -635,7 +747,6 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
       color: active ? colors.accentText : colors.muted,
     );
     return InkWell(
-      onTap: compact ? _open : null,
       child: Container(
         constraints: const BoxConstraints(minHeight: 50),
         padding: const EdgeInsets.symmetric(vertical: 4),

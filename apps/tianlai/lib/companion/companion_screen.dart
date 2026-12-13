@@ -113,10 +113,17 @@ class _CompanionScreenState extends State<CompanionScreen>
     super.dispose();
   }
 
+  String _landscape(DateTime time) => switch (time.hour) {
+    >= 5 && < 11 => 'morning',
+    >= 11 && < 18 => 'noon',
+    _ => 'evening',
+  };
+
   void _checkTime() {
     final current = (widget.now ?? DateTime.now)();
     if (_weather?.fresh(current) == false) setState(() => _weather = null);
     if (!DateUtils.isSameDay(current, _last) ||
+        _landscape(current) != _landscape(_last) ||
         timeOfDayGreeting(current) != timeOfDayGreeting(_last)) {
       _reload();
     }
@@ -874,6 +881,8 @@ class _CompanionScreenState extends State<CompanionScreen>
     final agenda = DailyAgenda(
       items: tasks,
       open: _openBrief,
+      edit: (item) =>
+          editFollowUp(context, FollowUpStore(widget.repository.agent), item),
       externalHint: data.externalHint,
       now: widget.now,
       suggestion: data.deferredLeadIds.contains(agendaDismissId)
@@ -943,14 +952,6 @@ class _CompanionScreenState extends State<CompanionScreen>
                 : '附近天气',
           ),
         ),
-        if (!wideText) ...[
-          Text(
-            summary.replaceFirst('。相册', '。\n相册'),
-            style: text.bodyMedium?.copyWith(color: colors.muted),
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
         if (executing)
           Text(AgentOrbPhase.executing.label, style: text.labelMedium),
       ],
@@ -1009,24 +1010,77 @@ class _CompanionScreenState extends State<CompanionScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
+        Stack(
+          clipBehavior: Clip.none,
           children: [
-            Expanded(child: heading),
-            AgentOrb(
-              size: wideText ? 96 : 160,
-              phase: executing ? AgentOrbPhase.executing : AgentOrbPhase.idle,
+            if (!wideText)
+              Positioned(
+                left: -20,
+                right: -20,
+                top: -8,
+                bottom: 0,
+                child: ShaderMask(
+                  blendMode: BlendMode.dstIn,
+                  shaderCallback: (r) => const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.transparent,
+                      Colors.white,
+                      Colors.white,
+                      Colors.transparent,
+                    ],
+                    stops: [0, .17, .76, 1],
+                  ).createShader(r),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Image.asset(
+                        'assets/visuals/companion-${_landscape(now)}.webp',
+                        fit: BoxFit.cover,
+                        alignment: const Alignment(0, .45),
+                        gaplessPlayback: true,
+                        excludeFromSemantics: true,
+                      ),
+                      const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              Color(0xffe4f2ff),
+                              Color(0xd9ecf6ff),
+                              Color(0x00ecf6ff),
+                            ],
+                            stops: [0, .28, .72],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            Row(
+              children: [
+                Expanded(child: heading),
+                AgentOrb(
+                  size: wideText ? 96 : 160,
+                  phase: executing
+                      ? AgentOrbPhase.executing
+                      : AgentOrbPhase.idle,
+                ),
+              ],
             ),
           ],
         ),
-        if (wideText) Text(summary, style: text.bodyMedium),
+        if (summary.isNotEmpty)
+          Text(summary, style: text.bodyMedium?.copyWith(color: colors.muted)),
         if (weather != null)
           Text(
             '${weather.tip} · Open-Meteo ${weather.time.toLocal().toString().substring(11, 16)}',
             style: text.bodySmall,
           ),
         const SizedBox(height: 8),
-        TianlaiGlassCard(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -1076,7 +1130,8 @@ class _CompanionScreenState extends State<CompanionScreen>
             ],
           ),
         ),
-        const SizedBox(height: 16),
+        const TianlaiRule(),
+        const SizedBox(height: 12),
         if (wideText)
           for (final scene in CompanionScene.values) sceneItem(scene)
         else

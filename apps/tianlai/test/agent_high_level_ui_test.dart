@@ -29,6 +29,7 @@ import 'package:tianlai/companion/memory_screen.dart';
 import 'package:tianlai/connectors/connector_contract.dart';
 import 'package:tianlai/connectors/connector_registry.dart';
 import 'package:tianlai/main.dart';
+import 'package:tianlai/records/record_editor.dart';
 import 'package:tianlai/records/record_repository.dart';
 import 'package:tianlai/settings/my_screen.dart';
 import 'package:tianlai/share/shared_text.dart';
@@ -259,6 +260,126 @@ void main() {
     );
     await waitForLocal(tester, find.text('每日简报'));
   }
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('场景改版 手札书写、日期、切页与自动草稿 $scale', (tester) async {
+      await open(
+        tester,
+        Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => openRecordEditor(context, repo),
+              child: const Text('写一页'),
+            ),
+          ),
+        ),
+        scale: scale,
+        width: scale == 1 ? 390 : 340,
+      );
+      await tap(tester, find.text('写一页'));
+      final title = find.byKey(const Key('record-title'));
+      final body = find.byKey(const Key('record-body'));
+      await waitForLocal(tester, body);
+      await tester.enterText(title, '风从桥的那头来');
+      const words = '沿着河，一直走到旧桥那儿。\n小桐问我，冬天是不是也有香味？';
+      await tester.enterText(body, words);
+      await waitForLocal(tester, find.textContaining('草稿已保存'));
+      await tap(tester, find.byKey(const Key('journal-date')));
+      expect(find.byType(DatePickerDialog), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('草稿箱'));
+      await tap(tester, find.text('新记录'));
+      expect(tester.widget<TextField>(body).controller!.text, words);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 250)),
+      );
+      await tester.pumpAndSettle();
+      await capture(tester, 'paper-$scale');
+      await tap(tester, find.byTooltip('返回并保留草稿'));
+      final draft = await repo.readDraft('new:independent');
+      expect(draft?.body, words);
+      expect(await repo.list(), isEmpty);
+    });
+
+    testWidgets('场景改版 待办周带、时间拨轮、取消与仅日期回读 $scale', (tester) async {
+      final tomorrow = DateUtils.addDaysToDate(DateTime.now(), 1);
+      final iso = tomorrow.toString().substring(0, 10);
+      await startShell(tester, scale);
+      await tap(tester, find.text('每日简报'));
+      await tap(tester, find.text('新建待办'));
+      await tester.enterText(
+        find.byKey(const Key('follow-up-title')),
+        '把冲洗好的照片装进相框',
+      );
+      await tap(tester, find.byKey(ValueKey('due-date-$iso')));
+      expect(find.text('$iso · 仅日期'), findsOneWidget);
+      await tap(tester, find.byKey(const Key('due-time')));
+      await capture(tester, 'time-$scale');
+      await tap(tester, find.text('取消'));
+      expect(find.text('$iso · 仅日期'), findsOneWidget);
+      await tap(tester, find.byKey(const Key('due-time')));
+      await tester.drag(
+        find.byKey(const ValueKey('due-clock-60')),
+        const Offset(0, -62),
+      );
+      await tester.pumpAndSettle();
+      await tap(tester, find.byKey(const Key('due-time-done')));
+      expect(find.byTooltip('清除时间'), findsOneWidget);
+      expect(find.textContaining(RegExp(r'^\d{2}:01$')), findsOneWidget);
+      await tap(tester, find.byKey(const ValueKey('quick-hour-16')));
+      expect(find.text('$iso 16:00'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('follow-up-title')));
+      await tester.pumpAndSettle();
+      await capture(tester, 'schedule-$scale');
+      await tap(tester, find.text('仅日期'));
+      await tap(tester, find.text('确认保存'));
+      final item = (await FollowUpStore(
+        repo.agent,
+      ).active()).singleWhere((f) => f.task.title.startsWith('把冲洗'));
+      expect(item.day, iso);
+      expect(item.at, isNull);
+      expect(item.remind, isFalse);
+    });
+  }
+
+  testWidgets('场景改版 陪伴只展开一个时刻，直达对应待办', (tester) async {
+    await FollowUpStore(repo.agent).save((
+      title: '和小桐去看画展',
+      at: DateTime.now().add(const Duration(minutes: 95)),
+    ), source: '手动填写');
+    await startShell(tester, 1);
+    await tap(tester, find.byKey(const ValueKey('agenda-moment-0')));
+    expect(find.text('调整待办'), findsOneWidget);
+    await tap(tester, find.byKey(const ValueKey('agenda-moment-1')));
+    expect(find.text('调整待办'), findsOneWidget);
+    await tester.drag(
+      find.byType(CustomScrollView).first,
+      const Offset(0, 460),
+    );
+    await tester.pumpAndSettle();
+    await capture(tester, 'moments');
+    final secondTitle = tester
+        .widgetList<Text>(
+          find.descendant(
+            of: find.byKey(const ValueKey('agenda-moment-1')),
+            matching: find.byType(Text),
+          ),
+        )
+        .map((x) => x.data)
+        .firstWhere((x) => x == '和小桐去看画展' || x == '取回冲洗好的照片');
+    await tap(tester, find.text('调整待办'));
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('follow-up-title')))
+          .controller!
+          .text,
+      secondTitle,
+    );
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('每日简报'), findsOneWidget);
+  });
 
   testWidgets('MiSans 主题、应用内署名与协议入口', (tester) async {
     for (final space in TianlaiVisualSpace.values) {
@@ -1035,7 +1156,7 @@ void main() {
     await tap(tester, find.text('取消'));
     await deliver('task', '2027-01-20 14:00 讨论会，补充信息');
     await tap(tester, find.text('核对并建待办'));
-    await tester.enterText(find.byType(TextField).last, '参加讨论会');
+    await tester.enterText(find.byKey(const Key('follow-up-title')), '参加讨论会');
     await tap(tester, find.text('确认保存'));
     final task = (await FollowUpStore(repo.agent).active()).single;
     expect(task.source, '系统分享');
@@ -1111,7 +1232,7 @@ void main() {
     expect(find.text('【文件摘录】整理照片'), findsOneWidget);
     await tap(tester, find.byTooltip('每日简报与待办'));
     await tap(tester, find.text('用当前草稿建待办'));
-    await tester.enterText(find.byType(TextField).last, '选出三张照片');
+    await tester.enterText(find.byKey(const Key('follow-up-title')), '选出三张照片');
     await tap(tester, find.text('确认保存'));
     final item = (await FollowUpStore(repo.agent).active()).single;
     expect(item.source, '文件');
@@ -1737,7 +1858,7 @@ void main() {
     await capture(tester, 'workbench');
     await tap(tester, find.byTooltip('每日简报与待办'));
     await tap(tester, find.text('用当前草稿建待办'));
-    await tester.enterText(find.byType(TextField).last, '周末取件');
+    await tester.enterText(find.byKey(const Key('follow-up-title')), '周末取件');
     await tester.pumpAndSettle();
     await capture(tester, 'follow-up-editor');
     await tester.pageBack();
@@ -1745,7 +1866,7 @@ void main() {
     await tap(tester, find.text('放弃修改'));
     expect(await store.active(), isEmpty);
     await tap(tester, find.text('用当前草稿建待办'));
-    await tester.enterText(find.byType(TextField).last, '周末取件');
+    await tester.enterText(find.byKey(const Key('follow-up-title')), '周末取件');
     await tap(tester, find.text('确认保存'));
     final item = (await store.active()).single;
     expect(item.task.inputJson, isNot(contains('隐私样例')));

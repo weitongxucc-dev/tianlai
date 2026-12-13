@@ -169,7 +169,18 @@ class FollowUpStore {
     LinkedIssue? issue,
     String? confirmedPrevious,
     bool clearDay = false,
+    String? selectedDay,
   }) async {
+    if (selectedDay != null) {
+      final parsed = DateTime.tryParse(selectedDay);
+      if (parsed == null ||
+          parsed.year > 2099 ||
+          parsed.toString().substring(0, 10) != selectedDay ||
+          draft.at != null ||
+          clearDay) {
+        throw const RecordConflict('请核对待办日期。');
+      }
+    }
     final linked = original?.issue ?? issue;
     if (linked != null && source != linked.source) {
       throw const RecordConflict('请核对事项来源。');
@@ -196,7 +207,9 @@ class FollowUpStore {
       if (linked != null) 'linkedIssue': linked.toJson(),
       'at': draft.at?.millisecondsSinceEpoch,
       if (draft.at == null && !clearDay)
-        'day': ?(original == null ? linked?.dueDay : original.day),
+        'day':
+            ?(selectedDay ??
+            (original == null ? linked?.dueDay : original.day)),
       if (draft.at != null && (remind ?? original?.remind ?? false))
         'remind': true,
     };
