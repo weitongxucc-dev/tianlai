@@ -239,6 +239,18 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
     with SingleTickerProviderStateMixin {
   final PageController _pages = PageController(initialPage: 1);
   int _page = 1;
+  String? _lineSource;
+  Lyrics _lines = const Lyrics([]);
+  String? _currentLine(LocalSong song, Duration? at) {
+    if (at == null || song.lyrics == null) return null;
+    if (_lineSource != song.lyrics) {
+      _lineSource = song.lyrics;
+      _lines = Lyrics.parse(song.lyrics!);
+    }
+    final index = _lines.activeIndexAt(at, song.lyricsOffset);
+    return index < 0 ? null : _lines.lines[index].text.split('\n').first;
+  }
+
   ({String songId, double value})? _drag;
   String? _captureSongId;
   late final AnimationController _captureAnimation;
@@ -423,6 +435,10 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
         final progressLabel = progress == null
             ? '—'
             : formatTime(Duration(milliseconds: progress.toInt()));
+        final linePosition = progress == null
+            ? null
+            : Duration(milliseconds: progress.round());
+        final line = _currentLine(current, linePosition);
         final queueLength = session.queueSongs.length;
         final previous = playback.index > 0
             ? playback.index - 1
@@ -482,77 +498,163 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
                                 ),
                               ),
                             ),
-                            Center(
-                              child: Padding(
-                                padding: const EdgeInsets.all(24),
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 240,
-                                    maxHeight: 240,
-                                  ),
-                                  child: AspectRatio(
-                                    aspectRatio: 1,
-                                    child: Stack(
-                                      clipBehavior: Clip.none,
-                                      children: [
-                                        if (progress != null &&
-                                            timeline.duration > Duration.zero)
-                                          Positioned.fill(
-                                            child: IgnorePointer(
-                                              child: CustomPaint(
-                                                painter: _ListeningArc(
-                                                  progress / maximum,
-                                                  scheme.primary,
-                                                ),
-                                              ),
-                                            ),
+                            LayoutBuilder(
+                              builder: (context, box) {
+                                final showLine =
+                                    line != null &&
+                                    box.maxHeight >= 360 &&
+                                    MediaQuery.textScalerOf(context).scale(16) <
+                                        24;
+                                return Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    Center(
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(24),
+                                        child: ConstrainedBox(
+                                          constraints: const BoxConstraints(
+                                            maxWidth: 240,
+                                            maxHeight: 240,
                                           ),
-                                        Positioned.fill(
-                                          child: VinylDisc(
-                                            playing: playback.playing,
-                                            cover: cover,
-                                          ),
-                                        ),
-                                        Positioned.fill(
-                                          child: IgnorePointer(
-                                            child: AnimatedRotation(
-                                              turns: playback.playing
-                                                  ? 0
-                                                  : -12 / 360,
-                                              alignment: _TonearmPainter
-                                                  .pivotAlignment,
-                                              duration:
-                                                  MediaQuery.disableAnimationsOf(
-                                                    context,
-                                                  )
-                                                  ? Duration.zero
-                                                  : const Duration(
-                                                      milliseconds: 320,
+                                          child: AspectRatio(
+                                            aspectRatio: 1,
+                                            child: Stack(
+                                              clipBehavior: Clip.none,
+                                              children: [
+                                                if (progress != null &&
+                                                    timeline.duration >
+                                                        Duration.zero)
+                                                  Positioned.fill(
+                                                    child: IgnorePointer(
+                                                      child: CustomPaint(
+                                                        painter: _ListeningArc(
+                                                          progress / maximum,
+                                                          scheme.primary,
+                                                        ),
+                                                      ),
                                                     ),
-                                              child: CustomPaint(
-                                                painter: _TonearmPainter(
-                                                  arm: scheme.onSurface
-                                                      .withValues(alpha: .92),
-                                                  joint: scheme.surface
-                                                      .withValues(alpha: .7),
+                                                  ),
+                                                Positioned.fill(
+                                                  child: VinylDisc(
+                                                    playing: playback.playing,
+                                                    cover: cover,
+                                                  ),
                                                 ),
-                                              ),
+                                                Positioned.fill(
+                                                  child: IgnorePointer(
+                                                    child: AnimatedRotation(
+                                                      turns: playback.playing
+                                                          ? 0
+                                                          : -12 / 360,
+                                                      alignment: _TonearmPainter
+                                                          .pivotAlignment,
+                                                      duration:
+                                                          MediaQuery.disableAnimationsOf(
+                                                            context,
+                                                          )
+                                                          ? Duration.zero
+                                                          : const Duration(
+                                                              milliseconds: 320,
+                                                            ),
+                                                      child: CustomPaint(
+                                                        painter:
+                                                            _TonearmPainter(
+                                                              arm: scheme
+                                                                  .onSurface
+                                                                  .withValues(
+                                                                    alpha: .92,
+                                                                  ),
+                                                              joint: scheme
+                                                                  .surface
+                                                                  .withValues(
+                                                                    alpha: .7,
+                                                                  ),
+                                                            ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
                                             ),
                                           ),
                                         ),
-                                      ],
+                                      ),
                                     ),
-                                  ),
-                                ),
-                              ),
+                                    if (showLine)
+                                      Positioned(
+                                        left: 28,
+                                        right: 28,
+                                        bottom: ((box.maxHeight - 280) / 4 - 24)
+                                            .clamp(0, 56)
+                                            .toDouble(),
+                                        child: TextButton(
+                                          key: const Key('playing-lyric'),
+                                          onPressed: () => _showPage(2),
+                                          style: TextButton.styleFrom(
+                                            minimumSize: const Size(48, 48),
+                                            foregroundColor: scheme.onSurface,
+                                          ),
+                                          child: AnimatedSwitcher(
+                                            duration:
+                                                MediaQuery.disableAnimationsOf(
+                                                      context,
+                                                    ) ||
+                                                    _drag != null
+                                                ? Duration.zero
+                                                : const Duration(
+                                                    milliseconds: 240,
+                                                  ),
+                                            child: Row(
+                                              key: ValueKey(line),
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  Icons.graphic_eq_rounded,
+                                                  color: scheme.primary,
+                                                  size: 18,
+                                                ),
+                                                const SizedBox(width: 8),
+                                                Flexible(
+                                                  child: Text(
+                                                    line,
+                                                    style: text.bodyLarge
+                                                        ?.copyWith(
+                                                          color:
+                                                              scheme.onSurface,
+                                                        ),
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 6),
+                                                Icon(
+                                                  Icons.chevron_right_rounded,
+                                                  size: 16,
+                                                  color:
+                                                      scheme.onSurfaceVariant,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                );
+                              },
                             ),
                             LyricsPane(
                               key: ValueKey(current.reference.id),
                               source: current.lyrics,
-                              position: playback.position,
+                              position: linePosition ?? playback.position,
                               offset: current.lyricsOffset,
                               visible: _page == 2,
-                              onSeek: session.seek,
+                              onSeek: (at) {
+                                if (!session.busy &&
+                                    session.current?.reference.id == songId) {
+                                  session.seek(at);
+                                }
+                              },
                               onOffsetChanged: session.busy
                                   ? null
                                   : (value) => session.setLyricsOffset(
@@ -1166,11 +1268,14 @@ class _LyricsPaneState extends State<LyricsPane> {
   Lyrics _lyrics = const Lyrics([]);
   List<GlobalKey> _keys = [];
   int _active = -1;
+  bool _browsing = false;
+  int _revealId = 0;
 
   @override
   void initState() {
     super.initState();
     _parse();
+    if (widget.visible) _reveal(_active);
   }
 
   void _parse() {
@@ -1182,15 +1287,20 @@ class _LyricsPaneState extends State<LyricsPane> {
   @override
   void didUpdateWidget(LyricsPane oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.source != widget.source) _parse();
+    final changed = oldWidget.source != widget.source;
+    if (changed || !widget.visible) {
+      _revealId++;
+      _browsing = false;
+    }
+    if (changed) _parse();
     // 高亮与自动滚动都按 position - offset 计算。
     final next = _lyrics.synced
         ? _lyrics.activeIndexAt(widget.position, widget.offset)
         : -1;
-    final revealed = !oldWidget.visible && widget.visible;
+    final revealed = (!oldWidget.visible || changed) && widget.visible;
     if (next != _active) {
       _active = next;
-      if (widget.visible) _reveal(next);
+      if (widget.visible && !_browsing) _reveal(next);
     } else if (revealed && _active >= 0) {
       // 切到歌词页或刚加入歌词时，把当前这一句带回视野。
       _reveal(_active);
@@ -1203,9 +1313,9 @@ class _LyricsPaneState extends State<LyricsPane> {
     final distance = (index - _active).abs();
     return switch (distance) {
       0 => 1,
-      1 => .58,
-      2 => .38,
-      _ => .24,
+      1 => .84,
+      2 => .7,
+      _ => .55,
     };
   }
 
@@ -1221,19 +1331,31 @@ class _LyricsPaneState extends State<LyricsPane> {
   void _seekTo(int index) {
     // 点歌词定位到 lyricTime + offset，与高亮使用的 position - offset 一致；
     // 偏移可能把开头几句推到负时间，播放位置最小为 0。
+    if (_browsing) setState(() => _browsing = false);
     final target = _lyrics.seekTimeAt(index, widget.offset);
     widget.onSeek(target < Duration.zero ? Duration.zero : target);
   }
 
   void _reveal(int index) {
+    final id = ++_revealId;
     if (index < 0) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || index >= _keys.length) return;
+      if (!mounted ||
+          id != _revealId ||
+          !widget.visible ||
+          _browsing ||
+          index >= _keys.length) {
+        return;
+      }
       final target = _keys[index].currentContext;
       if (target == null) return;
-      Scrollable.ensureVisible(
-        target,
+      // 只滚动歌词本身，不能把外层横向播放器带回歌词页。
+      final render = target.findRenderObject();
+      if (render == null || !render.attached) return;
+      Scrollable.of(target).position.ensureVisible(
+        render,
         alignment: .4,
+        curve: Curves.easeOutCubic,
         duration: MediaQuery.disableAnimationsOf(context)
             ? Duration.zero
             : const Duration(milliseconds: 320),
@@ -1268,59 +1390,86 @@ class _LyricsPaneState extends State<LyricsPane> {
                       ),
                     ),
                   )
-                : SingleChildScrollView(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 28,
-                      vertical: 32,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (
-                          var index = 0;
-                          index < _lyrics.lines.length;
-                          index++
-                        )
-                          Semantics(
-                            button: _lyrics.synced,
-                            selected: _lyrics.synced && index == _active,
-                            container: true,
-                            label: _lyrics.synced
-                                ? '${_lyrics.lines[index].text}${index == _active ? '，正在播放' : '，点击定位'}'
-                                : _lyrics.lines[index].text,
-                            child: InkWell(
-                              key: _keys[index],
-                              onTap: _lyrics.synced
-                                  ? () => _seekTo(index)
-                                  : null,
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 13,
-                                ),
-                                child: AnimatedDefaultTextStyle(
-                                  duration:
-                                      MediaQuery.disableAnimationsOf(context)
-                                      ? Duration.zero
-                                      : const Duration(milliseconds: 260),
-                                  curve: Curves.easeOut,
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontFamily: text.bodyLarge?.fontFamily,
-                                    fontSize: index == _active ? 22 : 15,
-                                    fontWeight: index == _active
-                                        ? FontWeight.w200
-                                        : text.bodyLarge?.fontWeight,
-                                    height: 1.5,
-                                    color: scheme.onSurface.withValues(
-                                      alpha: _lineOpacity(index),
+                : ShaderMask(
+                    blendMode: BlendMode.dstIn,
+                    shaderCallback: (bounds) => const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.transparent,
+                        Colors.white,
+                        Colors.white,
+                        Colors.transparent,
+                      ],
+                      stops: [0, .07, .93, 1],
+                    ).createShader(bounds),
+                    child: NotificationListener<ScrollStartNotification>(
+                      onNotification: (n) {
+                        if (n.dragDetails != null &&
+                            _lyrics.synced &&
+                            !_browsing) {
+                          _revealId++;
+                          setState(() => _browsing = true);
+                        }
+                        return false;
+                      },
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 28,
+                          vertical: 32,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (
+                              var index = 0;
+                              index < _lyrics.lines.length;
+                              index++
+                            )
+                              Semantics(
+                                button: _lyrics.synced,
+                                selected: _lyrics.synced && index == _active,
+                                container: true,
+                                label: _lyrics.synced
+                                    ? '${_lyrics.lines[index].text}${index == _active ? '，正在播放' : '，点击定位'}'
+                                    : _lyrics.lines[index].text,
+                                child: InkWell(
+                                  key: _keys[index],
+                                  onTap: _lyrics.synced
+                                      ? () => _seekTo(index)
+                                      : null,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 13,
+                                    ),
+                                    child: AnimatedDefaultTextStyle(
+                                      duration:
+                                          MediaQuery.disableAnimationsOf(
+                                            context,
+                                          )
+                                          ? Duration.zero
+                                          : const Duration(milliseconds: 260),
+                                      curve: Curves.easeOut,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontFamily: text.bodyLarge?.fontFamily,
+                                        fontSize: index == _active ? 22 : 15,
+                                        fontWeight: index == _active
+                                            ? FontWeight.w200
+                                            : text.bodyLarge?.fontWeight,
+                                        height: 1.5,
+                                        color: scheme.onSurface.withValues(
+                                          alpha: _lineOpacity(index),
+                                        ),
+                                      ),
+                                      child: Text(_lyrics.lines[index].text),
                                     ),
                                   ),
-                                  child: Text(_lyrics.lines[index].text),
                                 ),
                               ),
-                            ),
-                          ),
-                      ],
+                          ],
+                        ),
+                      ),
                     ),
                   ),
           ),
@@ -1329,6 +1478,15 @@ class _LyricsPaneState extends State<LyricsPane> {
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 4,
             children: [
+              if (_browsing && _active >= 0)
+                TextButton.icon(
+                  onPressed: () {
+                    setState(() => _browsing = false);
+                    _reveal(_active);
+                  },
+                  icon: const Icon(Icons.my_location_rounded, size: 18),
+                  label: const Text('回到当前句'),
+                ),
               TextButton.icon(
                 onPressed: widget.onImport,
                 style: widget.source == null

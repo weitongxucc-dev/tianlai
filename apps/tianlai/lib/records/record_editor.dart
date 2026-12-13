@@ -91,6 +91,7 @@ class _RecordEditorState extends State<RecordEditor> {
   late final TextEditingController _body;
   final TextEditingController _link = TextEditingController();
   late RecordDraft _draft;
+  final _bodyFocus = FocusNode();
   Future<void> _draftWrites = Future.value();
   Object? _draftError;
   int _pendingWrites = 0;
@@ -136,6 +137,7 @@ class _RecordEditorState extends State<RecordEditor> {
   @override
   void dispose() {
     _title.dispose();
+    _bodyFocus.dispose();
     _body.dispose();
     _link.dispose();
     super.dispose();
@@ -168,6 +170,34 @@ class _RecordEditorState extends State<RecordEditor> {
         if (mounted) setState(() {});
       }
     });
+  }
+
+  Future<void> _previewText() async {
+    final selection = _body.selection;
+    FocusScope.of(context).unfocus();
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) => TianlaiSpaceScaffold(
+          appBar: tianlaiDetailBar(context, '文字预览'),
+          body: SafeArea(
+            top: false,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(24, 4, 24, 32),
+              children: [
+                JournalLeaf(
+                  date: _draft.occurredAt,
+                  title: _title.text,
+                  body: _body.text,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (mounted && selection.isValid && selection.end <= _body.text.length) {
+      _body.selection = selection;
+    }
   }
 
   Future<void> _save() async {
@@ -472,11 +502,15 @@ class _RecordEditorState extends State<RecordEditor> {
             tooltip: '返回并保留草稿',
             icon: const Icon(Icons.arrow_back),
           ),
-          title: Text(switch (_draft.kind) {
-            DraftKind.create => '新建记录',
-            DraftKind.append => '继续补充',
-            DraftKind.edit => '编辑记录',
-          }),
+          title: Text(
+            switch (_draft.kind) {
+              DraftKind.create => '新建记录',
+              DraftKind.append => '继续补充',
+              DraftKind.edit => '编辑记录',
+            },
+            style: large ? text.titleMedium : text.headlineSmall,
+            maxLines: 2,
+          ),
           bottom:
               _draft.kind == DraftKind.create &&
                   widget.initial.albumPhotoId == null
@@ -513,8 +547,10 @@ class _RecordEditorState extends State<RecordEditor> {
                                     ),
                                   ),
                                   const SizedBox(height: 4),
-                                  Container(
-                                    width: 22,
+                                  AnimatedContainer(
+                                    duration: tianlaiMotionDuration(context),
+                                    curve: TianlaiMotion.curve,
+                                    width: _tab == index ? 22 : 0,
                                     height: 2,
                                     color: _tab == index
                                         ? context.tianlai.accentText
@@ -530,6 +566,17 @@ class _RecordEditorState extends State<RecordEditor> {
                 )
               : null,
           actions: [
+            if (_tab == 0)
+              IconButton(
+                tooltip: '文字预览',
+                icon: const Icon(Icons.chrome_reader_mode_outlined, size: 21),
+                onPressed:
+                    busy ||
+                        (_title.text.trim().isEmpty &&
+                            _body.text.trim().isEmpty)
+                    ? null
+                    : _previewText,
+              ),
             Padding(
               padding: const EdgeInsets.only(right: 12),
               child: Tooltip(
@@ -560,7 +607,9 @@ class _RecordEditorState extends State<RecordEditor> {
               : AbsorbPointer(
                   absorbing: busy,
                   child: ListView(
-                    padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: const EdgeInsets.fromLTRB(24, 4, 24, 32),
                     children: [
                       JournalDateline(
                         date: _draft.occurredAt,
@@ -581,7 +630,9 @@ class _RecordEditorState extends State<RecordEditor> {
                         TextField(
                           key: const Key('record-title'),
                           controller: _title,
-                          style: Theme.of(context).textTheme.headlineSmall,
+                          style: text.headlineLarge,
+                          textInputAction: TextInputAction.next,
+                          onSubmitted: (_) => _bodyFocus.requestFocus(),
                           maxLines: null,
                           decoration: const InputDecoration(
                             hintText: '标题',
@@ -672,6 +723,7 @@ class _RecordEditorState extends State<RecordEditor> {
                         child: TextField(
                           key: const Key('record-body'),
                           controller: _body,
+                          focusNode: _bodyFocus,
                           minLines: 5,
                           maxLines: null,
                           style: text.bodyLarge?.copyWith(

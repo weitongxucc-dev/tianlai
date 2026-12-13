@@ -727,7 +727,7 @@ class AgentComposer extends StatelessWidget {
       minimum: const EdgeInsets.fromLTRB(20, 6, 20, 10),
       child: TianlaiGlassCard(
         padding: const EdgeInsets.all(6),
-        borderRadius: TianlaiRadii.pill,
+        borderRadius: BorderRadius.circular(28),
         color: tokens.surfaceInput,
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.end,
@@ -745,7 +745,9 @@ class AgentComposer extends StatelessWidget {
                 enabled: onCancel == null,
                 onChanged: onChanged,
                 minLines: 1,
-                maxLines: 4,
+                maxLines: MediaQuery.textScalerOf(context).scale(16) > 22
+                    ? 2
+                    : 4,
                 textInputAction: TextInputAction.send,
                 onSubmitted: (_) {
                   if (onCancel == null && controller.text.trim().isNotEmpty) {

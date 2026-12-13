@@ -80,6 +80,35 @@ class _AgentWorkbenchState {
   final String providerStatus;
 }
 
+// 键盘或草稿占用更多空间时，正在读最后一条的人仍能看到结尾。
+class _ConversationPhysics extends ScrollPhysics {
+  const _ConversationPhysics({super.parent});
+
+  @override
+  _ConversationPhysics applyTo(ScrollPhysics? ancestor) =>
+      _ConversationPhysics(parent: buildParent(ancestor));
+
+  @override
+  double adjustPositionForNewDimensions({
+    required ScrollMetrics oldPosition,
+    required ScrollMetrics newPosition,
+    required bool isScrolling,
+    required double velocity,
+  }) {
+    if (!isScrolling &&
+        oldPosition.extentAfter < 1 &&
+        newPosition.viewportDimension < oldPosition.viewportDimension) {
+      return newPosition.maxScrollExtent;
+    }
+    return super.adjustPositionForNewDimensions(
+      oldPosition: oldPosition,
+      newPosition: newPosition,
+      isScrolling: isScrolling,
+      velocity: velocity,
+    );
+  }
+}
+
 class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
     with WidgetsBindingObserver {
   bool _readReplies = false;
@@ -222,10 +251,130 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
 
   void _showLatest() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _scroll.hasClients) {
-        _scroll.jumpTo(_scroll.position.maxScrollExtent);
-      }
+      _jumpToEnd();
     });
+  }
+
+  // 变高的多行回复按需布局，首次拿到的末端可能只是估算值。
+  void _jumpToEnd([int retries = 3]) {
+    if (!mounted || !_scroll.hasClients) return;
+    final position = _scroll.position;
+    if (!position.hasContentDimensions || position.extentAfter < 1) return;
+    final target = position.maxScrollExtent;
+    _scroll.jumpTo(target);
+    if (retries > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            _scroll.hasClients &&
+            _scroll.position.pixels == target &&
+            !_scroll.position.isScrollingNotifier.value) {
+          _jumpToEnd(retries - 1);
+        }
+      });
+    }
+  }
+
+  // 长草稿仍由对话的同一控制器持有，收起面板和系统返回都不提交。
+  Future<void> _writeLong() async {
+    if (_busy || ModalRoute.of(context)?.isCurrent == false) return;
+    _interrupt();
+    _inputFocus.unfocus();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheet) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(sheet).bottom,
+          ),
+          child: FractionallySizedBox(
+            heightFactor: .86,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 8, 0),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '对话草稿',
+                          style: Theme.of(sheet).textTheme.titleLarge,
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => Navigator.pop(sheet),
+                        child: const Text('收起'),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: TextField(
+                      key: const Key('agent-long-draft'),
+                      controller: _input,
+                      autofocus: true,
+                      expands: true,
+                      maxLines: null,
+                      minLines: null,
+                      textAlignVertical: TextAlignVertical.top,
+                      keyboardType: TextInputType.multiline,
+                      textInputAction: TextInputAction.newline,
+                      style: Theme.of(
+                        sheet,
+                      ).textTheme.titleMedium?.copyWith(height: 1.75),
+                      decoration: const InputDecoration(
+                        hintText: '慢慢写，收起后再发送',
+                        filled: false,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                      ),
+                      onChanged: (_) {
+                        _inputType = AgentInputType.text;
+                        _draftChanged();
+                      },
+                    ),
+                  ),
+                ),
+                if (MediaQuery.sizeOf(sheet).height -
+                        MediaQuery.viewInsetsOf(sheet).bottom >
+                    360)
+                  TianlaiSceneBand(
+                    asset: 'assets/visuals/life-lake.webp',
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                      child: Column(
+                        children: [
+                          const TianlaiRule(),
+                          const SizedBox(height: 12),
+                          DefaultTextStyle(
+                            style: Theme.of(sheet).textTheme.bodySmall!
+                                .copyWith(color: sheet.tianlai.muted),
+                            child: Row(
+                              children: [
+                                const Expanded(child: Text('收起后保留在输入框')),
+                                ValueListenableBuilder(
+                                  valueListenable: _input,
+                                  builder: (_, value, _) =>
+                                      Text('${value.text.characters.length} 字'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   void _draftChanged() => widget.onDraftChanged?.call(_input.text, _inputType);
@@ -304,7 +453,9 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
   }
 
   bool get _nearLatest =>
-      !_scroll.hasClients || _scroll.position.extentAfter < 100;
+      !_scroll.hasClients ||
+      !_scroll.position.hasContentDimensions ||
+      _scroll.position.extentAfter < 100;
 
   Future<void> _reply({String? messageId}) async {
     final draft = _input.text;
@@ -405,6 +556,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
               liveRegion: _phase != AgentOrbPhase.idle,
               child: Text(
                 _phase == AgentOrbPhase.idle ? '陪伴' : _phase.label,
+                style: Theme.of(context).textTheme.titleLarge,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -454,7 +606,84 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
         }
         return Column(
           children: [
-            Expanded(child: _content(context, state)),
+            Expanded(
+              child: Stack(
+                children: [
+                  Positioned.fill(child: _content(context, state)),
+                  Positioned(
+                    right: 20,
+                    bottom: 4,
+                    child: ListenableBuilder(
+                      listenable: _scroll,
+                      builder: (context, _) => _nearLatest
+                          ? const SizedBox.shrink()
+                          : Material(
+                              color: context.tianlai.surfaceRaised,
+                              shape: const CircleBorder(),
+                              elevation: 2,
+                              child: IconButton(
+                                tooltip: '回到最新回复',
+                                icon: const Icon(Icons.arrow_downward_rounded),
+                                onPressed: () async {
+                                  if (!tianlaiReduceMotionOf(context)) {
+                                    final target =
+                                        _scroll.position.maxScrollExtent;
+                                    await _scroll.animateTo(
+                                      target,
+                                      duration: TianlaiMotion.standard,
+                                      curve: TianlaiMotion.curve,
+                                    );
+                                    if (!mounted ||
+                                        !_scroll.hasClients ||
+                                        (_scroll.offset - target).abs() > 1) {
+                                      return;
+                                    }
+                                  }
+                                  _jumpToEnd();
+                                },
+                              ),
+                            ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (!_busy)
+              ValueListenableBuilder(
+                valueListenable: _input,
+                builder: (context, value, _) {
+                  final long =
+                      value.text.characters.length >= 24 ||
+                      value.text.contains('\n');
+                  return TianlaiReveal(
+                    child: long
+                        ? Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 24),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${value.text.characters.length} 字',
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodySmall,
+                                  ),
+                                ),
+                                TextButton.icon(
+                                  onPressed: _writeLong,
+                                  icon: const Icon(
+                                    Icons.open_in_full_rounded,
+                                    size: 17,
+                                  ),
+                                  label: const Text('展开书写'),
+                                ),
+                              ],
+                            ),
+                          )
+                        : const SizedBox(width: double.infinity),
+                  );
+                },
+              ),
             AgentComposer(
               controller: _input,
               focusNode: _inputFocus,
@@ -481,6 +710,8 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
         .length;
     return CustomScrollView(
       controller: _scroll,
+      physics: state.messages.isEmpty ? null : const _ConversationPhysics(),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       slivers: [
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
@@ -504,7 +735,8 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
                     widget.scene == null &&
                     !_busy &&
                     state.tasks.isEmpty &&
-                    pending == 0)
+                    pending == 0 &&
+                    state.confirmations.isEmpty)
                   _opening(context),
                 if (widget.scene case final scene?) ...[
                   const SizedBox(height: 12),
@@ -521,7 +753,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
                       ListTile(
                         contentPadding: EdgeInsets.zero,
                         title: Text(item.task.title),
-                        subtitle: Text('待办 · ${followUpTime(item.at)}'),
+                        subtitle: Text('待办 · ${item.scheduleLabel}'),
                         onTap: _followUps,
                         trailing: const Icon(Icons.chevron_right),
                       )
@@ -928,12 +1160,24 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Align(
-            alignment: Alignment.centerLeft,
-            child: TickerMode(enabled: false, child: AgentOrb(size: 86)),
+          TianlaiSceneBand(
+            asset: 'assets/visuals/life-lake.webp',
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text('今天，\n想从哪里聊起？', style: text.headlineLarge),
+                  ),
+                  if (MediaQuery.textScalerOf(context).scale(16) < 22)
+                    const TickerMode(
+                      enabled: false,
+                      child: AgentOrb(size: 104),
+                    ),
+                ],
+              ),
+            ),
           ),
-          const SizedBox(height: 14),
-          Text('今天，想从哪里聊起？', style: text.headlineLarge),
           const SizedBox(height: 24),
           for (final (icon, prompt) in const [
             (Icons.wb_twilight_outlined, '一起回顾今天的记录'),
@@ -986,7 +1230,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
             Semantics(
               label: '你',
               child: FractionallySizedBox(
-                widthFactor: .88,
+                widthFactor: .86,
                 alignment: Alignment.centerRight,
                 child: Align(
                   alignment: Alignment.centerRight,
@@ -1022,7 +1266,9 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
               label: '陪伴回复',
               child: SelectableText(
                 message.text,
-                style: Theme.of(context).textTheme.bodyLarge,
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyLarge?.copyWith(fontSize: 16, height: 1.75),
               ),
             ),
           ],
@@ -1232,7 +1478,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const AgentOrb(size: 24),
+              const TickerMode(enabled: false, child: AgentOrb(size: 24)),
               const SizedBox(width: 6),
               Text(
                 '陪伴',
@@ -1320,7 +1566,6 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
       (audit) => audit.scope == 'request',
       orElse: () => latest,
     );
-    final provider = request.provider == 'local-v1' ? '本地' : request.provider;
     final style = Theme.of(
       context,
     ).textTheme.bodySmall?.copyWith(color: context.tianlai.muted);
@@ -1333,7 +1578,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
       childrenPadding: const EdgeInsets.only(bottom: 8),
       expandedCrossAxisAlignment: CrossAxisAlignment.start,
       expandedAlignment: Alignment.centerLeft,
-      title: Text('$provider · ${_auditStatus(request.status)}', style: style),
+      title: Text('回复详情 · ${_auditStatus(request.status)}', style: style),
       children: [
         for (final audit in audits)
           Padding(
@@ -1366,10 +1611,16 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
       _inputFocus.requestFocus();
       return;
     }
-    _input
-      ..text = value
-      ..selection = TextSelection.collapsed(offset: value.length);
-    _inputType = AgentInputType.voice;
+    // 听写期间可能收到追加分享，不能用听写结果覆盖已有草稿。
+    final existing = _input.text;
+    final merged = existing.trim().isEmpty ? value : '$existing\n$value';
+    _input.value = TextEditingValue(
+      text: merged,
+      selection: TextSelection.collapsed(offset: merged.length),
+    );
+    _inputType = existing.trim().isEmpty
+        ? AgentInputType.voice
+        : AgentInputType.text;
     _draftChanged();
   }
 

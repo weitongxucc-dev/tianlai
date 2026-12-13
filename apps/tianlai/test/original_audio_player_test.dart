@@ -145,6 +145,13 @@ void main() {
         ),
       ),
     );
+    await tester.tap(find.byKey(const Key('original-chapters')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('original-part-1')));
+    await tester.pumpAndSettle();
+    expect(player.starts, 0);
+    expect(find.text('00:10'), findsOneWidget);
+    expect(find.text('第 2 / 2 段'), findsOneWidget);
     final slider = find.byKey(const Key('original-wave-seek'));
     final rect = tester.getRect(slider);
     await tester.tapAt(Offset(rect.left + rect.width * .75, rect.center.dy));

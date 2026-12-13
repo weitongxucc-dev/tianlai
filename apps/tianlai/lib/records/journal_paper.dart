@@ -111,6 +111,58 @@ class JournalDateline extends StatelessWidget {
   }
 }
 
+/// 手札预览和归档共用同一张纸。邮戳跟随发生日，补记时间单独保留。
+class JournalLeaf extends StatelessWidget {
+  const JournalLeaf({
+    super.key,
+    required this.date,
+    required this.title,
+    required this.body,
+    this.policy,
+  });
+  final DateTime date;
+  final String title, body;
+  final Widget? policy;
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        JournalDateline(
+          date: date,
+          onTap: null,
+          status: body.trim().isEmpty ? '手札' : '${body.characters.length} 字',
+        ),
+        if (policy != null) ...[policy!, const SizedBox(height: 8)],
+        if (title.trim().isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 10, bottom: 6),
+            child: SelectableText(
+              title,
+              style: t.headlineLarge?.copyWith(height: 1.45),
+            ),
+          ),
+        if (body.trim().isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: CustomPaint(
+              painter: JournalLines(
+                MediaQuery.textScalerOf(context).scale(17) * 1.9,
+                context.tianlai.accentText.withValues(alpha: .095),
+              ),
+              child: SelectableText(
+                body,
+                style: t.bodyLarge?.copyWith(fontSize: 17, height: 1.9),
+                strutStyle: const StrutStyle(fontSize: 17, height: 1.9),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 class _Postmark extends CustomPainter {
   const _Postmark(this.color);
   final Color color;

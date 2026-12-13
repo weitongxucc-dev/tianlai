@@ -256,6 +256,85 @@ class _OriginalAudioPlayerState extends State<OriginalAudioPlayer> {
     super.dispose();
   }
 
+  Future<void> _chooseSegment(List<int> starts, int current) async {
+    final recording = widget.recording;
+    final index = await showModalBottomSheet<int>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(sheet).height * .65,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(left: 20, right: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '原音片段',
+                        style: Theme.of(sheet).textTheme.titleLarge,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: '关闭',
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => Navigator.pop(sheet),
+                    ),
+                  ],
+                ),
+              ),
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: starts.length,
+                  itemBuilder: (context, i) {
+                    final end = starts[i] + recording.segments[i].durationMs;
+                    return ListTile(
+                      key: ValueKey('original-part-$i'),
+                      selected: i == current,
+                      enabled: starts[i] < end,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                      ),
+                      leading: Icon(
+                        i == current
+                            ? Icons.graphic_eq_rounded
+                            : Icons.multitrack_audio_rounded,
+                      ),
+                      title: Text('第 ${i + 1} 段'),
+                      subtitle: Text(
+                        '${audioTime(starts[i])} – ${audioTime(end)}',
+                        style: numerals(
+                          Theme.of(context).textTheme.bodyMedium!,
+                        ),
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => Navigator.pop(sheet, i),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted ||
+        index == null ||
+        recording.id != widget.recording.id ||
+        !listEquals(recording.segments, widget.recording.segments)) {
+      return;
+    }
+    await _seek(starts[index]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.tianlai;
@@ -263,14 +342,17 @@ class _OriginalAudioPlayerState extends State<OriginalAudioPlayer> {
     final elapsed = _elapsed;
     final seekable = _duration > 0 && !_busy && !_stopUnconfirmed;
     final segments = widget.recording.segments;
+    final starts = <int>[0];
     var cursor = 0;
     final divisions = <double>[];
     if (_duration > 0) {
       for (final part in segments.take(segments.length - 1)) {
         cursor += part.durationMs;
+        starts.add(cursor);
         divisions.add(cursor / _duration);
       }
     }
+    final part = starts.lastIndexWhere((v) => elapsed >= v);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: Column(
@@ -282,10 +364,20 @@ class _OriginalAudioPlayerState extends State<OriginalAudioPlayer> {
             spacing: 8,
             children: [
               Text('原始录音', style: text.titleLarge),
-              Text('${segments.length} 个片段', style: text.bodySmall),
+              if (segments.length > 1 && _duration > 0)
+                TextButton.icon(
+                  key: const Key('original-chapters'),
+                  onPressed: seekable
+                      ? () => _chooseSegment(starts, part)
+                      : null,
+                  icon: const Icon(Icons.segment_rounded, size: 18),
+                  label: Text('第 ${part + 1} / ${segments.length} 段'),
+                )
+              else
+                Text('${segments.length} 个片段', style: text.bodySmall),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 4),
           FutureBuilder<List<double>>(
             future: _peaks,
             builder: (context, snapshot) => OriginalWaveform(
@@ -310,9 +402,11 @@ class _OriginalAudioPlayerState extends State<OriginalAudioPlayer> {
               Text(
                 audioTime(elapsed),
                 style: numerals(
-                  text.bodyMedium!,
+                  text.titleLarge!,
                 ).copyWith(color: colors.accentText),
               ),
+              if (_preview != null || _target != null)
+                Text(_preview != null ? '松手定位' : '已选起点', style: text.bodySmall),
               Text(
                 audioTime(_duration),
                 style: numerals(text.bodyMedium!).copyWith(color: colors.muted),
@@ -333,7 +427,9 @@ class _OriginalAudioPlayerState extends State<OriginalAudioPlayer> {
               ),
               IconButton.filled(
                 key: ValueKey('play-original-${widget.recording.id}'),
-                onPressed: _busy ? null : _toggle,
+                onPressed: _busy || (segments.isEmpty && !_stopUnconfirmed)
+                    ? null
+                    : _toggle,
                 tooltip: _stopUnconfirmed
                     ? '确认停止原音'
                     : (_playing ? '暂停原音' : '回听原音'),
@@ -343,8 +439,16 @@ class _OriginalAudioPlayerState extends State<OriginalAudioPlayer> {
                   backgroundColor: colors.accent,
                   foregroundColor: colors.onAccent,
                 ),
-                icon: Icon(
-                  _playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                icon: AnimatedSwitcher(
+                  duration: tianlaiMotionDuration(context),
+                  child: Icon(
+                    _stopUnconfirmed
+                        ? Icons.stop_rounded
+                        : _playing
+                        ? Icons.pause_rounded
+                        : Icons.play_arrow_rounded,
+                    key: ValueKey((_playing, _stopUnconfirmed)),
+                  ),
                 ),
               ),
               IconButton(

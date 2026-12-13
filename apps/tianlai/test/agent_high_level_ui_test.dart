@@ -237,6 +237,15 @@ void main() {
   Future<void> capture(WidgetTester tester, String name) async {
     final dir = Platform.environment['TL027_CAPTURES'];
     if (dir == null) return;
+    if (name == 'opening' || name.startsWith('long-chat-')) {
+      await tester.runAsync(
+        () => precacheImage(
+          const AssetImage('assets/visuals/life-lake.webp'),
+          tester.element(find.byType(Scaffold).last),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
     if (name.startsWith('origins-') ||
         name.startsWith('copy-') ||
         name.startsWith('archive-')) {
@@ -363,6 +372,15 @@ void main() {
       );
       await tester.pumpAndSettle();
       await capture(tester, 'paper-$scale');
+      final controller = tester.widget<TextField>(body).controller!;
+      controller.selection = const TextSelection.collapsed(offset: 4);
+      await tap(tester, find.byTooltip('文字预览'));
+      expect(find.text(words), findsOneWidget);
+      await capture(tester, 'leaf-$scale');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(controller.selection.baseOffset, 4);
+      expect(controller.text, words);
       await tap(tester, find.byTooltip('返回并保留草稿'));
       final draft = await repo.readDraft('new:independent');
       expect(draft?.body, words);
@@ -913,6 +931,25 @@ void main() {
           await writeSyntheticWave(temp, '晴朗', frequency: 510),
         ]);
         await music.select(0);
+        final lrc = await File('${temp.path}/山川之间.lrc').writeAsString(
+          [
+            '[00:00.00]石阶还留着雨水',
+            '[00:16.00]鞋尖碰响一片小小的天',
+            '[00:32.00]慢一点吧',
+            '[00:48.00]听见树叶把风翻了个面',
+            '[01:00.00]我们走过低低的桥',
+            '[01:10.00]日光在袖口打转',
+            '[01:20.00]一只白鸟把河面轻轻划开',
+            '[01:30.00]山影又慢慢合拢',
+            '[01:42.00]我把这段路折进信里',
+            '[01:54.00]等下一场雨来拆',
+            '[02:16.00]慢一点吧',
+            '[02:38.00]让鞋尖的水珠落下来',
+            '[03:00.00]远处有一盏灯',
+            '[03:22.00]一闪一闪地等我',
+          ].join('\n'),
+        );
+        await music.addLyrics(music.current!.reference.id, lrc);
         await music.seek(const Duration(seconds: 82));
       });
       final song = music.current!.reference;
@@ -964,6 +1001,20 @@ void main() {
       await waitForLocal(tester, cluster);
       expect(find.byKey(const ValueKey('song-mark:note-95')), findsNothing);
       await capture(tester, 'disc-$scale');
+      final line = find.byKey(const Key('playing-lyric'));
+      if (scale == 1) {
+        expect(line, findsOneWidget);
+        expect(
+          find.descendant(of: line, matching: find.text('一只白鸟把河面轻轻划开')),
+          findsOneWidget,
+        );
+      }
+      await tester.tap(scale == 1 ? line : find.text('歌词').first);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('歌词偏移'), findsOneWidget);
+      await capture(tester, 'lines-$scale');
+      await tester.tap(find.text('播放').last);
+      await tester.pumpAndSettle();
       await tester.runAsync(() => tester.tap(cluster));
       await tester.pumpAndSettle();
       expect(playback.position, const Duration(seconds: 82));
@@ -1074,6 +1125,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('00:09'), findsOneWidget);
       await capture(tester, 'wave-$scale');
+      await tap(tester, find.byKey(const Key('original-chapters')));
+      await capture(tester, 'parts-$scale');
+      await tap(tester, find.byKey(const Key('original-part-1')));
+      expect(find.text('00:12'), findsOneWidget);
+      expect(find.byTooltip('回听原音'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
     testWidgets('第三批 记忆逐条溯源与撤回 $scale', (tester) async {
@@ -1132,6 +1188,81 @@ void main() {
       await waitForLocal(tester, find.textContaining('1 条记忆'));
       expect(find.textContaining('今天走了另一条'), findsNothing);
       expect(find.text('河边的傍晚'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+    testWidgets('第十批 长对话回到末尾和展开书写保留草稿 $scale', (tester) async {
+      final agent = repo.agent;
+      final thread = await agent.generalThread();
+      for (final (question, answer) in [
+        ('今天又去河边走了走。', '还是上次那条小路吗？'),
+        ('嗯，河边的柳树都黄了。', '想把这一幕写进手札吗？'),
+        ('我想从声音写起。', '那就闭上眼睛想一想，先听到了什么？'),
+        ('风声，树叶沙沙响。', '风停的时候呢？'),
+        ('一辆自行车从身后经过。', '还记得车铃是什么声音吗？'),
+        ('很轻，像碰了一下杯沿。', '“风停了。身后叮的一声，像谁轻轻碰了一下杯沿。”\n\n这样开头，像你记得的那个傍晚吗？'),
+      ]) {
+        final id = await agent.send(thread.id, question);
+        await agent.answer(
+          id,
+          overrideProvider: FakeAgentProvider([
+            (content: answer, toolCalls: []),
+          ]),
+        );
+      }
+      var draft = '';
+      await open(
+        tester,
+        AgentWorkbenchScreen(
+          runtime: agent,
+          onDraftChanged: (s, _) => draft = s,
+        ),
+        asDetail: true,
+        scale: scale,
+        width: scale == 1 ? 390 : 340,
+      );
+      final scroll = find.byType(CustomScrollView).first;
+      tianlaiReduceMotionOverride.value = scale > 1;
+      await tester.drag(scroll, const Offset(0, 600));
+      await tester.pumpAndSettle();
+      final controller = tester.widget<CustomScrollView>(scroll).controller!;
+      final reading = controller.offset;
+      addTearDown(tester.view.resetViewInsets);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pumpAndSettle();
+      expect(controller.offset, closeTo(reading, 1));
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('回到最新回复'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('回到最新回复'), findsNothing);
+      expect(controller.position.extentAfter, lessThan(1), reason: '回到最新');
+      const words = '沿着桥下的小路走了一会儿。\n我还想写一写那辆自行车。';
+      await tester.enterText(find.byType(TextField).last, words);
+      await tester.pumpAndSettle();
+      expect(controller.position.extentAfter, lessThan(1), reason: '草稿展开');
+      await capture(tester, 'draft-chat-$scale');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pumpAndSettle();
+      expect(controller.position.extentAfter, lessThan(1));
+      expect(find.text('展开书写').hitTestable(), findsOneWidget);
+      await tester.tap(find.text('展开书写'));
+      await tester.pumpAndSettle();
+      final sheet = find.byKey(const Key('agent-long-draft'));
+      await tester.enterText(sheet, '$words\n还有消失在河湾的船。');
+      await tester.pumpAndSettle();
+      expect(tester.getBottomLeft(sheet).dy, lessThanOrEqualTo(544));
+      expect(find.text('收起').hitTestable(), findsOneWidget);
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      await capture(tester, 'long-chat-$scale');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(draft, endsWith('河湾的船。'));
+      expect(
+        tester.widget<TextField>(find.byType(TextField).last).controller!.text,
+        draft,
+      );
+      expect(await agent.messages(thread.id), hasLength(12));
       await tester.pumpWidget(const SizedBox());
     });
     testWidgets('第三批 对话引用保留草稿不发送 $scale', (tester) async {

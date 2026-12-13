@@ -13,6 +13,7 @@ import '../ai/ai_config_device.dart';
 import '../ai/ai_config_screen.dart';
 import '../media/original_audio_player.dart';
 import '../recording/recording_screen.dart';
+import 'journal_paper.dart';
 import 'record.dart';
 import 'record_editor.dart';
 import 'record_repository.dart';
@@ -32,6 +33,7 @@ class RecordDetail extends StatefulWidget {
 class _RecordDetailState extends State<RecordDetail> {
   late Future<(RecordEntry, List<RecordEntry>)> _content;
   RecordEntry? _entry;
+  int _loadId = 0;
   @override
   void initState() {
     super.initState();
@@ -46,9 +48,10 @@ class _RecordDetailState extends State<RecordDetail> {
   }
 
   void _reload() {
+    final loadId = ++_loadId;
     setState(() {
       _content = _load().then((value) {
-        if (mounted && !identical(_entry, value.$1)) {
+        if (mounted && loadId == _loadId && !identical(_entry, value.$1)) {
           setState(() => _entry = value.$1);
         }
         return value;
@@ -126,14 +129,7 @@ class _RecordDetailState extends State<RecordDetail> {
         toolbarHeight: MediaQuery.textScalerOf(context).scale(16) > 22
             ? 96
             : 56,
-        title: entry == null
-            ? const SizedBox.shrink()
-            : Text(
-                dateLabel(entry.createdAt, time: true),
-                style: Theme.of(context).textTheme.bodyMedium,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
+        title: Text('手札', style: Theme.of(context).textTheme.headlineLarge),
         actions: [
           if (entry != null) ...[
             IconButton(
@@ -179,30 +175,21 @@ class _RecordDetailState extends State<RecordDetail> {
               children: [
                 Expanded(
                   child: ListView(
-                    padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: const EdgeInsets.fromLTRB(24, 4, 24, 32),
                     children: [
                       Padding(
                         padding: const EdgeInsets.only(bottom: 16),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            _policies(context, entry),
-                            if (entry.title.trim().isNotEmpty) ...[
-                              const SizedBox(height: 22),
-                              SelectableText(
-                                entry.title,
-                                style: Theme.of(
-                                  context,
-                                ).textTheme.headlineLarge,
-                              ),
-                            ],
-                            if (entry.body.trim().isNotEmpty) ...[
-                              const SizedBox(height: 14),
-                              SelectableText(
-                                entry.body,
-                                style: Theme.of(context).textTheme.bodyLarge,
-                              ),
-                            ],
+                            JournalLeaf(
+                              date: entry.occurredAt,
+                              title: entry.title,
+                              body: entry.body,
+                              policy: _policies(context, entry),
+                            ),
                             if (entry.growthSummary case final summary?) ...[
                               const SizedBox(height: 20),
                               Text(
@@ -239,15 +226,15 @@ class _RecordDetailState extends State<RecordDetail> {
                         store: widget.repository.attachments,
                         entryId: entry.id,
                       ),
-                      if (DateUtils.dateOnly(entry.occurredAt) !=
-                          DateUtils.dateOnly(entry.createdAt))
-                        Padding(
-                          padding: const EdgeInsets.only(top: 18),
-                          child: Text(
-                            '发生于 ${dateLabel(entry.occurredAt)} · 补记于 ${dateLabel(entry.createdAt)}',
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 18),
+                        child: Text(
+                          DateUtils.isSameDay(entry.occurredAt, entry.createdAt)
+                              ? '写于 ${dateLabel(entry.createdAt, time: true)}'
+                              : '发生于 ${dateLabel(entry.occurredAt)} · 补记于 ${dateLabel(entry.createdAt, time: true)}',
+                          style: Theme.of(context).textTheme.bodySmall,
                         ),
+                      ),
                       if (entry.song case final song?)
                         Padding(
                           padding: const EdgeInsets.only(top: 20),

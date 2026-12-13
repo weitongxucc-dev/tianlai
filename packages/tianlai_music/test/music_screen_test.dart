@@ -577,6 +577,41 @@ void main() {
     },
   );
 
+  testWidgets('手动翻歌词时暂停跟随，回到当前句并跟随替换的歌词', (tester) async {
+    await size(tester);
+    String source(String word) => List.generate(
+      36,
+      (i) => '[00:${i.toString().padLeft(2, '0')}.00]$word 第 $i 行',
+    ).join('\n');
+    Widget lyrics(String word, int second) => wrap(
+      LyricsPane(
+        source: source(word),
+        position: Duration(seconds: second),
+        onSeek: (_) {},
+        onImport: () {},
+      ),
+    );
+    await tester.pumpWidget(lyrics('风', 26));
+    await tester.pumpAndSettle();
+    expect(find.text('风 第 26 行').hitTestable(), findsOneWidget);
+    await tester.drag(
+      find.byType(SingleChildScrollView).first,
+      const Offset(0, 550),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('回到当前句'), findsOneWidget);
+    await tester.pumpWidget(lyrics('风', 34));
+    await tester.pumpAndSettle();
+    expect(find.text('风 第 34 行').hitTestable(), findsNothing);
+    await tester.tap(find.text('回到当前句'));
+    await tester.pumpAndSettle();
+    expect(find.text('风 第 34 行').hitTestable(), findsOneWidget);
+    expect(find.text('回到当前句'), findsNothing);
+    await tester.pumpWidget(lyrics('山', 1));
+    await tester.pumpAndSettle();
+    expect(find.text('山 第 1 行').hitTestable(), findsOneWidget);
+  });
+
   testWidgets(
     'synchronized lyric changes highlight and tapping a line seeks its actual timestamp',
     (tester) async {
