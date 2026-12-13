@@ -1,0 +1,37 @@
+START
+我的
+手机资料
+当前通知
+短信
+申请短信权限
+!permission
+取消
+<
+健康数据
+?查看权限说明
+<
+其他应用
+连接飞书
+保存授权
+?请填写显示名和访问令牌。
+取消
+<
+关于天籁
+字体与第三方许可
+MiSans 字体知识产权许可协议
+MiSans 字体知识产权许可协议
+Noto Sans SC
+Noto Sans SC
+Noto Serif SC
+Noto Serif SC
+JetBrains Mono
+JetBrains Mono
+其他第三方许可
+<
+<
+<
+减少动态效果
+生活
+我的
+减少动态效果
+PASS

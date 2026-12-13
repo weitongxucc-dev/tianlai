@@ -629,13 +629,13 @@ class _LifeEntryScreenState extends State<LifeEntryScreen> {
     return ListTile(
       contentPadding: EdgeInsets.zero,
       leading: const Icon(Icons.health_and_safety_outlined),
-      title: const Text('Health Connect 同步'),
+      title: const Text('健康数据'),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(authorized.isEmpty ? '手动模式' : '已连接'),
           if (authorized.isNotEmpty) Text('已授权读取${authorized.join('、')}'),
-          Text('查看授权与来源', style: TextStyle(color: context.tianlai.signal)),
+          Text('查看读取范围', style: TextStyle(color: context.tianlai.signal)),
         ],
       ),
       trailing: const Icon(Icons.chevron_right),

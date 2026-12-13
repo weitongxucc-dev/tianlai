@@ -262,7 +262,9 @@ void main() {
 
   Future<void> tap(WidgetTester tester, Finder finder) async {
     await tester.ensureVisible(finder);
-    await tester.tap(finder);
+    // 等待滚动后的布局，避免在大字号下命中固定的对话输入栏。
+    if (finder.hitTestable().evaluate().isEmpty) await tester.pump();
+    await tester.tap(finder.hitTestable());
     await tester.pumpAndSettle();
   }
 
@@ -624,6 +626,89 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   }
+
+  testWidgets('转场 主栏快速换向保留草稿，减少动效立即落位，连点只开一层', (tester) async {
+    await startShell(tester, 1);
+    tianlaiReduceMotionOverride.value = false;
+    final draft = find.byType(TextField).last;
+    await tester.enterText(draft, '写到一半');
+    double x() => tester
+        .widget<Transform>(find.byKey(const Key('section-arrival')))
+        .transform
+        .storage[12];
+    await tester.tap(find.text('我的').last);
+    await tester.pump();
+    expect(x(), greaterThan(0));
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(x(), inExclusiveRange(0, 16));
+    expect(find.byKey(const ValueKey('nav-wave-3')), findsOneWidget);
+    await tester.tap(find.text('生活').last);
+    await tester.pump();
+    expect(x(), lessThan(0));
+    await tester.pump(const Duration(milliseconds: 270));
+    expect(x(), 0);
+    tianlaiReduceMotionOverride.value = true;
+    await tester.tap(find.text('我的').last);
+    await tester.pump();
+    expect(x(), 0);
+    final account = tester.getCenter(find.text('账号与同步').hitTestable());
+    await tester.tapAt(account);
+    await tester.tapAt(account);
+    await waitForLocal(tester, find.text('本机记录'));
+    await tap(tester, find.byType(BackButton));
+    expect(find.byTooltip('音乐').hitTestable(), findsOneWidget);
+    await tap(tester, find.text('陪伴').last);
+    expect(
+      tester.widget<TextField>(find.byType(TextField).last).controller!.text,
+      '写到一半',
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('转场 进入和返回保持相同方向，系统减少动效跳过位移', (tester) async {
+    for (final reduced in [false, true]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
+            child: child!,
+          ),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => Navigator.push<void>(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const Scaffold(body: Text('第二页')),
+                  ),
+                ),
+                child: const Text('打开第二页'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('打开第二页'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      final second = find.text('第二页');
+      expect(
+        tester.getTopLeft(second).dx,
+        reduced ? equals(0) : greaterThan(0),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(second).dx, 0);
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      if (!reduced) expect(tester.getTopLeft(second).dx, greaterThan(0));
+      await tester.pumpAndSettle();
+      expect(find.text('打开第二页'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
 
   testWidgets('全站走查 中央音乐连点只开一层，失败重试后加载中也可返回', (tester) async {
     final pending = Completer<void>();

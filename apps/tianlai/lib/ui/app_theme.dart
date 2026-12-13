@@ -114,6 +114,42 @@ abstract final class TianlaiMotion {
   static const expressiveSpring = Cubic(0.34, 1.48, 0.64, 1.0);
 }
 
+/// Let Android back gestures drive the same translation in reverse.
+class TianlaiPageTransitions extends PageTransitionsBuilder {
+  const TianlaiPageTransitions();
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 280);
+  @override
+  Duration get reverseTransitionDuration => TianlaiMotion.standard;
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (tianlaiReduceMotionOf(context)) return child;
+    return AnimatedBuilder(
+      animation: Listenable.merge([animation, secondaryAnimation]),
+      child: child,
+      builder: (context, page) {
+        final incoming = TianlaiMotion.curve.transform(animation.value);
+        final covered = TianlaiMotion.curve.transform(secondaryAnimation.value);
+        final direction = Directionality.of(context) == TextDirection.rtl
+            ? -1
+            : 1;
+        final dx = direction * (32 * (1 - incoming) - 9 * covered);
+        return Transform.translate(
+          key: const Key('tianlai-route-offset'),
+          offset: Offset(dx, 0),
+          child: Opacity(opacity: incoming, child: page),
+        );
+      },
+    );
+  }
+}
+
 /// 全局应用内减少动态效果开关（与系统 Reduce Motion 叠加生效）。
 final ValueNotifier<bool> tianlaiReduceMotionOverride = ValueNotifier<bool>(
   false,
@@ -671,7 +707,7 @@ ThemeData buildTheme({
     iconTheme: IconThemeData(color: tokens.ink, size: 22),
     extensions: [tokens],
     pageTransitionsTheme: const PageTransitionsTheme(
-      builders: {TargetPlatform.android: FadeForwardsPageTransitionsBuilder()},
+      builders: {TargetPlatform.android: TianlaiPageTransitions()},
     ),
     appBarTheme: AppBarTheme(
       backgroundColor: Colors.transparent,
@@ -1003,7 +1039,7 @@ class TianlaiToolGroup extends StatelessWidget {
   }
 }
 
-/// M3 Expressive 空间弹簧按压反馈（按下缩放至 0.92，Reduce Motion 自动降级）。
+/// M3 Expressive 空间弹簧按压反馈（按下缩放至 0.96，Reduce Motion 自动降级）。
 class TianlaiSpatialTap extends StatefulWidget {
   const TianlaiSpatialTap({
     super.key,
@@ -1048,12 +1084,14 @@ class _TianlaiSpatialTapState extends State<TianlaiSpatialTap> {
               widget.onTap!();
             },
       child: AnimatedScale(
-        scale: (!reduce && _pressed) ? 0.92 : 1.0,
+        scale: (!reduce && _pressed) ? 0.96 : 1.0,
         duration: tianlaiMotionDuration(
           context,
-          duration: TianlaiMotion.spatial,
+          duration: _pressed
+              ? const Duration(milliseconds: 85)
+              : TianlaiMotion.standard,
         ),
-        curve: TianlaiMotion.expressiveSpring,
+        curve: _pressed ? Curves.easeOut : TianlaiMotion.expressiveSpring,
         child: widget.child,
       ),
     );

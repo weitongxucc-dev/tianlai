@@ -187,7 +187,9 @@ void main() {
       'not support model, speech-02-hd',
     );
     expect(synthesis, contains('语音合成模型'));
-    expect(describeVoiceCode(1004, null), contains('鉴权'));
+    final rejected = describeVoiceCode(1004, null);
+    expect(rejected, contains('未接受这个密钥'));
+    expect(rejected, contains('对话与语音'));
   });
 
   test(
@@ -392,7 +394,7 @@ void main() {
     expect(find.text('声音管理'), findsOneWidget);
     expect(find.text('少女'), findsOneWidget);
     expect(find.text('添加我的音色'), findsNothing);
-    expect(find.text('真实原音'),findsOneWidget);
+    expect(find.text('真实原音'), findsOneWidget);
     await tester.tap(
       find.byKey(const Key('voice-default-standard:female-tianmei')),
     );

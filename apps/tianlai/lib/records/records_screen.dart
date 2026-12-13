@@ -286,7 +286,7 @@ class _RecordsScreenState extends State<RecordsScreen> {
                     horizontal: 12,
                     vertical: 4,
                   ),
-                  title: Text('声文节律', style: text.titleMedium),
+                  title: Text('本月手札日历', style: text.titleMedium),
                   subtitle: FutureBuilder<Set<DateTime>>(
                     future: _monthDays,
                     builder: (context, s) {

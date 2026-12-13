@@ -27,7 +27,9 @@ Future<RecordEntry?> openGrowthFragmentEditor(
           occurredAt: DateTime.now(),
           song: song,
         );
-    if (!context.mounted) return null;
+    if (!context.mounted || ModalRoute.of(context)?.isCurrent == false) {
+      return null;
+    }
     return Navigator.of(context).push<RecordEntry>(
       MaterialPageRoute(
         builder: (_) => GrowthFragmentEditor(
@@ -63,6 +65,9 @@ class _GrowthFragmentEditorState extends State<GrowthFragmentEditor> {
   late RecordDraft _draft;
   late final TextEditingController _title;
   late final TextEditingController _body;
+  final _writing = FocusNode();
+  final _scroll = ScrollController();
+  bool _needsBody = false;
   Future<void> _draftWrites = Future.value();
   bool _generating = false;
   bool _saving = false;
@@ -81,11 +86,14 @@ class _GrowthFragmentEditorState extends State<GrowthFragmentEditor> {
   void dispose() {
     _title.dispose();
     _body.dispose();
+    _writing.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
   void _changed() {
     if (_updating) return;
+    if (_body.text.trim().isNotEmpty) _needsBody = false;
     final suggestion = _body.text.trim() == _draft.body.trim()
         ? _draft.growthSuggestion
         : null;
@@ -166,7 +174,13 @@ class _GrowthFragmentEditorState extends State<GrowthFragmentEditor> {
   }
 
   Future<void> _save() async {
-    if (_saving || _body.text.trim().isEmpty) return;
+    if (_saving) return;
+    if (_body.text.trim().isEmpty) {
+      setState(() => _needsBody = true);
+      if (_scroll.hasClients) _scroll.jumpTo(0);
+      _writing.requestFocus();
+      return;
+    }
     if (_draft.growthSuggestion != null && !_draft.growthSuggestionConfirmed) {
       ScaffoldMessenger.of(
         context,
@@ -233,6 +247,7 @@ class _GrowthFragmentEditorState extends State<GrowthFragmentEditor> {
       ],
     ),
     body: ListView(
+      controller: _scroll,
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
       children: [
         if (_draft.song case final song?) _songCard(song),
@@ -247,12 +262,16 @@ class _GrowthFragmentEditorState extends State<GrowthFragmentEditor> {
         ),
         const SizedBox(height: 14),
         TextField(
+          key: const Key('growth-body'),
           controller: _body,
+          focusNode: _writing,
+          style: Theme.of(context).textTheme.bodyLarge,
           minLines: 7,
           maxLines: 14,
           autofocus: _draft.body.isEmpty,
-          decoration: const InputDecoration(
+          decoration: InputDecoration(
             labelText: '写下这一刻',
+            errorText: _needsBody ? '先写下一句话，再保存。' : null,
             hintText: '可以是一句话，也可以写下完整的经过。原话会一直保留。',
             alignLabelWithHint: true,
           ),
@@ -267,7 +286,11 @@ class _GrowthFragmentEditorState extends State<GrowthFragmentEditor> {
           onTap: _pickDate,
         ),
         const SizedBox(height: 12),
-        FilledButton.icon(
+        TextButton.icon(
+          style: TextButton.styleFrom(
+            alignment: AlignmentDirectional.centerStart,
+            padding: const EdgeInsets.symmetric(vertical: 12),
+          ),
           onPressed: _body.text.trim().isEmpty || _generating
               ? null
               : _generate,
@@ -278,7 +301,7 @@ class _GrowthFragmentEditorState extends State<GrowthFragmentEditor> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
               : const Icon(Icons.auto_awesome_outlined),
-          label: Text(_generating ? '正在整理' : '请 AI 整理标题、摘要和关键词'),
+          label: Text(_generating ? '正在整理' : '让 AI 整理标题和摘要'),
         ),
         if (_aiError != null) ...[
           const SizedBox(height: 10),

@@ -8,6 +8,7 @@ import '../records/record.dart';
 import '../records/record_detail.dart';
 import '../records/record_repository.dart';
 import '../ui/app_theme.dart';
+import '../ui/dialog_actions.dart';
 import 'companion_memory.dart';
 
 class MemoryScreen extends StatefulWidget {
@@ -109,34 +110,38 @@ class _MemoryScreenState extends State<MemoryScreen> {
       var text = original?.text ?? '';
       final answer = await showDialog<String>(
         context: context,
-        builder: (dialog) => AlertDialog(
-          title: const Text('确认记忆'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(entry.body.isEmpty ? entry.displayTitle : entry.body),
-                const SizedBox(height: 12),
-                TextFormField(
-                  initialValue: text,
-                  maxLines: null,
-                  decoration: const InputDecoration(labelText: '我想记住的内容'),
-                  onChanged: (v) => text = v,
-                ),
-              ],
+        builder: (dialog) => StatefulBuilder(
+          builder: (context, update) => AlertDialog(
+            title: const Text('确认记忆'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(entry.body.isEmpty ? entry.displayTitle : entry.body),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    initialValue: text,
+                    maxLines: null,
+                    decoration: const InputDecoration(labelText: '我想记住的内容'),
+                    onChanged: (v) => update(() => text = v),
+                  ),
+                ],
+              ),
             ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: text.trim().isEmpty
+                    ? null
+                    : () => Navigator.pop(dialog, text.trim()),
+                child: const Text('确认使用'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialog),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialog, text),
-              child: const Text('确认使用'),
-            ),
-          ],
         ),
       );
       if (answer == null) return;
@@ -150,19 +155,12 @@ class _MemoryScreenState extends State<MemoryScreen> {
   Future<void> remove(CompanionMemory m) async {
     final yes = await showDialog<bool>(
       context: context,
-      builder: (dialog) => AlertDialog(
-        title: const Text('删除这条记忆？'),
-        content: const Text('作为来源的记录仍保存在记录页。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialog, true),
-            child: const Text('删除'),
-          ),
-        ],
+      builder: (_) => const ToolConfirmation(
+        title: '删除这条记忆？',
+        body: Text('作为来源的记录仍保存在记录页。'),
+        confirm: '删除',
+        icon: Icons.delete_outline,
+        destructive: true,
       ),
     );
     if (yes != true) return;
@@ -426,6 +424,7 @@ class _MemoryScreenState extends State<MemoryScreen> {
         if (view.memories.isNotEmpty) ...[
           const SizedBox(height: 16),
           ExpansionTile(
+            key: const PageStorageKey('memory-management'),
             tilePadding: EdgeInsets.zero,
             childrenPadding: const EdgeInsets.only(bottom: 8),
             shape: const Border(),

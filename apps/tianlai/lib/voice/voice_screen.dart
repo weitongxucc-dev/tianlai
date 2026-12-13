@@ -42,6 +42,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
   static const _sampleText = '今天也想和你说说话。';
   late Future<_VoiceData> _data;
   String? _busySelection;
+  bool _choosing = false;
   String? _playing;
   String? _playError;
   AndroidOriginalAudioDevice? _device;
@@ -110,7 +111,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
     var speed = tuning.speed;
     var pitch = tuning.pitch;
     var rules = Map<String, String>.from(pronunciation);
-    final result = await showDialog<_TrialRequest>(
+    final dialog = DialogRoute<_TrialRequest>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setLocal) => AlertDialog(
@@ -220,7 +221,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
                   ],
                 ),
                 Text(
-                  '语速和音调只影响标准音色的朗读。',
+                  '试听会把文字和发音设置发给 MiniMax，可能按用量收费。',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ],
@@ -228,25 +229,32 @@ class _VoiceScreenState extends State<VoiceScreen> {
           ),
           actions: [
             DialogCancelButton(onPressed: () => Navigator.pop(context)),
-            FilledButton(
-              onPressed: () {
-                final text = controller.text.trim();
-                if (text.isEmpty) return;
-                Navigator.pop(
-                  context,
-                  _TrialRequest(
-                    text,
-                    VoiceTuning(speed: speed, pitch: pitch),
-                    Map<String, String>.from(rules),
-                  ),
-                );
-              },
-              child: const Text('试听'),
+            ValueListenableBuilder(
+              valueListenable: controller,
+              builder: (context, value, _) => FilledButton(
+                onPressed: value.text.trim().isEmpty
+                    ? null
+                    : () {
+                        final text = controller.text.trim();
+                        if (text.isEmpty) return;
+                        Navigator.pop(
+                          context,
+                          _TrialRequest(
+                            text,
+                            VoiceTuning(speed: speed, pitch: pitch),
+                            Map<String, String>.from(rules),
+                          ),
+                        );
+                      },
+                child: const Text('试听'),
+              ),
             ),
           ],
         ),
       ),
     );
+    final result = await Navigator.of(context).push(dialog);
+    await dialog.completed;
     controller.dispose();
     return result;
   }
@@ -259,7 +267,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
     final original = TextEditingController();
     final pinyin = TextEditingController();
     var rules = Map<String, String>.from(initial);
-    final result = await showDialog<Map<String, String>>(
+    final dialog = DialogRoute<Map<String, String>>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setLocal) {
@@ -294,6 +302,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
                       title: Text('${entry.key} → ${entry.value}'),
                       trailing: IconButton(
                         key: Key('voice-pronunciation-remove-${entry.key}'),
+                        tooltip: '移除发音',
                         icon: const Icon(Icons.delete_outline),
                         onPressed: () =>
                             setLocal(() => rules.remove(entry.key)),
@@ -336,10 +345,17 @@ class _VoiceScreenState extends State<VoiceScreen> {
                         onPressed: () =>
                             setLocal(() => rules['今天'] = 'jin1 qian1'),
                       ),
-                      TextButton(
-                        key: const Key('voice-pronunciation-add'),
-                        onPressed: add,
-                        child: const Text('添加'),
+                      ListenableBuilder(
+                        listenable: Listenable.merge([original, pinyin]),
+                        builder: (context, _) => TextButton(
+                          key: const Key('voice-pronunciation-add'),
+                          onPressed:
+                              original.text.trim().isEmpty ||
+                                  pinyin.text.trim().isEmpty
+                              ? null
+                              : add,
+                          child: const Text('添加'),
+                        ),
                       ),
                     ],
                   ),
@@ -359,36 +375,43 @@ class _VoiceScreenState extends State<VoiceScreen> {
         },
       ),
     );
+    // The exiting route still rebuilds its focused text fields during the reverse transition.
+    final result = await Navigator.of(context).push(dialog);
+    await dialog.completed;
     original.dispose();
     pinyin.dispose();
     return result;
   }
 
-  Future<void> _preview(_VoiceData data, String selection) async {
-    final tuning = await widget.repository.voices.tuning(selection);
-    final rules = await widget.repository.voices.pronunciation(selection);
-    final request = await _askTrialText(
-      _displayName(selection),
-      tuning,
-      selection,
-      rules,
-    );
-    if (request == null || !mounted) return;
-    // 先保存调节与发音习惯，合成失败也不丢用户的选择。
-    await widget.repository.voices.setTuning(selection, request.tuning);
-    await widget.repository.voices.setPronunciation(
-      selection,
-      request.pronunciation,
-    );
-    setState(() {
-      _busySelection = selection;
-      _playError = null;
-    });
+  Future<void> _preview(String selection) async {
+    if (_choosing || _busySelection != null) return;
+    _choosing = true;
     try {
+      final tuning = await widget.repository.voices.tuning(selection);
+      final rules = await widget.repository.voices.pronunciation(selection);
+      if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+      final request = await _askTrialText(
+        _displayName(selection),
+        tuning,
+        selection,
+        rules,
+      );
+      if (request == null || !mounted) return;
+      setState(() {
+        _busySelection = selection;
+        _playError = null;
+      });
+      await widget.repository.voices.setTuning(selection, request.tuning);
+      await widget.repository.voices.setPronunciation(
+        selection,
+        request.pronunciation,
+      );
+      if (!mounted) return;
       final service = await _service();
       if (!service.configured) {
         throw const VoiceFailure('先在「对话与语音」里填写 MiniMax 密钥，才能合成声音。');
       }
+      if (!mounted) return;
       final voiceId = selection.substring('standard:'.length);
       final bytes = await service.synthesize(
         text: request.text,
@@ -397,21 +420,26 @@ class _VoiceScreenState extends State<VoiceScreen> {
         pitch: request.tuning.pitch,
         pronunciation: request.pronunciation,
       );
+      if (!mounted) return;
       final file = await widget.repository.voices.previewFile(selection);
       await file.writeAsBytes(bytes, flush: true);
-      await _playFile(file, selection);
+      if (mounted) await _playFile(file, selection);
     } on VoiceFailure catch (error) {
       // 先结束“正在建立”状态，再展示原因；否则对话框后面的按钮一直转。
       if (mounted) await _showVoiceError(error.message);
     } catch (error) {
       if (mounted) showFailure(context, error);
     } finally {
-      if (mounted) setState(() => _busySelection = null);
+      _choosing = false;
+      if (mounted && _busySelection != null) {
+        setState(() => _busySelection = null);
+      }
     }
   }
 
   Future<void> _playFile(File file, String selection) async {
     await _stopPlayback();
+    if (!mounted) return;
     final device = AndroidOriginalAudioDevice();
     _device = device;
     _subscription = device.states.listen(
@@ -433,10 +461,18 @@ class _VoiceScreenState extends State<VoiceScreen> {
       },
     );
     try {
-      _music = await pauseMusicForRecording();
+      final music = await pauseMusicForRecording();
+      if (!mounted || !identical(device, _device)) {
+        await music.release();
+        return;
+      }
+      _music = music;
       await device.load([file.path]);
+      if (!mounted || !identical(device, _device)) return;
       await device.play();
-      if (mounted) setState(() => _playing = selection);
+      if (mounted && identical(device, _device)) {
+        setState(() => _playing = selection);
+      }
     } catch (error) {
       _playError = '试听播放失败：$error';
       await _stopPlayback();
@@ -483,7 +519,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
   @override
   Widget build(BuildContext context) => TianlaiSpaceScaffold(
     space: TianlaiVisualSpace.tool,
-    appBar: AppBar(title: const Text('声音管理')),
+    appBar: tianlaiDetailBar(context, '声音管理'),
     body: FutureBuilder<_VoiceData>(
       future: _data,
       builder: (context, snapshot) {
@@ -674,8 +710,16 @@ class _VoiceScreenState extends State<VoiceScreen> {
           else
             IconButton(
               key: Key('voice-preview-$selection'),
-              tooltip: ready ? '试听合成声音' : '音色不可用',
-              onPressed: ready ? () => _preview(data, selection) : null,
+              tooltip: playing
+                  ? '停止试听'
+                  : ready
+                  ? '试听合成声音'
+                  : '音色不可用',
+              onPressed: playing
+                  ? _stopPlayback
+                  : ready && _busySelection == null
+                  ? () => _preview(selection)
+                  : null,
               icon: Icon(playing ? Icons.stop_rounded : Icons.play_arrow),
             ),
           IconButton(

@@ -1,0 +1,17 @@
+START
+我的
+全部手札记录
+#new-record
+#record-title=傍晚的风
+#record-body=在桥边听了会儿风。
+#journal-date
+<
+草稿箱
+新记录
+!paper
+@返回并保留草稿
+@草稿与更多操作
+保存一份副本
+取消
+<
+PASS

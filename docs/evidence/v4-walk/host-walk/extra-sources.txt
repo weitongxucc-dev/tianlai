@@ -1,0 +1,15 @@
+START
+生活
+#life-metric-weight
+<
+#life-metric-pressure
+<
+#life-metric-pulse
+<
+@指标录入
+健康数据
+?查看权限说明
+<
+<
+?记录一餐
+PASS

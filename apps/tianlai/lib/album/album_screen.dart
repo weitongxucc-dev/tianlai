@@ -69,13 +69,13 @@ class _AlbumScreenState extends State<AlbumScreen> {
 
   Future<void> _configureAge() async {
     final current = await widget.repository.album.ageConfig();
-    if (!mounted) return;
+    if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
     final selected = await showDatePicker(
       context: context,
       initialDate: current?.birthDate ?? DateTime.now(),
       firstDate: DateTime(1900),
       lastDate: DateTime.now(),
-      helpText: '配置年龄来源',
+      helpText: '选择小桐的出生日期',
     );
     if (selected == null || !mounted) return;
     try {
@@ -434,7 +434,7 @@ class _AlbumScreenState extends State<AlbumScreen> {
           child: TextButton(
             onPressed: _configureAge,
             child: Text(
-              config == null ? '配置出生日期' : dateLabel(config.birthDate),
+              config == null ? '设置出生日期' : dateLabel(config.birthDate),
             ),
           ),
         ),

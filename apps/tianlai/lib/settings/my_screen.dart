@@ -82,6 +82,7 @@ class _MyScreenState extends State<MyScreen> {
   }
 
   Future<void> _open(Widget page) async {
+    if (ModalRoute.of(context)?.isCurrent == false) return;
     await Navigator.of(
       context,
     ).push(MaterialPageRoute<void>(builder: (_) => page));
@@ -89,10 +90,20 @@ class _MyScreenState extends State<MyScreen> {
   }
 
   void _archive() => _open(
-    ArchiveScreen(
-      repository: widget.repository,
-      onLookup: () => _open(
-        CompanionScreen(repository: widget.repository, lookupOnly: true),
+    Builder(
+      builder: (archiveContext) => ArchiveScreen(
+        repository: widget.repository,
+        onLookup: () {
+          if (ModalRoute.of(archiveContext)?.isCurrent == false) return;
+          Navigator.of(archiveContext).push<void>(
+            MaterialPageRoute(
+              builder: (_) => CompanionScreen(
+                repository: widget.repository,
+                lookupOnly: true,
+              ),
+            ),
+          );
+        },
       ),
     ),
   );

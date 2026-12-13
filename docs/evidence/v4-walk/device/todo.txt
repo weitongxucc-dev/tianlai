@@ -1,0 +1,16 @@
+START
+每日简报
+新建待办
+确认保存
+?~请填写 1 到 80
+#follow-up-title=取回相框
+#due-time
+取消
+#due-time
+#due-time-done
+@清除时间
+!todo
+确认保存
+?取回相框
+<
+PASS

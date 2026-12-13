@@ -191,13 +191,26 @@ class TianlaiHome extends StatefulWidget {
   State<TianlaiHome> createState() => _TianlaiHomeState();
 }
 
-class _TianlaiHomeState extends State<TianlaiHome> with WidgetsBindingObserver {
+class _TianlaiHomeState extends State<TianlaiHome>
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+  late final _arrival = AnimationController(
+    vsync: this,
+    duration: TianlaiMotion.standard,
+    value: 1,
+  );
+  double _direction = 1;
   int _selected = 0;
   int? _shortcutOrigin;
 
   void _select(int tab, {bool shortcut = false}) {
     if (tab == _selected) return;
     FocusManager.instance.primaryFocus?.unfocus();
+    _direction = tab > _selected ? 1 : -1;
+    if (tianlaiReduceMotionOf(context)) {
+      _arrival.value = 1;
+    } else {
+      _arrival.forward(from: 0);
+    }
     setState(() {
       _shortcutOrigin = shortcut ? _selected : null;
       _selected = tab;
@@ -317,6 +330,7 @@ class _TianlaiHomeState extends State<TianlaiHome> with WidgetsBindingObserver {
     if (Platform.isAndroid) ReviewReminders.channel.setMethodCallHandler(null);
     _reviewTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    _arrival.dispose();
     _shareInbox.dispose();
     super.dispose();
   }
@@ -540,6 +554,7 @@ class _TianlaiHomeState extends State<TianlaiHome> with WidgetsBindingObserver {
   /// 音乐是跨内容页面的独立动作。没有正在播放的歌曲时进入音乐首页，
   /// 播放中直接打开完整播放器，避免把播放器状态伪装成第五个栏目。
   void _openMusic() {
+    if (ModalRoute.of(context)?.isCurrent == false) return;
     if (_musicSession?.playback.playing == true) {
       _openPlayer();
       return;
@@ -632,18 +647,31 @@ class _TianlaiHomeState extends State<TianlaiHome> with WidgetsBindingObserver {
       },
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final body = IndexedStack(
-            index: _selected,
-            children: [
-              for (final (index, page) in pages.indexed)
-                TickerMode(
-                  enabled: index == _selected,
-                  child: ExcludeFocus(
-                    excluding: index != _selected,
-                    child: page,
+          final body = AnimatedBuilder(
+            animation: _arrival,
+            builder: (context, child) {
+              final phase = tianlaiReduceMotionOf(context)
+                  ? 1.0
+                  : TianlaiMotion.curve.transform(_arrival.value);
+              return Transform.translate(
+                key: const Key('section-arrival'),
+                offset: Offset(_direction * 16 * (1 - phase), 0),
+                child: child,
+              );
+            },
+            child: IndexedStack(
+              index: _selected,
+              children: [
+                for (final (index, page) in pages.indexed)
+                  TickerMode(
+                    enabled: index == _selected,
+                    child: ExcludeFocus(
+                      excluding: index != _selected,
+                      child: page,
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
           );
           if (constraints.maxWidth >= 700) {
             return Scaffold(
@@ -698,6 +726,7 @@ class _TianlaiHomeState extends State<TianlaiHome> with WidgetsBindingObserver {
                 border: Border(top: BorderSide(color: tokens.line)),
               ),
               child: _ContentsBar(
+                arrival: _arrival,
                 musicAction: TianlaiMusicAction(
                   session: _musicSession,
                   onOpen: _openMusic,
@@ -828,11 +857,13 @@ class _MusicRingPainter extends CustomPainter {
 
 class _ContentsBar extends StatelessWidget {
   const _ContentsBar({
+    required this.arrival,
     required this.selected,
     required this.onSelected,
     required this.musicAction,
   });
 
+  final Animation<double> arrival;
   final Widget musicAction;
   final int selected;
   final ValueChanged<int> onSelected;
@@ -899,7 +930,24 @@ class _ContentsBar extends StatelessWidget {
                                   ? tokens.accentText
                                   : tokens.muted,
                             ),
-                            const SizedBox(height: 3),
+                            SizedBox(
+                              height: 7,
+                              width: 28,
+                              child: index == selected
+                                  ? AnimatedBuilder(
+                                      animation: arrival,
+                                      builder: (context, _) => CustomPaint(
+                                        key: ValueKey('nav-wave-$index'),
+                                        painter: _SelectionWave(
+                                          tokens.accentText,
+                                          tianlaiReduceMotionOf(context)
+                                              ? 1
+                                              : arrival.value,
+                                        ),
+                                      ),
+                                    )
+                                  : null,
+                            ),
                             Text(
                               _items[index].label,
                               maxLines: 1,
@@ -928,4 +976,39 @@ class _ContentsBar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A single pulse resolves into a short underline. No idle ticker.
+class _SelectionWave extends CustomPainter {
+  const _SelectionWave(this.color, this.phase);
+  final Color color;
+  final double phase;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+    final path = Path();
+    for (var i = 0; i <= 32; i++) {
+      final x = i / 32;
+      final y =
+          size.height / 2 +
+          math.sin(math.pi * phase) *
+              math.sin(x * math.pi) *
+              math.sin(4 * math.pi * (x - phase * .25)) *
+              2.6;
+      if (i == 0) {
+        path.moveTo(4, y);
+      } else {
+        path.lineTo(4 + (size.width - 8) * x, y);
+      }
+    }
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(_SelectionWave old) =>
+      old.phase != phase || old.color != color;
 }

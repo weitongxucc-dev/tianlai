@@ -1,0 +1,20 @@
+START
+我的
+熟悉的声音与音色
+@设为默认音色
+?@当前默认音色
+@试听合成声音
+我很好，别担心。
+晚安。
+今天也想和你说说话。
+#voice-trial-reset
+#voice-pronunciation
+#voice-pronunciation-example
+#voice-pronunciation-remove-今天
+#voice-pronunciation-original=小桐
+#voice-pronunciation-pinyin=xiao3 tong2
+#voice-pronunciation-add
+#voice-pronunciation-save
+取消
+<
+PASS
