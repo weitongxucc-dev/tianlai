@@ -325,38 +325,14 @@ class _LifeScreenState extends State<LifeScreen> with WidgetsBindingObserver {
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
                 SliverToBoxAdapter(
-                  child: Stack(
-                    children: [
-                      Positioned.fill(
-                        child: IgnorePointer(
-                          child: ShaderMask(
-                            shaderCallback: (bounds) => const LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                Colors.transparent,
-                                Color(0x55ffffff),
-                                Color(0x24ffffff),
-                                Colors.transparent,
-                              ],
-                              stops: [0, .36, .68, 1],
-                            ).createShader(bounds),
-                            blendMode: BlendMode.dstIn,
-                            child: Image.asset(
-                              'assets/visuals/life-lake.webp',
-                              fit: BoxFit.cover,
-                              excludeFromSemantics: true,
-                            ),
-                          ),
-                        ),
-                      ),
-                      _LifeDates(
-                        day: day,
-                        today: _today,
-                        onSelect: _selectDay,
-                        onCalendar: () => _openCalendar(context, day),
-                      ),
-                    ],
+                  child: TianlaiSceneBand(
+                    asset: 'assets/visuals/life-lake.webp',
+                    child: _LifeDates(
+                      day: day,
+                      today: _today,
+                      onSelect: _selectDay,
+                      onCalendar: () => _openCalendar(context, day),
+                    ),
                   ),
                 ),
                 if (snapshot.hasError)

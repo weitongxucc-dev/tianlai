@@ -116,6 +116,10 @@ class _FollowUpScreenState extends State<FollowUpScreen> {
   }
 
   Future<void> _edit([FollowUp? item]) async {
+    if (ModalRoute.of(context)?.isCurrent == false ||
+        _busy.contains(item?.task.id)) {
+      return;
+    }
     if (item != null) return editFollowUp(context, widget.store, item);
     await Navigator.push<void>(
       context,
@@ -223,7 +227,7 @@ class _FollowUpScreenState extends State<FollowUpScreen> {
   }
 
   Widget _controls(FollowUp item) {
-    final future = item.at?.isAfter(DateTime.now()) == true;
+    final future = item.at?.isAfter((widget.now ?? DateTime.now)()) == true;
     return PopupMenuButton<String>(
       tooltip: '管理待办',
       enabled: !_busy.contains(item.task.id),
@@ -269,94 +273,87 @@ class _FollowUpScreenState extends State<FollowUpScreen> {
             return const Center(child: CircularProgressIndicator());
           }
           final rows = snapshot.requireData;
+          final now = (widget.now ?? DateTime.now)();
+          final draft = widget.draft.trim().isNotEmpty;
           return ListView(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+            padding: const EdgeInsets.only(bottom: 24),
             children: [
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(
-                    briefDate((widget.now ?? DateTime.now)()),
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  FilledButton.icon(
-                    onPressed: () => _edit(),
-                    icon: const Icon(Icons.add, size: 19),
-                    label: Text(
-                      widget.draft.trim().isEmpty ? '新建待办' : '用当前草稿建待办',
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              ExternalBriefView(
-                store: widget.store,
-                items: rows,
-                now: (widget.now ?? DateTime.now)(),
-                edit: _edit,
-                importTask: (a, i) =>
-                    reviewExternalTask(context, widget.store, a, i),
-              ),
-              DailyAgenda(
-                items: rows,
-                controls: _controls,
-                edit: _edit,
-                now: widget.now,
-                summary: Column(
+              _BriefDate(day: now, draft: draft, add: () => _edit()),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    WeeklySteps(
-                      repository: widget.store.runtime.repository,
+                    ExternalBriefView(
+                      store: widget.store,
+                      items: rows,
                       now: (widget.now ?? DateTime.now)(),
+                      edit: _edit,
+                      importTask: (a, i) =>
+                          reviewExternalTask(context, widget.store, a, i),
                     ),
-                    FutureBuilder<List<CompanionMemory>>(
-                      future: recent,
-                      builder: (context, s) {
-                        if (s.hasError) {
-                          return TextButton(
-                            onPressed: _reload,
-                            child: const Text('重新读取近期记忆'),
-                          );
-                        }
-                        if (s.connectionState != ConnectionState.done ||
-                            s.data?.isNotEmpty != true) {
-                          return const SizedBox.shrink();
-                        }
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const TianlaiRule(),
-                            TextButton.icon(
-                              onPressed: () async {
-                                await Navigator.of(context).push<void>(
-                                  MaterialPageRoute(
-                                    builder: (_) => MemoryScreen(
-                                      repository:
-                                          widget.store.runtime.repository,
-                                    ),
-                                  ),
+                    DailyAgenda(
+                      items: rows,
+                      controls: _controls,
+                      edit: _edit,
+                      now: widget.now,
+                      summary: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          WeeklySteps(
+                            repository: widget.store.runtime.repository,
+                            now: (widget.now ?? DateTime.now)(),
+                          ),
+                          FutureBuilder<List<CompanionMemory>>(
+                            future: recent,
+                            builder: (context, s) {
+                              if (s.hasError) {
+                                return TextButton(
+                                  onPressed: _reload,
+                                  child: const Text('重新读取近期记忆'),
                                 );
-                                if (mounted) _reload();
-                              },
-                              icon: const Icon(
-                                Icons.bookmark_outline_rounded,
-                                size: 18,
-                              ),
-                              label: const Text('最近确认的记忆'),
-                            ),
-                            for (final memory in s.requireData.take(2))
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 8),
-                                child: Text(
-                                  memory.text,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                          ],
-                        );
-                      },
+                              }
+                              if (s.connectionState != ConnectionState.done ||
+                                  s.data?.isNotEmpty != true) {
+                                return const SizedBox.shrink();
+                              }
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const TianlaiRule(),
+                                  TextButton.icon(
+                                    onPressed: () async {
+                                      await Navigator.of(context).push<void>(
+                                        MaterialPageRoute(
+                                          builder: (_) => MemoryScreen(
+                                            repository:
+                                                widget.store.runtime.repository,
+                                          ),
+                                        ),
+                                      );
+                                      if (mounted) _reload();
+                                    },
+                                    icon: const Icon(
+                                      Icons.bookmark_outline_rounded,
+                                      size: 18,
+                                    ),
+                                    label: const Text('最近确认的记忆'),
+                                  ),
+                                  for (final memory in s.requireData.take(2))
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 8),
+                                      child: Text(
+                                        memory.text,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                ],
+                              );
+                            },
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -367,6 +364,70 @@ class _FollowUpScreenState extends State<FollowUpScreen> {
       ),
     ),
   );
+}
+
+class _BriefDate extends StatelessWidget {
+  const _BriefDate({required this.day, required this.draft, required this.add});
+  final DateTime day;
+  final bool draft;
+  final VoidCallback add;
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final large = MediaQuery.textScalerOf(context).scale(16) > 22;
+    final scene = day.hour < 5 || day.hour >= 18
+        ? 'evening'
+        : day.hour < 11
+        ? 'morning'
+        : 'noon';
+    return TianlaiSceneBand(
+      asset: 'assets/visuals/companion-$scene.webp',
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 8, 12, 16),
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Semantics(
+              label: briefDate(day),
+              excludeSemantics: true,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    day.day.toString().padLeft(2, '0'),
+                    style: numerals(t.headlineLarge!).copyWith(
+                      fontSize: large ? 32 : 48,
+                      height: 1.15,
+                      color: context.tianlai.accentText,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Flexible(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('${day.month} 月', style: t.titleMedium),
+                        Text(
+                          briefDate(day).split('  ').last,
+                          style: t.bodyMedium,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            TextButton.icon(
+              onPressed: add,
+              icon: const Icon(Icons.add_rounded, size: 20),
+              label: Text(draft ? '用当前草稿建待办' : '新建待办'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 Future<void> reviewExternalTask(

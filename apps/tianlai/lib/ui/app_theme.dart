@@ -164,6 +164,60 @@ Duration tianlaiMotionDuration(
   Duration duration = TianlaiMotion.standard,
 }) => tianlaiReduceMotionOf(context) ? Duration.zero : duration;
 
+/// 原位展开，不保留已经撤回的旧内容，也不推迟热区关闭。
+class TianlaiReveal extends StatelessWidget {
+  const TianlaiReveal({super.key, required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) {
+    if (tianlaiReduceMotionOf(context)) return child;
+    return AnimatedSize(
+      alignment: Alignment.topCenter,
+      duration: TianlaiMotion.standard,
+      curve: TianlaiMotion.curve,
+      child: child,
+    );
+  }
+}
+
+/// 仅在日常空间的日期和读数后衬入景色。文字始终在遮罩之外。
+class TianlaiSceneBand extends StatelessWidget {
+  const TianlaiSceneBand({super.key, required this.asset, required this.child});
+  final String asset;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.passthrough,
+    children: [
+      Positioned.fill(
+        child: IgnorePointer(
+          child: ShaderMask(
+            shaderCallback: (bounds) => const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Colors.transparent,
+                Color(0x55ffffff),
+                Color(0x24ffffff),
+                Colors.transparent,
+              ],
+              stops: [0, .36, .68, 1],
+            ).createShader(bounds),
+            blendMode: BlendMode.dstIn,
+            child: Image.asset(
+              asset,
+              fit: BoxFit.cover,
+              excludeFromSemantics: true,
+              errorBuilder: (_, _, _) => const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      ),
+      child,
+    ],
+  );
+}
+
 /// 唯一视觉与交互语义 token。
 @immutable
 class TianlaiThemeTokens extends ThemeExtension<TianlaiThemeTokens> {

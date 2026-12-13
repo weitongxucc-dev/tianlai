@@ -25,135 +25,302 @@ List<double?> lifeMetricSlots(
   });
 }
 
+extension LifeMetricAppearance on LifeHealthMetric {
+  (IconData, Color) get appearance => switch (this) {
+    LifeHealthMetric.pressure => (
+      Icons.monitor_heart_outlined,
+      TianlaiLifeColors.dusk,
+    ),
+    LifeHealthMetric.pulse => (
+      Icons.favorite_border_rounded,
+      const Color(0xffa0435e),
+    ),
+    LifeHealthMetric.weight => (Icons.scale_outlined, TianlaiLifeColors.lake),
+    LifeHealthMetric.steps => (
+      Icons.directions_walk_rounded,
+      TianlaiLifeColors.path,
+    ),
+  };
+}
+
 class LifeTrend extends StatelessWidget {
   const LifeTrend({
     super.key,
     required this.days,
     required this.endDay,
     required this.metric,
+    required this.slot,
+    required this.select,
+    required this.edit,
   });
 
   final List<LifeDaySummary> days;
   final DateTime endDay;
   final LifeHealthMetric metric;
+  final int slot;
+  final ValueChanged<int> select;
+  final VoidCallback edit;
   bool get steps => metric == LifeHealthMetric.steps;
-  static const _span = 30;
+  static const span = 30;
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tianlai;
-    final text = Theme.of(context).textTheme;
-    final values = lifeMetricSlots(days, endDay, _span, metric.chartValue);
+    final colors = context.tianlai;
+    final t = Theme.of(context).textTheme;
+    final (icon, tint) = metric.appearance;
+    final values = lifeMetricSlots(days, endDay, span, metric.chartValue);
     final present = values.whereType<double>().toList();
     final name = metric.chartLabel;
-    return TianlaiGlassCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('近 30 天$name趋势', style: text.titleMedium),
-          const SizedBox(height: 12),
-          if (present.isEmpty) ...[
-            Text('还没有可画的趋势', style: text.titleMedium),
-            const SizedBox(height: 4),
-            Text('这 30 天没有$name记录', style: text.bodySmall),
-          ] else ...[
-            _stats(context, present, values.last),
-            const SizedBox(height: 12),
-            Semantics(
-              image: true,
-              label:
-                  '近 30 天$name面积折线图，已记录 ${present.length} 天，'
-                  '缺测 ${_span - present.length} 天',
-              child: CustomPaint(
-                key: ValueKey('life-trend-$name'),
-                painter: _SeriesPainter(
-                  values: values,
-                  tokens: tokens,
-                  steps: steps,
-                  micro: false,
-                ),
-                size: const Size(double.infinity, 112),
-              ),
-            ),
-            const SizedBox(height: 4),
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              spacing: 12,
+    final focus = lifeHistoryDay(endDay, span - 1 - slot);
+    final sample = days.where((d) => d.day == focus).firstOrNull?.metrics;
+    final value = sample == null ? null : metric.valueLabel(sample);
+    final source = sample == null
+        ? null
+        : metric.readingOf(sample)?.source.label;
+    final large = MediaQuery.textScalerOf(context).scale(16) > 22;
+    final stamp = dateLabel(focus);
+    final start = lifeHistoryDay(endDay, span - 1);
+    String describe(int index) {
+      final date = lifeHistoryDay(endDay, span - 1 - index);
+      final data = days.where((d) => d.day == date).firstOrNull?.metrics;
+      final label = data == null ? null : metric.valueLabel(data);
+      return '${dateLabel(date)}，${label == null ? '未记录' : '$label ${metric.unit}'}';
+    }
+
+    final previous = slot > 0 && focus.isAfter(DateTime(1900))
+        ? () => select(slot - 1)
+        : null;
+    final next = slot < span - 1 ? () => select(slot + 1) : null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TianlaiSceneBand(
+          asset:
+              'assets/visuals/life-${steps
+                  ? 'path'
+                  : metric == LifeHealthMetric.weight
+                  ? 'lake'
+                  : 'dusk'}.webp',
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  _date(lifeHistoryDay(endDay, _span - 1)),
-                  style: text.bodySmall,
+                Row(
+                  children: [
+                    IconButton(
+                      tooltip: '前一天',
+                      onPressed: previous,
+                      icon: const Icon(Icons.chevron_left_rounded),
+                    ),
+                    Expanded(
+                      child: Text(
+                        stamp,
+                        key: const Key('trend-focus-day'),
+                        textAlign: TextAlign.center,
+                        style: numerals(t.titleMedium!),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: '后一天',
+                      onPressed: next,
+                      icon: const Icon(Icons.chevron_right_rounded),
+                    ),
+                  ],
                 ),
-                Text('已记录 ${present.length}/$_span 天', style: text.bodySmall),
-                Text(_date(endDay), style: text.bodySmall),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  children: [
+                    Icon(icon, size: 22, color: tint),
+                    Text.rich(
+                      TextSpan(
+                        text: value ?? '未记录',
+                        children: [
+                          if (value != null)
+                            TextSpan(
+                              text: ' ${metric.unit}',
+                              style: t.bodyMedium,
+                            ),
+                        ],
+                      ),
+                      key: const Key('trend-focus-value'),
+                      style: numerals(
+                        t.headlineLarge!,
+                      ).copyWith(fontSize: large ? 26 : 36),
+                    ),
+                  ],
+                ),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 10,
+                  children: [
+                    if (source != null) Text(source, style: t.bodySmall),
+                    TextButton.icon(
+                      onPressed: edit,
+                      icon: Icon(
+                        value == null ? Icons.add_rounded : Icons.edit_outlined,
+                        size: 18,
+                      ),
+                      label: Text('录入${metric.label}'),
+                    ),
+                  ],
+                ),
               ],
             ),
-          ],
-        ],
-      ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const TianlaiRule(),
+              const SizedBox(height: 14),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                children: [
+                  Text('近 30 天$name趋势', style: t.titleMedium),
+                  Text('已记录 ${present.length}/$span 天', style: t.bodySmall),
+                ],
+              ),
+              if (present.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 16),
+                  child: Text('这 30 天没有$name记录', style: t.bodyMedium),
+                ),
+              Semantics(
+                label:
+                    '近 30 天$name面积折线图，已记录 ${present.length} 天，缺测 ${span - present.length} 天',
+                value: describe(slot),
+                decreasedValue: previous == null ? null : describe(slot - 1),
+                increasedValue: next == null ? null : describe(slot + 1),
+                onIncrease: next,
+                onDecrease: previous,
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    void track(Offset point) => select(
+                      (((point.dx - 4) / (box.maxWidth - 8)) * span)
+                          .floor()
+                          .clamp(0, span - 1),
+                    );
+                    return GestureDetector(
+                      key: const Key('trend-scale'),
+                      behavior: HitTestBehavior.opaque,
+                      excludeFromSemantics: true,
+                      onTapUp: (e) => track(e.localPosition),
+                      onHorizontalDragStart: (e) => track(e.localPosition),
+                      onHorizontalDragUpdate: (e) => track(e.localPosition),
+                      child: Column(
+                        children: [
+                          if (present.isNotEmpty)
+                            CustomPaint(
+                              key: ValueKey('life-trend-$name'),
+                              painter: _SeriesPainter(
+                                values: values,
+                                tokens: colors,
+                                steps: steps,
+                                micro: false,
+                                tint: tint,
+                                focus: slot,
+                              ),
+                              size: const Size(double.infinity, 116),
+                            ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: Row(
+                              children: [
+                                for (int i = 0; i < span; i++)
+                                  Expanded(
+                                    child: SizedBox(
+                                      height: present.isEmpty ? 54 : 30,
+                                      child: Align(
+                                        alignment: Alignment.center,
+                                        child: AnimatedContainer(
+                                          duration: tianlaiMotionDuration(
+                                            context,
+                                            duration: const Duration(
+                                              milliseconds: 120,
+                                            ),
+                                          ),
+                                          curve: TianlaiMotion.curve,
+                                          width: slot == i ? 3 : 1,
+                                          height: slot == i
+                                              ? 24
+                                              : i % 7 == 0
+                                              ? 16
+                                              : 8,
+                                          color: slot == i
+                                              ? tint
+                                              : colors.muted.withValues(
+                                                  alpha: values[i] == null
+                                                      ? .25
+                                                      : .70,
+                                                ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: 6,
+                children: [
+                  Text('${start.month}/${start.day}', style: t.bodySmall),
+                  if (!large) Text('左右滑动看读数', style: t.bodySmall),
+                  Text('${endDay.month}/${endDay.day}', style: t.bodySmall),
+                ],
+              ),
+              if (large) Center(child: Text('左右滑动看读数', style: t.bodySmall)),
+              if (present.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                _stats(context, present),
+              ],
+              if (metric == LifeHealthMetric.pulse)
+                Text('心率随血压一起记录', style: t.bodySmall),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
-  String _date(DateTime day) => '${day.month}/${day.day}';
-
-  Widget _stats(BuildContext context, List<double> present, double? today) {
-    final tokens = context.tianlai;
-    final text = Theme.of(context).textTheme;
-    final mean = present.reduce((left, right) => left + right) / present.length;
-    final entries = steps
-        ? [('日均', mean), ('最高', present.reduce(math.max)), ('今日', today)]
-        : [
-            ('最低', present.reduce(math.min)),
-            ('均值', mean),
-            ('最新', present.last),
-          ];
-    String format(double? value) => value == null
-        ? '—'
-        : steps
+  Widget _stats(BuildContext context, List<double> present) {
+    final t = Theme.of(context).textTheme;
+    final mean = present.reduce((l, r) => l + r) / present.length;
+    String format(double value) => steps
         ? lifeStepsDigits(value.round())
-        : metric == LifeHealthMetric.weight
-        ? value.toStringAsFixed(1)
-        : value.round().toString();
-    return LayoutBuilder(
-      builder: (context, box) {
-        final stacked =
-            box.maxWidth < 235 ||
-            MediaQuery.textScalerOf(context).scale(14) > 21;
-        final stats = [
-          for (var index = 0; index < entries.length; index++)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-              child: Column(
-                children: [
-                  Text(entries[index].$1, style: text.bodySmall),
-                  Text(
-                    format(entries[index].$2),
-                    textAlign: TextAlign.center,
-                    style: numerals(text.bodyMedium!).copyWith(
-                      color: index == 2 && entries[index].$2 != null
-                          ? tokens.accentText
-                          : tokens.ink,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-        ];
-        return DecoratedBox(
-          decoration: BoxDecoration(
-            color: tokens.surfaceSunken,
-            borderRadius: TianlaiRadii.small,
+        : value.toStringAsFixed(metric == LifeHealthMetric.weight ? 1 : 0);
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      spacing: 12,
+      runSpacing: 6,
+      children: [
+        for (final entry in [
+          ('最低', present.reduce(math.min)),
+          (steps ? '日均' : '均值', mean),
+          ('最高', present.reduce(math.max)),
+        ])
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(entry.$1, style: t.bodySmall),
+              Text(format(entry.$2), style: numerals(t.titleLarge!)),
+            ],
           ),
-          child: stacked
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: stats,
-                )
-              : Row(
-                  children: [for (final stat in stats) Expanded(child: stat)],
-                ),
-        );
-      },
+      ],
     );
   }
 }
@@ -176,6 +343,44 @@ class LifeMetricHistoryScreen extends StatefulWidget {
 }
 
 class _LifeMetricHistoryScreenState extends State<LifeMetricHistoryScreen> {
+  final _scroll = ScrollController();
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _locate(DateTime day) {
+    for (int i = 0; i < LifeTrend.span; i++) {
+      if (day == lifeHistoryDay(widget.day, i)) {
+        _select(LifeTrend.span - 1 - i);
+        if (tianlaiReduceMotionOf(context)) {
+          _scroll.jumpTo(0);
+        } else {
+          _scroll.animateTo(
+            0,
+            duration: TianlaiMotion.standard,
+            curve: TianlaiMotion.curve,
+          );
+        }
+        return;
+      }
+    }
+  }
+
+  int slot = LifeTrend.span - 1;
+  DateTime get focusedDay =>
+      lifeHistoryDay(widget.day, LifeTrend.span - 1 - slot);
+  void _select(int next) {
+    if (next != slot &&
+        !lifeHistoryDay(
+          widget.day,
+          LifeTrend.span - 1 - next,
+        ).isBefore(DateTime(1900))) {
+      setState(() => slot = next);
+    }
+  }
+
   late Future<List<LifeDaySummary>> _history = _load();
 
   Future<List<LifeDaySummary>> _load() =>
@@ -189,10 +394,10 @@ class _LifeMetricHistoryScreenState extends State<LifeMetricHistoryScreen> {
   }
 
   Future<void> _edit(BuildContext context, List<LifeDaySummary> history) async {
-    final latest = history.lastOrNull?.metrics;
-    final initial = latest?.day == widget.day
-        ? latest!
-        : LifeDailyMetrics(day: widget.day);
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    final initial =
+        history.where((d) => d.day == focusedDay).firstOrNull?.metrics ??
+        LifeDailyMetrics(day: focusedDay);
     final outcome = await lifeEditHealthMetric(
       context,
       widget.store,
@@ -205,7 +410,7 @@ class _LifeMetricHistoryScreenState extends State<LifeMetricHistoryScreen> {
   @override
   Widget build(BuildContext context) => TianlaiSpaceScaffold(
     space: TianlaiVisualSpace.daylight,
-    appBar: AppBar(title: Text('${widget.metric.label}历史')),
+    appBar: tianlaiDetailBar(context, '${widget.metric.label}历史'),
     body: SafeArea(
       top: false,
       child: FutureBuilder<List<LifeDaySummary>>(
@@ -220,32 +425,76 @@ class _LifeMetricHistoryScreenState extends State<LifeMetricHistoryScreen> {
           }
           final metric = widget.metric;
           final text = Theme.of(context).textTheme;
+          final samples = history.reversed.where(
+            (d) => metric.readingOf(d.metrics) != null,
+          );
           return ListView(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+            controller: _scroll,
+            padding: const EdgeInsets.only(bottom: 24),
             children: [
-              Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: TextButton.icon(
-                  onPressed: () => _edit(context, history),
-                  icon: const Icon(Icons.add),
-                  label: Text('录入${metric.label}'),
-                ),
+              LifeTrend(
+                days: history,
+                endDay: widget.day,
+                metric: metric,
+                slot: slot,
+                select: _select,
+                edit: () => _edit(context, history),
               ),
-              LifeTrend(days: history, endDay: widget.day, metric: metric),
-              const SizedBox(height: 16),
-              for (final day in history.reversed)
-                if (metric.readingOf(day.metrics) case final reading?)
-                  ListTile(
-                    title: Text(
-                      '${metric.valueLabel(day.metrics)} ${metric.unit}',
-                      style: numerals(
-                        text.titleMedium!,
-                      ).copyWith(fontFamilyFallback: const ['Noto Sans SC']),
-                    ),
-                    subtitle: Text(
-                      '${dateLabel(day.day)} · ${reading.source.label}',
+              if (samples.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 24, 20, 8),
+                  child: Text('逐日记录', style: text.titleLarge),
+                ),
+              for (final d in samples)
+                Semantics(
+                  selected: focusedDay == d.day,
+                  button: true,
+                  hint: '在趋势中查看这一天',
+                  child: InkWell(
+                    key: ValueKey('trend-day-${lifeDayKey(d.day)}'),
+                    onTap: () => _locate(d.day),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const TianlaiRule(),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            child: Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 8,
+                              children: [
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      dateLabel(d.day),
+                                      style: text.bodyLarge,
+                                    ),
+                                    Text(
+                                      metric.readingOf(d.metrics)!.source.label,
+                                      style: text.bodySmall,
+                                    ),
+                                  ],
+                                ),
+                                Text(
+                                  '${metric.valueLabel(d.metrics)} ${metric.unit}',
+                                  style: numerals(text.titleMedium!).copyWith(
+                                    color: d.day == focusedDay
+                                        ? metric.appearance.$2
+                                        : context.tianlai.ink,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
+                ),
             ],
           );
         },
@@ -291,6 +540,7 @@ class _SeriesPainter extends CustomPainter {
     required this.tokens,
     required this.steps,
     required this.micro,
+    this.focus,
     this.tint,
   });
 
@@ -298,6 +548,7 @@ class _SeriesPainter extends CustomPainter {
   final TianlaiThemeTokens tokens;
   final bool steps;
   final bool micro;
+  final int? focus;
   final Color? tint;
 
   @override
@@ -359,7 +610,7 @@ class _SeriesPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
       ..style = PaintingStyle.stroke;
-    final area = Paint()..color = steps ? tokens.signalSoft : tokens.accentSoft;
+    final area = Paint()..color = color.withValues(alpha: .1);
     final dot = Paint()..color = color;
     final latest = values.lastIndexWhere((value) => value != null);
     var start = 0;
@@ -384,10 +635,25 @@ class _SeriesPainter extends CustomPainter {
           canvas.drawPath(fill, area);
         }
         canvas.drawPath(path, stroke);
-      } else if (start != latest) {
+      } else if (start != latest || focus != null) {
         canvas.drawCircle(Offset(x(start), y(value)), 2, dot);
       }
       start = end + 1;
+    }
+    if (focus case final selected?) {
+      canvas.drawLine(
+        Offset(x(selected), plot.top),
+        Offset(x(selected), plot.bottom),
+        Paint()
+          ..color = color.withValues(alpha: .6)
+          ..strokeWidth = 1.2,
+      );
+      if (values[selected] case final value?) {
+        final cursor = Offset(x(selected), y(value));
+        canvas.drawCircle(cursor, 5, Paint()..color = tokens.surfaceRaised);
+        canvas.drawCircle(cursor, 4, stroke);
+      }
+      return;
     }
     final lastPoint = Offset(x(latest), y(values[latest]!));
     if (!micro) {
@@ -404,6 +670,7 @@ class _SeriesPainter extends CustomPainter {
   bool shouldRepaint(covariant _SeriesPainter oldDelegate) =>
       !listEquals(oldDelegate.values, values) ||
       oldDelegate.tokens != tokens ||
+      oldDelegate.focus != focus ||
       oldDelegate.tint != tint ||
       oldDelegate.steps != steps ||
       oldDelegate.micro != micro;

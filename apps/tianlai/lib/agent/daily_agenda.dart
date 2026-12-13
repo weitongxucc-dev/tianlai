@@ -83,6 +83,7 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
   DateTime get now => (widget.now ?? DateTime.now)();
   bool get compact => widget.open != null;
   Object? _expanded;
+  final _folded = <String>{};
 
   @override
   void initState() {
@@ -336,7 +337,9 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
               .length
         : 0;
     final header = Text(
-      morning
+      !compact && all.isNotEmpty
+          ? '安排 · ${all.length} 项'
+          : morning
           ? '今日晨报'
           : compact && time.hour >= 11 && time.hour < 18 && upcoming > 0
           ? (shown.first.group == '进行中' ? '进行中' : '接下来')
@@ -381,7 +384,7 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
           Row(
             children: [
               Expanded(child: header),
-              if (!morning && due > 0 && upcoming > 0)
+              if (compact && !morning && due > 0 && upcoming > 0)
                 Text(
                   '$due 项待跟进',
                   style: t.bodySmall?.copyWith(color: colors.muted),
@@ -457,20 +460,11 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
               ),
             ),
           ),
-        for (int i = 0; i < shown.length; i++) ...[
-          if (!compact &&
-              (i == 0
-                  ? clash != null || shown[i].group != '今天'
-                  : shown[i].group != shown[i - 1].group))
-            Padding(
-              padding: const EdgeInsets.only(top: 12, bottom: 4),
-              child: Text(
-                shown[i].group,
-                style: t.labelLarge?.copyWith(color: colors.muted),
-              ),
-            ),
-          _row(shown[i], time, i == 0, large, i),
-        ],
+        if (compact)
+          for (int i = 0; i < shown.length; i++)
+            _row(shown[i], time, i == 0, large, i)
+        else
+          ..._sections(shown, time, large),
         if (!compact) ...[
           const SizedBox(height: 16),
           const TianlaiRule(),
@@ -508,6 +502,77 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
           Text(error!, style: t.bodyMedium?.copyWith(color: colors.error)),
       ],
     );
+  }
+
+  Iterable<Widget> _sections(
+    List<_Line> rows,
+    DateTime time,
+    bool large,
+  ) sync* {
+    final groups = <String, List<_Line>>{};
+    for (final line in rows) {
+      (groups[line.group] ??= []).add(line);
+    }
+    final t = Theme.of(context).textTheme;
+    final colors = context.tianlai;
+    for (final MapEntry(key: group, value: items) in groups.entries) {
+      final folded = _folded.contains(group);
+      yield const TianlaiRule();
+      yield Semantics(
+        button: true,
+        expanded: !folded,
+        child: InkWell(
+          key: ValueKey('brief-section-$group'),
+          onTap: () => setState(() {
+            if (!_folded.remove(group)) _folded.add(group);
+          }),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    group,
+                    style: t.titleMedium?.copyWith(color: colors.accentText),
+                  ),
+                ),
+                Text('${items.length} 项', style: t.bodySmall),
+                const SizedBox(width: 8),
+                AnimatedRotation(
+                  turns: folded ? -.25 : 0,
+                  duration: tianlaiMotionDuration(context),
+                  curve: TianlaiMotion.curve,
+                  child: Icon(
+                    Icons.expand_more_rounded,
+                    size: 20,
+                    color: colors.muted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      yield TianlaiReveal(
+        key: ValueKey('brief-list-$group'),
+        child: folded
+            ? const SizedBox(width: double.infinity)
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (i, line) in items.indexed)
+                    _row(
+                      line,
+                      time,
+                      line == rows.first,
+                      large,
+                      i,
+                      last: i == items.length - 1,
+                    ),
+                ],
+              ),
+      );
+    }
   }
 
   Widget _overlap(PlanMoment plan, FollowUp? task, DateTime time, bool large) {
@@ -576,7 +641,14 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
     return '已设提醒';
   }
 
-  Widget _row(_Line line, DateTime time, bool first, bool large, int index) {
+  Widget _row(
+    _Line line,
+    DateTime time,
+    bool first,
+    bool large,
+    int index, {
+    bool last = false,
+  }) {
     final t = Theme.of(context).textTheme;
     final colors = context.tianlai;
     final at = line.at;
@@ -596,7 +668,7 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
     final secondary = [
       if (task?.day != null) '仅日期',
       if (!today && at != null && line.group != '全天') clock!,
-      if (line.group == '已到时间' || line.group == '进行中') line.group,
+      if (compact && (line.group == '已到时间' || line.group == '进行中')) line.group,
       if (task?.remind == true) _reminderLabel(task!, time),
     ].where((label) => label.isNotEmpty).join(' · ');
     final label = Text(
@@ -750,14 +822,22 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
     final marker = Icon(
       task == null
           ? Icons.calendar_today_outlined
+          : active
+          ? Icons.radio_button_checked_rounded
           : Icons.radio_button_unchecked_rounded,
       size: 16,
       color: active ? colors.accentText : colors.muted,
     );
+    final columnWidth = MediaQuery.textScalerOf(context).scale(56);
+    final railColor = colors.accentText.withValues(alpha: .26);
     return InkWell(
+      key: task == null ? null : ValueKey('brief-task-${task.task.id}'),
+      onTap: task == null || widget.edit == null
+          ? null
+          : () => widget.edit!(task),
       child: Container(
-        constraints: const BoxConstraints(minHeight: 50),
-        padding: const EdgeInsets.symmetric(vertical: 4),
+        constraints: const BoxConstraints(minHeight: 58),
+        padding: EdgeInsets.symmetric(vertical: large ? 4 : 0),
         alignment: Alignment.centerLeft,
         child: large
             ? Column(
@@ -778,17 +858,49 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
                   content,
                 ],
               )
-            : Row(
+            : Stack(
                 children: [
-                  SizedBox(
-                    width: MediaQuery.textScalerOf(context).scale(56),
-                    child: label,
+                  Positioned(
+                    left: columnWidth,
+                    top: 0,
+                    bottom: 0,
+                    width: 20,
+                    child: Column(
+                      children: [
+                        Expanded(
+                          child: SizedBox(
+                            width: 1,
+                            child: ColoredBox(
+                              color: index > 0 ? railColor : Colors.transparent,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        marker,
+                        const SizedBox(height: 3),
+                        Expanded(
+                          child: SizedBox(
+                            width: 1,
+                            child: ColoredBox(
+                              color: last ? Colors.transparent : railColor,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  marker,
-                  const SizedBox(width: 10),
-                  Expanded(child: content),
-                  const SizedBox(width: 6),
-                  control ?? source,
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Row(
+                      children: [
+                        SizedBox(width: columnWidth, child: label),
+                        const SizedBox(width: 30),
+                        Expanded(child: content),
+                        const SizedBox(width: 6),
+                        control ?? source,
+                      ],
+                    ),
+                  ),
                 ],
               ),
       ),

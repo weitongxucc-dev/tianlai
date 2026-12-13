@@ -15,7 +15,10 @@ import '../ui/dialog_actions.dart';
 import 'companion_memory.dart';
 
 class MemoryScreen extends StatefulWidget {
-  const MemoryScreen({super.key, required this.repository});
+  const MemoryScreen({super.key, required this.repository})
+    : _management = false;
+  const MemoryScreen._manager({required this.repository}) : _management = true;
+  final bool _management;
   final RecordRepository repository;
   @override
   State<MemoryScreen> createState() => _MemoryScreenState();
@@ -38,8 +41,17 @@ class _MemoryScreenState extends State<MemoryScreen> {
   bool _saving = false;
   String? _selected;
   bool _bySource = false;
+  bool _onlyPaused = false;
 
   Future<_MemoryView> _load() async {
+    if (widget._management) {
+      return (
+        memories: await store.list(),
+        origins: await store.origins(),
+        proposals: const <_Proposal>[],
+        conflicts: const <AgentMemoryConflict>[],
+      );
+    }
     final proposals = <_Proposal>[];
     final agent = widget.repository.agent;
     for (final proposal in await agent.memoryProposals()) {
@@ -321,6 +333,7 @@ class _MemoryScreenState extends State<MemoryScreen> {
   Widget build(BuildContext context) => FutureBuilder<_MemoryView>(
     future: items,
     builder: (context, snapshot) {
+      if (widget._management) return _manager(context, snapshot);
       final view = snapshot.data;
       final refreshing = snapshot.connectionState != ConnectionState.done;
       final active =
@@ -417,6 +430,22 @@ class _MemoryScreenState extends State<MemoryScreen> {
                     Text(
                       '${active.length} 条记忆 · 来自 ${active.map((m) => m.source.id).toSet().length} 份手札',
                       style: text.bodySmall,
+                    ),
+                  if (_editing == null)
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        alignment: Alignment.centerLeft,
+                      ),
+                      onPressed: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => MemoryScreen._manager(
+                            repository: widget.repository,
+                          ),
+                        ),
+                      ),
+                      icon: const Icon(Icons.bookmarks_outlined, size: 17),
+                      label: const Text('管理已保存的记忆'),
                     ),
                 ],
               ),
@@ -534,18 +563,6 @@ class _MemoryScreenState extends State<MemoryScreen> {
               )
           else
             _proposalCard(context, item, memoriesById[item.proposal.id]),
-        if (view.memories.isNotEmpty) ...[
-          const SizedBox(height: 16),
-          ExpansionTile(
-            key: const PageStorageKey('memory-management'),
-            tilePadding: EdgeInsets.zero,
-            childrenPadding: const EdgeInsets.only(bottom: 8),
-            shape: const Border(),
-            collapsedShape: const Border(),
-            title: const Text('管理已保存的记忆'),
-            children: [for (final memory in view.memories) _manage(memory)],
-          ),
-        ],
       ],
     );
   }
@@ -908,9 +925,8 @@ class _MemoryScreenState extends State<MemoryScreen> {
     return Padding(
       key: ValueKey('memory-proposal:$id'),
       padding: const EdgeInsets.only(bottom: 8),
-      child: _animateDecision(
-        context,
-        status == AgentMemoryProposalStatus.pending
+      child: TianlaiReveal(
+        child: status == AgentMemoryProposalStatus.pending
             ? Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Row(
@@ -996,53 +1012,261 @@ class _MemoryScreenState extends State<MemoryScreen> {
     );
   }
 
-  Widget _animateDecision(BuildContext context, Widget child) {
-    final duration = tianlaiMotionDuration(context);
-    if (duration == Duration.zero) return child;
-    return AnimatedSize(
-      duration: duration,
-      alignment: Alignment.topCenter,
-      child: child,
+  Widget _manager(BuildContext context, AsyncSnapshot<_MemoryView> snapshot) {
+    final view = snapshot.data;
+    return TianlaiSpaceScaffold(
+      appBar: tianlaiDetailBar(
+        context,
+        '记忆管理',
+        actions: [
+          IconButton(
+            tooltip: '从记录添加记忆',
+            icon: const Icon(Icons.add_rounded),
+            onPressed: edit,
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: SafeArea(
+        top: false,
+        child: Builder(
+          builder: (context) {
+            if (snapshot.hasError) {
+              return LoadFailure(error: snapshot.error!, onRetry: reload);
+            }
+            if (view == null) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            final t = Theme.of(context).textTheme;
+            final colors = context.tianlai;
+            final all = view.memories;
+            final paused = all.where((m) => !m.enabled || !m.usable).toList();
+            final visible = _onlyPaused ? paused : all;
+            final selected = _selected == ''
+                ? ''
+                : visible.any((m) => m.id == _selected)
+                ? _selected
+                : visible.firstOrNull?.id;
+            final refreshing = snapshot.connectionState != ConnectionState.done;
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            all.isEmpty
+                                ? '还没有保存的记忆'
+                                : '正在参考 ${all.length - paused.length} 条',
+                            style: t.headlineSmall,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            all.isEmpty
+                                ? '从手札里选一句话，确认后就能在这里查看和修正。'
+                                : '停止使用后，陪伴会跳过这句话。手札原文会保留。',
+                            style: t.bodyMedium?.copyWith(color: colors.muted),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (MediaQuery.textScalerOf(context).scale(16) < 22)
+                      Image.asset(
+                        TianlaiVisualAssets.objectMemoryEnvelope,
+                        width: 96,
+                        height: 92,
+                        excludeFromSemantics: true,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                if (all.isEmpty)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: edit,
+                      icon: const Icon(Icons.bookmark_add_outlined, size: 20),
+                      label: const Text('选择一份来源记录'),
+                    ),
+                  )
+                else ...[
+                  ToolChoices(
+                    first: '全部 ${all.length}',
+                    second: '暂停中 ${paused.length}',
+                    secondSelected: _onlyPaused,
+                    onSelect: (v) => setState(() {
+                      _onlyPaused = v;
+                      _selected = null;
+                    }),
+                  ),
+                  if (visible.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 24),
+                      child: Text('没有暂停参考的记忆。', style: t.bodyMedium),
+                    ),
+                  for (final memory in visible)
+                    _manage(
+                      memory,
+                      refreshing ? null : view.origins[memory.id],
+                      selected == memory.id,
+                      refreshing,
+                    ),
+                ],
+              ],
+            );
+          },
+        ),
+      ),
     );
   }
 
-  Widget _manage(CompanionMemory memory) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      const TianlaiRule(),
-      const SizedBox(height: 8),
-      Text(memory.text, style: Theme.of(context).textTheme.titleMedium),
-      Text(
-        !memory.enabled
-            ? '已停止使用'
-            : memory.usable
-            ? '本人确认'
-            : '来源已修订或撤回',
-      ),
-      Wrap(
-        children: [
-          TextButton(
-            onPressed: () => _openSource(memory.source.id),
-            child: const Text('查看来源'),
+  Widget _manage(
+    CompanionMemory m,
+    MemoryOrigin? origin,
+    bool expanded,
+    bool refreshing,
+  ) {
+    final t = Theme.of(context).textTheme;
+    final colors = context.tianlai;
+    final active = m.enabled && m.usable;
+    final label = !m.usable
+        ? '来源已修订或撤回'
+        : !m.enabled
+        ? '已停止使用'
+        : '本人确认';
+    final busy = refreshing || _handling.contains(m.id);
+    final tint = active ? colors.accentText : colors.muted;
+    final source = origin?.revision == m.revision ? origin : null;
+    return Column(
+      key: ValueKey(m.id),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          button: true,
+          expanded: expanded,
+          child: InkWell(
+            key: ValueKey('manage-note-${m.id}'),
+            onTap: () => setState(() => _selected = expanded ? '' : m.id),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    active
+                        ? Icons.bookmark_rounded
+                        : Icons.bookmark_border_rounded,
+                    color: tint,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          refreshing
+                              ? '正在核对来源…'
+                              : m.usable && (!m.enabled || source != null)
+                              ? m.text
+                              : '这条记忆需要重新核对',
+                          style: t.titleMedium,
+                          maxLines: expanded ? null : 2,
+                          overflow: expanded ? null : TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 10,
+                          children: [
+                            Text(
+                              label,
+                              style: t.bodySmall?.copyWith(color: tint),
+                            ),
+                            if (source != null)
+                              Text(dateLabel(source.date), style: t.bodySmall),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  AnimatedRotation(
+                    turns: expanded ? .5 : 0,
+                    duration: tianlaiMotionDuration(context),
+                    curve: TianlaiMotion.curve,
+                    child: Icon(
+                      Icons.expand_more_rounded,
+                      size: 20,
+                      color: tint,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
-          if (memory.enabled && memory.usable)
-            TextButton(onPressed: () => edit(memory), child: const Text('修正'))
-          else
-            TextButton(
-              onPressed: () => edit(memory),
-              child: const Text('核对并恢复'),
-            ),
-          if (memory.enabled)
-            TextButton(
-              onPressed: () => _change(memory.id, () async {
-                await store.stop(memory);
-                widget.repository.notifyChanged();
-              }),
-              child: const Text('停止使用'),
-            ),
-          TextButton(onPressed: () => remove(memory), child: const Text('删除')),
-        ],
-      ),
-    ],
-  );
+        ),
+        TianlaiReveal(
+          child: expanded
+              ? Padding(
+                  padding: const EdgeInsets.only(left: 30, bottom: 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (source != null)
+                        Text(
+                          source.title.trim().isEmpty ? '未命名手札' : source.title,
+                          style: t.bodyLarge,
+                        ),
+                      if (source != null && source.excerpt.isNotEmpty)
+                        Text(
+                          '“${source.excerpt}”',
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.bodyMedium?.copyWith(color: colors.muted),
+                        ),
+                      if (!m.usable)
+                        Text('请先查看原文，核对内容和参考权限。', style: t.bodyMedium),
+                      Wrap(
+                        spacing: 2,
+                        children: [
+                          TextButton(
+                            onPressed: busy
+                                ? null
+                                : () => _openSource(m.source.id),
+                            child: const Text('查看来源'),
+                          ),
+                          TextButton(
+                            onPressed: busy ? null : () => edit(m),
+                            child: Text(active ? '修正' : '核对并恢复'),
+                          ),
+                          if (m.enabled)
+                            TextButton(
+                              onPressed: busy
+                                  ? null
+                                  : () => _change(m.id, () async {
+                                      await store.stop(m);
+                                      widget.repository.notifyChanged();
+                                    }),
+                              child: const Text('停止使用'),
+                            ),
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              foregroundColor: colors.error,
+                            ),
+                            onPressed: busy ? null : () => remove(m),
+                            child: const Text('删除'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                )
+              : const SizedBox(width: double.infinity),
+        ),
+        const TianlaiRule(),
+      ],
+    );
+  }
 }

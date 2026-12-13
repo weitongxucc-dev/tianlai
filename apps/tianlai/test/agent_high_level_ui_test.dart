@@ -32,6 +32,7 @@ import 'package:tianlai/companion/companion_memory.dart';
 import 'package:tianlai/companion/companion_screen.dart';
 import 'package:tianlai/life/life_store.dart';
 import 'package:tianlai/life/life_models.dart';
+import 'package:tianlai/life/life_trend.dart';
 import 'package:tianlai/life/life_screen.dart';
 import 'package:tianlai/life/life_sources.dart';
 import 'package:tianlai/companion/memory_screen.dart';
@@ -157,6 +158,7 @@ void main() {
     double scale = 1,
     double width = 390,
     bool awaitShell = false,
+    bool asDetail = false,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = Size(width, 844);
@@ -193,10 +195,18 @@ void main() {
             ).copyWith(textScaler: TextScaler.linear(scale)),
             child: child!,
           ),
-          home: screen,
+          home: asDetail ? const SizedBox.shrink() : screen,
         ),
       ),
     );
+    if (asDetail) {
+      unawaited(
+        tester
+            .state<NavigatorState>(find.byType(Navigator))
+            .push<void>(MaterialPageRoute(builder: (_) => screen)),
+      );
+      await tester.pump();
+    }
     if (screen is CompanionScreen || awaitShell) {
       for (var i = 0; i < 40 && find.text('每日简报').evaluate().isEmpty; i++) {
         await tester.runAsync(
@@ -2833,6 +2843,208 @@ void main() {
       );
     });
   }
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('第九批 简报收放、整行编辑、返回后保留分组 $scale', (tester) async {
+      final now = DateTime(2026, 12, 13, 14, 35);
+      final store = FollowUpStore(repo.agent);
+      for (final (hour, title) in [
+        (9, '把书还到图书馆'),
+        (15, '去花市取一束洋桔梗'),
+        (17, '给家里打电话'),
+        (20, '整理周末拍的照片'),
+      ]) {
+        await store.save((
+          title: title,
+          at: DateTime(2026, 12, 13, hour),
+        ), source: '手动填写');
+      }
+      await store.save((title: '选一张照片做明信片', at: null), source: '手动填写');
+      await open(
+        tester,
+        FollowUpScreen(store: store, draft: '', now: () => now),
+        asDetail: true,
+        width: scale == 1 ? 390 : 340,
+        scale: scale,
+      );
+      tianlaiReduceMotionOverride.value = scale > 1;
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 350)),
+      );
+      await tester.pumpAndSettle();
+      await waitForLocal(tester, find.text('把书还到图书馆'));
+      await capture(tester, 'details-brief-$scale');
+      final group = find.byKey(const Key('brief-section-今天'));
+      await tap(tester, group);
+      expect(find.text('给家里打电话'), findsNothing);
+      await tap(tester, find.text('把书还到图书馆'));
+      expect(find.text('修改待办'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('给家里打电话'), findsNothing);
+      await tap(tester, group);
+      expect(find.text('给家里打电话'), findsOneWidget);
+      expect(await store.active(), hasLength(5));
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('第九批 30 天刻度、补录日期和读屏值 $scale', (tester) async {
+      final end = lifeDay(DateTime.now());
+      DateTime ago(int i) => lifeHistoryDay(end, i);
+      final store = LifeStore.of(repo);
+      for (int i = 0; i < 30; i++) {
+        if (i == 8 || i == 17) continue;
+        await store.saveSteps(
+          ago(i),
+          i == 9
+              ? 0
+              : i == 0
+              ? 4100
+              : 2800 + (i * i * 37 + i * 1357) % 7050,
+        );
+      }
+      await open(
+        tester,
+        LifeMetricHistoryScreen(
+          store: store,
+          day: end,
+          metric: LifeHealthMetric.steps,
+        ),
+        asDetail: true,
+        width: scale == 1 ? 390 : 340,
+        scale: scale,
+      );
+      await waitForLocal(tester, find.text('已记录 28/30 天'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 350)),
+      );
+      await tester.pumpAndSettle();
+      await capture(tester, 'details-trend-$scale');
+      final graph = find.byKey(const Key('trend-scale'));
+      final bounds = tester.getRect(graph);
+      final drag = await tester.startGesture(
+        bounds.centerRight - const Offset(10, 0),
+      );
+      await drag.moveTo(
+        Offset(
+          bounds.left + 4 + (bounds.width - 8) * 20.5 / 30,
+          bounds.center.dy,
+        ),
+      );
+      await drag.up();
+      await tester.pumpAndSettle();
+      String read() => tester
+          .widget<Text>(find.byKey(const Key('trend-focus-value')))
+          .textSpan!
+          .toPlainText();
+      expect(read(), '0 步');
+      expect(tester.getSemantics(graph).increasedValue, contains('未记录'));
+      await tester.tap(find.byTooltip('后一天'));
+      await tester.pumpAndSettle();
+      expect(read(), '未记录');
+      expect(tester.getSemantics(graph).decreasedValue, contains('0 步'));
+      await tester.tap(find.text('录入步数'));
+      await tester.pumpAndSettle();
+      expect(find.text(lifeDayLabel(ago(8))), findsWidgets);
+      await tester.enterText(find.byKey(const Key('life-steps-input')), '8316');
+      await tap(tester, find.text('保存'));
+      await waitForLocal(tester, find.text('已记录 29/30 天'));
+      expect(read(), '8,316 步');
+      expect((await store.day(ago(8)))!.steps!.value, 8316);
+      expect((await store.day(end))!.steps!.value, 4100);
+      final entry = find.byKey(ValueKey('trend-day-${lifeDayKey(end)}'));
+      await tester.scrollUntilVisible(
+        entry,
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tap(tester, entry);
+      expect(read(), '4,100 步');
+      expect(
+        find.byKey(const Key('trend-focus-day')).hitTestable(),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('第九批 记忆管理筛选、停止、恢复和撤权 $scale', (tester) async {
+      final store = CompanionMemoryStore(repo.database);
+      for (final (id, title, body, note) in [
+        ('music', '雨停之前', '窗外还在下小雨，我换了一张钢琴唱片。', '我喜欢在雨天听钢琴。'),
+        ('plants', '窗边的薄荷', '早晨的阳光照在窗台上，薄荷长出了两片新叶。', '我在朝东的窗台养薄荷。'),
+      ]) {
+        await insertRecord(
+          repo,
+          id: id,
+          title: title,
+          body: body,
+          createdAt: DateUtils.addDaysToDate(DateTime.now(), -2),
+        );
+        await store.confirm(
+          await CompanionMemoryStore.sourceOn(repo.database, id),
+          note,
+        );
+      }
+      await store.stop(
+        (await store.list()).firstWhere((m) => m.source.id == 'music'),
+      );
+      await startShell(tester, scale);
+      await tap(tester, find.text('记忆').last);
+      await waitForLocal(tester, find.text('管理已保存的记忆'));
+      await tap(tester, find.text('管理已保存的记忆'));
+      await waitForLocal(tester, find.text('暂停中 1'));
+      tianlaiReduceMotionOverride.value = scale > 1;
+      await capture(tester, 'origins-manager-$scale');
+      await tap(tester, find.text('停止使用'));
+      await waitForLocal(tester, find.text('暂停中 2'));
+      await tap(tester, find.text('暂停中 2'));
+      await tap(tester, find.text('核对并恢复'));
+      await tap(tester, find.text('确认使用'));
+      await waitForLocal(tester, find.text('暂停中 1'));
+      expect(await store.list(forModel: true), hasLength(2));
+      await tap(tester, find.text('全部 3'));
+      await repo.database.update(
+        'entries',
+        {'allow_ai': 0},
+        where: 'id = ?',
+        whereArgs: ['hike'],
+      );
+      repo.notifyChanged();
+      await waitForLocal(tester, find.text('来源已修订或撤回'));
+      expect(find.textContaining('晚饭后沿河'), findsNothing);
+      expect(find.text('河边的傍晚'), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('我对你的了解'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('第九批 空日程首次触摸弧线右侧即进入简报', (tester) async {
+    await open(
+      tester,
+      CompanionScreen(
+        repository: repo,
+        now: () => DateTime(2026, 12, 13, 17, 35),
+      ),
+      width: 360,
+    );
+    tianlaiReduceMotionOverride.value = false;
+    final arc = find.byKey(const Key('agenda-day-arc'));
+    final bounds = tester.getRect(arc);
+    await tester.tapAt(
+      Offset(bounds.left + bounds.width * .65, bounds.center.dy),
+    );
+    await waitForLocal(tester, find.text('新建待办'));
+    await tester.binding.handlePopRoute();
+    // 返回后光球持续运动，只等路由退场，不能等待整个应用停帧。
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 320));
+    await tester.pump();
+    expect(find.text('新建待办'), findsNothing);
+    expect(arc.hitTestable(), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('第八批 日弧预览只移动焦点，松手复位、轻点进简报', (tester) async {
     final now = DateTime(2026, 12, 13, 14, 35);

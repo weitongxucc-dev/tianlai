@@ -336,6 +336,8 @@ void everydayWalk({
     '取消',
     '删除',
     '删除',
+    '?还没有保存的记忆',
+    '<',
     '?我还没有记住你的偏好。',
   ]);
   route('extra-sources', [

@@ -154,21 +154,7 @@ class _Reading extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final colors = context.tianlai;
     final day = measurement;
-    final (icon, tint) = switch (metric) {
-      LifeHealthMetric.pressure => (
-        Icons.monitor_heart_outlined,
-        TianlaiLifeColors.dusk,
-      ),
-      LifeHealthMetric.pulse => (
-        Icons.favorite_border_rounded,
-        const Color(0xffa0435e),
-      ),
-      LifeHealthMetric.weight => (Icons.scale_outlined, TianlaiLifeColors.lake),
-      LifeHealthMetric.steps => (
-        Icons.directions_walk_rounded,
-        TianlaiLifeColors.path,
-      ),
-    };
+    final (icon, tint) = metric.appearance;
     final last = values.lastIndexWhere((value) => value != null);
     final previous = last <= 0
         ? -1
