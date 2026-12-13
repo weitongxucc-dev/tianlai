@@ -7,6 +7,7 @@ typedef MemoryOrigin = ({
   int revision,
   String title,
   DateTime date,
+  DateTime updatedAt,
   String excerpt,
 });
 typedef MemorySource = ({String id, int revision, int? parentRevision});
@@ -60,7 +61,7 @@ class CompanionMemoryStore {
   /// checks as recall. The full record stays in the record detail screen.
   Future<Map<String, MemoryOrigin>> origins() async {
     final rows = await database.rawQuery(
-      '''SELECT m.id, m.revision, e.title, e.occurred_at, substr(e.body,1,120) AS excerpt
+      '''SELECT m.id, m.revision, m.updated_at, e.title, e.occurred_at, substr(e.body,1,120) AS excerpt
       FROM companion_memories m JOIN entries e ON e.id = m.source_id
       LEFT JOIN entries p ON p.id = e.parent_id
       WHERE m.enabled = 1 AND $_current''',
@@ -71,6 +72,9 @@ class CompanionMemoryStore {
           revision: row['revision'] as int,
           title: row['title'] as String,
           date: DateTime.fromMillisecondsSinceEpoch(row['occurred_at'] as int),
+          updatedAt: DateTime.fromMillisecondsSinceEpoch(
+            row['updated_at'] as int,
+          ),
           excerpt: (row['excerpt'] as String).trim(),
         ),
     };

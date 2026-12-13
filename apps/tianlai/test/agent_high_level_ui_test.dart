@@ -31,6 +31,7 @@ import 'package:tianlai/agent/review_reminders.dart';
 import 'package:tianlai/companion/companion_memory.dart';
 import 'package:tianlai/companion/companion_screen.dart';
 import 'package:tianlai/life/life_store.dart';
+import 'package:tianlai/life/life_models.dart';
 import 'package:tianlai/life/life_screen.dart';
 import 'package:tianlai/life/life_sources.dart';
 import 'package:tianlai/companion/memory_screen.dart';
@@ -1104,6 +1105,8 @@ void main() {
       await store.stop(
         (await store.list()).firstWhere((m) => m.source.id == 'music'),
       );
+      // 双倍字号下第二条已滚出页首计数所在的惰性列表窗口。
+      Scrollable.of(tester.element(find.text('我喜欢在雨天听钢琴。'))).position.jumpTo(0);
       repo.notifyChanged();
       await waitForLocal(tester, find.textContaining('2 条记忆'));
       expect(find.textContaining('下雨的晚上'), findsNothing);
@@ -2830,6 +2833,172 @@ void main() {
       );
     });
   }
+
+  testWidgets('第八批 日弧预览只移动焦点，松手复位、轻点进简报', (tester) async {
+    final now = DateTime(2026, 12, 13, 14, 35);
+    final plans = FollowUpStore(repo.agent);
+    for (final (hour, title) in [(9, '取回相片'), (15, '给薄荷浇水'), (19, '沿河散步')]) {
+      await plans.save((
+        title: title,
+        at: DateTime(2026, 12, 13, hour),
+      ), source: '手动填写');
+    }
+    await open(tester, CompanionScreen(repository: repo, now: () => now));
+    final arc = find.byKey(const Key('agenda-day-arc'));
+    final bounds = tester.getRect(arc);
+    final drag = await tester.startGesture(bounds.center);
+    await drag.moveTo(Offset(bounds.right - 10, bounds.center.dy));
+    await tester.pumpAndSettle();
+    final preview = find.byKey(const Key('moment-preview'));
+    expect(tester.widget<Text>(preview).data, contains('沿河散步'));
+    await drag.moveTo(Offset(bounds.left + 10, bounds.center.dy));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(preview).data, contains('取回相片'));
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(preview, findsNothing);
+    expect(find.text('14:35'), findsOneWidget);
+    await tester.tap(arc);
+    await waitForLocal(tester, find.text('新建待办'));
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(arc, findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('第八批 生活联动七天读数、零步与缺测，切换日期后回到今天', (tester) async {
+    final today = lifeDay(DateTime.now());
+    DateTime ago(int days) => DateUtils.addDaysToDate(today, -days);
+    final store = LifeStore.of(repo);
+    for (int i = 0; i < 7; i++) {
+      if (i == 4) continue;
+      if (i != 0) {
+        await store.saveSteps(ago(i), [0, 6823, 0, 7235, 0, 5492, 8158][i]);
+      }
+      await store.saveWeight(
+        ago(i),
+        [65.4, 65.6, 65.3, 65.8, 65.6, 65.7, 65.9][i],
+      );
+      await store.saveBloodPressure(
+        ago(i),
+        systolic: [118, 120, 117, 115, 117, 121, 118][i],
+        diastolic: 76 + i,
+        pulse: [72, 68, 74, 70, 72, 73, 68][i],
+      );
+    }
+    await store.addDiet(
+      eatenAt: today.add(const Duration(hours: 8)),
+      name: '番茄鸡蛋面',
+      portion: '一碗',
+      calories: 380,
+    );
+    await startShell(tester, 1);
+    await capture(tester, 'homes-day');
+    await tap(tester, find.text('生活').last);
+    await waitForLocal(tester, find.text('记录一餐'));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 350)),
+    );
+    await tester.pumpAndSettle();
+    await capture(tester, 'homes-life');
+    final steps = find.byKey(const Key('life-metric-steps'));
+    final bounds = tester.getRect(steps);
+    final drag = await tester.startGesture(
+      bounds.centerRight - const Offset(8, 0),
+    );
+    Future<void> scrub(int index) async {
+      await drag.moveTo(
+        Offset(bounds.left + bounds.width * (index + .5) / 7, bounds.center.dy),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await scrub(4);
+    expect(
+      find.descendant(of: steps, matching: find.text('0')),
+      findsOneWidget,
+    );
+    expect(find.text('117/78'), findsOneWidget);
+    expect(find.text('74'), findsOneWidget);
+    expect(find.text('65.3'), findsOneWidget);
+    await capture(tester, 'homes-compare');
+    await scrub(2);
+    expect(find.text('未记录'), findsNWidgets(4));
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(find.text('5,276'), findsOneWidget);
+    await tester.tap(find.byKey(ValueKey('life-date-${lifeDayKey(ago(1))}')));
+    await waitForLocal(tester, find.text('6,823'));
+    await tester.tap(find.text('回到今天'));
+    await waitForLocal(tester, find.text('5,276'));
+    await tester.tap(steps);
+    await waitForLocal(tester, find.text('步数历史'));
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('第八批 记忆按原手札聚合，按最后纠正时间排序，撤权隐藏整组', (tester) async {
+    final store = CompanionMemoryStore(repo.database);
+    final day = DateUtils.addDaysToDate(DateTime.now(), -2);
+    await insertRecord(
+      repo,
+      id: 'garden',
+      title: '窗边的小花园',
+      body: '今天给薄荷换了盆。窗台朝东，阳光只停留一上午。',
+      createdAt: day,
+    );
+    final source = await CompanionMemoryStore.sourceOn(repo.database, 'garden');
+    await store.confirm(source, '我在窗边养了一盆薄荷。');
+    await store.confirm(source, '我的窗台朝南。');
+    final before = (await store.list()).firstWhere(
+      (m) => m.text.contains('朝南'),
+    );
+    await store.confirm(source, '我的窗台朝东，上午有阳光。', original: before);
+    await repo.database.update('companion_memories', {
+      'updated_at': DateTime(
+        day.year,
+        day.month,
+        day.day,
+        9,
+        15,
+      ).millisecondsSinceEpoch,
+    }, where: 'revision = 1');
+    await startShell(tester, 1);
+    await tap(tester, find.text('记忆').last);
+    await waitForLocal(tester, find.textContaining('3 条记忆 · 来自 2 份手札'));
+    expect(find.textContaining('朝南'), findsNothing);
+    expect(find.textContaining(' 更新'), findsOneWidget);
+    expect(find.text('窗边的小花园'), findsNWidgets(2));
+    await tester.tap(find.text('我的窗台朝东，上午有阳光。'));
+    await tester.pumpAndSettle();
+    await capture(tester, 'origins-homes');
+    await tester.tap(find.text('按手札'));
+    await tester.pumpAndSettle();
+    expect(find.text('窗边的小花园'), findsOneWidget);
+    expect(find.textContaining(' · 2 条记忆'), findsOneWidget);
+    await capture(tester, 'origins-grouped');
+    await tap(tester, find.byKey(const ValueKey('source-group-garden')));
+    await waitForLocal(tester, find.byType(RecordDetail));
+    expect(
+      tester.widget<RecordDetail>(find.byType(RecordDetail)).entryId,
+      'garden',
+    );
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await repo.database.update(
+      'entries',
+      {'allow_ai': 0},
+      where: 'id = ?',
+      whereArgs: ['garden'],
+    );
+    repo.notifyChanged();
+    await waitForLocal(tester, find.textContaining('1 条记忆 · 来自 1 份手札'));
+    expect(find.text('窗边的小花园'), findsNothing);
+    expect(find.textContaining('薄荷'), findsNothing);
+    expect(find.textContaining('朝东'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('第七批 空曲库提供文件与目录两种入口', (tester) async {
     final temp = Directory.systemTemp.createTempSync('empty-library-');

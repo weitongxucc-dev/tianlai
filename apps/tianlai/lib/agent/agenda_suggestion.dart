@@ -50,6 +50,7 @@ AgendaHint? suggestNext(
   List<PlanMoment> plans,
   AgendaContext context, {
   AgendaHint? external,
+  Set<String> visibleTitles = const {},
 }) {
   final upcoming =
       plans
@@ -96,7 +97,7 @@ AgendaHint? suggestNext(
           : null;
       return (
         headline: tip == null
-            ? '${next.title} · $minutes 分钟后'
+            ? '${visibleTitles.contains(next.title) ? '下一项' : next.title} · $minutes 分钟后'
             : '还有 $minutes 分钟，$tip',
         reason: evidence.join('\n'),
         action: '查看安排',

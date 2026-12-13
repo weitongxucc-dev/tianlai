@@ -7,6 +7,7 @@ import '../agent/agent_schedule_sheet.dart';
 import '../records/record.dart';
 import '../records/record_editor.dart';
 import '../ui/action_sheet.dart';
+import '../ui/tool_choices.dart';
 import '../records/record_detail.dart';
 import '../records/record_repository.dart';
 import '../ui/app_theme.dart';
@@ -36,6 +37,7 @@ class _MemoryScreenState extends State<MemoryScreen> {
   final _handling = <String>{};
   bool _saving = false;
   String? _selected;
+  bool _bySource = false;
 
   Future<_MemoryView> _load() async {
     final proposals = <_Proposal>[];
@@ -410,10 +412,10 @@ class _MemoryScreenState extends State<MemoryScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('我对你的了解', style: text.titleLarge),
+                  Text('我对你的了解', style: text.headlineSmall),
                   if (active.isNotEmpty)
                     Text(
-                      '${active.length} 条记忆 · 点一句看原文',
+                      '${active.length} 条记忆 · 来自 ${active.map((m) => m.source.id).toSet().length} 份手札',
                       style: text.bodySmall,
                     ),
                 ],
@@ -422,8 +424,8 @@ class _MemoryScreenState extends State<MemoryScreen> {
             if (MediaQuery.textScalerOf(context).scale(16) < 22)
               Image.asset(
                 TianlaiVisualAssets.objectMemoryEnvelope,
-                width: 84,
-                height: 72,
+                width: 108,
+                height: 88,
                 excludeFromSemantics: true,
               ),
           ],
@@ -452,25 +454,24 @@ class _MemoryScreenState extends State<MemoryScreen> {
             ],
           ),
         ],
-        for (final memory in _editing ?? active)
-          if (_editing == null)
-            _note(memory, refreshing ? null : view.origins[memory.id])
-          else
-            TextFormField(
-              key: ValueKey(memory.id),
-              initialValue: _corrections[memory.id] ?? memory.text,
-              enabled: !_saving,
-              maxLines: null,
-              style: text.bodyLarge,
-              decoration: const InputDecoration(
-                labelText: '纠正这条记忆',
-                filled: false,
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-              ),
-              onChanged: (value) => _corrections[memory.id] = value,
+        if (_editing == null && active.isNotEmpty)
+          ..._timeline(active, refreshing ? const {} : view.origins),
+        for (final memory in _editing ?? const <CompanionMemory>[])
+          TextFormField(
+            key: ValueKey(memory.id),
+            initialValue: _corrections[memory.id] ?? memory.text,
+            enabled: !_saving,
+            maxLines: null,
+            style: text.bodyLarge,
+            decoration: const InputDecoration(
+              labelText: '纠正这条记忆',
+              filled: false,
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
             ),
+            onChanged: (value) => _corrections[memory.id] = value,
+          ),
         if (_editing != null)
           TextButton(
             onPressed: _saving ? null : _cancelCorrection,
@@ -549,131 +550,230 @@ class _MemoryScreenState extends State<MemoryScreen> {
     );
   }
 
-  Widget _note(CompanionMemory memory, MemoryOrigin? candidate) {
-    final origin = candidate?.revision == memory.revision ? candidate : null;
-    final expanded = _selected == memory.id && origin != null;
+  List<Widget> _timeline(
+    List<CompanionMemory> active,
+    Map<String, MemoryOrigin> origins,
+  ) {
     final text = Theme.of(context).textTheme;
     final colors = context.tianlai;
-    final large = MediaQuery.textScalerOf(context).scale(16) > 21;
-    final date = origin?.date;
-    final title = origin == null || origin.title.trim().isEmpty
-        ? '查看来源'
-        : origin.title;
-    return Column(
-      key: ValueKey(memory.id),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Semantics(
-          expanded: expanded,
-          button: true,
-          child: InkWell(
-            key: ValueKey('memory-note:${memory.id}'),
-            onTap: origin == null
-                ? null
-                : () => setState(() => _selected = expanded ? null : memory.id),
+    final groups = <String, List<CompanionMemory>>{};
+    for (final memory in active) {
+      final origin = origins[memory.id];
+      if (origin == null || origin.revision != memory.revision) continue;
+      final group = _bySource ? memory.source.id : dateLabel(origin.updatedAt);
+      (groups[group] ??= []).add(memory);
+    }
+    final ordered = groups.values.toList();
+    if (_bySource) {
+      ordered.sort(
+        (a, b) =>
+            origins[b.first.id]!.date.compareTo(origins[a.first.id]!.date),
+      );
+    }
+    return [
+      ToolChoices(
+        first: '最近更新',
+        second: '按手札',
+        secondSelected: _bySource,
+        onSelect: (bySource) => setState(() => _bySource = bySource),
+      ),
+      const SizedBox(height: 8),
+      for (final items in ordered) ...[
+        if (_bySource)
+          InkWell(
+            key: ValueKey('source-group-${items.first.source.id}'),
+            onTap: () => _openSource(items.first.source.id),
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 12),
               child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (!large)
-                    SizedBox(
-                      width: 57,
-                      child: date == null
-                          ? null
-                          : Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  date.day.toString().padLeft(2, '0'),
-                                  style: numerals(text.headlineLarge!).copyWith(
-                                    color: expanded
-                                        ? colors.accentText
-                                        : colors.ink,
-                                  ),
-                                ),
-                                Text('${date.month} 月', style: text.bodySmall),
-                              ],
-                            ),
-                    ),
+                  Icon(
+                    Icons.bookmark_border_rounded,
+                    color: colors.accentText,
+                    size: 21,
+                  ),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (large && date != null)
-                          Text(dateLabel(date), style: text.bodySmall),
-                        Text(memory.text, style: text.bodyLarge),
-                        const SizedBox(height: 5),
-                        Row(
-                          children: [
-                            Icon(
-                              Icons.bookmark_border_rounded,
-                              size: 15,
-                              color: colors.accentText,
-                            ),
-                            const SizedBox(width: 4),
-                            Flexible(
-                              child: Text(
-                                title,
-                                style: text.bodySmall?.copyWith(
-                                  color: colors.accentText,
-                                ),
-                              ),
-                            ),
-                          ],
+                        Text(
+                          origins[items.first.id]!.title.trim().isEmpty
+                              ? '查看来源'
+                              : origins[items.first.id]!.title,
+                          style: text.titleMedium,
+                        ),
+                        Text(
+                          '${dateLabel(origins[items.first.id]!.date)} · ${items.length} 条记忆',
+                          style: text.bodySmall,
                         ),
                       ],
                     ),
                   ),
-                  Icon(
-                    expanded
-                        ? Icons.keyboard_arrow_up_rounded
-                        : Icons.keyboard_arrow_down_rounded,
-                    color: colors.accentText,
-                    size: 20,
-                  ),
+                  const Icon(Icons.chevron_right_rounded, size: 20),
                 ],
               ),
             ),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.only(top: 12, bottom: 6),
+            child: Row(
+              children: [
+                Icon(Icons.history_rounded, color: colors.accentText, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    dateLabel(origins[items.first.id]!.updatedAt),
+                    style: text.titleMedium?.copyWith(color: colors.accentText),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        for (final memory in items) _note(memory, origins[memory.id]!),
+      ],
+    ];
+  }
+
+  Widget _note(CompanionMemory memory, MemoryOrigin origin) {
+    final expanded = _selected == memory.id;
+    final text = Theme.of(context).textTheme;
+    final colors = context.tianlai;
+    final label = origin.title.trim().isEmpty ? '查看来源' : origin.title;
+    final stamp = origin.updatedAt.toString().substring(11, 16);
+    final updated = memory.revision == 1 ? '确认' : '更新';
+    return Stack(
+      key: ValueKey(memory.id),
+      children: [
+        Positioned(
+          left: 8,
+          top: 0,
+          bottom: 0,
+          width: 1,
+          child: ColoredBox(color: colors.accentText.withValues(alpha: .22)),
+        ),
+        Positioned(
+          left: 3,
+          top: 19,
+          child: AnimatedContainer(
+            duration: tianlaiMotionDuration(context),
+            width: 11,
+            height: 11,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: expanded ? colors.accentText : colors.surface,
+              border: Border.all(color: colors.accentText, width: 1.4),
+            ),
           ),
         ),
-        if (expanded)
-          Padding(
-            padding: EdgeInsets.only(left: large ? 0 : 57, bottom: 12),
-            child: InkWell(
-              key: ValueKey('memory-origin:${memory.id}'),
-              onTap: () => _openSource(memory.source.id),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (origin.excerpt.isNotEmpty)
-                    Text(
-                      '“${origin.excerpt}${origin.excerpt.runes.length == 120 ? '…' : ''}”',
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.bodyMedium?.copyWith(color: colors.muted),
-                    ),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 48),
-                    child: Wrap(
-                      spacing: 10,
-                      crossAxisAlignment: WrapCrossAlignment.center,
+        Padding(
+          padding: const EdgeInsets.only(left: 26),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Semantics(
+                button: true,
+                expanded: expanded,
+                child: InkWell(
+                  key: ValueKey('memory-note:${memory.id}'),
+                  onTap: () =>
+                      setState(() => _selected = expanded ? null : memory.id),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(dateLabel(origin.date), style: text.bodySmall),
-                        Text(
-                          '回到记录  ↗',
-                          style: text.labelLarge?.copyWith(
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                memory.text,
+                                style: text.titleMedium?.copyWith(height: 1.5),
+                              ),
+                              const SizedBox(height: 5),
+                              if (_bySource)
+                                Text(
+                                  '${dateLabel(origin.updatedAt)} $stamp $updated',
+                                  style: text.bodySmall,
+                                )
+                              else
+                                Wrap(
+                                  spacing: 8,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      '$stamp $updated',
+                                      style: text.bodySmall,
+                                    ),
+                                    Text(
+                                      label,
+                                      style: text.bodySmall?.copyWith(
+                                        color: colors.accentText,
+                                      ),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ],
+                                ),
+                            ],
+                          ),
+                        ),
+                        AnimatedRotation(
+                          turns: expanded ? .5 : 0,
+                          duration: tianlaiMotionDuration(context),
+                          child: Icon(
+                            Icons.keyboard_arrow_down_rounded,
                             color: colors.accentText,
+                            size: 20,
                           ),
                         ),
                       ],
                     ),
                   ),
-                ],
+                ),
               ),
-            ),
+              if (expanded)
+                InkWell(
+                  key: ValueKey('memory-origin:${memory.id}'),
+                  onTap: () => _openSource(memory.source.id),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (origin.excerpt.isNotEmpty)
+                        Text(
+                          '“${origin.excerpt}${origin.excerpt.runes.length == 120 ? '…' : ''}”',
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.bodyMedium?.copyWith(color: colors.muted),
+                        ),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 48),
+                        child: Wrap(
+                          spacing: 10,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              '手札 · ${dateLabel(origin.date)}',
+                              style: text.bodySmall,
+                            ),
+                            Text(
+                              '回到记录  ↗',
+                              style: text.labelLarge?.copyWith(
+                                color: colors.accentText,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              const TianlaiRule(),
+            ],
           ),
-        const TianlaiRule(),
+        ),
       ],
     );
   }

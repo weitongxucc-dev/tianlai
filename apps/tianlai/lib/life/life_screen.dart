@@ -79,7 +79,11 @@ class _LifeScreenState extends State<LifeScreen> with WidgetsBindingObserver {
     final day = lifeDay(_now);
     if (_today == day) return;
     _today = day;
-    if (_selectedDay == null) _refresh();
+    if (_selectedDay == null) {
+      _refresh();
+    } else {
+      setState(() {});
+    }
   }
 
   @override
@@ -191,8 +195,13 @@ class _LifeScreenState extends State<LifeScreen> with WidgetsBindingObserver {
       helpText: '选择生活日期',
     );
     if (!mounted || selected == null || selected == day) return;
+    _selectDay(selected);
+  }
+
+  void _selectDay(DateTime selected) {
+    if (selected == _day || selected.isAfter(_today)) return;
     setState(() {
-      _selectedDay = selected == today ? null : selected;
+      _selectedDay = selected == _today ? null : selected;
       _content = _load(selected);
     });
   }
@@ -315,15 +324,39 @@ class _LifeScreenState extends State<LifeScreen> with WidgetsBindingObserver {
               key: const PageStorageKey('life-timeline-scroll'),
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                  sliver: SliverToBoxAdapter(
-                    child: Text(
-                      '${dateLabel(day)} · ${lifeWeekdayLabel(day)}',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: context.tianlai.muted,
+                SliverToBoxAdapter(
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: ShaderMask(
+                            shaderCallback: (bounds) => const LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.transparent,
+                                Color(0x55ffffff),
+                                Color(0x24ffffff),
+                                Colors.transparent,
+                              ],
+                              stops: [0, .36, .68, 1],
+                            ).createShader(bounds),
+                            blendMode: BlendMode.dstIn,
+                            child: Image.asset(
+                              'assets/visuals/life-lake.webp',
+                              fit: BoxFit.cover,
+                              excludeFromSemantics: true,
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
+                      _LifeDates(
+                        day: day,
+                        today: _today,
+                        onSelect: _selectDay,
+                        onCalendar: () => _openCalendar(context, day),
+                      ),
+                    ],
                   ),
                 ),
                 if (snapshot.hasError)
@@ -381,7 +414,7 @@ class _LifeScreenState extends State<LifeScreen> with WidgetsBindingObserver {
                       child: Text(notice),
                     ),
                   ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 4),
               ],
               Wrap(
                 alignment: WrapAlignment.spaceBetween,
@@ -468,5 +501,145 @@ class _LifeScreenState extends State<LifeScreen> with WidgetsBindingObserver {
     }
     if (readings.any((reading) => reading.sample == null)) return '今天还没有自动数据';
     return null;
+  }
+}
+
+class _LifeDates extends StatelessWidget {
+  const _LifeDates({
+    required this.day,
+    required this.today,
+    required this.onSelect,
+    required this.onCalendar,
+  });
+  final DateTime day, today;
+  final ValueChanged<DateTime> onSelect;
+  final VoidCallback onCalendar;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final colors = context.tianlai;
+    final recent = !day.isBefore(DateUtils.addDaysToDate(today, -6));
+    final last = recent ? today : DateUtils.addDaysToDate(day, 3);
+    final large = MediaQuery.textScalerOf(context).scale(14) > 20;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  onTap: onCalendar,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        '${dateLabel(day)} · ${lifeWeekdayLabel(day)}',
+                        style: text.titleMedium,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (day != today)
+                TextButton(
+                  onPressed: () => onSelect(today),
+                  child: const Text('回到今天'),
+                ),
+            ],
+          ),
+        ),
+        LayoutBuilder(
+          builder: (context, box) {
+            final width = box.maxWidth;
+            final count = large || width < 336 ? 5 : 7;
+            final desiredEnd = count == 7
+                ? last
+                : day.isAfter(DateUtils.addDaysToDate(today, -3))
+                ? today
+                : DateUtils.addDaysToDate(day, 2);
+            final earliestEnd = DateTime(1900, 1, count);
+            final end = desiredEnd.isBefore(earliestEnd)
+                ? earliestEnd
+                : desiredEnd;
+            final inset = ((width - count * 48) / 2).clamp(0.0, 14.0);
+            return Padding(
+              padding: EdgeInsets.fromLTRB(inset, 0, inset, 10),
+              child: Row(
+                children: [
+                  for (int index = 0; index < count; index++)
+                    Expanded(
+                      child: Builder(
+                        builder: (context) {
+                          final date = DateUtils.addDaysToDate(
+                            end,
+                            index - count + 1,
+                          );
+                          final selected = day == date;
+                          final tint = selected
+                              ? colors.accentText
+                              : colors.muted;
+                          return Semantics(
+                            label:
+                                '${dateLabel(date)} ${lifeWeekdayLabel(date)}',
+                            selected: selected,
+                            button: true,
+                            child: InkWell(
+                              key: ValueKey('life-date-${lifeDayKey(date)}'),
+                              onTap: () => onSelect(date),
+                              child: ExcludeSemantics(
+                                child: Column(
+                                  children: [
+                                    Text(
+                                      date == today
+                                          ? '今'
+                                          : lifeWeekdayLabel(date).substring(1),
+                                      style: text.bodySmall?.copyWith(
+                                        color: tint,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    AnimatedContainer(
+                                      duration: tianlaiMotionDuration(context),
+                                      width: large ? 48 : 36,
+                                      height: large ? 48 : 36,
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: selected
+                                            ? colors.accentText
+                                            : Colors.transparent,
+                                      ),
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text(
+                                          '${date.day}',
+                                          style: numerals(text.titleMedium!)
+                                              .copyWith(
+                                                color: selected
+                                                    ? colors.onAccent
+                                                    : colors.ink,
+                                              ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+      ],
+    );
   }
 }

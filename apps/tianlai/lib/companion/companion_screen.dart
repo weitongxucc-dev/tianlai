@@ -444,9 +444,9 @@ class _CompanionScreenState extends State<CompanionScreen>
               children: [
                 if (!hasQuery && data is CompanionData) ...[
                   _welcome(data),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 4),
                   _todayLeads(data.agent, data.deferredLeadIds),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 8),
                 ],
                 ConstrainedBox(
                   key: _searchAnchor,
@@ -654,24 +654,23 @@ class _CompanionScreenState extends State<CompanionScreen>
         )
         .toList();
     if (leads.isEmpty) {
-      return TianlaiGlassCard(
+      return Wrap(
         key: const Key('companion-leads-empty'),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('今天还没有可核对的线索'),
-            TextButton(
-              key: const Key('companion-capture-empty'),
-              onPressed: _createRecord,
-              child: const Text('留下今天'),
-            ),
-          ],
-        ),
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text('今天还没有可核对的线索', style: Theme.of(context).textTheme.bodySmall),
+          TextButton(
+            key: const Key('companion-capture-empty'),
+            onPressed: () => openAgentCapture(context, widget.repository),
+            child: const Text('添加资料'),
+          ),
+        ],
       );
     }
-    return TianlaiGlassCard(
+    return SizedBox(
+      width: double.infinity,
       key: const Key('companion-today-leads'),
-      padding: EdgeInsets.zero,
       child: Column(
         children: [
           for (var index = 0; index < leads.length; index++) ...[
@@ -686,7 +685,7 @@ class _CompanionScreenState extends State<CompanionScreen>
   Widget _lead(CompanionLead lead) {
     final text = Theme.of(context).textTheme;
     return Padding(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(vertical: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -923,7 +922,13 @@ class _CompanionScreenState extends State<CompanionScreen>
     final heading = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(greeting.substring(0, split), style: text.headlineLarge),
+        Text(
+          greeting.substring(0, split),
+          style: text.headlineLarge?.copyWith(
+            fontSize: wideText ? 26 : 34,
+            height: 1.18,
+          ),
+        ),
         const SizedBox(height: 4),
         Wrap(
           spacing: 8,
@@ -1017,8 +1022,8 @@ class _CompanionScreenState extends State<CompanionScreen>
               Positioned(
                 left: -20,
                 right: -20,
-                top: -8,
-                bottom: 0,
+                top: -32,
+                bottom: -10,
                 child: ShaderMask(
                   blendMode: BlendMode.dstIn,
                   shaderCallback: (r) => const LinearGradient(
@@ -1050,7 +1055,7 @@ class _CompanionScreenState extends State<CompanionScreen>
                               Color(0xd9ecf6ff),
                               Color(0x00ecf6ff),
                             ],
-                            stops: [0, .28, .72],
+                            stops: [0, .23, .65],
                           ),
                         ),
                       ),
@@ -1131,7 +1136,7 @@ class _CompanionScreenState extends State<CompanionScreen>
           ),
         ),
         const TianlaiRule(),
-        const SizedBox(height: 12),
+        const SizedBox(height: 6),
         if (wideText)
           for (final scene in CompanionScene.values) sceneItem(scene)
         else
@@ -1144,16 +1149,20 @@ class _CompanionScreenState extends State<CompanionScreen>
           ),
         const SizedBox(height: 8),
         Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 12,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            if (data.greeting.action == CompanionGreetingAction.createRecord)
-              TextButton(
-                key: const Key('companion-create-record'),
-                onPressed: _createRecord,
-                child: const Text('写下今天'),
-              ),
-            TextButton(onPressed: _revisit, child: const Text('去年今日')),
+            TextButton.icon(
+              icon: const Icon(Icons.edit_outlined, size: 18),
+              key: const Key('companion-create-record'),
+              onPressed: _createRecord,
+              label: const Text('写下今天'),
+            ),
+            TextButton.icon(
+              onPressed: _revisit,
+              icon: const Icon(Icons.history_rounded, size: 19),
+              label: const Text('去年今日'),
+            ),
           ],
         ),
       ],

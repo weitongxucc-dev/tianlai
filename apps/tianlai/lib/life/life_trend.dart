@@ -259,8 +259,10 @@ class LifeMetricMicrochart extends StatelessWidget {
     super.key,
     required this.metric,
     required this.values,
+    this.tint,
   });
 
+  final Color? tint;
   final LifeHealthMetric metric;
   final List<double?> values;
 
@@ -276,6 +278,7 @@ class LifeMetricMicrochart extends StatelessWidget {
         tokens: context.tianlai,
         steps: metric == LifeHealthMetric.steps,
         micro: true,
+        tint: tint,
       ),
       size: const Size(0, 24),
     ),
@@ -288,12 +291,14 @@ class _SeriesPainter extends CustomPainter {
     required this.tokens,
     required this.steps,
     required this.micro,
+    this.tint,
   });
 
   final List<double?> values;
   final TianlaiThemeTokens tokens;
   final bool steps;
   final bool micro;
+  final Color? tint;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -325,7 +330,9 @@ class _SeriesPainter extends CustomPainter {
         canvas.drawRRect(
           RRect.fromRectAndRadius(rect, const Radius.circular(3)),
           paint
-            ..color = index == values.length - 1 ? tokens.accent : tokens.muted,
+            ..color = index == values.length - 1
+                ? (tint ?? tokens.accent)
+                : (tint ?? tokens.muted).withValues(alpha: .58),
         );
       }
       return;
@@ -345,7 +352,7 @@ class _SeriesPainter extends CustomPainter {
       }
     }
 
-    final color = steps ? tokens.signal : tokens.ink;
+    final color = tint ?? (steps ? tokens.signal : tokens.ink);
     final stroke = Paint()
       ..color = color
       ..strokeWidth = micro ? 1.6 : 1.8
@@ -389,7 +396,7 @@ class _SeriesPainter extends CustomPainter {
     canvas.drawCircle(
       lastPoint,
       micro ? 2.5 : 3,
-      Paint()..color = tokens.accent,
+      Paint()..color = tint ?? tokens.accent,
     );
   }
 
@@ -397,6 +404,7 @@ class _SeriesPainter extends CustomPainter {
   bool shouldRepaint(covariant _SeriesPainter oldDelegate) =>
       !listEquals(oldDelegate.values, values) ||
       oldDelegate.tokens != tokens ||
+      oldDelegate.tint != tint ||
       oldDelegate.steps != steps ||
       oldDelegate.micro != micro;
 }

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import '../ui/app_theme.dart';
 import 'agenda_suggestion.dart';
+import 'daylight_scale.dart';
 import 'follow_ups.dart';
 import 'phone_sources_screen.dart';
 import 'review_reminders.dart';
@@ -306,9 +307,6 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
         ),
     ];
     final clash = compact ? null : firstConflict(time, plans);
-    final hint = scope == null || !compact
-        ? null
-        : suggestNext(time, plans, scope, external: widget.externalHint);
     final due = all.where((line) => line.group == '已到时间').length;
     final upcoming = all
         .where((line) => const ['今天', '进行中', '全天'].contains(line.group))
@@ -316,6 +314,15 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
     final shown = compact
         ? all.where((line) => line.group != '已结束').take(3).toList()
         : [...all];
+    final hint = scope == null || !compact
+        ? null
+        : suggestNext(
+            time,
+            plans,
+            scope,
+            external: widget.externalHint,
+            visibleTitles: {for (final line in shown) line.title},
+          );
     if (clash != null) {
       shown.remove(timed[clash.first]);
       shown.remove(timed[clash.second]);
@@ -357,6 +364,7 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (compact) DaylightScale(now: time, moments: plans, open: _open),
         if (hint != null && scope != null)
           AgendaSuggestion(
             key: ValueKey(hint.reason.hashCode),
