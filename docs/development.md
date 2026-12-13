@@ -2,7 +2,7 @@
 
 产品依据为 [PRD](../PRD.md)，实现中的视觉与交互规范依据为 [DESIGN.md](../DESIGN.md)。原型与参考研究只用于追溯和评审，不覆盖当前契约。本文件维护工程入口、模块边界和当前执行安排，不另定义产品需求。
 
-截至 2026-12-08，总控已接管并完成三条并行开发线（音乐 `b52365e`、Agent 陪伴 `8db1a0d`、相册生活 `e67a170`）及原主控未提交成果的归档整合，并按用户确认的 [v3 三空间无框原型](../designs/prototypes/tianlai-v3-daylight-deepsea/README.md) 完成全项目文档体系统一收口：一级导航正式冻结为 **陪伴 · 生活 ·（中央进度环音乐按钮）· 记忆 · 我的** 4+1 外壳，视觉全面切换为 **清透日常 / 深海沉浸 / 中性工具** 三空间无框体系（见 [DESIGN.md](../DESIGN.md)）。当前代码层的核心技术债是全局 `apps/tianlai/lib/ui/app_theme.dart` 仍停留在旧暖纸方案、而相册/生活/记录模块各自维护了私有 `blue_hour.dart` 副本；本轮由总控优先重构唯一全局主题与 4+1 外壳，随后分模块派发各执行线收口并完成小米 8（`--flavor uitest`）真机门禁。
+2026-12-13 已升级 [DESIGN.md V4.0](../DESIGN.md)。Flutter 已有三空间主题、4+1 外壳与显式保存页。[场景原型](../designs/prototypes/tianlai-v4/README.md)只提供交互评审。迁移和验收按设计规范第 8 节及 [Issue 清单](development-backlog.md)执行，历史阶段记录保留原日期。
 
 > 2026-12-05 阶段收据归档：成长片段和歌曲上下文真机收据见 [TL-016](development-tl016-growth-fragment-2026-12-05.md)，记录页与旧共享导航收据见 [TL-017](development-tl017-blue-hour-records-2026-12-05.md)，相册入口与空状态收据见 [TL-018](development-tl018-blue-hour-album-2026-12-05.md)，生活入口收据见 [TL-019](development-tl019-blue-hour-life-2026-12-05.md)，主动陪伴与成长回声拆分见 [TL-020](development-agent-growth-loop-2026-12-05.md)。
 

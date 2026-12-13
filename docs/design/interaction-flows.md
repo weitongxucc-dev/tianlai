@@ -1,6 +1,6 @@
 # 天籁之声 · 页面结构与关键交互流程
 
-当前产品权威需求见 [PRD.md](../../PRD.md)（v1.4，2026-12-08 统一基线），视觉与交互权威见 [DESIGN.md](../../DESIGN.md)（三空间无框体系），基准原型见 [tianlai-v3-daylight-deepsea](../../designs/prototypes/tianlai-v3-daylight-deepsea/README.md)。本稿维护对应 4+1 外壳的页面结构、入口归属、保存目标和返回路径；2026-12-07 旧架构草案与早先四模块原型已归档，仅作历史对照。
+产品需求见 [PRD.md](../../PRD.md)，视觉与组件见 [DESIGN.md V4.0](../../DESIGN.md)。本稿维护 4+1 页面目录、保存目标、返回与中断恢复。[交互样稿](../../designs/prototypes/tianlai-v4/README.md)提供操作示例。历史线框链接沿用原页面编号，仅供定位。
 
 版本：0.4 统一基线稿　｜　日期：2026-12-08　｜　平台：Android 手机
 
@@ -50,11 +50,11 @@ flowchart TD
 
 | 入口 | 空间与信息层级 | 主要操作 |
 | --- | --- | --- |
-| 陪伴 | 清透日常：顶部轻量栏 → 问候与核心光球 → 3 个场景化 3D 物件卡 → 自适应输入胶囊；进入对话后直接铺展回复与内嵌结果/审批 | 语音/文字对话、整理声音、查看身体变化、直达小桐相册、继续对话 |
+| 陪伴 | 问候、光球与日期 → 回顾或建议 → 安排与简报 → 场景物件与固定输入 | 展开依据、调整待办、继续对话、查看声音与生活、打开相册 |
 | 生活 | 清透日常：日期与标题 → 2×2 健康微图（血压/心率/体重/步数）→ 统一多模态生活时间轴（手札图文、饮食确认、原音、听歌卡片） | 新建手札、补记健康、确认饮食、切纯记录筛选/日历/草稿、打开详情追加 |
 | 音乐 | 中央悬浮进度环进入：未播进曲库（清透日常）；播中进全屏黑胶播放器（深海沉浸，隐藏底栏） | 选歌播放、圆盘左滑歌词/右滑歌曲记录、点羽毛进无框深海书写面 |
 | 记忆 | 清透日常：标题与「纠正」→「我对你的了解」短笺与来源回链 → 待确认提议（✕ / ✓ 双圆章） | 原地纠正记忆、溯源原文、确认记住、忽略/撤回/停用 |
-| 我的 | 中性工具：账号与同步状态 → 模型与用量 → 连接器与隐私开关 → 留给小桐与声音管理 | 配置 AI、管理 Health Connect/飞书、本地加密备份、开关减少动效 |
+| 我的 | 账号与同步 → 相册与全部手札 → 模型与声音 → 连接与隐私 → 备份与交付 | 查看资料范围与历史、停止使用、调整授权、核对备份 |
 | 相册（深度入口） | 清透日常：年龄封面 → 最近加入与重要时刻 → 待整理 | 导入照片、按年龄回看、照片留言、故事/对照/成长册、金句分享 |
 
 正常首页不出现开发任务、模型参数或大量设置。没有音乐、照片、话题或任务时使用真实空状态，不以示例内容冒充已有资料。
@@ -70,7 +70,7 @@ flowchart TD
 | [P-M3](../../designs/wireframes/app-wireframes-2026-12.html#MusicPlayer) | 完整播放器 | 播放条进入；内部包含歌曲记录、圆盘、歌词三个视图 | PRD §5.2、M09–M15 |
 | [P-M4](../../designs/wireframes/app-wireframes-2026-12.html#MusicSource) | 音乐来源与导入 | 首页或设置进入，选择本地／已实现远程来源 | M01、M06–M08 |
 | [P-M5](../../designs/wireframes/app-wireframes-2026-12.html#Downloads) | 获取结果与下载管理 | 获取／下载入口进入，回到来源或曲库 | M07–M08、PRD §5.4 |
-| [P-J1](../../designs/wireframes/app-wireframes-2026-12.html#JournalTimeline) | 记录首页／日历／筛选 | 一级入口；点卡片进 P-J2，点新建进 P-J3 | J01、J02、J07、J10 |
+| [P-J1](../../designs/wireframes/app-wireframes-2026-12.html#JournalTimeline) | 记录首页／日历／筛选 | 生活的手札筛选或我的全部手札进入。点记录进 P-J2，点新建进 P-J3 | J01、J02、J07、J10 |
 | [P-J2](../../designs/wireframes/app-wireframes-2026-12.html#JournalDetail) | 卡片详情 | 从记录、歌曲记录或搜索进入；底部只追加当前卡片 | J03–J08 |
 | [P-J3](../../designs/wireframes/app-wireframes-2026-12.html#JournalEditor) | 新建／追加／编辑工作区 | 明确目标后打开；照片说明也复用输入能力，保存回对应对象，不改变其归属 | J01、J03、J05、J09、A02 |
 | [P-J4](../../designs/wireframes/app-wireframes-2026-12.html#JournalDrafts) | 草稿与处理结果 | 首页提示或个人数据入口进入；打开恢复原目标 | J05、PRD §7、§13 |
@@ -83,12 +83,12 @@ flowchart TD
 | [P-A6](../../designs/wireframes/app-wireframes-2026-12.html#AlbumQuoteShare) | 照片金句分享制作 | 照片／对照操作进入；导出后留在结果预览 | PRD §8.3 |
 | [P-C1](../../designs/wireframes/app-wireframes-2026-12.html#CompanionHome) | 陪伴首页 | 一级入口；继续话题或新交流进 P-C2 | G03、G05、G06 |
 | [P-C2](../../designs/wireframes/app-wireframes-2026-12.html#Conversation) | 对话与历史会话 | 首页、某卡片／照片进入；可保存选段或打开来源 | PRD §9.1、§9.3 |
-| [P-C3](../../designs/wireframes/app-wireframes-2026-12.html#AgentMemoryConnectors) | 记忆列表与详情 | 陪伴管理入口或消息来源进入；修正后回原位置 | G01–G04 |
+| [P-C3](../../designs/wireframes/app-wireframes-2026-12.html#AgentMemoryConnectors) | 记忆列表与详情 | 记忆一级页、陪伴快捷入口或消息来源进入；修正后回原位置 | G01–G04 |
 | [P-C4](../../designs/wireframes/app-wireframes-2026-12.html#AgentTaskDetail) | 任务列表与详情 | 从活动或消息定位任务，在对话内展开，长步骤和审批使用底部抽页，关闭回原消息 | G09–G15、PRD §9.6 |
 | [P-C5](../../designs/wireframes/app-wireframes-2026-12.html#PermissionCenter) | 资料来源与权限 | 陪伴管理进入；开关／授权后回来源详情 | PRD §9.5 |
 | [P-C6](../../designs/wireframes/app-wireframes-2026-12.html#VoiceLibrary) | 声音收藏与音色管理 | 陪伴管理或对话声音入口进入；试听不改原录音 | PRD §10 |
 | [P-L1](../../designs/wireframes/app-wireframes-2026-12.html#LifeLog) | 当日生活时间线 | 首页“看今天”或底部生活进入，按发生时间浏览四类事件 | PRD §21 |
-| [P-L2](../../designs/wireframes/app-wireframes-2026-12.html#LifeMetricDetail) | 单项详情与饮食确认 | 从事件看单位、时间及来源，修正或确认后回原日期 | PRD §21.2–21.3 |
+| [P-L2](../../designs/wireframes/app-wireframes-2026-12.html#LifeMetricDetail) | 单项详情与饮食确认 | 从指标历史或今日录入进入，滚轮与精确输入共用编辑值。修正或确认后回原日期 | PRD §21.2–21.3 |
 | [P-G1](../../designs/wireframes/app-wireframes-2026-12.html#GlobalSearch) | 全局搜索 | 顶部搜索进入；结果回原对象及实际命中位置 | PRD §12、G07 |
 | [P-G2](../../designs/wireframes/app-wireframes-2026-12.html#MyHome) | 个人、设置、数据与备份 | 个人入口进入；按具体任务打开子页 | PRD §12–§14 |
 | [P-G3](../../designs/wireframes/app-wireframes-2026-12.html#LegacyPreview) | 留给小桐的集合与预览 | 卡片／照片／故事的更多菜单或个人入口进入 | PRD §11，默认纳入未来交付，可逐项私密 |

@@ -2,6 +2,10 @@
 
 本文件是 GitHub Issues 的本地索引。产品行为仍以 [PRD.md](../PRD.md) 为准，视觉实现以 [DESIGN.md](../DESIGN.md) 为准；本文件只维护执行顺序、依赖和验收入口。GitHub # 编号与标题中的 TL 编号分别列示，#16 起二者不等。
 
+## 2026-12-13 V4.0 场景设计
+
+设计目标与迁移顺序见 [DESIGN.md 第 8 节](../DESIGN.md)，对照 [场景样稿](../designs/prototypes/tianlai-v4/README.md)。#49 与 #50 保留开放。先在共用组件和生活录入试点，继续核对下列操作。网页演示不计入 Flutter 或实机通过项。
+
 ## 2026-12-13 编辑操作走查
 
 [#49](https://github.com/weitongxucc-dev/tianlai/issues/49) 和 [#50](https://github.com/weitongxucc-dev/tianlai/issues/50) 的第二轮覆盖待办、今日生活录入和成长故事。见 [编辑页对照与操作记录](evidence/tl053-editors/README.md)。剩余重点是手札草稿与附件、录音中断、设置弹窗和权限撤回。系统交接与真机验收继续单列。

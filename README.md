@@ -16,9 +16,9 @@ Android 个人应用：音乐、独立日记、小桐相册、持续了解本人
 
 ## 当前交互设计
 
-实现中的视觉与交互唯一权威是 [DESIGN.md](DESIGN.md)：**三空间无框视觉与交互设计契约**（清透日常 / 深海沉浸 / 中性工具，去 AI 味、零旁白）。手机端一级导航正式冻结为 **陪伴 · 生活 ·（中央带进度环的悬浮音乐动作）· 记忆 · 我的** 4+1 结构；生活页融合 2×2 健康微型趋势与多模态生活时间轴（含独立手札），小桐相册从陪伴首页 3D 场景卡与生活入口直达，完整播放器全屏隐藏底栏并搭配无框深海书写面。
+视觉与组件以 [DESIGN.md V4.0](DESIGN.md) 为准。保留陪伴、生活、中央音乐、记忆、我的 4+1 外壳与清透日常、深海沉浸、中性工具三种空间。场景动作、写入保护、状态与验收在同一份设计规范中维护。
 
-- **[三空间无框交互原型（v3，当前基准）](designs/prototypes/tianlai-v3-daylight-deepsea/README.md)**：源自 2026-12-08 `ai.html`，包含完整可交互 390dp 原型与 3D 语义资产。
+- [V4.0 场景集](designs/prototypes/tianlai-v4/README.md)包含六个交互片段和生活滚轮。另见 [V3 历史原型与美术](designs/prototypes/tianlai-v3-daylight-deepsea/README.md)。
 - **[页面结构与关键交互流程](docs/design/interaction-flows.md)**：对应 4+1 外壳的页面目录、保存目标、返回与中断规则。
 - **历史设计演进归档（不覆盖 DESIGN.md）**：[2026-12-07 标杆原型](designs/prototypes/benchmark-2026-12/README.md)、[2026-12 界面草图](designs/wireframes/app-wireframes-2026-12.html)、[v2 四模块交互原型](designs/tianlai-v2/FLOW.md)、[OpenPencil 低保真原型](designs/tianlai-wireframes/README.md)、[陪伴旧高保真](designs/tianlai-companion/README.md)、[视觉参考图板](designs/tianlai-reference-study/index.html) 与 [早期 UI/UX 审计](docs/research/ui-ux-deep-review.md)。
 

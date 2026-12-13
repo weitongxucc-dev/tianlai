@@ -2,12 +2,12 @@
 
 只放长期适用的工作规则。先定位任务，再按需读取相关文件；不在启动时通读仓库或全部文档。产品决策、阶段状态和调研结论放在对应文档，不在本文件维护副本。
 
-## 0. 产品文档权威链（2026-12-08 单一权威）
+## 0. 产品文档权威链（2026-12-13）
 
 仓库内**现行有效规则仅以以下四处为唯一权威**，其余带历史日期的阶段草案、交接稿、早期视觉研究与旧原型目录均为历史归档，**严禁用于覆盖现行规则或指导新代码开发**：
 
 1. [PRD.md](PRD.md)（v1.4）：产品目标、Personal Agent 核心定位、范围、4+1 导航、数据关系、权限边界和验收条件。
-2. [DESIGN.md](DESIGN.md)：三空间无框视觉（清透日常 / 深海沉浸 / 中性工具）、去 AI 味规范、3D 美术资产、动效、可访问性与页面契约；当前权威原型为 [tianlai-v3-daylight-deepsea](designs/prototypes/tianlai-v3-daylight-deepsea/README.md)。
+2. [DESIGN.md](DESIGN.md) V4.0 规定视觉、组件、场景交互与无障碍。原型仅演示具体动作，不能覆盖设计文档。
 3. [交互流程稿](docs/design/interaction-flows.md)：对应 4+1 外壳的页面目录、返回规则、保存目标与中断恢复，不自行改变 PRD 行为。
 4. [开发说明](docs/development.md) 与 [Issue Backlog](docs/development-backlog.md)：当前工程入口、并行分工边界、真机 `uitest` 包隔离与验收证据。
 
@@ -62,8 +62,8 @@
 | 任务 | 读取入口 |
 | --- | --- |
 | 产品需求、模块规则、交付建议、验收与关键待定 | [PRD.md](PRD.md)，当前唯一产品需求依据（v1.4，2026-12-08 统一基线）；区分已确认、设计默认与待验证 |
-| 实现中的视觉、三空间配色、无框组件、动效与可访问性 | [DESIGN.md](DESIGN.md)，当前唯一视觉与交互实现契约（2026-12-08 三空间无框体系）；历史原型与研究不覆盖此文件 |
-| 当前权威交互原型与 3D 语义资产 | [三空间无框原型（v3）](designs/prototypes/tianlai-v3-daylight-deepsea/README.md)，源自 `ai.html`，演示文案不覆盖 PRD 业务红线 |
+| 实现中的视觉、组件、动效与可访问性 | [DESIGN.md](DESIGN.md) V4.0，唯一视觉与组件契约 |
+| 场景交互评审与美术资产 | [V4.0 场景样稿与演示边界](designs/prototypes/tianlai-v4/README.md) 与 [V3 历史原型和美术](designs/prototypes/tianlai-v3-daylight-deepsea/README.md)。样稿不改变产品规则 |
 | 简短产品定位与工作区阅读入口 | [PRODUCT.md](PRODUCT.md)、[README.md](README.md)，不重复维护需求 |
 | 开发分工、模块接入、真机包隔离与当前工程入口 | [开发说明](docs/development.md)、[Issue Backlog](docs/development-backlog.md)，共享接口与文件归属以该入口为准；产品行为仍以 PRD 为准 |
 | 页面目录、入口与返回、录音保存目标、关键使用路径 | [交互流程稿](docs/design/interaction-flows.md)，细化 PRD §4–§12 与 4+1 外壳路径 |

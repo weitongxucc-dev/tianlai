@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>天籁之声 · 场景交互 V4.0</title>
+  <link rel="stylesheet" href="scenes.css">
+</head>
+<body>
+<header>
+  <div><h1>天籁之声 · 场景交互 V4.0</h1>
+    <p>六个独立片段，全部使用合成内容。刷新即可复原。</p></div>
+  <a href="wheel.html">拨动生活刻度 ↗</a>
+</header>
+<main>
+  <article id="companion">
+    <canvas id="sun" data-orb aria-hidden="true"></canvas>
+    <div class="title"><h2>陪伴</h2><small>12 月 13 日 · 星期日</small></div>
+    <img id="orb" alt="" src="../../../apps/tianlai/assets/visuals/orb-idle.png">
+    <div id="day" aria-live="polite"><p class="greet"></p><small></small></div>
+    <div class="rail" id="period" role="group" aria-label="预览时段">
+      <button><span>清晨</span></button><button><span>午后</span></button><button><span>傍晚</span></button>
+    </div>
+    <div id="today"><h3></h3><div id="events"></div></div>
+  </article>
+  <article id="diary">
+    <div class="title"><h2>手札</h2><small>原声定位 · 47 秒</small></div>
+    <h3>风从桥的那头来</h3>
+    <small>12 月 12 日 · 傍晚的散步</small>
+    <div class="audio">
+      <svg id="wave" aria-hidden="true" viewBox="0 0 390 94" preserveAspectRatio="none"></svg>
+      <i id="needle"></i>
+      <input type="range" id="wpos" min="0" max="47" value="16" aria-label="原声位置">
+    </div>
+    <div class="playbar between"><time id="elapsed"></time><button id="rewind">回到开头</button></div>
+    <div class="transcript" role="group" aria-label="点句子定位">
+      <button><time>00:00</time>今天沿着河，一直走到旧桥那儿。</button>
+      <button><time>00:16</time>桥那头吹来的风，带着烤红薯的甜味。</button>
+      <button><time>00:32</time>小桐问我，冬天是不是也有香味？</button>
+    </div>
+  </article>
+  <article id="memory">
+    <div class="title"><h2>记忆</h2><small>已确认 · 3 条</small></div>
+    <div class="letter">
+      <img alt="" src="../../../apps/tianlai/assets/visuals/object-memory-envelope.png">
+      <h3>我对你的了解</h3><small>点一句，看看它的来处</small>
+    </div>
+    <div id="lines" role="group" aria-label="选择一条记忆">
+      <button>你喜欢沿河散步。</button>
+      <button>你习惯用声音记下小事。</button>
+      <button>你给每个冬天留一首歌。</button>
+    </div>
+    <div id="proof" aria-live="polite"><small></small><h3></h3><p></p></div>
+  </article>
+  <article id="album">
+    <div class="title"><h2>小桐相册</h2><small>成长长卷</small></div>
+    <figure id="plate">
+      <img alt="小桐的插画封面" src="../../../apps/tianlai/assets/editorial/xiaotong-mosaic-hero-v1.png">
+      <small>插画示意</small>
+    </figure>
+    <div class="rail" id="ages" role="group" aria-label="轻扫或点选年龄">
+      <button><span>3 岁</span></button><button><span>5 岁</span></button>
+      <button><span>7 岁</span></button><button><span>9 岁</span></button>
+    </div>
+    <div id="agecopy" aria-live="polite"><h3></h3><p></p></div>
+  </article>
+  <article id="song">
+    <div class="title"><h2>歌曲里的书签</h2><small>随感 · 3 条</small></div>
+    <div class="turntable">
+      <img class="vinyl" alt="" src="../../../apps/tianlai/assets/visuals/music-vinyl-disc.png">
+      <div class="label"></div>
+    </div>
+    <h3>潮汐来信</h3>
+    <input type="range" id="spos" aria-label="歌曲进度" min="0" max="218" value="49">
+    <div class="between"><time id="clock"></time><button id="jump">回到这里</button></div>
+    <div id="mark" role="group" aria-label="仅预览随感">
+      <button>00:18</button><button>01:25</button><button>02:51</button>
+    </div>
+    <p id="thought" aria-live="polite"></p>
+  </article>
+  <article id="tools">
+    <div class="title"><h2>资料使用</h2><small>我的 · 权限演示</small></div>
+    <h3>日历用在了哪里？</h3>
+    <div class="journey">
+      <div><b>手机日历</b><small>系统权限 · 只读（模拟）</small></div>
+      <div><b>允许范围</b><small id="scope"></small></div>
+      <div><b>最近一次使用</b><small id="usage"></small></div>
+    </div>
+    <div id="auth" class="between"><small aria-live="polite"></small><button id="stop"></button></div>
+    <dialog aria-labelledby="ask">
+      <h3 id="ask">停止在天籁中使用日历？</h3>
+      <p>示例日程会从这个片段中消失。此演示不会读取日历或更改手机系统权限。</p>
+      <form method="dialog" class="between">
+        <button autofocus value="cancel">取消</button><button id="confirm" value="stop">确认停用</button>
+      </form>
+    </dialog>
+  </article>
+</main>
+<footer>仅演示交互 · 无真实音频、系统权限请求、网络访问或持久化写入。<a href="wheel.html">体验体重、步数与血压 ↗</a></footer>
+<script src="landscape.js"></script>
+<script src="scenes.js"></script>
+</body>
+</html>
