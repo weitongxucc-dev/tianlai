@@ -207,6 +207,14 @@ class _CoverBackdropState extends State<CoverBackdrop>
   }
 }
 
+typedef SongMomentsBuilder =
+    Widget Function(
+      BuildContext context,
+      MusicSession session,
+      SongReference song,
+      Duration duration,
+    );
+
 class MusicPlayerScreen extends StatefulWidget {
   const MusicPlayerScreen({
     super.key,
@@ -214,11 +222,13 @@ class MusicPlayerScreen extends StatefulWidget {
     required this.onCreateRecord,
     this.onCapture,
     required this.recordsBuilder,
+    this.momentsBuilder,
   });
 
   final MusicSession session;
   final ValueChanged<SongReference> onCreateRecord;
   final SongCaptureCallback? onCapture;
+  final SongMomentsBuilder? momentsBuilder;
   final Widget Function(BuildContext, SongReference) recordsBuilder;
 
   @override
@@ -426,7 +436,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
           scheme.surface,
         );
         final text = Theme.of(context).textTheme;
-        final timeStyle = text.labelSmall?.copyWith(
+        final timeStyle = text.bodySmall?.copyWith(
           color: scheme.onSurfaceVariant,
           fontFeatures: const [ui.FontFeature.tabularFigures()],
         );
@@ -474,7 +484,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
                             ),
                             Center(
                               child: Padding(
-                                padding: const EdgeInsets.all(20),
+                                padding: const EdgeInsets.all(24),
                                 child: ConstrainedBox(
                                   constraints: const BoxConstraints(
                                     maxWidth: 240,
@@ -485,6 +495,18 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
                                     child: Stack(
                                       clipBehavior: Clip.none,
                                       children: [
+                                        if (progress != null &&
+                                            timeline.duration > Duration.zero)
+                                          Positioned.fill(
+                                            child: IgnorePointer(
+                                              child: CustomPaint(
+                                                painter: _ListeningArc(
+                                                  progress / maximum,
+                                                  scheme.primary,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
                                         Positioned.fill(
                                           child: VinylDisc(
                                             playing: playback.playing,
@@ -589,6 +611,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
                         label: '播放进度',
                         child: Slider(
                           key: ValueKey(songId),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
                           label: progressLabel,
                           semanticFormatterCallback: (value) => progress == null
                               ? '进度不可用'
@@ -619,6 +642,16 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
                       ),
                     ),
                   ),
+                  if (widget.momentsBuilder case final builder?)
+                    KeyedSubtree(
+                      key: ValueKey('moments:$songId'),
+                      child: builder(
+                        context,
+                        session,
+                        current.reference,
+                        timeline.duration,
+                      ),
+                    ),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 28),
                     child: Row(
@@ -751,7 +784,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.titleLarge?.copyWith(
                   fontSize: 22,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w200,
                   height: 30 / 22,
                   color: scheme.onSurface,
                 ),
@@ -925,6 +958,41 @@ class _VinylDiscState extends State<VinylDisc>
   }
 }
 
+/// A second, non-interactive reading of elapsed time around the record.
+class _ListeningArc extends CustomPainter {
+  const _ListeningArc(this.fraction, this.tint);
+  final double fraction;
+  final Color tint;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final r = size.shortestSide / 2 + 13;
+    final stroke = Paint()..strokeCap = StrokeCap.round;
+    Offset point(double angle, double radius) =>
+        center + Offset(math.cos(angle), math.sin(angle)) * radius;
+    const origin = -math.pi / 2;
+    for (var i = 0; i < 120; i++) {
+      final angle = origin + 2 * math.pi * i / 120;
+      final major = i % 10 == 0;
+      stroke
+        ..strokeWidth = major ? 1.5 : 1
+        ..color = tint.withValues(alpha: i / 120 <= fraction ? .85 : .27);
+      canvas.drawLine(
+        point(angle, r),
+        point(angle, r + (major ? 6 : 2)),
+        stroke,
+      );
+    }
+    final needle = point(origin + 2 * math.pi * fraction, r);
+    canvas.drawCircle(needle, 4, Paint()..color = tint);
+    canvas.drawCircle(needle, 1.5, Paint()..color = Colors.white);
+  }
+
+  @override
+  bool shouldRepaint(_ListeningArc old) =>
+      fraction != old.fraction || tint != old.tint;
+}
+
 class _VinylPainter extends CustomPainter {
   const _VinylPainter({
     required this.base,
@@ -973,20 +1041,68 @@ class _VinylPainter extends CustomPainter {
           ..strokeWidth = .7,
       );
     }
-    // 中心标签：封面缺失时就是中性封面，不需要额外占位图。
-    canvas.drawCircle(center, radius * .22, Paint()..color = label);
-    final note = TextPainter(
-      text: TextSpan(
-        text: String.fromCharCode(Icons.music_note.codePoint),
-        style: TextStyle(
-          fontFamily: Icons.music_note.fontFamily,
-          fontSize: radius * .26,
-          color: centerColor,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    note.paint(canvas, center - Offset(note.width / 2, note.height / 2));
+    // The etched label stays underneath album art, including during image loading.
+    final hub = radius * .46;
+    final labelRect = Rect.fromCircle(center: center, radius: hub);
+    canvas.save();
+    canvas.clipPath(Path()..addOval(labelRect));
+    canvas.drawRect(
+      labelRect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            const Color(0xff4579a2),
+            const Color(0xffa7dcea),
+            centerColor,
+            label,
+          ],
+          stops: const [0, .42, .5, 1],
+        ).createShader(labelRect),
+    );
+    final moon = center + Offset(hub * .31, -hub * .37);
+    canvas.drawCircle(
+      moon,
+      hub * .18,
+      Paint()..color = const Color(0xfffff5d2),
+    );
+    for (var layer = 0; layer < 3; layer++) {
+      final path = Path()..moveTo(labelRect.left, labelRect.bottom);
+      for (var i = -60; i <= 60; i++) {
+        final x = i / 60;
+        final y =
+            .13 * layer -
+            .08 +
+            .11 * math.sin(4 * x + 2 * layer) +
+            .035 * math.cos(10 * x + layer);
+        path.lineTo(center.dx + hub * x, center.dy + hub * y);
+      }
+      path.lineTo(labelRect.right, labelRect.bottom);
+      canvas.drawPath(
+        path..close(),
+        Paint()
+          ..color = Color.lerp(
+            const Color(0xff80b7ca),
+            label,
+            .32 * layer + .12,
+          )!,
+      );
+    }
+    for (var i = 0; i < 10; i++) {
+      final y = center.dy + hub * (.36 + i * .058);
+      final x = moon.dx + math.sin(i * 2.3) * hub * .08;
+      final w = hub * (.06 + .07 * math.sin(i).abs());
+      canvas.drawLine(
+        Offset(x - w, y),
+        Offset(x + w, y),
+        Paint()
+          ..strokeWidth = 1
+          ..color = const Color(0x99fff7d7),
+      );
+    }
+    canvas.drawCircle(center, hub * .075, Paint()..color = base);
+    canvas.restore();
     final ringColor = playingRing;
     if (ringColor != null) {
       canvas.drawCircle(
@@ -1190,10 +1306,10 @@ class _LyricsPaneState extends State<LyricsPane> {
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
                                     fontFamily: text.bodyLarge?.fontFamily,
-                                    fontSize: index == _active ? 21 : 17,
+                                    fontSize: index == _active ? 22 : 15,
                                     fontWeight: index == _active
-                                        ? FontWeight.w600
-                                        : FontWeight.w500,
+                                        ? FontWeight.w200
+                                        : text.bodyLarge?.fontWeight,
                                     height: 1.5,
                                     color: scheme.onSurface.withValues(
                                       alpha: _lineOpacity(index),

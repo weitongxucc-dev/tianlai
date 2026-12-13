@@ -41,6 +41,13 @@ import 'package:tianlai/settings/my_screen.dart';
 import 'package:tianlai/share/shared_text.dart';
 import 'package:tianlai/ui/app_theme.dart';
 
+import 'package:tianlai/album/album_stories.dart';
+import 'package:tianlai/media/attachment_store.dart';
+import 'package:tianlai/records/song_moments.dart';
+import 'package:tianlai_music/tianlai_music.dart';
+import 'package:tianlai_music/src/music_library.dart';
+import '../../../packages/tianlai_music/test/support/fake_playback.dart';
+import '../../../packages/tianlai_music/test/support/synthetic_audio.dart';
 import 'companion_test_support.dart';
 
 class _BriefFixture implements ReadOnlyConnector {
@@ -627,6 +634,235 @@ void main() {
   });
 
   for (final scale in [1.0, 2.0]) {
+    testWidgets('第四批 个人收藏与相册年龄滑尺 $scale', (tester) async {
+      final temp = (await tester.runAsync(
+        () => Directory.systemTemp.createTemp('album-preview-'),
+      ))!;
+      final local = (await tester.runAsync(
+        () => RecordRepository.open(
+          '${temp.path}/records.sqlite',
+          factory: databaseFactoryFfiNoIsolate,
+        ),
+      ))!;
+      addTearDown(() async {
+        await local.close();
+        await temp.delete(recursive: true);
+      });
+      await tester.runAsync(() async {
+        final originals = await local.attachments.originalsDirectory.create(
+          recursive: true,
+        );
+        await local.album.configureBirthDate(DateTime(2020, 1, 2));
+        for (final (i, asset) in [
+          'life-lake',
+          'life-path',
+          'life-dusk',
+          'companion-noon',
+        ].indexed) {
+          final bytes = await rootBundle.load('assets/visuals/$asset.webp');
+          final image = await ui.instantiateImageCodec(
+            bytes.buffer.asUint8List(),
+          );
+          final frame = await image.getNextFrame();
+          final file = await File(
+            '${originals.path}/$asset.webp',
+          ).writeAsBytes(bytes.buffer.asUint8List());
+          final media = await local.attachments.registerCopied(
+            id: asset,
+            filePath: file.path,
+            kind: AttachmentKind.image,
+            mime: 'image/webp',
+            displayName: '$asset.webp',
+            width: frame.image.width,
+            height: frame.image.height,
+            durationMs: 0,
+          );
+          frame.image.dispose();
+          image.dispose();
+          final photo = await local.album.addPhoto(
+            mediaId: media.id,
+            capturedAt: i == 3 ? albumPendingDate : DateTime(2026 - i, 4, 18),
+          );
+          if (i == 0) {
+            await local.save(
+              RecordDraft(
+                id: 'note',
+                scope: 'photo',
+                kind: DraftKind.create,
+                entryId: 'caption',
+                targetId: null,
+                baseRevision: null,
+                occurredAt: DateTime(2026, 4, 18),
+                body: '那天风很轻，小桐一直望着湖上的小船。',
+                albumPhotoId: photo.id,
+              ),
+            );
+          }
+        }
+        await insertRecord(
+          local,
+          id: 'first',
+          createdAt: DateTime(2026, 4, 18),
+          title: '春天的风',
+        );
+      });
+      await open(
+        tester,
+        MyScreen(repository: local),
+        scale: scale,
+        width: scale == 1 ? 390 : 340,
+      );
+      await waitForLocal(tester, find.text('4 张'));
+      expect(find.text('1 篇'), findsOneWidget);
+      await tester.runAsync(() async {
+        for (final photo in await local.album.list()) {
+          final file = FileImage(File(photo.media.path));
+          await precacheImage(file, tester.element(find.byType(MyScreen)));
+          await precacheImage(
+            ResizeImage(file, width: 420),
+            tester.element(find.byType(MyScreen)),
+          );
+        }
+        for (final asset in [
+          TianlaiVisualAssets.objectGrowthAlbum,
+          TianlaiVisualAssets.objectVoiceJournal,
+          'assets/editorial/xiaotong-mosaic-hero-v1.png',
+        ]) {
+          await precacheImage(
+            AssetImage(asset),
+            tester.element(find.byType(MyScreen)),
+          );
+        }
+      });
+      await tester.pumpAndSettle();
+      await capture(tester, 'personal-$scale');
+      await tap(tester, find.text('小桐相册'));
+      await waitForLocal(tester, find.text('2026年4月18日'));
+
+      await tester.pumpAndSettle();
+      await capture(tester, 'growth-$scale');
+      expect(find.text('6 岁'), findsOneWidget);
+      await tap(tester, find.byTooltip('下一组照片'));
+      expect(find.text('2025年4月18日'), findsOneWidget);
+      await tap(tester, find.text('2025年4月18日'));
+      await waitForLocal(tester, find.text('修改拍摄日期'));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await waitForLocal(tester, find.text('2025年4月18日'));
+      await tester.drag(
+        find.byKey(const Key('album-age-ruler')),
+        Offset(scale == 1 ? -76 : -166, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('2024年4月18日'), findsOneWidget);
+      await tap(tester, find.byTooltip('下一组照片'));
+      expect(find.text('拍摄日期待确认'), findsOneWidget);
+      await tap(tester, find.byKey(const ValueKey('album-period:6 岁')));
+      await waitForLocal(tester, find.text('2026年4月18日'));
+      await tap(tester, find.byType(BackButton));
+      expect(find.text('4 张'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+    testWidgets('第四批 随感书签预览确认与换歌 $scale', (tester) async {
+      final temp = (await tester.runAsync(
+        () => Directory.systemTemp.createTemp('music-preview-'),
+      ))!;
+      final playback = FakePlayback();
+      final music = MusicSession(
+        MusicLibrary(Directory('${temp.path}/music')),
+        playback,
+        probe: (_) async => const Duration(seconds: 224),
+      );
+      addTearDown(() async {
+        music.dispose();
+        playback.dispose();
+        await music.library.pendingWrites.timeout(const Duration(seconds: 5));
+        await temp.delete(recursive: true);
+      });
+      await tester.runAsync(() async {
+        await music.open();
+        await music.importFiles([
+          await writeSyntheticWave(temp, '山川之间'),
+          await writeSyntheticWave(temp, '晴朗', frequency: 510),
+        ]);
+        await music.select(0);
+        await music.seek(const Duration(seconds: 82));
+      });
+      final song = music.current!.reference;
+      for (final (second, words) in [
+        (35, '弦乐刚刚进来。'),
+        (91, '那一年的夏天，我们沿着河堤走到日落。'),
+        (95, '这里想再听一遍。'),
+        (173, '像远处的风声。'),
+      ]) {
+        await repo.save(
+          RecordDraft(
+            id: 'draft-$second',
+            scope: 'song:$second',
+            kind: DraftKind.create,
+            entryId: 'note-$second',
+            targetId: null,
+            baseRevision: null,
+            occurredAt: DateTime(2026, 12, 13),
+            body: words,
+            song: SongSnapshot(
+              id: song.id,
+              title: song.title,
+              artist: song.artist,
+              positionMs: second * 1000,
+            ),
+          ),
+        );
+      }
+      await open(
+        tester,
+        Theme(
+          data: buildTheme(brightness: Brightness.dark),
+          child: MusicPlayerScreen(
+            session: music,
+            onCreateRecord: (_) {},
+            recordsBuilder: (_, _) => const SizedBox(),
+            momentsBuilder: (context, session, song, duration) => SongMoments(
+              repository: repo,
+              session: session,
+              song: song,
+              duration: duration,
+            ),
+          ),
+        ),
+        width: scale == 1 ? 390 : 340,
+        scale: scale,
+      );
+      final cluster = find.byKey(const ValueKey('song-mark:note-91'));
+      await waitForLocal(tester, cluster);
+      expect(find.byKey(const ValueKey('song-mark:note-95')), findsNothing);
+      await capture(tester, 'disc-$scale');
+      await tester.runAsync(() => tester.tap(cluster));
+      await tester.pumpAndSettle();
+      expect(playback.position, const Duration(seconds: 82));
+      await capture(tester, 'bookmarks-$scale');
+      final jump = find.byKey(const ValueKey('return-to:note-91'));
+      await tester.ensureVisible(jump);
+      await tester.runAsync(() => tester.tap(jump));
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 60 && music.busy; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      expect(music.busy, isFalse);
+      expect(playback.position, const Duration(seconds: 91));
+      await tap(tester, cluster);
+      await tester.runAsync(() => music.select(1));
+      await tester.pumpAndSettle();
+      expect(find.text('歌曲已切换'), findsWidgets);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(cluster, findsNothing);
+      expect(playback.position, Duration.zero);
+      await tester.pumpWidget(const SizedBox());
+    });
     testWidgets('第三批 实际 WAV 波形与定位 $scale', (tester) async {
       final folder = await tester.runAsync(
         () => Directory.systemTemp.createTemp('original-preview-'),

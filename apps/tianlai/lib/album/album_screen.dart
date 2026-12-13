@@ -14,8 +14,7 @@ import '../records/record_repository.dart';
 import '../recording/recording_screen.dart';
 import '../ui/app_theme.dart';
 import '../ui/dialog_actions.dart';
-import '../ui/empty_state.dart';
-import '../ui/mosaic_memory_hero.dart';
+import 'growth_ruler.dart';
 import 'album_importer.dart';
 import 'album_store.dart';
 import 'album_stories.dart';
@@ -44,11 +43,15 @@ class _AlbumScreenState extends State<AlbumScreen> {
 
   @override
   void dispose() {
+    _scroll.dispose();
     widget.repository.removeListener(_reload);
     super.dispose();
   }
 
+  final _scroll = ScrollController();
   bool _hasPhotos = false;
+  String? _period;
+  String? _focusPhoto;
 
   Future<({AlbumAgeConfig? config, List<AlbumPhoto> photos})> _load() async {
     final config = await widget.repository.album.ageConfig();
@@ -168,14 +171,23 @@ class _AlbumScreenState extends State<AlbumScreen> {
             AlbumPhotoDetail(repository: widget.repository, photoId: photo.id),
       ),
     );
-    if (mounted) _reload();
+    if (mounted) {
+      _focusPhoto = photo.id;
+      _reload();
+    }
   }
 
   @override
   Widget build(BuildContext context) => TianlaiSpaceScaffold(
     space: TianlaiVisualSpace.daylight,
     appBar: AppBar(
-      title: const Text('小桐相册'),
+      titleSpacing: Navigator.canPop(context) ? 0 : 20,
+      toolbarHeight: MediaQuery.textScalerOf(context).scale(16) > 22 ? 86 : 56,
+      title: Text(
+        '小桐相册',
+        style: Theme.of(context).textTheme.titleLarge,
+        maxLines: 2,
+      ),
       actions: [
         IconButton(
           tooltip: '成长故事',
@@ -210,171 +222,285 @@ class _AlbumScreenState extends State<AlbumScreen> {
         }
         final content = snapshot.data!;
         final config = content.config;
-        if (content.photos.isEmpty) {
-          return config == null ? _unconfigured() : _empty(config);
-        }
+        if (content.photos.isEmpty) return _empty(config);
         final groups = <String, List<AlbumPhoto>>{};
+        String? focus;
         for (final photo in content.photos) {
-          final label = isPendingAlbumPhoto(photo) || config == null
+          final label = isPendingAlbumPhoto(photo)
               ? '待整理'
+              : config == null
+              ? '${photo.capturedAt.year} 年'
               : widget.repository.album.groupLabel(photo, config);
           groups.putIfAbsent(label, () => []).add(photo);
+          if (photo.id == _focusPhoto) focus = label;
         }
+        final selected =
+            focus ??
+            (groups.containsKey(_period) ? _period! : groups.keys.first);
+        final photos = groups[selected]!;
+        final labels = groups.keys.toList();
+        final text = Theme.of(context).textTheme;
         return CustomScrollView(
+          controller: _scroll,
           slivers: [
-            if (content.photos.length >= 2)
-              SliverToBoxAdapter(
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => PhotoComparison(
-                          repository: widget.repository,
-                          photos: content.photos,
-                          config: config,
-                        ),
-                      ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
+              sliver: SliverToBoxAdapter(
+                child: _albumHeader(config, content.photos),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: GrowthRuler(
+                key: ValueKey(labels.join('/')),
+                labels: labels,
+                selected: selected,
+                onSelect: (label) => setState(() {
+                  _period = label;
+                  _focusPhoto = null;
+                }),
+              ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
+              sliver: SliverToBoxAdapter(
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: 8,
+                  children: [
+                    Text(
+                      selected == '待整理'
+                          ? '按张补日期'
+                          : config == null
+                          ? '按拍摄日倒序'
+                          : '${photos.last.capturedAt.year} 年${photos.first.capturedAt.year == photos.last.capturedAt.year ? '' : ' — ${photos.first.capturedAt.year} 年'}',
+                      style: text.bodySmall,
                     ),
-                    child: const Text('成长对照'),
-                  ),
+                    Text('${photos.length} 张', style: text.bodySmall),
+                  ],
                 ),
               ),
-            if (config != null)
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                sliver: SliverToBoxAdapter(
-                  child: _albumHeader(config, content.photos.length),
-                ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              sliver: SliverList.builder(
+                itemCount: photos.length,
+                itemBuilder: (context, index) {
+                  final photo = photos[index];
+                  return _PhotoCard(
+                    key: ValueKey(photo.id),
+                    photo: photo,
+                    onTap: () => _openPhoto(photo),
+                  );
+                },
               ),
-            for (final group in groups.entries) ...[
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
-                sliver: SliverToBoxAdapter(
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          group.key,
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                      ),
-                      Text(
-                        '${group.value.length} 张',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      if (config == null)
-                        TextButton(
-                          onPressed: _configureAge,
-                          child: const Text('出生日期'),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              SliverPadding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                sliver: SliverList.builder(
-                  itemCount: group.value.length,
-                  itemBuilder: (context, index) {
-                    final photo = group.value[index];
-                    return _PhotoCard(
-                      photo: photo,
-                      onTap: () => _openPhoto(photo),
-                    );
-                  },
-                ),
-              ),
-            ],
-            const SliverToBoxAdapter(child: SizedBox(height: 100)),
+            ),
+            if (groups.length > 1)
+              SliverToBoxAdapter(child: _otherPeriods(groups, selected)),
+            const SliverToBoxAdapter(child: SizedBox(height: 112)),
           ],
         );
       },
     ),
-    // 空相册的居中按钮已经是入口，再叠 FAB 会出现两个「添加照片」。
-    floatingActionButton: _hasPhotos
-        ? FloatingActionButton.extended(
-            key: const Key('album-add-photo'),
-            shape: const StadiumBorder(),
-            onPressed: _addPhoto,
-            icon: const Icon(Icons.add_photo_alternate_outlined),
-            label: const Text('添加照片'),
+    floatingActionButton: _hasPhotos && !_dockAdd(context)
+        ? _addButton()
+        : null,
+    bottomNavigationBar: _hasPhotos && _dockAdd(context)
+        ? SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [_addButton()],
+              ),
+            ),
           )
         : null,
   );
 
-  Widget _unconfigured() => EmptyState(
-    icon: Icons.photo_library_outlined,
-    title: '还没有相片',
-    action: FilledButton.icon(
-      onPressed: _addPhoto,
-      icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
-      label: const Text('添加照片'),
-    ),
-    secondary: TextButton(
-      style: TextButton.styleFrom(foregroundColor: context.tianlai.muted),
-      onPressed: _configureAge,
-      child: const Text('配置出生日期'),
-    ),
+  bool _dockAdd(BuildContext context) =>
+      MediaQuery.textScalerOf(context).scale(16) > 21;
+
+  Widget _addButton() => FloatingActionButton.extended(
+    key: const Key('album-add-photo'),
+    elevation: 0,
+    shape: const StadiumBorder(),
+    onPressed: _addPhoto,
+    icon: const Icon(Icons.add_photo_alternate_outlined),
+    label: const Text('添加照片'),
   );
 
-  Widget _empty(AlbumAgeConfig config) => EmptyState(
-    icon: Icons.photo_library_outlined,
-    title: '还没有相片',
-    detail: _sourceBanner(config),
-    action: FilledButton.icon(
-      onPressed: _addPhoto,
-      icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
-      label: const Text('添加照片'),
-    ),
-  );
-
-  Widget _albumHeader(AlbumAgeConfig config, int photoCount) {
-    final now = DateTime.now();
-    final birth = config.birthDate;
-    final months =
-        (now.year - birth.year) * 12 +
-        now.month -
-        birth.month -
-        (now.day < birth.day ? 1 : 0);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            height: 250,
-            child: MosaicMemoryHero(
-              title: '小桐的成长',
-              subtitle: '${dateLabel(birth)} · $photoCount 张',
-              progress: (months / 216).clamp(0.0, 1.0),
-              onTap: _configureAge,
-            ),
+  Widget _otherPeriods(Map<String, List<AlbumPhoto>> groups, String selected) {
+    final text = Theme.of(context).textTheme;
+    final labels = groups.keys.where((value) => value != selected).toList();
+    final scale = MediaQuery.textScalerOf(context);
+    final wide = scale.scale(16) > 21;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 2, 20, 12),
+          child: Text('翻到另一页', style: text.titleLarge),
+        ),
+        SizedBox(
+          height: 88 + scale.scale(24),
+          child: ListView.separated(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            scrollDirection: Axis.horizontal,
+            itemCount: labels.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 12),
+            itemBuilder: (context, index) {
+              final label = labels[index];
+              final period = groups[label]!;
+              final media = period.first.media;
+              final description = '$label · ${period.length} 张';
+              return Semantics(
+                button: true,
+                label: description,
+                excludeSemantics: true,
+                onTap: () => _turnTo(label),
+                child: InkWell(
+                  key: ValueKey('album-period:$label'),
+                  onTap: () => _turnTo(label),
+                  child: SizedBox(
+                    width: wide ? 196 : 122,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Image.file(
+                            File(media.path),
+                            width: double.infinity,
+                            height: 76,
+                            fit: BoxFit.cover,
+                            cacheWidth: 420,
+                            errorBuilder: (_, _, _) => const SizedBox(
+                              height: 76,
+                              child: Center(
+                                child: Icon(Icons.broken_image_outlined),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          description,
+                          style: text.bodySmall,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
           ),
-          const SizedBox(height: 18),
-          Text('成长归档', style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 16),
-          TianlaiRule(),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
-  Widget _sourceBanner(AlbumAgeConfig config) => Row(
-    children: [
-      Icon(
-        Icons.cake_outlined,
-        size: 17,
-        color: Theme.of(context).colorScheme.secondary,
-      ),
-      const SizedBox(width: 8),
-      Text(
-        dateLabel(config.birthDate),
-        style: Theme.of(context).textTheme.bodySmall,
-      ),
-    ],
+  void _turnTo(String label) {
+    setState(() {
+      _period = label;
+      _focusPhoto = null;
+    });
+    _scroll.jumpTo(0);
+  }
+
+  Widget _empty(AlbumAgeConfig? config) => SafeArea(
+    child: ListView(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 30),
+      children: [
+        _illustration(204),
+        const SizedBox(height: 24),
+        Center(
+          child: Text(
+            '还没有相片',
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+        ),
+        const SizedBox(height: 14),
+        Center(
+          child: TextButton.icon(
+            onPressed: _addPhoto,
+            icon: const Icon(Icons.add_photo_alternate_outlined),
+            label: const Text('添加照片'),
+          ),
+        ),
+        Center(
+          child: TextButton(
+            onPressed: _configureAge,
+            child: Text(
+              config == null ? '配置出生日期' : dateLabel(config.birthDate),
+            ),
+          ),
+        ),
+      ],
+    ),
   );
+
+  Widget _illustration(double height) => Image.asset(
+    'assets/editorial/xiaotong-mosaic-hero-v1.png',
+    height: height,
+    fit: BoxFit.contain,
+    excludeFromSemantics: true,
+  );
+
+  Widget _albumHeader(AlbumAgeConfig? config, List<AlbumPhoto> photos) {
+    final text = Theme.of(context).textTheme;
+    final large = MediaQuery.textScalerOf(context).scale(16) > 21;
+    return Stack(
+      alignment: Alignment.centerLeft,
+      children: [
+        if (!large)
+          Positioned(right: 0, top: 0, bottom: 0, child: _illustration(112)),
+        Padding(
+          padding: EdgeInsets.only(right: large ? 0 : 94),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('小桐的成长', style: text.headlineLarge),
+              Text(
+                '共 ${photos.length} 张 · ${config == null ? '按拍摄年份' : '按年龄'}',
+                style: text.bodySmall,
+              ),
+              Wrap(
+                spacing: 14,
+                children: [
+                  TextButton.icon(
+                    style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                    icon: const Icon(Icons.cake_outlined, size: 17),
+                    onPressed: _configureAge,
+                    label: Text(
+                      config == null ? '出生日期' : dateLabel(config.birthDate),
+                    ),
+                  ),
+                  if (photos.length >= 2)
+                    TextButton(
+                      style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                      onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => PhotoComparison(
+                            repository: widget.repository,
+                            photos: photos,
+                            config: config,
+                          ),
+                        ),
+                      ),
+                      child: const Text('成长对照'),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class AlbumImportReviewResult {
@@ -507,7 +633,7 @@ class _AlbumImportReviewState extends State<AlbumImportReview> {
 }
 
 class _PhotoCard extends StatelessWidget {
-  const _PhotoCard({required this.photo, required this.onTap});
+  const _PhotoCard({super.key, required this.photo, required this.onTap});
 
   final AlbumPhoto photo;
   final VoidCallback onTap;
@@ -572,7 +698,7 @@ class _PhotoCard extends StatelessWidget {
                           photo.caption!,
                           maxLines: 3,
                           overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodyMedium,
+                          style: Theme.of(context).textTheme.bodyLarge,
                         ),
                     ],
                   ),

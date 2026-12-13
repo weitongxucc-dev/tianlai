@@ -52,6 +52,7 @@ class MusicScreen extends StatefulWidget {
     this.onCapture,
     required this.recordsBuilder,
     this.loadRecordLinks,
+    this.momentsBuilder,
     this.sessionOpener,
     this.onSessionReady,
     this.showPlayerBar = true,
@@ -61,6 +62,7 @@ class MusicScreen extends StatefulWidget {
   final Directory storageDirectory;
   final ValueChanged<SongReference> onCreateRecord;
   final SongCaptureCallback? onCapture;
+  final SongMomentsBuilder? momentsBuilder;
   final Widget Function(BuildContext, SongReference) recordsBuilder;
 
   /// 宿主提供的歌曲—记录关联来源；为空时首页不显示关联区块。
@@ -167,6 +169,7 @@ class _MusicScreenState extends State<MusicScreen> {
         onCreateRecord: widget.onCreateRecord,
         onCapture: widget.onCapture,
         recordsBuilder: widget.recordsBuilder,
+        momentsBuilder: widget.momentsBuilder,
         loadRecordLinks: widget.loadRecordLinks,
         showPlayerBar: widget.showPlayerBar,
         playerTheme: widget.playerTheme,
@@ -183,6 +186,7 @@ class MusicLibraryView extends StatefulWidget {
     this.onCapture,
     required this.recordsBuilder,
     this.loadRecordLinks,
+    this.momentsBuilder,
     this.showPlayerBar = true,
     this.playerTheme,
   });
@@ -190,6 +194,7 @@ class MusicLibraryView extends StatefulWidget {
   final MusicSession session;
   final ValueChanged<SongReference> onCreateRecord;
   final SongCaptureCallback? onCapture;
+  final SongMomentsBuilder? momentsBuilder;
   final Widget Function(BuildContext, SongReference) recordsBuilder;
   final Future<List<SongRecordLink>> Function()? loadRecordLinks;
   final bool showPlayerBar;
@@ -289,6 +294,7 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
           onCreateRecord: widget.onCreateRecord,
           onCapture: widget.onCapture,
           recordsBuilder: widget.recordsBuilder,
+          momentsBuilder: widget.momentsBuilder,
         );
         final theme = widget.playerTheme;
         return theme == null ? screen : Theme(data: theme, child: screen);

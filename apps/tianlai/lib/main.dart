@@ -19,6 +19,7 @@ import 'companion/memory_screen.dart';
 import 'life/life_screen.dart';
 import 'records/deepsea_capture_sheet.dart';
 import 'records/record.dart';
+import 'records/song_moments.dart';
 import 'records/record_detail.dart';
 import 'records/record_editor.dart';
 import 'records/growth_fragment_editor.dart';
@@ -96,7 +97,19 @@ class _TianlaiBootstrapState extends State<TianlaiBootstrap> {
         statusBarColor: Colors.transparent,
         systemNavigationBarColor: Colors.transparent,
       ),
-      child: AudioStopRecoveryNotice(child: child ?? const SizedBox()),
+      child: ValueListenableBuilder<bool>(
+        valueListenable: tianlaiReduceMotionOverride,
+        child: AudioStopRecoveryNotice(child: child ?? const SizedBox()),
+        builder: (context, reduced, content) {
+          final system = MediaQuery.of(context);
+          return MediaQuery(
+            data: system.copyWith(
+              disableAnimations: system.disableAnimations || reduced,
+            ),
+            child: content!,
+          );
+        },
+      ),
     ),
     title: '天籁之声',
     debugShowCheckedModeBanner: false,
@@ -480,6 +493,18 @@ class _TianlaiHomeState extends State<TianlaiHome> with WidgetsBindingObserver {
     ),
   );
 
+  Widget _moments(
+    BuildContext context,
+    MusicSession session,
+    SongReference song,
+    Duration duration,
+  ) => SongMoments(
+    repository: widget.repository,
+    session: session,
+    song: song,
+    duration: duration,
+  );
+
   /// 全局迷你播放条与各处入口共用同一条播放器路由。
   void _openPlayer() {
     final session = _musicSession;
@@ -498,6 +523,7 @@ class _TianlaiHomeState extends State<TianlaiHome> with WidgetsBindingObserver {
               session: session,
               onCreateRecord: _fromSong,
               onCapture: _onSongCapture,
+              momentsBuilder: _moments,
               recordsBuilder: (context, song) => RecordsScreen(
                 repository: widget.repository,
                 song: _snapshot(song),
@@ -564,6 +590,7 @@ class _TianlaiHomeState extends State<TianlaiHome> with WidgetsBindingObserver {
           storageDirectory: widget.storageDirectory,
           onCreateRecord: _fromSong,
           onCapture: _onSongCapture,
+          momentsBuilder: _moments,
           loadRecordLinks: _loadRecordLinks,
           onSessionReady: (session) {
             if (!mounted || identical(_musicSession, session)) return;

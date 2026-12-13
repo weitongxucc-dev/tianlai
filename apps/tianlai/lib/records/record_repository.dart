@@ -43,6 +43,16 @@ class RecordRepository extends ChangeNotifier {
     connectors = ConnectorRegistry(_database, DeviceConnectorCredentialStore());
   }
 
+  /// Count the same primary records as the unfiltered journal, without loading bodies.
+  Future<int> journalCount() async {
+    final filters = _listFilters(search: '');
+    final result = await database.rawQuery(
+      "SELECT COUNT(*) AS total FROM entries entry WHERE ${filters.conditions.join(' AND ')}",
+      filters.arguments,
+    );
+    return result.single['total'] as int;
+  }
+
   final Database _database;
   final RecordingStore recordings;
   final AttachmentStore attachments;
@@ -61,14 +71,10 @@ class RecordRepository extends ChangeNotifier {
   Directory get supportDirectory => Directory(paths.dirname(_database.path));
 
   Future<void> deferCompanionLead(String leadId, DateTime deferredAt) async {
-    await _database.insert(
-      'companion_deferred_leads',
-      {
-        'lead_id': leadId,
-        'deferred_at': deferredAt.millisecondsSinceEpoch,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await _database.insert('companion_deferred_leads', {
+      'lead_id': leadId,
+      'deferred_at': deferredAt.millisecondsSinceEpoch,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<Set<String>> deferredCompanionLeadIds(DateTime now) async {
@@ -78,10 +84,7 @@ class RecordRepository extends ChangeNotifier {
       'companion_deferred_leads',
       columns: ['lead_id'],
       where: 'deferred_at >= ? AND deferred_at < ?',
-      whereArgs: [
-        start.millisecondsSinceEpoch,
-        end.millisecondsSinceEpoch,
-      ],
+      whereArgs: [start.millisecondsSinceEpoch, end.millisecondsSinceEpoch],
     );
     return rows.map((row) => row['lead_id']! as String).toSet();
   }
@@ -317,10 +320,11 @@ class RecordRepository extends ChangeNotifier {
     final filters = _listFilters(songId: songId, search: search);
     final conditions = filters.conditions;
     final arguments = filters.arguments;
-    if (category == '有原音')
+    if (category == '有原音') {
       conditions.add(
         'EXISTS(SELECT 1 FROM entry_media audio WHERE audio.entry_id=entry.id AND audio.recording_id IS NOT NULL)',
       );
+    }
     if (category == '留给小桐') conditions.add('entry.for_xiaotong=1');
     if (category == '关联歌曲') conditions.add('entry.song_json IS NOT NULL');
     if (date != null) {
@@ -760,11 +764,11 @@ class RecordRepository extends ChangeNotifier {
 
   void notifyChanged() => notifyListeners();
 
-  static Future<void> _createCompanionSchema(
-    DatabaseExecutor database,
-  ) async {
-    await database.execute('''CREATE TABLE IF NOT EXISTS companion_deferred_leads (
-      lead_id TEXT PRIMARY KEY, deferred_at INTEGER NOT NULL)''');
+  static Future<void> _createCompanionSchema(DatabaseExecutor database) async {
+    await database.execute(
+      '''CREATE TABLE IF NOT EXISTS companion_deferred_leads (
+      lead_id TEXT PRIMARY KEY, deferred_at INTEGER NOT NULL)''',
+    );
     await database.execute(
       'CREATE INDEX IF NOT EXISTS companion_deferred_leads_date ON companion_deferred_leads(deferred_at)',
     );

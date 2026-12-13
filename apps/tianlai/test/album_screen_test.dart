@@ -480,7 +480,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('未配置出生日期时一次导入多张照片并进入待整理', (tester) async {
+  testWidgets('未配置出生日期时按已补充的拍摄年份浏览多张照片', (tester) async {
     useTallViewport(tester);
     final first = File(path.join(originals.path, 'first.png'))
       ..writeAsBytesSync(_png);
@@ -516,7 +516,8 @@ void main() {
       await pumpUi(tester);
     }
     await tester.tap(find.text('确认导入 2 张'));
-    await waitFor(tester, find.text('待整理'));
+    await waitFor(tester, find.text('${DateTime.now().year} 年'));
+    expect(find.text('待整理'), findsNothing);
 
     expect(find.text('2 张'), findsOneWidget);
     final photos = await tester.runAsync(() => repository.album.list());

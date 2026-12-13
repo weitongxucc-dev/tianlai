@@ -6,6 +6,7 @@ export 'src/music_widgets.dart' show MusicCover, showMusicQueue;
 export 'src/player_screen.dart'
     show
         MusicPlayerScreen,
+        SongMomentsBuilder,
         musicPlayerRoute,
         LyricsPane,
         SongCaptureMode,

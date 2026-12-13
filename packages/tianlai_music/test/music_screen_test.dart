@@ -613,11 +613,11 @@ void main() {
           .style
           .fontSize!;
       await tester.pumpWidget(lyrics(const Duration(milliseconds: 300)));
-      expect(lineSize('第一句'), 21);
+      expect(lineSize('第一句'), 22);
       await tester.pumpWidget(lyrics(const Duration(milliseconds: 1600)));
       await tester.pumpAndSettle();
-      expect(sizeOf(find.textContaining('第二句译文')), 21);
-      expect(lineSize('第一句'), 17);
+      expect(sizeOf(find.textContaining('第二句译文')), 22);
+      expect(lineSize('第一句'), 15);
       await tester.tap(find.text('第二句\n第二句译文'));
       expect(sought, const Duration(milliseconds: 1500));
       await capture(tester, 'lyrics-widget');
@@ -670,7 +670,7 @@ void main() {
             )
             .style
             .fontSize,
-        17,
+        15,
       );
 
       await choose('提前 0.5 秒');
@@ -692,7 +692,7 @@ void main() {
             )
             .style
             .fontSize,
-        21,
+        22,
       );
 
       // 点歌词按 lyricTime + offset 定位：1.5s - 0.5s = 1s。
