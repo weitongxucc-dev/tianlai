@@ -31,6 +31,8 @@ import 'package:tianlai/agent/review_reminders.dart';
 import 'package:tianlai/companion/companion_memory.dart';
 import 'package:tianlai/companion/companion_screen.dart';
 import 'package:tianlai/life/life_store.dart';
+import 'package:tianlai/life/life_screen.dart';
+import 'package:tianlai/life/life_sources.dart';
 import 'package:tianlai/companion/memory_screen.dart';
 import 'package:tianlai/connectors/connector_contract.dart';
 import 'package:tianlai/connectors/connector_registry.dart';
@@ -203,6 +205,8 @@ void main() {
       }
       expect(find.text('每日简报'), findsOneWidget);
     }
+    // 生活页先等待本地读取。加载中的进度条不会自行停帧。
+    if (screen is LifeScreen) return;
     if (screen is AgentWorkbenchScreen) {
       for (
         var i = 0;
@@ -2716,6 +2720,153 @@ void main() {
     });
   }
 
+  for (final scale in [1.0, 2.0]) {
+    final width = scale == 1 ? 368.0 : 340.0;
+    testWidgets('第七批 静默跨夜提示、取消和关闭 $scale', (tester) async {
+      await open(
+        tester,
+        MemoryScreen(repository: repo),
+        width: width,
+        scale: scale,
+      );
+      await waitForLocal(tester, find.text('定时回顾'));
+      await capture(tester, 'origins-empty-$scale');
+      await tap(tester, find.text('定时回顾'));
+      await waitForLocal(tester, find.text('新建回顾计划'));
+      await tap(tester, find.text('新建回顾计划'));
+      final top = tester.getTopLeft(find.text('每周')).dy;
+      // 直接点可见选项。ensureVisible 会把整张表单向上滚到控件顶端。
+      await tester.tap(find.text('每周').hitTestable());
+      await tester.pumpAndSettle();
+      final days = [
+        for (int i = 1; i <= 7; i++)
+          tester.getRect(find.byKey(Key('weekday-$i'))),
+      ];
+      expect(days.every((r) => r.width >= 48 && r.height >= 48), isTrue);
+      expect(days.last.top, days[scale == 1 ? 0 : 4].top);
+      expect(tester.getTopLeft(find.text('每周')).dy, closeTo(top, 1));
+      await tap(tester, find.byKey(const Key('weekday-6')));
+      await tap(tester, find.text('静默时段'));
+      await tap(tester, find.text('关闭静默'));
+      expect(find.text('已关闭'), findsOneWidget);
+      await tap(tester, find.text('取消'));
+      expect(await repo.scheduler.listSchedules(), isEmpty);
+      await tap(tester, find.text('新建回顾计划'));
+      await tap(tester, find.byTooltip('键盘输入'));
+      await tester.enterText(find.byKey(const Key('input-hour')), '24');
+      await tester.enterText(find.byKey(const Key('input-minute')), '60');
+      await tap(tester, find.text('完成'));
+      expect(find.text('0–23'), findsOneWidget);
+      expect(find.text('0–59'), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('input-hour')), '18');
+      await tester.enterText(find.byKey(const Key('input-minute')), '15');
+      await tap(tester, find.text('完成'));
+      expect(tester.takeException(), isNull);
+      final hours = find.byKey(const Key('review-24'));
+      await tester.ensureVisible(hours);
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 4; i++) {
+        await tester.drag(hours, const Offset(0, -62));
+        await tester.pumpAndSettle();
+      }
+      expect(find.textContaining('顺延到次日09:00'), findsOneWidget);
+      await capture(tester, 'night-$scale');
+      await tap(tester, find.text('创建计划'));
+      await waitForLocal(tester, find.text('每日生活回顾'));
+      final saved = (await repo.scheduler.listSchedules()).single;
+      expect(saved.hour, 22);
+      expect(saved.minute, 15);
+      expect(saved.quietStartHour, 22);
+      await tap(tester, find.text('删除计划'));
+      await tap(tester, find.text('取消'));
+      expect(await repo.scheduler.listSchedules(), hasLength(1));
+      await tap(tester, find.text('关闭'));
+      expect(find.text('定时回顾').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+    testWidgets('第七批 空生活页进入手札，空记忆从原文确认 $scale', (tester) async {
+      await open(
+        tester,
+        LifeScreen(repository: repo, sources: LifeSources.notConnected),
+        width: width,
+        scale: scale,
+      );
+      await waitForLocal(tester, find.text('当天还没有记录'));
+      await capture(tester, 'empty-life-$scale');
+      await tap(tester, find.text('记身体指标'));
+      await waitForLocal(tester, find.byKey(const Key('wheel-weight')));
+      await tester.binding.handlePopRoute();
+      await tester.pump(const Duration(milliseconds: 400));
+      await waitForLocal(tester, find.text('写手札'));
+      await tap(tester, find.text('写手札'));
+      await waitForLocal(tester, find.byKey(const Key('record-body')));
+      await tap(tester, find.byTooltip('返回并保留草稿'));
+      await tester.pumpWidget(const SizedBox());
+      await open(
+        tester,
+        MemoryScreen(repository: repo),
+        width: width,
+        scale: scale,
+      );
+      await waitForLocal(tester, find.text('选择一份来源记录'));
+      await tap(tester, find.text('选择一份来源记录'));
+      await waitForLocal(tester, find.text('还没有可选的记录'));
+      await tap(tester, find.text('写手札').last);
+      final body = find.byKey(const Key('record-body'));
+      await waitForLocal(tester, body);
+      await tester.enterText(body, '傍晚走了二十分钟。');
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('保存'));
+      await waitForLocal(tester, find.text('确认记忆'));
+      expect(await CompanionMemoryStore(repo.database).list(), isEmpty);
+      await tester.enterText(find.byType(TextFormField).last, '喜欢晚饭后散步');
+      await tester.pumpAndSettle();
+      await capture(tester, 'confirm-memory-$scale');
+      await tap(tester, find.text('确认使用'));
+      await waitForLocal(tester, find.text('喜欢晚饭后散步'));
+      expect(
+        (await CompanionMemoryStore(repo.database).list()).single.text,
+        '喜欢晚饭后散步',
+      );
+    });
+  }
+
+  testWidgets('第七批 空曲库提供文件与目录两种入口', (tester) async {
+    final temp = Directory.systemTemp.createTempSync('empty-library-');
+    final playback = FakePlayback();
+    final music = MusicSession(MusicLibrary(temp), playback);
+    addTearDown(() async {
+      music.dispose();
+      playback.dispose();
+      await music.library.pendingWrites.timeout(const Duration(seconds: 5));
+      temp.deleteSync(recursive: true);
+    });
+    await tester.runAsync(music.open);
+    await open(
+      tester,
+      Scaffold(
+        body: MusicScreen(
+          storageDirectory: temp,
+          sessionOpener: (_) async => music,
+          onCreateRecord: (_) {},
+          recordsBuilder: (_, _) => const SizedBox(),
+        ),
+      ),
+    );
+    expect(find.text('导入本地音乐').hitTestable(), findsOneWidget);
+    await capture(tester, 'empty-library');
+    await tester.tap(find.text('从文件夹导入'));
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await waitForLocal(tester, find.text('手机本地文件夹'));
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('还没有本地音乐'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('新建每周只读回顾，调整静默时段、暂停恢复与删除', (tester) async {
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -2743,14 +2894,25 @@ void main() {
     await tap(tester, find.text('新建回顾计划'));
     await tap(tester, find.text('每日').last);
     await tap(tester, find.text('每周').last);
+    await tap(tester, find.byKey(const Key('weekday-3')));
+    await tester.drag(find.byKey(const Key('review-60')), const Offset(0, -62));
+    await tester.pumpAndSettle();
+    await capture(tester, 'weekly');
     await tap(tester, find.text('创建计划'));
     var plan = (await repo.scheduler.listSchedules()).single;
     expect(plan.cadence, AgentScheduleCadence.weekly);
+    expect(plan.weekday, 3);
+    expect(plan.minute, 1);
     expect(plan.toolName, 'query_life_metrics');
     expect(find.text('22:00–09:00'), findsOneWidget);
     await tap(tester, find.text('静默时段'));
-    await tap(tester, find.text('22:00').first);
-    await tap(tester, find.text('21:00').last);
+    await tester.drag(
+      find.byKey(const Key('quiet-start')),
+      const Offset(0, 62),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('静默 12 小时'), findsOneWidget);
+    await capture(tester, 'quiet');
     await tap(tester, find.text('确定'));
     expect(find.text('21:00–09:00'), findsOneWidget);
     await capture(tester, 'schedule');

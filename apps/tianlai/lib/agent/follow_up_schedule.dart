@@ -1,7 +1,8 @@
-import 'package:flutter/cupertino.dart' show CupertinoPicker;
 import 'package:flutter/material.dart';
 
 import '../ui/app_theme.dart';
+import '../ui/action_sheet.dart';
+import 'clock_wheels.dart';
 import 'external_brief.dart';
 import 'day_arc.dart';
 
@@ -254,110 +255,27 @@ class _ClockSheetState extends State<_ClockSheet> {
   }
 
   Future<void> _input() async {
-    final time = await showTimePicker(
-      context: context,
-      initialTime: selected,
-      initialEntryMode: TimePickerEntryMode.input,
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
-        child: child!,
-      ),
-    );
+    final time = await inputClock(context, selected);
     if (mounted && time != null) Navigator.pop(context, time);
   }
 
   @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    Widget clock(
-      String label,
-      FixedExtentScrollController controller,
-      int count,
-    ) => Expanded(
-      child: Semantics(
-        label: label,
-        child: CupertinoPicker.builder(
-          key: ValueKey('due-clock-$count'),
-          scrollController: controller,
-          itemExtent: 62,
-          onSelectedItemChanged: null,
-          selectionOverlay: null,
-          childCount: count,
-          itemBuilder: (context, i) => Center(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                i.toString().padLeft(2, '0'),
-                style: numerals(
-                  text.headlineLarge!,
-                ).copyWith(fontSize: 36, height: 1),
-              ),
-            ),
-          ),
+  Widget build(BuildContext context) => ActionSheet(
+    title: shortDate(widget.date),
+    action: TextButton(
+      key: const Key('due-time-done'),
+      onPressed: () => Navigator.pop(context, selected),
+      child: const Text('完成'),
+    ),
+    child: Column(
+      children: [
+        ClockWheels(first: hours, second: minutes),
+        TextButton.icon(
+          onPressed: _input,
+          icon: const Icon(Icons.keyboard_outlined),
+          label: const Text('键盘输入'),
         ),
-      ),
-    );
-    return SafeArea(
-      child: SingleChildScrollView(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('取消'),
-                  ),
-                  Expanded(
-                    child: Text(
-                      shortDate(widget.date),
-                      textAlign: TextAlign.center,
-                      style: text.titleMedium,
-                    ),
-                  ),
-                  TextButton(
-                    key: const Key('due-time-done'),
-                    onPressed: () => Navigator.pop(context, selected),
-                    child: const Text('完成'),
-                  ),
-                ],
-              ),
-              SizedBox(
-                height: 200,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    Container(
-                      height: 62,
-                      decoration: BoxDecoration(
-                        border: Border.symmetric(
-                          horizontal: BorderSide(
-                            color: context.tianlai.accentSoft,
-                          ),
-                        ),
-                      ),
-                    ),
-                    Row(
-                      children: [
-                        clock('小时', hours, 24),
-                        Text(':', style: text.headlineLarge),
-                        clock('分钟', minutes, 60),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              TextButton.icon(
-                onPressed: _input,
-                icon: const Icon(Icons.keyboard_outlined),
-                label: const Text('键盘输入'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+      ],
+    ),
+  );
 }

@@ -5,6 +5,8 @@ import '../agent/agent_contract.dart';
 import '../agent/agent_memory_governance.dart';
 import '../agent/agent_schedule_sheet.dart';
 import '../records/record.dart';
+import '../records/record_editor.dart';
+import '../ui/action_sheet.dart';
 import '../records/record_detail.dart';
 import '../records/record_repository.dart';
 import '../ui/app_theme.dart';
@@ -73,78 +75,159 @@ class _MemoryScreenState extends State<MemoryScreen> {
     super.dispose();
   }
 
-  Future<void> edit([CompanionMemory? original]) async {
+  bool _writing = false;
+  Future<void> _write() async {
+    if (_writing) return;
+    _writing = true;
     try {
-      String? id = original?.source.id;
+      final saved = await openRecordEditor(context, widget.repository);
+      if (!mounted || saved == null || !saved.allowAi) return;
+      await edit(null, saved.id);
+    } finally {
+      _writing = false;
+    }
+  }
+
+  Future<void> edit([CompanionMemory? original, String? written]) async {
+    try {
+      String? id = original?.source.id ?? written;
       if (id == null) {
         final entries = (await widget.repository.list())
             .where((e) => e.allowAi)
             .toList();
-        if (!mounted) return;
+        if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+        if (entries.isEmpty) {
+          final write = await showModalBottomSheet<bool>(
+            context: context,
+            useSafeArea: true,
+            isScrollControlled: true,
+            builder: (sheet) => ActionSheet(
+              title: '选择来源',
+              cancel: '关闭',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('还没有可选的记录', style: Theme.of(sheet).textTheme.titleLarge),
+                  const SizedBox(height: 8),
+                  const Text('这里只列出允许 AI 参考的手札。你可以先写一篇，保存后再决定要记住哪一句。'),
+                  TextButton.icon(
+                    onPressed: () => Navigator.pop(sheet, true),
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('写手札'),
+                  ),
+                ],
+              ),
+            ),
+          );
+          if (write == true && mounted) await _write();
+          return;
+        }
         id = await showModalBottomSheet<String>(
           context: context,
+          isScrollControlled: true,
+          useSafeArea: true,
           builder: (sheet) => SafeArea(
-            child: entries.isEmpty
-                ? const Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Text('还没有允许供 AI 参考的记录。'),
-                  )
-                : ListView.builder(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  title: Text(
+                    '选择来源',
+                    style: Theme.of(sheet).textTheme.titleLarge,
+                  ),
+                  subtitle: const Text('仅显示允许 AI 参考的手札'),
+                  trailing: IconButton(
+                    tooltip: '关闭',
+                    onPressed: () => Navigator.pop(sheet),
+                    icon: const Icon(Icons.close),
+                  ),
+                ),
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
                     itemCount: entries.length,
+                    separatorBuilder: (_, _) => const TianlaiRule(),
                     itemBuilder: (_, i) => ListTile(
-                      title: Text(entries[i].displayTitle),
+                      title: Text(
+                        entries[i].displayTitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                       subtitle: Text(dateLabel(entries[i].occurredAt)),
+                      trailing: const Icon(Icons.chevron_right),
                       onTap: () => Navigator.pop(sheet, entries[i].id),
                     ),
                   ),
+                ),
+              ],
+            ),
           ),
         );
       }
-      if (id == null) return;
+      if (!mounted || id == null) return;
       final source = await CompanionMemoryStore.sourceOn(
         widget.repository.database,
         id,
       );
       final entry = await widget.repository.get(id);
       if (!mounted) return;
+      if (ModalRoute.of(context)?.isCurrent == false) return;
       var text = original?.text ?? '';
-      final answer = await showDialog<String>(
+      final answer = await showModalBottomSheet<String>(
         context: context,
-        builder: (dialog) => StatefulBuilder(
-          builder: (context, update) => AlertDialog(
-            title: const Text('确认记忆'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(entry.body.isEmpty ? entry.displayTitle : entry.body),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    initialValue: text,
-                    maxLines: null,
-                    decoration: const InputDecoration(labelText: '我想记住的内容'),
-                    onChanged: (v) => update(() => text = v),
-                  ),
-                ],
-              ),
+        useSafeArea: true,
+        isScrollControlled: true,
+        builder: (sheet) => StatefulBuilder(
+          builder: (context, update) => ActionSheet(
+            title: '确认记忆',
+            action: TextButton(
+              onPressed: text.trim().isEmpty
+                  ? null
+                  : () => Navigator.pop(sheet, text.trim()),
+              child: const Text('确认使用'),
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialog),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                onPressed: text.trim().isEmpty
-                    ? null
-                    : () => Navigator.pop(dialog, text.trim()),
-                child: const Text('确认使用'),
-              ),
-            ],
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  dateLabel(entry.occurredAt),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 6),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.sizeOf(context).height * .22,
+                  ),
+                  child: SingleChildScrollView(
+                    primary: false,
+                    child: Text(
+                      entry.body.isEmpty ? entry.displayTitle : entry.body,
+                      style: Theme.of(context).textTheme.bodyLarge,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                TextFormField(
+                  initialValue: text,
+                  maxLines: null,
+                  minLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: '我想记住的内容',
+                    alignLabelWithHint: true,
+                  ),
+                  onChanged: (v) => update(() => text = v),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  '确认后，陪伴会参考这句话。原文保持不变。',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ),
           ),
         ),
       );
-      if (answer == null) return;
+      if (!mounted || answer == null) return;
       await store.confirm(source, answer, original: original);
       if (mounted) widget.repository.notifyChanged();
     } catch (e) {
@@ -348,9 +431,25 @@ class _MemoryScreenState extends State<MemoryScreen> {
         const SizedBox(height: 10),
         if (active.isEmpty && _editing == null) ...[
           Text('我还没有记住你的偏好。', style: text.bodyLarge),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(onPressed: edit, child: const Text('选择一份来源记录')),
+          const SizedBox(height: 6),
+          Text(
+            '从手札里选一句你希望我记住的话。只有你确认后，才会用于以后的对话。',
+            style: text.bodyMedium?.copyWith(color: context.tianlai.muted),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            children: [
+              TextButton.icon(
+                onPressed: edit,
+                icon: const Icon(Icons.bookmark_add_outlined, size: 19),
+                label: const Text('选择一份来源记录'),
+              ),
+              TextButton.icon(
+                onPressed: _write,
+                icon: const Icon(Icons.edit_outlined, size: 19),
+                label: const Text('写手札'),
+              ),
+            ],
           ),
         ],
         for (final memory in _editing ?? active)
@@ -379,7 +478,20 @@ class _MemoryScreenState extends State<MemoryScreen> {
           ),
         if (active.isEmpty || _editing != null) const TianlaiRule(),
         const SizedBox(height: 16),
-        if (proposals.isEmpty)
+        if (active.isEmpty &&
+            view.memories.isEmpty &&
+            proposals.isEmpty &&
+            _editing == null)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.schedule_outlined),
+            title: const Text('定时回顾'),
+            subtitle: const Text('每天或每周，看看生活指标的变化'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () =>
+                showAgentScheduleSheet(context, widget.repository.scheduler),
+          )
+        else if (proposals.isEmpty)
           Row(
             children: [
               Icon(

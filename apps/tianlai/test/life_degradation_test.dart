@@ -87,10 +87,10 @@ void main() {
       ),
     );
     await tester.pumpWidget(wrap(repository, FakeHealthSources(reader)));
-    await settle(tester, find.text('未安装 Health Connect'));
+    await settle(tester, find.text('尚未连接健康数据'));
 
     // 页面只留状态入口；安装与授权的细节在「自动来源」页里。
-    expect(find.text('未安装 Health Connect').hitTestable(), findsOneWidget);
+    expect(find.text('尚未连接健康数据').hitTestable(), findsOneWidget);
     expect(find.text('授权'), findsNothing);
     expectManualEntryAvailable(tester);
   });
@@ -103,7 +103,7 @@ void main() {
       ),
     );
     await tester.pumpWidget(wrap(repository, FakeHealthSources(reader)));
-    await settle(tester, find.text('Health Connect 需要更新'));
+    await settle(tester, find.text('更新后可读取健康数据'));
 
     expect(find.text('授权'), findsNothing);
     expectManualEntryAvailable(tester);

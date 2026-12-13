@@ -57,6 +57,10 @@ class LifeTimeline extends StatelessWidget {
     required this.onConfirmDiet,
     required this.onEditDiet,
     required this.onOpenDay,
+    required this.onInput,
+    required this.onJournal,
+    required this.journalOnly,
+    required this.today,
   });
 
   final RecordRepository repository;
@@ -67,7 +71,8 @@ class LifeTimeline extends StatelessWidget {
   final Set<String> confirmingDiet;
   final ValueChanged<LifeDietEntry> onConfirmDiet;
   final ValueChanged<LifeDietEntry> onEditDiet;
-  final VoidCallback onOpenDay;
+  final VoidCallback onOpenDay, onInput, onJournal;
+  final bool journalOnly, today;
 
   @override
   Widget build(BuildContext context) {
@@ -141,7 +146,61 @@ class LifeTimeline extends StatelessWidget {
         ),
     ]..sort(_compareEvents);
     if (events.isEmpty) {
-      return const SliverToBoxAdapter(child: Text('当天还没有记录'));
+      final text = Theme.of(context).textTheme;
+      return SliverToBoxAdapter(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 5),
+              child: Icon(
+                Icons.radio_button_unchecked,
+                size: 12,
+                color: context.tianlai.accentText,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    journalOnly ? '这一天没有手札' : '当天还没有记录',
+                    style: text.titleMedium,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    journalOnly ? '按发生日期显示手札。' : '手札、饮食和身体指标会按时间排在这里。',
+                    style: text.bodyMedium?.copyWith(
+                      color: context.tianlai.muted,
+                    ),
+                  ),
+                  Wrap(
+                    children: [
+                      if (!journalOnly)
+                        TextButton.icon(
+                          onPressed: onInput,
+                          icon: const Icon(Icons.straighten_outlined, size: 18),
+                          label: Text(today ? '记身体指标' : '查看当天详情'),
+                        ),
+                      TextButton.icon(
+                        onPressed: onJournal,
+                        icon: Icon(
+                          today
+                              ? Icons.edit_outlined
+                              : Icons.calendar_today_outlined,
+                          size: 18,
+                        ),
+                        label: Text(today ? '写手札' : '换一天'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
     }
     return SliverList.builder(
       itemCount: events.length,

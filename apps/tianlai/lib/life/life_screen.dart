@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../album/album_screen.dart';
 import '../records/record_repository.dart';
+import '../records/record_editor.dart';
 import '../records/records_screen.dart';
 import '../ui/app_theme.dart';
 import 'health_connect.dart';
@@ -418,6 +419,15 @@ class _LifeScreenState extends State<LifeScreen> with WidgetsBindingObserver {
           onConfirmDiet: (entry) => _confirmDiet(context, entry),
           onEditDiet: (entry) => _editDiet(context, entry),
           onOpenDay: () => _openDay(day),
+          journalOnly: _journalOnly,
+          today: day == lifeDay(_now),
+          onInput: () => _inputPage(content),
+          onJournal: day == lifeDay(_now)
+              ? () async {
+                  await openRecordEditor(context, widget.repository);
+                  if (mounted) _refresh();
+                }
+              : () => _openCalendar(context, day),
         ),
       ),
     ];
@@ -450,8 +460,8 @@ class _LifeScreenState extends State<LifeScreen> with WidgetsBindingObserver {
       (reading) => reading.state == LifeSourceState.notConnected,
     )) {
       return readings.any((reading) => reading.message.contains('需要更新'))
-          ? 'Health Connect 需要更新'
-          : '未安装 Health Connect';
+          ? '更新后可读取健康数据'
+          : '尚未连接健康数据';
     }
     if (readings.any((reading) => reading.state == LifeSourceState.failed)) {
       return '自动来源读取失败';

@@ -535,6 +535,10 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
           ? (session.playback.playing ? current : recent.firstOrNull)
           : null;
       final empty = session.songs.isEmpty && query.isEmpty;
+      void sources() => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => MusicSourcesScreen(session: session)),
+      );
       return DecoratedBox(
         decoration: _daylightCanvas,
         child: SafeArea(
@@ -572,12 +576,7 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                     IconButton(
                       tooltip: '音乐来源与导入',
                       icon: const Icon(Icons.folder_open),
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => MusicSourcesScreen(session: session),
-                        ),
-                      ),
+                      onPressed: sources,
                     ),
                     const SizedBox(width: 8),
                     Tooltip(
@@ -677,6 +676,7 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
               Expanded(
                 child: empty
                     ? _LibraryEmpty(
+                        onSources: sources,
                         onImport: session.busy || session.importing
                             ? null
                             : _import,
@@ -1450,32 +1450,67 @@ class _PlaylistCard extends StatelessWidget {
 }
 
 class _LibraryEmpty extends StatelessWidget {
-  const _LibraryEmpty({this.onImport});
+  const _LibraryEmpty({this.onImport, required this.onSources});
 
   final VoidCallback? onImport;
+  final VoidCallback onSources;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
+    final large = MediaQuery.textScalerOf(context).scale(16) > 23;
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(24, 44, 24, 48),
+      padding: const EdgeInsets.fromLTRB(22, 24, 22, 36),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(height: 1, color: scheme.outlineVariant),
-          const SizedBox(height: 22),
-          Text('还没有本地音乐', style: text.headlineSmall),
-          const SizedBox(height: 10),
-          Text(
-            '把手机里的歌导进来，这里会按曲目排下去。',
-            style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('还没有本地音乐', style: text.headlineSmall),
+                    const SizedBox(height: 8),
+                    Text(
+                      '选首歌，边听边写下此刻。',
+                      style: text.bodyMedium?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (!large) ...[
+                const SizedBox(width: 10),
+                const ExcludeSemantics(
+                  child: SizedBox.square(
+                    dimension: 104,
+                    child: VinylDisc(playing: false),
+                  ),
+                ),
+              ],
+            ],
           ),
-          const SizedBox(height: 22),
-          TextButton.icon(
-            onPressed: onImport,
-            icon: const TianlaiIcon(TianlaiGlyph.importFile, size: 18),
-            label: const Text('导入本地音乐'),
+          const SizedBox(height: 24),
+          Divider(height: 1, color: scheme.outlineVariant),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const TianlaiIcon(TianlaiGlyph.importFile, size: 22),
+            title: const Text('导入本地音乐'),
+            subtitle: const Text('从手机中选择音频文件'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: onImport,
+          ),
+          Divider(height: 1, color: scheme.outlineVariant),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.folder_open_outlined),
+            title: const Text('从文件夹导入'),
+            subtitle: const Text('选择音乐目录或查看其他来源'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: onSources,
           ),
         ],
       ),

@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../ui/app_theme.dart';
+import '../ui/action_sheet.dart';
+import '../ui/dialog_actions.dart';
+import '../ui/tool_choices.dart';
+import 'clock_wheels.dart';
 import 'agent_scheduler.dart';
 import 'review_reminders.dart';
 
@@ -12,11 +16,7 @@ Future<void> showAgentScheduleSheet(
   context: context,
   isScrollControlled: true,
   useSafeArea: true,
-  showDragHandle: true,
-  builder: (_) => FractionallySizedBox(
-    heightFactor: .85,
-    child: _ScheduleSheet(scheduler: scheduler),
-  ),
+  builder: (_) => _ScheduleSheet(scheduler: scheduler),
 );
 
 const _weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
@@ -96,7 +96,7 @@ class _ScheduleSheetState extends State<_ScheduleSheet>
       plan.quietStartHour,
       plan.quietEndHour,
     );
-    if (hours == null) return;
+    if (!mounted || hours == null) return;
     final runtime = widget.scheduler.runtime;
     await runtime.database.update(
       'agent_schedules',
@@ -114,171 +114,236 @@ class _ScheduleSheetState extends State<_ScheduleSheet>
   Future<void> remove(AgentSchedule plan) async {
     final yes = await showDialog<bool>(
       context: context,
-      builder: (dialog) => AlertDialog(
-        title: Text('删除「${plan.title}」？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialog, true),
-            child: const Text('删除'),
-          ),
-        ],
+      builder: (_) => ToolConfirmation(
+        title: '删除「${plan.title}」？',
+        icon: Icons.delete_outline,
+        destructive: true,
+        body: const Text('以后不再按这个计划回顾。已记录的生活数据会保留。'),
+        confirm: '删除',
       ),
     );
-    if (yes == true) await widget.scheduler.deleteSchedule(plan.id);
+    if (yes == true && mounted) await widget.scheduler.deleteSchedule(plan.id);
   }
 
-  @override
-  Widget build(BuildContext context) => SafeArea(
-    top: false,
-    child: FutureBuilder<List<AgentSchedule>>(
-      future: schedules,
-      builder: (_, snapshot) => ListView(
-        padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
-        children: [
-          Text('定时回顾计划', style: Theme.of(context).textTheme.titleLarge),
-          const Text('回顾到期后会出现在工作台。静默时段顺延，回到应用时补查错过的计划。'),
-          if (reminder != null)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('后台提醒'),
-              subtitle: Text(switch (reminder) {
-                'blocked' => '通知未获允许。请在系统设置中允许通知，回到应用后检查开关。',
-                'on' => '只提示有回顾待看。系统省电可能延迟提醒。',
-                _ => '通知不显示私人内容，后台不调用模型。',
-              }),
-              trailing: TextButton(
-                onPressed: busy
-                    ? null
-                    : () => change(() async {
-                        final next = await ReviewReminders.setEnabled(
-                          reminder == 'off',
-                        );
-                        if (mounted) setState(() => reminder = next);
-                      }),
-                child: Text(reminder == 'off' ? '开启提醒' : '关闭提醒'),
-              ),
-            ),
-          if (reminder == 'blocked')
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                onPressed: () async {
-                  if (!await ReviewReminders.openSettings() &&
-                      context.mounted) {
-                    showFailure(context, '请到系统设置中开启天籁的通知。');
-                  }
-                },
-                child: const Text('检查通知设置'),
-              ),
-            ),
-          const SizedBox(height: 12),
-          if (snapshot.hasError)
-            LoadFailure(error: snapshot.error!, onRetry: reload)
-          else if (!snapshot.hasData)
-            const Center(child: CircularProgressIndicator())
-          else ...[
-            if (snapshot.data!.isEmpty) const Text('还没有回顾计划。'),
-            for (final plan in snapshot.data!) ...[
-              const TianlaiRule(),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(plan.title),
-                subtitle: Text(
-                  '${switch (plan.cadence) {
-                    AgentScheduleCadence.daily => '每日',
-                    AgentScheduleCadence.weekly => '每${_weekdays[plan.weekday! - 1]}',
-                    AgentScheduleCadence.intervalDays => '每 ${plan.intervalDays} 天',
-                  }} ${_clock(plan.hour, plan.minute)}',
-                ),
-                value: plan.enabled,
-                onChanged: busy
-                    ? null
-                    : (v) =>
-                          change(() => widget.scheduler.setEnabled(plan.id, v)),
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('静默时段'),
-                subtitle: Text(_quiet(plan.quietStartHour, plan.quietEndHour)),
-                onTap: busy ? null : () => change(() => editQuiet(plan)),
-              ),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(
-                  onPressed: busy ? null : () => change(() => remove(plan)),
-                  child: const Text('删除计划'),
-                ),
-              ),
-            ],
-            const SizedBox(height: 12),
-            FilledButton.icon(
-              icon: const Icon(Icons.add),
-              label: const Text('新建回顾计划'),
-              onPressed: busy
-                  ? null
-                  : () => change(
-                      () => showDialog<void>(
-                        context: context,
-                        builder: (_) =>
-                            _NewSchedule(scheduler: widget.scheduler),
-                      ),
-                    ),
-            ),
-          ],
-        ],
-      ),
+  Future<void> create() => change(
+    () => showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      isDismissible: false,
+      enableDrag: false,
+      builder: (_) => _NewSchedule(scheduler: widget.scheduler),
     ),
   );
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return FutureBuilder<List<AgentSchedule>>(
+      future: schedules,
+      builder: (_, snapshot) {
+        final plans = snapshot.data;
+        return ActionSheet(
+          title: '定时回顾计划',
+          cancel: '关闭',
+          action: plans == null || plans.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: '新建回顾计划',
+                  onPressed: busy ? null : create,
+                  icon: const Icon(Icons.add_rounded),
+                ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (snapshot.hasError)
+                LoadFailure(error: snapshot.error!, onRetry: reload)
+              else if (plans == null)
+                const Center(child: CircularProgressIndicator())
+              else if (plans.isEmpty) ...[
+                const SizedBox(height: 8),
+                Text('还没有回顾计划。', style: text.titleLarge),
+                const SizedBox(height: 6),
+                Text('选一个方便的时间，看看一天或一周的步数、体重和血压变化。', style: text.bodyLarge),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    icon: const Icon(Icons.add_rounded),
+                    label: const Text('新建回顾计划'),
+                    onPressed: busy ? null : create,
+                  ),
+                ),
+              ] else
+                for (final plan in plans) ...[
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(plan.title),
+                    subtitle: Text(
+                      '${switch (plan.cadence) {
+                        AgentScheduleCadence.daily => '每日',
+                        AgentScheduleCadence.weekly => '每${_weekdays[plan.weekday! - 1]}',
+                        AgentScheduleCadence.intervalDays => '每 ${plan.intervalDays} 天',
+                      }} ${_clock(plan.hour, plan.minute)}${plan.enabled ? '' : ' · 已暂停'}',
+                      style: numerals(text.titleMedium!),
+                    ),
+                    value: plan.enabled,
+                    onChanged: busy
+                        ? null
+                        : (v) => change(
+                            () => widget.scheduler.setEnabled(plan.id, v),
+                          ),
+                  ),
+                  _Daylight(
+                    hour: plan.hour,
+                    minute: plan.minute,
+                    start: plan.quietStartHour,
+                    end: plan.quietEndHour,
+                  ),
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      TextButton(
+                        onPressed: busy
+                            ? null
+                            : () => change(() => editQuiet(plan)),
+                        child: Wrap(
+                          spacing: 8,
+                          children: [
+                            const Text('静默时段'),
+                            Text(
+                              _quiet(plan.quietStartHour, plan.quietEndHour),
+                            ),
+                          ],
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: busy
+                            ? null
+                            : () => change(() => remove(plan)),
+                        style: TextButton.styleFrom(
+                          foregroundColor: context.tianlai.error,
+                        ),
+                        child: const Text('删除计划'),
+                      ),
+                    ],
+                  ),
+                  const TianlaiRule(),
+                ],
+              const SizedBox(height: 10),
+              Text('回顾会出现在工作台。错过的回顾会在下次打开时补查。', style: text.bodySmall),
+              const SizedBox(height: 12),
+              const TianlaiRule(),
+              if (reminder != null)
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text('后台提醒', style: text.titleMedium),
+                    TextButton(
+                      onPressed: busy
+                          ? null
+                          : () => change(() async {
+                              final next = await ReviewReminders.setEnabled(
+                                reminder == 'off',
+                              );
+                              if (mounted) setState(() => reminder = next);
+                            }),
+                      child: Text(reminder == 'off' ? '开启提醒' : '关闭提醒'),
+                    ),
+                  ],
+                ),
+              if (reminder != null)
+                Text(switch (reminder) {
+                  'blocked' => '通知未获允许。请在系统设置中允许通知，回到应用后检查开关。',
+                  'on' => '只提示有回顾待看。系统省电可能延迟提醒。',
+                  _ => '通知不显示私人内容，后台不调用模型。',
+                }),
+              if (reminder == 'blocked')
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: () async {
+                      if (!await ReviewReminders.openSettings() &&
+                          context.mounted) {
+                        showFailure(context, '请到系统设置中开启天籁的通知。');
+                      }
+                    },
+                    child: const Text('检查通知设置'),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }
 
 Future<(int, int)?> _pickQuiet(BuildContext context, int start, int end) =>
-    showDialog<(int, int)>(
+    showModalBottomSheet<(int, int)>(
       context: context,
-      builder: (dialog) => StatefulBuilder(
-        builder: (_, update) => AlertDialog(
-          scrollable: true,
-          title: const Text('静默时段'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final isStart in [true, false])
-                DropdownButtonFormField<int>(
-                  decoration: InputDecoration(
-                    labelText: isStart ? '开始时间' : '结束时间',
-                  ),
-                  initialValue: isStart ? start : end,
-                  items: [
-                    for (var h = 0; h < 24; h++)
-                      DropdownMenuItem(value: h, child: Text(_clock(h))),
-                  ],
-                  onChanged: (v) => update(() {
-                    if (isStart) {
-                      start = v!;
-                    } else {
-                      end = v!;
-                    }
-                  }),
-                ),
-              if (start == end) const Text('开始和结束相同时关闭静默。'),
-            ],
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _QuietHours(start: start, end: end),
+    );
+
+class _QuietHours extends StatefulWidget {
+  const _QuietHours({required this.start, required this.end});
+  final int start, end;
+  @override
+  State<_QuietHours> createState() => _QuietHoursState();
+}
+
+class _QuietHoursState extends State<_QuietHours> {
+  late final first = FixedExtentScrollController(initialItem: widget.start);
+  late final second = FixedExtentScrollController(initialItem: widget.end);
+  @override
+  void dispose() {
+    first.dispose();
+    second.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final start = first.hasClients ? first.selectedItem : widget.start;
+    final end = second.hasClients ? second.selectedItem : widget.end;
+    return ActionSheet(
+      title: '静默时段',
+      action: TextButton(
+        onPressed: () =>
+            Navigator.pop(context, (first.selectedItem, second.selectedItem)),
+        child: const Text('确定'),
+      ),
+      child: Column(
+        children: [
+          ClockWheels(
+            first: first,
+            second: second,
+            range: true,
+            prefix: 'quiet',
+            onChanged: () => setState(() {}),
           ),
-          actions: [
+          Text(
+            start == end
+                ? '起止时间相同，静默已关闭。'
+                : '静默 ${(end - start + 24) % 24} 小时，回顾顺延到${start > end ? '次日' : ''}${_clock(end)}。',
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+          if (start != end)
             TextButton(
-              onPressed: () => Navigator.pop(dialog),
-              child: const Text('取消'),
+              onPressed: () => Navigator.pop(context, (
+                first.selectedItem,
+                first.selectedItem,
+              )),
+              child: const Text('关闭静默'),
             ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialog, (start, end)),
-              child: const Text('确定'),
-            ),
-          ],
-        ),
+        ],
       ),
     );
+  }
+}
 
 class _NewSchedule extends StatefulWidget {
   const _NewSchedule({required this.scheduler});
@@ -290,7 +355,6 @@ class _NewSchedule extends StatefulWidget {
 class _NewScheduleState extends State<_NewSchedule> {
   bool weekly = false;
   var weekday = DateTime.now().weekday;
-  var time = const TimeOfDay(hour: 18, minute: 0);
   var start = 22;
   var end = 9;
   var title = '';
@@ -325,72 +389,252 @@ class _NewScheduleState extends State<_NewSchedule> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('新建回顾计划'),
-    scrollable: true,
-    content: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        TextField(
-          decoration: const InputDecoration(labelText: '计划名称（选填）'),
-          onChanged: (v) => title = v,
-        ),
-        DropdownButtonFormField<bool>(
-          initialValue: weekly,
-          decoration: const InputDecoration(labelText: '回顾频率'),
-          items: const [
-            DropdownMenuItem(value: false, child: Text('每日')),
-            DropdownMenuItem(value: true, child: Text('每周')),
-          ],
-          onChanged: (v) => setState(() => weekly = v!),
-        ),
-        if (weekly)
-          DropdownButtonFormField<int>(
-            initialValue: weekday,
-            decoration: const InputDecoration(labelText: '星期'),
-            items: [
-              for (var i = 1; i <= 7; i++)
-                DropdownMenuItem(value: i, child: Text(_weekdays[i - 1])),
-            ],
-            onChanged: (v) => setState(() => weekday = v!),
-          ),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('回顾时间'),
-          subtitle: Text(_clock(time.hour, time.minute)),
-          onTap: () async {
-            final selected = await showTimePicker(
-              context: context,
-              initialTime: time,
-            );
-            if (mounted && selected != null) setState(() => time = selected);
-          },
-        ),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('静默时段'),
-          subtitle: Text(_quiet(start, end)),
-          onTap: () async {
-            final selected = await _pickQuiet(context, start, end);
-            if (mounted && selected != null) {
-              setState(() {
-                start = selected.$1;
-                end = selected.$2;
-              });
-            }
-          },
-        ),
-        const Text('只读回顾本机生活指标。'),
-        if (error != null) Text('计划未保存。$error'),
-      ],
-    ),
-    actions: [
-      TextButton(
-        onPressed: saving ? null : () => Navigator.pop(context),
-        child: const Text('取消'),
-      ),
-      FilledButton(onPressed: saving ? null : save, child: const Text('创建计划')),
-    ],
+  late final hours = FixedExtentScrollController(initialItem: 18);
+  final minutes = FixedExtentScrollController();
+  TimeOfDay get time => TimeOfDay(
+    hour: hours.hasClients ? hours.selectedItem : 18,
+    minute: minutes.hasClients ? minutes.selectedItem : 0,
   );
+
+  @override
+  void dispose() {
+    hours.dispose();
+    minutes.dispose();
+    super.dispose();
+  }
+
+  Future<void> keyboard() async {
+    FocusScope.of(context).unfocus();
+    final value = await inputClock(context, time);
+    if (!mounted || value == null) return;
+    hours.jumpToItem(value.hour);
+    minutes.jumpToItem(value.minute);
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tianlai;
+    final text = Theme.of(context).textTheme;
+    return PopScope(
+      canPop: !saving,
+      child: ActionSheet(
+        title: '新建回顾计划',
+        inset: 12,
+        busy: saving,
+        action: TextButton(
+          onPressed: saving ? null : save,
+          child: Text(saving ? '保存中' : '创建计划'),
+        ),
+        child: AbsorbPointer(
+          absorbing: saving,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ToolChoices(
+                first: '每日',
+                second: '每周',
+                secondSelected: weekly,
+                onSelect: (v) => setState(() => weekly = v),
+              ),
+              LayoutBuilder(
+                builder: (context, box) {
+                  // 七个 48dp 热区，宽度不足时拆成四加三，避免只剩周日独占一行。
+                  final compact = box.maxWidth < 7 * 48;
+                  return IndexedStack(
+                    index: weekly ? 1 : 0,
+                    alignment: Alignment.center,
+                    children: [
+                      Text(
+                        '回顾当天的生活指标',
+                        style: text.bodyMedium?.copyWith(color: colors.muted),
+                      ),
+                      Center(
+                        child: SizedBox(
+                          width: compact ? 4 * 48 : 7 * 48,
+                          child: Wrap(
+                            alignment: WrapAlignment.center,
+                            children: [
+                              for (final (i, name) in _weekdays.indexed)
+                                Semantics(
+                                  selected: weekday == i + 1,
+                                  label: name,
+                                  child: TextButton(
+                                    key: ValueKey('weekday-${i + 1}'),
+                                    onPressed: () =>
+                                        setState(() => weekday = i + 1),
+                                    style: TextButton.styleFrom(
+                                      padding: EdgeInsets.zero,
+                                      foregroundColor: weekday == i + 1
+                                          ? colors.onAccent
+                                          : colors.ink,
+                                      backgroundColor: weekday == i + 1
+                                          ? colors.accentText
+                                          : null,
+                                      shape: const CircleBorder(),
+                                    ),
+                                    child: ExcludeSemantics(
+                                      child: Text(name.substring(1)),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+              Row(
+                children: [
+                  Expanded(child: Text('回顾时间', style: text.titleMedium)),
+                  IconButton(
+                    tooltip: '键盘输入',
+                    icon: const Icon(Icons.keyboard_outlined),
+                    onPressed: keyboard,
+                  ),
+                ],
+              ),
+              ClockWheels(
+                first: hours,
+                second: minutes,
+                prefix: 'review',
+                onChanged: () => setState(() {}),
+              ),
+              _Daylight(
+                hour: time.hour,
+                minute: time.minute,
+                start: start,
+                end: end,
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('静默时段'),
+                subtitle: Text(_quiet(start, end)),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () async {
+                  FocusScope.of(context).unfocus();
+                  final result = await _pickQuiet(context, start, end);
+                  if (mounted && result != null) {
+                    setState(() {
+                      start = result.$1;
+                      end = result.$2;
+                    });
+                  }
+                },
+              ),
+              TextField(
+                onChanged: (value) => title = value,
+                textInputAction: TextInputAction.done,
+                decoration: InputDecoration(
+                  labelText: '计划名称（选填）',
+                  hintText: weekly ? '每周生活回顾' : '每日生活回顾',
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text('只读取本机生活指标。', style: text.bodySmall),
+              if (error != null)
+                Text(
+                  '计划未保存。$error',
+                  style: text.bodyMedium?.copyWith(color: colors.error),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 一天按真实的 24 小时展开，长线标出静默，圆点标出所选时间。
+class _Daylight extends StatelessWidget {
+  const _Daylight({
+    required this.hour,
+    required this.minute,
+    required this.start,
+    required this.end,
+  });
+  final int hour, minute, start, end;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tianlai;
+    final text = Theme.of(context).textTheme;
+    final quiet = AgentScheduler.isQuiet(hour, start, end);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ExcludeSemantics(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: SizedBox(
+              height: 32,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Row(
+                    children: [
+                      for (int i = 0; i < 24; i++)
+                        Expanded(
+                          child: Container(
+                            height: 4,
+                            color: AgentScheduler.isQuiet(i, start, end)
+                                ? colors.muted
+                                : colors.accentSoft,
+                          ),
+                        ),
+                    ],
+                  ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      for (int i = 0; i <= 24; i++)
+                        Container(
+                          width: 1,
+                          height: i % 6 == 0 ? 16 : 8,
+                          color: colors.muted.withValues(alpha: .55),
+                        ),
+                    ],
+                  ),
+                  AnimatedAlign(
+                    duration: tianlaiMotionDuration(context),
+                    curve: TianlaiMotion.curve,
+                    alignment: Alignment((hour + minute / 60) / 12 - 1, 0),
+                    child: Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: colors.accentText,
+                        border: Border.all(
+                          color: colors.surfaceRaised,
+                          width: 2,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            for (final label in ['00', '06', '12', '18', '24'])
+              Text(label, style: numerals(text.bodySmall!)),
+          ],
+        ),
+        if (quiet)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              '在静默时段内，将顺延到${hour >= end ? '次日' : ''}${_clock(end)}。',
+              style: text.bodyMedium?.copyWith(color: colors.accentText),
+            ),
+          ),
+      ],
+    );
+  }
 }

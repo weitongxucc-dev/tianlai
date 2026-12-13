@@ -401,16 +401,14 @@ class AgentScheduler {
   }
 
   // Quiet windows are half-open. Equal endpoints mean quiet time is off.
-  static DateTime? _quietUntil(DateTime at, int start, int end) {
-    if (start < end && at.hour >= start && at.hour < end) {
-      return _wall(at, 0, end, 0);
-    }
-    if (start > end) {
-      if (at.hour >= start) return _wall(at, 1, end, 0);
-      if (at.hour < end) return _wall(at, 0, end, 0);
-    }
-    return null;
-  }
+  static bool isQuiet(int hour, int start, int end) => start < end
+      ? hour >= start && hour < end
+      : start > end && (hour >= start || hour < end);
+
+  static DateTime? _quietUntil(DateTime at, int start, int end) =>
+      isQuiet(at.hour, start, end)
+      ? _wall(at, at.hour >= end ? 1 : 0, end, 0)
+      : null;
 
   static DateTime _following(
     AgentSchedule schedule,

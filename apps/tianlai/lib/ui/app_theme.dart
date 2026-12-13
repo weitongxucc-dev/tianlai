@@ -52,7 +52,7 @@ const paper = Color(0xfff6fafd);
 const paperRaised = Color(0xffffffff);
 const paperSunken = Color(0xffeaf6fd);
 const inkColor = Color(0xff122033);
-const mutedColor = Color(0xff4d6075);
+const mutedColor = Color(0xff41566d);
 const lineColor = Color(0x14122033);
 
 // 兼容既有页面别名的导出；值已统一迁至三空间无框色板。
@@ -443,8 +443,8 @@ TianlaiThemeTokens tokensForSpace(TianlaiVisualSpace space) {
         surfaceInput: Color(0xffffffff),
         surfaceTint: Color(0xffe8eef5),
         ink: Color(0xff122033),
-        muted: Color(0xff4d6075),
-        placeholder: Color(0xff5c7085),
+        muted: Color(0xff41566d),
+        placeholder: Color(0xff50657a),
         line: Color(0x0f122033),
         accent: Color(0xff1b76d2),
         accentSoft: Color(0xffd9eefc),
@@ -483,8 +483,8 @@ TianlaiThemeTokens tokensForSpace(TianlaiVisualSpace space) {
         surfaceInput: Color(0xf0ffffff),
         surfaceTint: Color(0xffeaf6fd),
         ink: Color(0xff122033),
-        muted: Color(0xff4d6075),
-        placeholder: Color(0xff546b82),
+        muted: Color(0xff41566d),
+        placeholder: Color(0xff465f77),
         line: Color(0x0f122033),
         accent: Color(0xff1b76d2),
         accentSoft: Color(0xffd9eefc),
