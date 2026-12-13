@@ -881,8 +881,8 @@ class _ContentsBar extends StatelessWidget {
                               style: text.labelSmall?.copyWith(
                                 fontSize: 12,
                                 fontWeight: index == selected
-                                    ? FontWeight.w600
-                                    : FontWeight.w400,
+                                    ? TianlaiType.emphasis
+                                    : TianlaiType.body,
                                 color: index == selected
                                     ? tokens.accentText
                                     : tokens.muted,

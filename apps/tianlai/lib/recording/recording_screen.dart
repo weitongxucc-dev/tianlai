@@ -684,7 +684,7 @@ class _RecordingScreenState extends State<RecordingScreen> {
                       '继续补充到',
                       style: TextStyle(
                         color: context.tianlai.muted,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: TianlaiType.emphasis,
                       ),
                     ),
                     const SizedBox(height: 8),

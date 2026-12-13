@@ -167,7 +167,7 @@ class _AgendaSuggestionState extends State<AgendaSuggestion> {
                         overflow: expanded ? null : TextOverflow.ellipsis,
                         style: t.bodyMedium?.copyWith(
                           color: accent,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: TianlaiType.emphasis,
                         ),
                       ),
                     ),

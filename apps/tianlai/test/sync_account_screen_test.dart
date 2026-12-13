@@ -135,9 +135,9 @@ void main() {
     final capture = Platform.environment['TL026_SCREENSHOT'];
     if (capture != null) {
       await tester.runAsync(() async {
-        await (FontLoader('Noto Sans SC')..addFont(
+        await (FontLoader('MiSans')..addFont(
               File(
-                'assets/fonts/notosanssc.ttf',
+                'assets/fonts/MiSansVF.ttf',
               ).readAsBytes().then(ByteData.sublistView),
             ))
             .load();

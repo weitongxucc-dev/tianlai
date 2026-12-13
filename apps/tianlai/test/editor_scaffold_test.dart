@@ -40,7 +40,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       expect(
-        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        tester.widget<TextButton>(find.byType(TextButton)).onPressed,
         isNull,
       );
       await tester.tap(find.byType(BackButton));

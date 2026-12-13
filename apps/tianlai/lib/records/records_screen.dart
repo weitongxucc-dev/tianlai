@@ -614,8 +614,8 @@ class _RecordsScreenState extends State<RecordsScreen> {
                 labels[i],
                 style: Theme.of(context).textTheme.labelLarge?.copyWith(
                   fontWeight: _category == labels[i]
-                      ? FontWeight.w600
-                      : FontWeight.w400,
+                      ? TianlaiType.emphasis
+                      : TianlaiType.body,
                   color: _category == labels[i]
                       ? context.tianlai.ink
                       : context.tianlai.muted,

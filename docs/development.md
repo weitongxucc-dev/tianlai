@@ -1,5 +1,9 @@
 # 开发入口与本轮协作
 
+### 首次构建准备 MiSans
+
+先阅读并接受[小米官方许可](https://hyperos.mi.com/font/download)。从仓库根目录运行 `python tools/prepare_misans.py`，再进入 `apps/tianlai` 运行 `flutter pub get` 和 Flutter 测试或构建。首次从小米下载约 218 MiB 的官方 ZIP，提取未改动的 MiSansVF.ttf，并保留原始协议 PDF。已有文件时只校验 SHA-256。离线可传入包含 `MiSansVF.ttf`、`MiSans-license.pdf` 的本地目录。字体和 PDF 只在本机准备，不单独发布。版本或许可校验失败时先核对新版条款、应用内版权说明及协议文本，再更新指纹。
+
 产品依据为 [PRD](../PRD.md)，实现中的视觉与交互规范依据为 [DESIGN.md](../DESIGN.md)。原型与参考研究只用于追溯和评审，不覆盖当前契约。本文件维护工程入口、模块边界和当前执行安排，不另定义产品需求。
 
 2026-12-13 已升级 [DESIGN.md V4.0](../DESIGN.md)。Flutter 已有三空间主题、4+1 外壳与显式保存页。[场景原型](../designs/prototypes/tianlai-v4/README.md)只提供交互评审。迁移和验收按设计规范第 8 节及 [Issue 清单](development-backlog.md)执行，历史阶段记录保留原日期。

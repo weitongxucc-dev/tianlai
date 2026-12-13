@@ -254,7 +254,7 @@ class _RecordCalendarDialogState extends State<_RecordCalendarDialog> {
                   '${date.day}',
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: selected ? tokens.accentText : tokens.ink,
-                    fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
+                    fontWeight: selected ? TianlaiType.emphasis : TianlaiType.body,
                   ),
                 ),
                 const SizedBox(height: 3),

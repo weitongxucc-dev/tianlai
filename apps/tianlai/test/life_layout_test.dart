@@ -293,16 +293,30 @@ void main() {
     final systolic = find.byKey(const ValueKey('life-entry-systolic'));
     final diastolic = find.byKey(const ValueKey('life-entry-diastolic'));
     final meal = find.byKey(const ValueKey('life-entry-meal'));
-    final save = find.widgetWithText(FilledButton, '保存');
-    await tester.ensureVisible(steps);
+    final save = find.widgetWithText(TextButton, '保存');
+    Future<void> precise(String kind) async {
+      final tab = find.byKey(ValueKey('metric-tab-$kind'));
+      await tester.ensureVisible(tab);
+      await tester.tap(tab);
+      await tester.pumpAndSettle();
+      final input = find.byKey(const ValueKey('precise-input'));
+      await tester.ensureVisible(input);
+      await tester.tap(input);
+      await tester.pumpAndSettle();
+    }
+
+    await precise('steps');
     await tester.enterText(steps, '0');
-    await tester.ensureVisible(systolic);
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    await precise('bloodPressure');
     await tester.enterText(systolic, '118');
-    await tester.tap(save);
+    await tester.tap(find.text('完成'));
     await tester.pumpAndSettle();
     expect(find.text('收缩压和舒张压需要一起填写。'), findsOneWidget);
-    await tester.ensureVisible(diastolic);
     await tester.enterText(diastolic, '76');
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(meal);
     await tester.enterText(meal, '番茄炒蛋');
     expect(tester.takeException(), isNull);

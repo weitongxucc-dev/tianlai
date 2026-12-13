@@ -72,6 +72,7 @@ class _TianlaiEditorScaffoldState extends State<TianlaiEditorScaffold> {
       onPopInvokedWithResult: _back,
       child: TianlaiSpaceScaffold(
         appBar: AppBar(
+          centerTitle: true,
           toolbarHeight: large ? 104 : 64,
           title: Text(
             widget.title,
@@ -81,7 +82,13 @@ class _TianlaiEditorScaffoldState extends State<TianlaiEditorScaffold> {
           actions: [
             Padding(
               padding: const EdgeInsetsDirectional.only(end: 16),
-              child: FilledButton(
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  foregroundColor: context.tianlai.accentText,
+                  textStyle: Theme.of(context).textTheme.bodyLarge,
+                  minimumSize: const Size(48, 48),
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                ),
                 onPressed: widget.saving ? null : widget.onSave,
                 child: widget.saving
                     ? const SizedBox.square(

@@ -118,6 +118,10 @@ __pycache__/
 *.apk
 *.aab
 
+# Official MiSans files are prepared locally, never distributed separately.
+/apps/tianlai/assets/fonts/MiSansVF.ttf
+/apps/tianlai/assets/fonts/MiSans-license.pdf
+
 # Local runtime / user data; never store personal originals in source control
 .local-data/
 *.log

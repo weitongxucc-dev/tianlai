@@ -3,8 +3,21 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-const _sans = 'Noto Sans SC';
-const _mono = 'JetBrains Mono';
+abstract final class TianlaiType {
+  static const family = 'MiSans';
+  static const digits = FontWeight(150);
+  static const title = FontWeight.w200;
+  static const body = FontWeight(250);
+  static const emphasis = FontWeight(305);
+}
+
+const _sans = TianlaiType.family;
+
+abstract final class TianlaiLifeColors {
+  static const lake = Color(0xff0569c3);
+  static const path = Color(0xff007657);
+  static const dusk = Color(0xff6c47a6);
+}
 
 /// 三种视觉空间：
 /// - [daylight]：清透日常（陪伴、生活与手札、记忆、小桐相册、曲库首页）
@@ -487,21 +500,25 @@ AppBar tianlaiDetailBar(BuildContext context, String title) => AppBar(
   title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
 );
 
-/// 等宽数字：日期、时长、生理指标统一使用 `JetBrains Mono` 与等宽数字特性。
+/// 等宽数字：日期、时长、生理指标统一使用 MiSans 与等宽数字特性。
 TextStyle numerals(TextStyle style, {bool tabular = true}) => style.copyWith(
-  fontFamily: _mono,
+  fontFamily: _sans,
   fontFeatures: tabular ? const [FontFeature.tabularFigures()] : null,
 );
 
 TextTheme _textTheme(TianlaiThemeTokens tokens) {
   return TextTheme(
+    displayMedium: const TextStyle(fontWeight: TianlaiType.title),
+    displaySmall: const TextStyle(fontWeight: TianlaiType.title),
+    headlineMedium: const TextStyle(fontWeight: TianlaiType.title),
+    titleSmall: const TextStyle(fontWeight: TianlaiType.body),
     displayLarge: TextStyle(
       fontFamily: _sans,
       fontSize: 28,
       height: 1.25,
       letterSpacing: -0.3,
       color: tokens.ink,
-      fontWeight: FontWeight.w600,
+      fontWeight: TianlaiType.title,
     ),
     headlineLarge: TextStyle(
       fontFamily: _sans,
@@ -509,7 +526,7 @@ TextTheme _textTheme(TianlaiThemeTokens tokens) {
       height: 1.32,
       letterSpacing: -0.2,
       color: tokens.ink,
-      fontWeight: FontWeight.w600,
+      fontWeight: TianlaiType.title,
     ),
     headlineSmall: TextStyle(
       fontFamily: _sans,
@@ -517,63 +534,63 @@ TextTheme _textTheme(TianlaiThemeTokens tokens) {
       height: 1.35,
       letterSpacing: -0.1,
       color: tokens.ink,
-      fontWeight: FontWeight.w600,
+      fontWeight: TianlaiType.title,
     ),
     titleLarge: TextStyle(
       fontFamily: _sans,
       fontSize: 18,
       height: 1.4,
       color: tokens.ink,
-      fontWeight: FontWeight.w600,
+      fontWeight: TianlaiType.title,
     ),
     titleMedium: TextStyle(
       fontFamily: _sans,
       fontSize: 15,
       height: 1.45,
       color: tokens.ink,
-      fontWeight: FontWeight.w600,
+      fontWeight: TianlaiType.body,
     ),
     bodyLarge: TextStyle(
       fontFamily: _sans,
       fontSize: 16,
       height: 1.68,
       color: tokens.ink,
-      fontWeight: FontWeight.w400,
+      fontWeight: TianlaiType.body,
     ),
     bodyMedium: TextStyle(
       fontFamily: _sans,
       fontSize: 14,
       height: 1.6,
       color: tokens.ink,
-      fontWeight: FontWeight.w400,
+      fontWeight: TianlaiType.body,
     ),
     bodySmall: TextStyle(
       fontFamily: _sans,
       fontSize: 12,
       height: 1.45,
       color: tokens.muted,
-      fontWeight: FontWeight.w400,
+      fontWeight: TianlaiType.body,
     ),
     labelLarge: TextStyle(
       fontFamily: _sans,
       fontSize: 13.5,
       height: 1.25,
       color: tokens.ink,
-      fontWeight: FontWeight.w500,
+      fontWeight: TianlaiType.body,
     ),
     labelMedium: TextStyle(
       fontFamily: _sans,
       fontSize: 12,
       height: 1.25,
       color: tokens.muted,
-      fontWeight: FontWeight.w500,
+      fontWeight: TianlaiType.body,
     ),
     labelSmall: TextStyle(
       fontFamily: _sans,
       fontSize: 11,
       height: 1.25,
       color: tokens.muted,
-      fontWeight: FontWeight.w400,
+      fontWeight: TianlaiType.body,
     ),
   );
 }
@@ -630,6 +647,8 @@ ThemeData buildTheme({
     colorScheme: scheme,
     brightness: resolvedBrightness,
     fontFamily: _sans,
+    fontFamilyFallback: const ['Noto Sans SC'],
+    primaryTextTheme: text,
     scaffoldBackgroundColor: tokens.surface,
     canvasColor: tokens.surface,
     dividerColor: tokens.line,
@@ -775,9 +794,7 @@ ThemeData buildTheme({
       labelTextStyle: WidgetStateProperty.resolveWith(
         (states) => text.labelSmall?.copyWith(
           fontSize: 11,
-          fontWeight: states.contains(WidgetState.selected)
-              ? FontWeight.w600
-              : FontWeight.w400,
+          fontWeight: TianlaiType.body,
           color: states.contains(WidgetState.selected)
               ? tokens.accent
               : tokens.placeholder,
@@ -837,7 +854,7 @@ ThemeData buildTheme({
       backgroundColor: const Color(0xff122033),
       contentTextStyle: text.bodySmall?.copyWith(
         color: Colors.white,
-        fontWeight: FontWeight.w500,
+        fontWeight: TianlaiType.body,
       ),
       actionTextColor: const Color(0xff67ccf2),
       shape: const StadiumBorder(),

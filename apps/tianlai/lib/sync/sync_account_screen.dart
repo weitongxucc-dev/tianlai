@@ -400,7 +400,7 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
                       style: TextStyle(
                         color: stageColor,
                         fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: TianlaiType.emphasis,
                       ),
                     ),
                   ],

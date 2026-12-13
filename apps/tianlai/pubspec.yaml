@@ -41,7 +41,12 @@ flutter:
     - assets/fonts/notosanssc-OFL.txt
     - assets/fonts/notoserifsc-OFL.txt
     - assets/fonts/jetbrainsmono-OFL.txt
+    - assets/fonts/MiSans-license.pdf
+    - assets/fonts/MiSans-license.txt
   fonts:
+    - family: MiSans
+      fonts:
+        - asset: assets/fonts/MiSansVF.ttf
     - family: Noto Serif SC
       fonts:
         - asset: assets/fonts/notoserifsc.ttf

@@ -337,7 +337,7 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
           : due > 0
           ? '$due 项待跟进'
           : '今日安排',
-      style: t.titleLarge?.copyWith(fontWeight: FontWeight.w600),
+      style: t.titleLarge?.copyWith(fontWeight: TianlaiType.emphasis),
     );
     final action = TextButton(
       onPressed: compact ? _open : _read,
@@ -598,7 +598,7 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
                   : t.bodyMedium!)
               .copyWith(
                 color: active ? colors.accentText : colors.muted,
-                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                fontWeight: active ? TianlaiType.emphasis : TianlaiType.body,
               ),
     );
     final content = Column(
@@ -609,7 +609,7 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
           maxLines: compact ? 2 : null,
           overflow: compact ? TextOverflow.ellipsis : null,
           style: t.bodyLarge?.copyWith(
-            fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+            fontWeight: active ? TianlaiType.emphasis : TianlaiType.body,
           ),
         ),
         if (secondary.isNotEmpty || !large && !compact && task != null)

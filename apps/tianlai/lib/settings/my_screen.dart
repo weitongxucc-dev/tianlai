@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'about_screen.dart';
 import '../ai/ai_config_screen.dart';
 import '../agent/phone_sources_screen.dart';
 import '../album/album_screen.dart';
@@ -143,6 +144,12 @@ class _MyScreenState extends State<MyScreen> {
                       subtitle: '导出、恢复与只读预览',
                       onTap: _archive,
                     ),
+                    _ToolRow(
+                      icon: Icons.info_outline_rounded,
+                      title: '关于天籁',
+                      subtitle: 'MiSans 字体与第三方许可',
+                      onTap: () => _open(const AboutTianlaiScreen()),
+                    ),
                     ValueListenableBuilder<bool>(
                       valueListenable: tianlaiReduceMotionOverride,
                       builder: (context, reduced, _) => SwitchListTile(
@@ -157,7 +164,7 @@ class _MyScreenState extends State<MyScreen> {
                         title: Text(
                           '减少动态效果',
                           style: text.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w500,
+                            fontWeight: TianlaiType.emphasis,
                           ),
                         ),
                         subtitle: Text(
@@ -193,7 +200,7 @@ class _SectionLabel extends StatelessWidget {
         label,
         style: Theme.of(context).textTheme.labelLarge?.copyWith(
           color: tokens.muted,
-          fontWeight: FontWeight.w600,
+          fontWeight: TianlaiType.emphasis,
         ),
       ),
     );

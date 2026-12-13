@@ -125,6 +125,7 @@ void main() {
     if (Platform.environment.containsKey('TL027_CAPTURES')) {
       await tester.runAsync(() async {
         for (final (family, file) in [
+          ('MiSans', 'MiSansVF'),
           ('Noto Sans SC', 'notosanssc'),
           ('JetBrains Mono', 'jetbrainsmono'),
           ('Noto Serif SC', 'notoserifsc'),
@@ -258,6 +259,146 @@ void main() {
     );
     await waitForLocal(tester, find.text('每日简报'));
   }
+
+  testWidgets('MiSans 主题、应用内署名与协议入口', (tester) async {
+    for (final space in TianlaiVisualSpace.values) {
+      final text = buildTheme(space: space).textTheme;
+      expect(text.headlineLarge!.fontFamily, 'MiSans');
+      expect(text.headlineLarge!.fontWeight!.value, 200);
+      expect(text.bodyMedium!.fontWeight!.value, 250);
+    }
+    await open(tester, MyScreen(repository: repo));
+    await tap(tester, find.text('关于天籁'));
+    expect(find.textContaining('本应用使用小米 MiSans'), findsOneWidget);
+    await tap(tester, find.text('字体与第三方许可'));
+    await tap(tester, find.text('MiSans 字体知识产权许可协议'));
+    await waitForLocal(tester, find.byType(SelectableText));
+    expect(
+      tester.widget<SelectableText>(find.byType(SelectableText)).data,
+      contains('MiSans Font Intellectual Property License Agreement'),
+    );
+  });
+
+  testWidgets('生活刻度 空白仅浏览不写入，精确输入取消不污染草稿', (tester) async {
+    await startShell(tester, 1);
+    await tap(tester, find.text('生活').last);
+    await tap(tester, find.byTooltip('指标录入'));
+    await tap(tester, find.byKey(const ValueKey('metric-tab-bloodPressure')));
+    await tap(tester, find.byKey(const ValueKey('precise-input')));
+    await tester.enterText(
+      find.byKey(const ValueKey('life-entry-systolic')),
+      '111',
+    );
+    await tap(tester, find.text('取消'));
+    await tap(tester, find.text('保存'));
+    await waitForLocal(tester, find.text('记录一餐'));
+    final day = await LifeStore.of(repo).day(DateTime.now());
+    expect(day!.weight, isNull);
+    expect(day.bloodPressure, isNull);
+    expect(day.steps!.value, 5276);
+  });
+
+  testWidgets('生活刻度 拨动三项、单位、步数组与血压独立保存', (tester) async {
+    final day = DateTime.now();
+    final store = LifeStore.of(repo);
+    await store.saveWeight(day, 65.4);
+    await store.saveBloodPressure(day, systolic: 120, diastolic: 80, pulse: 72);
+    await startShell(tester, 1);
+    await tap(tester, find.text('生活').last);
+    await tap(tester, find.byTooltip('指标录入'));
+    Future<void> snap(String name) async {
+      if (!Platform.environment.containsKey('TL027_CAPTURES')) return;
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 300)),
+      );
+      await tester.pumpAndSettle();
+      await capture(tester, 'misans-$name');
+    }
+
+    Future<void> slide(String id, double y) async {
+      final wheel = find.byKey(ValueKey('wheel-$id'));
+      await tester.drag(wheel, Offset(0, y));
+      await tester.pumpAndSettle();
+    }
+
+    await snap('weight');
+    await slide('weight', -60);
+    expect(find.text('65.5 kg'), findsOneWidget);
+    await tap(tester, find.byKey(const ValueKey('metric-tab-steps')));
+    await snap('steps');
+    await slide('steps-1000', -60);
+    await slide('steps-1', 60);
+    expect(find.text('6,275 步'), findsOneWidget);
+    await tap(tester, find.byKey(const ValueKey('metric-tab-bloodPressure')));
+    await snap('pressure');
+    await slide('systolic', -60);
+    await slide('diastolic', 60);
+    expect(find.text('121 / 79'), findsOneWidget);
+    await tap(tester, find.text('保存'));
+    await waitForLocal(tester, find.text('记录一餐'));
+    final saved = (await store.day(day))!;
+    expect(saved.weight!.value, 65.5);
+    expect(saved.steps!.value, 6275);
+    expect(saved.bloodPressure!.value.systolic, 121);
+    expect(saved.bloodPressure!.value.diastolic, 79);
+    expect(saved.bloodPressure!.value.pulse, 72);
+  });
+
+  testWidgets('生活刻度 滑动中保存采用当下的刻度，未动的列仍为空', (tester) async {
+    await startShell(tester, 1);
+    tianlaiReduceMotionOverride.value = false;
+    await tap(tester, find.text('生活').last);
+    await tap(tester, find.byTooltip('指标录入'));
+    final wheel = find.byKey(const ValueKey('wheel-weight'));
+    await tester.fling(wheel, const Offset(0, -105), 1300);
+    await tester.pump(const Duration(milliseconds: 16));
+    final label = tester
+        .widget<Text>(
+          find.descendant(
+            of: find.byKey(const ValueKey('metric-tab-weight')),
+            matching: find.textContaining('kg'),
+          ),
+        )
+        .data!;
+    final expected = double.parse(label.split(' ').first);
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    await waitForLocal(tester, find.text('记录一餐'));
+    final day = await LifeStore.of(repo).day(DateTime.now());
+    expect(day!.weight!.value, expected);
+    expect(day.bloodPressure, isNull);
+  });
+
+  testWidgets('生活刻度 步数上限和单侧血压不会误写', (tester) async {
+    await startShell(tester, 1);
+    await tap(tester, find.text('生活').last);
+    await tap(tester, find.byTooltip('指标录入'));
+    await tap(tester, find.byKey(const ValueKey('metric-tab-steps')));
+    await tap(tester, find.byKey(const ValueKey('precise-input')));
+    await tester.enterText(
+      find.byKey(const ValueKey('life-entry-steps')),
+      '100000',
+    );
+    await tap(tester, find.text('完成'));
+    final ones = find.byKey(const ValueKey('wheel-steps-1'));
+    await tester.drag(ones, const Offset(0, -60));
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('保存'));
+    expect(find.textContaining('步数需要在'), findsOneWidget);
+    await tester.drag(ones, const Offset(0, 60));
+    await tester.pumpAndSettle();
+    await tap(tester, find.byKey(const ValueKey('metric-tab-bloodPressure')));
+    await tester.drag(
+      find.byKey(const ValueKey('wheel-systolic')),
+      const Offset(0, -60),
+    );
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('保存'));
+    expect(find.text('收缩压和舒张压需要一起填写。'), findsOneWidget);
+    final day = await LifeStore.of(repo).day(DateTime.now());
+    expect(day!.steps!.value, 5276);
+    expect(day.bloodPressure, isNull);
+  });
 
   for (final scale in [1.0, 2.0]) {
     testWidgets('全站走查 首页与跨栏查找 $scale', (tester) async {
@@ -454,12 +595,22 @@ void main() {
       await startShell(tester, scale);
       await tap(tester, find.text('生活').last);
       await tap(tester, find.byTooltip('指标录入'));
-      final steps = find.byKey(const ValueKey('life-entry-steps'));
+      Future<void> changeSteps(String value) async {
+        await tap(tester, find.byKey(const ValueKey('metric-tab-steps')));
+        await tap(tester, find.byKey(const ValueKey('precise-input')));
+        await tester.enterText(
+          find.byKey(const ValueKey('life-entry-steps')),
+          value,
+        );
+        await tap(tester, find.text('完成'));
+      }
+
       final meal = find.byKey(const ValueKey('life-entry-meal'));
-      final save = find.widgetWithText(FilledButton, '保存');
+      final save = find.widgetWithText(TextButton, '保存');
       final store = LifeStore.of(repo);
       final now = DateTime.now();
-      await tester.enterText(steps, '');
+      await capture(tester, 'wheel-empty-$scale');
+      await changeSteps('');
       await tester.pump();
       await tap(tester, save);
       expect(find.text('清除已有指标？'), findsOneWidget);
@@ -469,7 +620,7 @@ void main() {
       await tap(tester, find.text('放弃修改'));
       expect((await store.day(now))!.steps!.value, 5276);
       await tap(tester, find.byTooltip('指标录入'));
-      await tester.enterText(steps, '6000');
+      await changeSteps('6000');
       await tester.ensureVisible(meal);
       await tester.enterText(meal, '蔬菜面');
       await tester.pumpAndSettle();
@@ -492,7 +643,7 @@ void main() {
       expect((await store.day(now))!.steps!.value, 6000);
       expect((await store.dietFor(now)).single.name, '蔬菜面');
       await tap(tester, find.byTooltip('指标录入'));
-      await tester.enterText(steps, '');
+      await changeSteps('');
       await tester.pump();
       await tap(tester, save);
       await tap(tester, find.text('清除并保存'));

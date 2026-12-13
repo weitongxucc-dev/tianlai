@@ -75,6 +75,7 @@ void main() {
       late MusicSession music;
       await tester.runAsync(() async {
         for (final font in [
+          ('MiSans', 'MiSansVF'),
           ('Noto Sans SC', 'notosanssc'),
           ('Noto Serif SC', 'notoserifsc'),
           ('JetBrains Mono', 'jetbrainsmono'),

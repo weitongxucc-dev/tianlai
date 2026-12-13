@@ -977,7 +977,7 @@ class _CompanionScreenState extends State<CompanionScreen>
             scene.title,
             textAlign: wideText ? TextAlign.start : TextAlign.center,
             style: text.bodyMedium?.copyWith(
-              fontWeight: FontWeight.w600,
+              fontWeight: TianlaiType.emphasis,
               fontSize: 13,
             ),
           ),
@@ -1167,8 +1167,8 @@ class _CompanionScreenState extends State<CompanionScreen>
                 labels[i],
                 style: Theme.of(context).textTheme.labelLarge?.copyWith(
                   fontWeight: labels[i] == selected
-                      ? FontWeight.w600
-                      : FontWeight.w400,
+                      ? TianlaiType.emphasis
+                      : TianlaiType.body,
                   color: labels[i] == selected
                       ? context.tianlai.accentText
                       : context.tianlai.muted,

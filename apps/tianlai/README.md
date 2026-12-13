@@ -6,6 +6,8 @@
 
 ## 运行与构建
 
+首次构建前请阅读[MiSans 授权和准备说明](../../docs/development.md#首次构建准备-misans)。同意官方许可后，在本目录运行 `python ../../tools/prepare_misans.py` 准备原版字体和协议。该步骤适用于本地测试及 APK 构建，文件已就绪时只校验、不联网。
+
 在 `apps/tianlai/` 执行。当前验证环境：Flutter 3.41.6、Dart 3.11.4、Android Studio JDK 21、Android SDK API 35/36。
 
 ```sh

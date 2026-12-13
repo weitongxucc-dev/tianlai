@@ -63,7 +63,7 @@ class MiniPlayerBar extends StatelessWidget {
                                 overflow: TextOverflow.ellipsis,
                                 style: text.labelLarge?.copyWith(
                                   fontSize: 14,
-                                  fontWeight: FontWeight.w600,
+                                  fontWeight: TianlaiType.emphasis,
                                 ),
                               ),
                               const SizedBox(height: 2),

@@ -174,7 +174,7 @@ void main() {
     final dates = find.text('2026年11月29日');
     expect(dates, findsNWidgets(2));
     for (final element in dates.evaluate()) {
-      expect((element.widget as Text).style?.fontFamily, 'Noto Sans SC');
+      expect((element.widget as Text).style?.fontFamily, 'MiSans');
     }
     expect(find.text('留给小桐的公开补充'), findsOneWidget);
     expect(find.text('仅作者可见的私密记录'), findsNothing);

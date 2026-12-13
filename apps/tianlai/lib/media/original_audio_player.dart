@@ -216,7 +216,7 @@ class _OriginalAudioPlayerState extends State<OriginalAudioPlayer> {
                 children: [
                   const Text(
                     '原始录音',
-                    style: TextStyle(fontWeight: FontWeight.w600),
+                    style: TextStyle(fontWeight: TianlaiType.emphasis),
                   ),
                   Text(
                     audioTime(widget.recording.durationMs),
