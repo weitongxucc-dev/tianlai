@@ -38,7 +38,8 @@ internal class OriginalAudioPlayback(private val context: Context) {
         }
     }
 
-    fun handle(action: String, id: String, requestedPaths: List<String>?, result: MethodChannel.Result) {
+    fun handle(action: String, id: String, requestedPaths: List<String>?,
+               startIndex: Int?, startMs: Int?, result: MethodChannel.Result) {
         try {
             if (action == "load") {
                 check(loadResult == null) { "上一段原音尚在准备" }
@@ -50,7 +51,10 @@ internal class OriginalAudioPlayback(private val context: Context) {
                 check(files.isNotEmpty() && files.all { file ->
                     allowed.any { file.path.startsWith(it) } && file.isFile
                 }) { "原音文件无效或缺失" }
-                if (owner == id && paths == files && prepared && state in listOf("ready", "paused")) {
+                check(startIndex == null || (startIndex in files.indices && startMs != null && startMs >= 0)) {
+                    "原音定位超出范围"
+                }
+                if (startIndex == null && owner == id && paths == files && prepared && state in listOf("ready", "paused")) {
                     result.success(snapshot())
                     return
                 }
@@ -60,7 +64,7 @@ internal class OriginalAudioPlayback(private val context: Context) {
                 releaseCurrent()
                 owner = id
                 paths = files
-                index = 0
+                index = startIndex ?: 0
                 wantPlay = false
                 message = null
                 loadResult = result
@@ -68,7 +72,7 @@ internal class OriginalAudioPlayback(private val context: Context) {
                 loadTimeout = Runnable {
                     if (loadResult === pending) fail("原音准备超时")
                 }.also { handler.postDelayed(it, 15_000L) }
-                prepareCurrent()
+                prepareCurrent(startMs ?: 0)
                 return
             }
             if (id != owner) {
@@ -98,7 +102,7 @@ internal class OriginalAudioPlayback(private val context: Context) {
         }
     }
 
-    private fun prepareCurrent() {
+    private fun prepareCurrent(offsetMs: Int = 0) {
         state = "loading"
         prepared = false
         val next = MediaPlayer()
@@ -108,15 +112,18 @@ internal class OriginalAudioPlayback(private val context: Context) {
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             next.setDataSource(paths[index].path)
             next.setOnPreparedListener {
-                if (player !== it) return@setOnPreparedListener
+                if (player !== it || state != "loading") return@setOnPreparedListener
                 try {
-                    prepared = true
-                    state = "ready"
-                    if (wantPlay) { it.start(); state = "playing" }
-                    val pending = loadResult
-                    loadResult = null
-                    cancelLoadTimeout()
-                    pending?.success(snapshot())
+                    if (offsetMs > 0) {
+                        check(offsetMs < it.duration) { "原音时间超出片段" }
+                        it.setOnSeekCompleteListener { ready ->
+                            if (player === ready && state == "loading") {
+                                ready.setOnSeekCompleteListener(null)
+                                finishPreparing(ready)
+                            }
+                        }
+                        it.seekTo(offsetMs)
+                    } else finishPreparing(it)
                 } catch (failure: Exception) { fail(failure.message ?: "原音启动失败") }
             }
             next.setOnCompletionListener {
@@ -137,6 +144,19 @@ internal class OriginalAudioPlayback(private val context: Context) {
         } catch (failure: Exception) {
             fail(failure.message ?: "原音准备失败")
         }
+    }
+
+    private fun finishPreparing(current: MediaPlayer) {
+        try {
+            prepared = true
+            state = "ready"
+            if (wantPlay) { current.start(); state = "playing" }
+            val receipt = snapshot()
+            val pending = loadResult
+            loadResult = null
+            cancelLoadTimeout()
+            pending?.success(receipt)
+        } catch (failure: Exception) { fail(failure.message ?: "原音定位失败") }
     }
 
     private fun fail(reason: String) {
@@ -182,7 +202,7 @@ internal class OriginalAudioPlayback(private val context: Context) {
 
     private fun pause() {
         wantPlay = false
-        if (state == "error") { close(); return }
+        if (state == "error" || state == "loading") { close(); return }
         if (prepared && (state == "playing" || player?.isPlaying == true)) player!!.pause()
         check(!prepared || player?.isPlaying != true) { "底层仍在播放原音" }
         if (state != "completed" && state != "closed") state = "paused"

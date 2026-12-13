@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'original_waveform.dart';
 import 'package:tianlai_music/tianlai_music.dart';
 
 import '../ui/app_theme.dart';
@@ -33,7 +35,71 @@ class _OriginalAudioPlayerState extends State<OriginalAudioPlayer> {
   String? _error;
   int _index = 0;
   int _positionMs = 0;
+  late Future<List<double>> _peaks;
+  int? _target;
+  int? _preview;
   bool _disposed = false;
+
+  int get _duration => widget.recording.durationMs;
+  int get _elapsed =>
+      (_preview ??
+              _target ??
+              (widget.recording.segments
+                      .take(_index.clamp(0, widget.recording.segments.length))
+                      .fold<int>(0, (sum, part) => sum + part.durationMs) +
+                  _positionMs))
+          .clamp(0, _duration);
+
+  @override
+  void didUpdateWidget(OriginalAudioPlayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!listEquals(
+      oldWidget.recording.segments.map((s) => s.digest).toList(),
+      widget.recording.segments.map((s) => s.digest).toList(),
+    )) {
+      _peaks = compute(readOriginalPeaks, widget.recording.segments);
+      _preview = null;
+      _target = null;
+    }
+  }
+
+  Future<void> _startAt(int generation) async {
+    final parts = widget.recording.segments;
+    var offset = _target ?? 0;
+    var index = 0;
+    while (index + 1 < parts.length && offset >= parts[index].durationMs) {
+      offset -= parts[index++].durationMs;
+    }
+    await _player.load(
+      parts.map((s) => s.path).toList(),
+      index: _target == null ? null : index,
+      positionMs: offset,
+    );
+    if (_disposed || generation != _generation) return;
+    _target = null;
+    await _player.play();
+  }
+
+  Future<void> _seek(int milliseconds) async {
+    if (_busy || _stopping || _stopUnconfirmed || _duration <= 0) return;
+    setState(() {
+      _target = milliseconds.clamp(0, _duration - 1);
+      _preview = null;
+    });
+    if (!_playing) return;
+    final generation = ++_generation;
+    setState(() => _busy = true);
+    try {
+      await _player.pause();
+      if (_disposed || generation != _generation) return;
+      await _startAt(generation);
+    } catch (error) {
+      if (!_disposed && generation == _generation) await _playFailed(error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   bool _stopUnconfirmed = false;
   bool _stopping = false;
   bool _playerClosed = false;
@@ -45,6 +111,7 @@ class _OriginalAudioPlayerState extends State<OriginalAudioPlayer> {
   @override
   void initState() {
     super.initState();
+    _peaks = compute(readOriginalPeaks, widget.recording.segments);
     _subscription = _player.states.listen((state) {
       if (!_disposed && mounted) {
         setState(() {
@@ -168,11 +235,7 @@ class _OriginalAudioPlayerState extends State<OriginalAudioPlayer> {
           return;
         }
         try {
-          await _player.load(
-            widget.recording.segments.map((item) => item.path).toList(),
-          );
-          if (_disposed || generation != _generation) return;
-          await _player.play();
+          await _startAt(generation);
         } catch (error) {
           await _playFailed(error);
         }
@@ -194,52 +257,114 @@ class _OriginalAudioPlayerState extends State<OriginalAudioPlayer> {
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 12),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            IconButton.filledTonal(
-              key: ValueKey('play-original-${widget.recording.id}'),
-              onPressed: _busy ? null : _toggle,
-              tooltip: _stopUnconfirmed
-                  ? '确认停止原音'
-                  : (_playing ? '暂停原音' : '回听原音'),
-              icon: Icon(_playing ? Icons.pause : Icons.play_arrow),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    '原始录音',
-                    style: TextStyle(fontWeight: TianlaiType.emphasis),
-                  ),
-                  Text(
-                    audioTime(widget.recording.durationMs),
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
+  Widget build(BuildContext context) {
+    final colors = context.tianlai;
+    final text = Theme.of(context).textTheme;
+    final elapsed = _elapsed;
+    final seekable = _duration > 0 && !_busy && !_stopUnconfirmed;
+    final segments = widget.recording.segments;
+    var cursor = 0;
+    final divisions = <double>[];
+    if (_duration > 0) {
+      for (final part in segments.take(segments.length - 1)) {
+        cursor += part.durationMs;
+        divisions.add(cursor / _duration);
+      }
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            children: [
+              Text('原始录音', style: text.titleLarge),
+              Text('${segments.length} 个片段', style: text.bodySmall),
+            ],
+          ),
+          const SizedBox(height: 10),
+          FutureBuilder<List<double>>(
+            future: _peaks,
+            builder: (context, snapshot) => OriginalWaveform(
+              peaks: snapshot.data ?? const [],
+              boundaries: divisions,
+              position: _duration == 0 ? 0 : elapsed / _duration,
+              label: '${audioTime(elapsed)}，共 ${audioTime(_duration)}',
+              onPreview: (value) => setState(
+                () => _preview = value == null
+                    ? null
+                    : (value * _duration).round(),
               ),
+              onSeek: seekable
+                  ? (value) => _seek((value * _duration).round())
+                  : null,
             ),
-          ],
-        ),
-        if (_playing)
-          Text(
-            '片段 ${_index + 1} · ${audioTime(_positionMs)}',
-            style: TextStyle(color: context.tianlai.accentText),
           ),
-        if (_error != null)
-          Text(
-            _error!,
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 10,
+            children: [
+              Text(
+                audioTime(elapsed),
+                style: numerals(
+                  text.bodyMedium!,
+                ).copyWith(color: colors.accentText),
+              ),
+              Text(
+                audioTime(_duration),
+                style: numerals(text.bodyMedium!).copyWith(color: colors.muted),
+              ),
+            ],
           ),
-      ],
-    ),
-  );
+          Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 20,
+            children: [
+              IconButton(
+                tooltip: '后退 5 秒',
+                onPressed: seekable && elapsed > 0
+                    ? () => _seek(elapsed - 5000)
+                    : null,
+                icon: const Icon(Icons.replay_5_rounded, size: 27),
+              ),
+              IconButton.filled(
+                key: ValueKey('play-original-${widget.recording.id}'),
+                onPressed: _busy ? null : _toggle,
+                tooltip: _stopUnconfirmed
+                    ? '确认停止原音'
+                    : (_playing ? '暂停原音' : '回听原音'),
+                iconSize: 32,
+                style: IconButton.styleFrom(
+                  minimumSize: const Size.square(56),
+                  backgroundColor: colors.accent,
+                  foregroundColor: colors.onAccent,
+                ),
+                icon: Icon(
+                  _playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                ),
+              ),
+              IconButton(
+                tooltip: '前进 5 秒',
+                onPressed: seekable && elapsed < _duration - 1
+                    ? () => _seek(elapsed + 5000)
+                    : null,
+                icon: const Icon(Icons.forward_5_rounded, size: 27),
+              ),
+            ],
+          ),
+          if (_error != null)
+            Text(
+              _error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 String audioTime(int milliseconds) {

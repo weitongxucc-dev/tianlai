@@ -122,11 +122,17 @@ class _RecordDetailState extends State<RecordDetail> {
     final entry = _entry;
     return TianlaiSpaceScaffold(
       appBar: AppBar(
+        titleSpacing: Navigator.canPop(context) ? 0 : 20,
+        toolbarHeight: MediaQuery.textScalerOf(context).scale(16) > 22
+            ? 96
+            : 56,
         title: entry == null
             ? const SizedBox.shrink()
             : Text(
                 dateLabel(entry.createdAt, time: true),
-                style: Theme.of(context).textTheme.titleMedium,
+                style: Theme.of(context).textTheme.bodyMedium,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
         actions: [
           if (entry != null) ...[
@@ -175,8 +181,8 @@ class _RecordDetailState extends State<RecordDetail> {
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
                     children: [
-                      TianlaiSurface(
-                        padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -187,7 +193,7 @@ class _RecordDetailState extends State<RecordDetail> {
                                 entry.title,
                                 style: Theme.of(
                                   context,
-                                ).textTheme.headlineSmall,
+                                ).textTheme.headlineLarge,
                               ),
                             ],
                             if (entry.body.trim().isNotEmpty) ...[
@@ -615,7 +621,7 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
                     Expanded(
                       child: Text(
                         '原音与转写',
-                        style: Theme.of(context).textTheme.titleMedium,
+                        style: Theme.of(context).textTheme.titleLarge,
                       ),
                     ),
                     if (_busy)

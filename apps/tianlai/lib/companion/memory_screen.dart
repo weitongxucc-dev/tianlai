@@ -20,6 +20,7 @@ class MemoryScreen extends StatefulWidget {
 typedef _Proposal = ({AgentMemoryProposal proposal, AgentRecordResult? source});
 typedef _MemoryView = ({
   List<CompanionMemory> memories,
+  Map<String, MemoryOrigin> origins,
   List<_Proposal> proposals,
   List<AgentMemoryConflict> conflicts,
 });
@@ -31,6 +32,7 @@ class _MemoryScreenState extends State<MemoryScreen> {
   final _corrections = <String, String>{};
   final _handling = <String>{};
   bool _saving = false;
+  String? _selected;
 
   Future<_MemoryView> _load() async {
     final proposals = <_Proposal>[];
@@ -45,6 +47,7 @@ class _MemoryScreenState extends State<MemoryScreen> {
     }
     return (
       memories: await store.list(),
+      origins: await store.origins(),
       proposals: proposals,
       conflicts: await widget.repository.memoryGovernance.openConflicts(),
     );
@@ -236,6 +239,7 @@ class _MemoryScreenState extends State<MemoryScreen> {
     future: items,
     builder: (context, snapshot) {
       final view = snapshot.data;
+      final refreshing = snapshot.connectionState != ConnectionState.done;
       final active =
           view?.memories
               .where((memory) => memory.enabled && memory.usable)
@@ -288,7 +292,7 @@ class _MemoryScreenState extends State<MemoryScreen> {
               if (view == null) {
                 return const Center(child: CircularProgressIndicator());
               }
-              return _memoryPage(context, active, view);
+              return _memoryPage(context, active, view, refreshing);
             },
           ),
         ),
@@ -300,6 +304,7 @@ class _MemoryScreenState extends State<MemoryScreen> {
     BuildContext context,
     List<CompanionMemory> active,
     _MemoryView view,
+    bool refreshing,
   ) {
     final text = Theme.of(context).textTheme;
     final memoriesById = {
@@ -318,78 +323,64 @@ class _MemoryScreenState extends State<MemoryScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
       children: [
-        TianlaiGlassCard(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
-                    Icons.bookmark_rounded,
-                    size: 20,
-                    color: context.tianlai.accentText,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text('我对你的了解', style: text.titleLarge)),
+                  Text('我对你的了解', style: text.titleLarge),
                   if (active.isNotEmpty)
-                    Text('${active.length} 条', style: text.bodySmall),
+                    Text(
+                      '${active.length} 条记忆 · 点一句看原文',
+                      style: text.bodySmall,
+                    ),
                 ],
               ),
-              const SizedBox(height: 12),
-              if (active.isEmpty && _editing == null) ...[
-                const Text('我还没有记住你的偏好。'),
-                TextButton(onPressed: edit, child: const Text('选择一份来源记录')),
-              ],
-              for (final memory in _editing ?? active)
-                Padding(
-                  key: ValueKey(memory.id),
-                  padding: const EdgeInsets.only(top: 6, bottom: 6),
-                  child: _editing == null
-                      ? Text(memory.text, style: text.bodyLarge)
-                      : TextFormField(
-                          initialValue: _corrections[memory.id] ?? memory.text,
-                          enabled: !_saving,
-                          maxLines: null,
-                          decoration: const InputDecoration(
-                            labelText: '纠正这条记忆',
-                            filled: false,
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                          ),
-                          onChanged: (value) => _corrections[memory.id] = value,
-                        ),
-                ),
-              if (_editing != null)
-                TextButton(
-                  onPressed: _saving ? null : _cancelCorrection,
-                  child: const Text('取消纠正'),
-                ),
-              if (active.isNotEmpty || _editing != null) ...[
-                const TianlaiRule(),
-                Wrap(
-                  children: [
-                    for (final id
-                        in (_editing ?? active)
-                            .map((memory) => memory.source.id)
-                            .toSet())
-                      TextButton.icon(
-                        onPressed: () => _openSource(id),
-                        icon: const Icon(Icons.link_rounded, size: 18),
-                        label: FutureBuilder<RecordEntry>(
-                          future: widget.repository.get(id),
-                          builder: (context, snapshot) =>
-                              Text(snapshot.data?.displayTitle ?? '查看来源'),
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-            ],
-          ),
+            ),
+            if (MediaQuery.textScalerOf(context).scale(16) < 22)
+              Image.asset(
+                TianlaiVisualAssets.objectMemoryEnvelope,
+                width: 84,
+                height: 72,
+                excludeFromSemantics: true,
+              ),
+          ],
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 10),
+        if (active.isEmpty && _editing == null) ...[
+          Text('我还没有记住你的偏好。', style: text.bodyLarge),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(onPressed: edit, child: const Text('选择一份来源记录')),
+          ),
+        ],
+        for (final memory in _editing ?? active)
+          if (_editing == null)
+            _note(memory, refreshing ? null : view.origins[memory.id])
+          else
+            TextFormField(
+              key: ValueKey(memory.id),
+              initialValue: _corrections[memory.id] ?? memory.text,
+              enabled: !_saving,
+              maxLines: null,
+              style: text.bodyLarge,
+              decoration: const InputDecoration(
+                labelText: '纠正这条记忆',
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+              ),
+              onChanged: (value) => _corrections[memory.id] = value,
+            ),
+        if (_editing != null)
+          TextButton(
+            onPressed: _saving ? null : _cancelCorrection,
+            child: const Text('取消纠正'),
+          ),
+        if (active.isEmpty || _editing != null) const TianlaiRule(),
+        const SizedBox(height: 16),
         if (proposals.isEmpty)
           Row(
             children: [
@@ -410,7 +401,14 @@ class _MemoryScreenState extends State<MemoryScreen> {
             ],
           )
         else ...[
-          Text('待确认', style: text.titleLarge),
+          Text(
+            proposals.any(
+                  (p) => p.proposal.status == AgentMemoryProposalStatus.pending,
+                )
+                ? '待确认'
+                : '提议记录',
+            style: text.titleLarge,
+          ),
           const SizedBox(height: 8),
         ],
         for (final item in proposals)
@@ -436,6 +434,135 @@ class _MemoryScreenState extends State<MemoryScreen> {
             children: [for (final memory in view.memories) _manage(memory)],
           ),
         ],
+      ],
+    );
+  }
+
+  Widget _note(CompanionMemory memory, MemoryOrigin? candidate) {
+    final origin = candidate?.revision == memory.revision ? candidate : null;
+    final expanded = _selected == memory.id && origin != null;
+    final text = Theme.of(context).textTheme;
+    final colors = context.tianlai;
+    final large = MediaQuery.textScalerOf(context).scale(16) > 21;
+    final date = origin?.date;
+    final title = origin == null || origin.title.trim().isEmpty
+        ? '查看来源'
+        : origin.title;
+    return Column(
+      key: ValueKey(memory.id),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          expanded: expanded,
+          button: true,
+          child: InkWell(
+            key: ValueKey('memory-note:${memory.id}'),
+            onTap: origin == null
+                ? null
+                : () => setState(() => _selected = expanded ? null : memory.id),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (!large)
+                    SizedBox(
+                      width: 57,
+                      child: date == null
+                          ? null
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  date.day.toString().padLeft(2, '0'),
+                                  style: numerals(text.headlineLarge!).copyWith(
+                                    color: expanded
+                                        ? colors.accentText
+                                        : colors.ink,
+                                  ),
+                                ),
+                                Text('${date.month} 月', style: text.bodySmall),
+                              ],
+                            ),
+                    ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (large && date != null)
+                          Text(dateLabel(date), style: text.bodySmall),
+                        Text(memory.text, style: text.bodyLarge),
+                        const SizedBox(height: 5),
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.bookmark_border_rounded,
+                              size: 15,
+                              color: colors.accentText,
+                            ),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                title,
+                                style: text.bodySmall?.copyWith(
+                                  color: colors.accentText,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    expanded
+                        ? Icons.keyboard_arrow_up_rounded
+                        : Icons.keyboard_arrow_down_rounded,
+                    color: colors.accentText,
+                    size: 20,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (expanded)
+          Padding(
+            padding: EdgeInsets.only(left: large ? 0 : 57, bottom: 12),
+            child: InkWell(
+              key: ValueKey('memory-origin:${memory.id}'),
+              onTap: () => _openSource(memory.source.id),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (origin.excerpt.isNotEmpty)
+                    Text(
+                      '“${origin.excerpt}${origin.excerpt.runes.length == 120 ? '…' : ''}”',
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: text.bodyMedium?.copyWith(color: colors.muted),
+                    ),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: Wrap(
+                      spacing: 10,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(dateLabel(origin.date), style: text.bodySmall),
+                        Text(
+                          '回到记录  ↗',
+                          style: text.labelLarge?.copyWith(
+                            color: colors.accentText,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        const TianlaiRule(),
       ],
     );
   }
@@ -573,7 +700,8 @@ class _MemoryScreenState extends State<MemoryScreen> {
       child: _animateDecision(
         context,
         status == AgentMemoryProposalStatus.pending
-            ? TianlaiGlassCard(
+            ? Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Row(
                   children: [
                     Expanded(

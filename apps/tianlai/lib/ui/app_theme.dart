@@ -522,8 +522,8 @@ TextTheme _textTheme(TianlaiThemeTokens tokens) {
     ),
     headlineLarge: TextStyle(
       fontFamily: _sans,
-      fontSize: 24,
-      height: 1.32,
+      fontSize: 26,
+      height: 1.3,
       letterSpacing: -0.2,
       color: tokens.ink,
       fontWeight: TianlaiType.title,
@@ -538,21 +538,21 @@ TextTheme _textTheme(TianlaiThemeTokens tokens) {
     ),
     titleLarge: TextStyle(
       fontFamily: _sans,
-      fontSize: 18,
-      height: 1.4,
+      fontSize: 20,
+      height: 1.35,
       color: tokens.ink,
       fontWeight: TianlaiType.title,
     ),
     titleMedium: TextStyle(
       fontFamily: _sans,
-      fontSize: 15,
-      height: 1.45,
+      fontSize: 17,
+      height: 1.4,
       color: tokens.ink,
       fontWeight: TianlaiType.body,
     ),
     bodyLarge: TextStyle(
       fontFamily: _sans,
-      fontSize: 16,
+      fontSize: 15,
       height: 1.68,
       color: tokens.ink,
       fontWeight: TianlaiType.body,
@@ -1105,7 +1105,7 @@ class TianlaiSectionHeader extends StatelessWidget {
       children: [
         if (subtitle != null &&
             MediaQuery.textScalerOf(context).scale(16) >= 20.8) ...[
-          Text(title, style: text.titleMedium),
+          Text(title, style: text.titleLarge),
           Text(
             subtitle!,
             style: text.labelMedium?.copyWith(color: tokens.muted),
@@ -1115,7 +1115,7 @@ class TianlaiSectionHeader extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Expanded(child: Text(title, style: text.titleMedium)),
+              Expanded(child: Text(title, style: text.titleLarge)),
               if (subtitle != null)
                 Text(
                   subtitle!,

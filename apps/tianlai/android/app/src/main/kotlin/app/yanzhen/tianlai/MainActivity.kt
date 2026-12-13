@@ -91,7 +91,8 @@ class MainActivity : AudioServiceActivity() {
             .setMethodCallHandler { call, result ->
                 val id = call.argument<String>("id")
                 if (id == null) result.error("original_audio", "缺少原音会话", null)
-                else originalAudio.handle(call.method, id, call.argument<List<String>>("paths"), result)
+                else originalAudio.handle(call.method, id, call.argument<List<String>>("paths"),
+                    call.argument<Int>("index"), call.argument<Int>("positionMs"), result)
             }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/attachments")
             .setMethodCallHandler { call, result -> attachmentBridge.handle(call, result) }

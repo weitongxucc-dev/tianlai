@@ -15,13 +15,24 @@ class NativeTestPlayer implements OriginalAudioDevice {
   bool failPause = false;
   bool failDispose = false;
   int starts = 0;
+  int? requestedIndex;
+  int requestedMs = 0;
   Completer<void>? loadGate;
   Completer<void>? disposeGate;
 
   @override
   Stream<OriginalAudioStatus> get states => events.stream;
   @override
-  Future<void> load(List<String> paths) async => loadGate?.future;
+  Future<void> load(
+    List<String> paths, {
+    int? index,
+    int positionMs = 0,
+  }) async {
+    requestedIndex = index;
+    requestedMs = positionMs;
+    await loadGate?.future;
+  }
+
   @override
   Future<void> play() async {
     nativePlaying = true;
@@ -103,6 +114,67 @@ void main() {
     await tester.pump();
     expect(player.nativePlaying, isTrue);
   }
+
+  testWidgets('原音拖动跨片段，暂停预选不抢占，播放中换段不释放音乐', (tester) async {
+    final player = NativeTestPlayer();
+    final lease = PlaybackTestPause();
+    final multi = RecordingDraft(
+      id: recording.id,
+      record: recording.record,
+      status: 'ready',
+      message: null,
+      segments: [
+        for (var i = 0; i < 2; i++)
+          AudioOriginal(
+            path: '/isolated/$i.wav',
+            bytes: 320044,
+            digest: 'test$i',
+            durationMs: 10000,
+            ordinal: i,
+          ),
+      ],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: OriginalAudioPlayer(
+            recording: multi,
+            player: player,
+            pauseMusic: () async => lease,
+          ),
+        ),
+      ),
+    );
+    final slider = find.byKey(const Key('original-wave-seek'));
+    final rect = tester.getRect(slider);
+    await tester.tapAt(Offset(rect.left + rect.width * .75, rect.center.dy));
+    await tester.pump();
+    expect(player.starts, 0);
+    expect(find.text('00:15'), findsOneWidget);
+    await tester.tap(find.byTooltip('回听原音'));
+    await tester.pump();
+    expect(player.requestedIndex, 1);
+    expect(player.requestedMs, 5000);
+    player.events.add(
+      const OriginalAudioStatus(
+        state: 'playing',
+        playing: true,
+        index: 1,
+        positionMs: 2000,
+      ),
+    );
+    await tester.pump();
+    expect(find.text('00:12'), findsOneWidget);
+    await tester.tap(find.byTooltip('后退 5 秒'));
+    await tester.pump();
+    expect(player.requestedIndex, 0);
+    expect(player.requestedMs, 7000);
+    expect(player.starts, 2);
+    expect(lease.releases, isEmpty);
+    await tester.tap(find.byTooltip('暂停原音'));
+    await tester.pump();
+    expect(lease.releases, [true]);
+  });
 
   testWidgets('Dart 乐观暂停但 native 暂停失败，不能解除音乐占用', (tester) async {
     final player = NativeTestPlayer()..failPause = true;

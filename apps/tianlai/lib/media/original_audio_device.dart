@@ -20,7 +20,7 @@ class OriginalAudioStatus {
 
 abstract interface class OriginalAudioDevice {
   Stream<OriginalAudioStatus> get states;
-  Future<void> load(List<String> paths);
+  Future<void> load(List<String> paths, {int? index, int positionMs = 0});
   Future<void> play();
   Future<void> pause();
   Future<void> dispose();
@@ -40,10 +40,14 @@ class AndroidOriginalAudioDevice implements OriginalAudioDevice {
   Future<OriginalAudioStatus> _command(
     String action, [
     List<String>? paths,
+    int? index,
+    int positionMs = 0,
   ]) async {
     final result = await _channel.invokeMapMethod<String, dynamic>(action, {
       'id': _id,
       'paths': ?paths,
+      'index': ?index,
+      if (index != null) 'positionMs': positionMs,
     });
     if (result == null ||
         result['id'] != _id ||
@@ -63,8 +67,13 @@ class AndroidOriginalAudioDevice implements OriginalAudioDevice {
   }
 
   @override
-  Future<void> load(List<String> paths) async {
-    final status = await _command('load', paths);
+  Future<void> load(
+    List<String> paths, {
+    int? index,
+    int positionMs = 0,
+  }) async {
+    final status = await _command('load', paths, index, positionMs);
+    if (index != null && status.index != index) throw StateError('原音片段定位失败');
     if (status.playing || !['ready', 'paused'].contains(status.state)) {
       throw StateError('原音服务尚未确认准备完成');
     }

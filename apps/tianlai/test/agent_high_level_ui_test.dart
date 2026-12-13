@@ -1,6 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'package:tianlai/media/original_waveform.dart';
+import 'package:tianlai/records/record_detail.dart';
+import 'package:tianlai/records/record.dart';
+import 'recording_store_test.dart' show writeTestWav;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -184,6 +190,16 @@ void main() {
   Future<void> capture(WidgetTester tester, String name) async {
     final dir = Platform.environment['TL027_CAPTURES'];
     if (dir == null) return;
+    if (name.startsWith('origins-')) {
+      const path = TianlaiVisualAssets.objectMemoryEnvelope;
+      await tester.runAsync(
+        () => precacheImage(
+          AssetImage(path),
+          tester.element(find.byType(Scaffold).last),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
     await tester.runAsync(() async {
       final image =
           await (boundary.currentContext!.findRenderObject()!
@@ -387,6 +403,17 @@ void main() {
       expect(text.headlineLarge!.fontFamily, 'MiSans');
       expect(text.headlineLarge!.fontWeight!.value, 200);
       expect(text.bodyMedium!.fontWeight!.value, 250);
+      expect(
+        [
+          text.headlineLarge,
+          text.titleLarge,
+          text.titleMedium,
+          text.bodyLarge,
+          text.bodyMedium,
+          text.bodySmall,
+        ].map((e) => e!.fontSize),
+        [26, 20, 17, 15, 14, 12],
+      );
     }
     await open(tester, MyScreen(repository: repo));
     await tap(tester, find.text('关于天籁'));
@@ -599,6 +626,198 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('第三批 实际 WAV 波形与定位 $scale', (tester) async {
+      final folder = await tester.runAsync(
+        () => Directory.systemTemp.createTemp('original-preview-'),
+      );
+      final local = (await tester.runAsync(
+        () => RecordRepository.open(
+          '${folder!.path}/local.sqlite',
+          factory: databaseFactoryFfiNoIsolate,
+        ),
+      ))!;
+      addTearDown(() async {
+        await local.close();
+        await folder!.delete(recursive: true);
+      });
+      final draft = RecordDraft(
+        id: 'voice',
+        scope: 'audio:echo',
+        kind: DraftKind.create,
+        entryId: 'entry',
+        targetId: null,
+        baseRevision: null,
+        occurredAt: DateTime(2026, 12, 13, 16),
+        title: '风从桥的那头来',
+        body: '走到旧桥那儿，我停下来，录了一小段河边的声音。',
+        recordingIds: const ['echo'],
+      );
+      await tester.runAsync(() async {
+        await local.recordings.create('echo', draft);
+        final dir = local.recordings.sessionPath('echo');
+        for (var i = 0; i < 2; i++) {
+          await writeTestWav(dir, ordinal: i, seconds: 12);
+          final wav = File('$dir/segment-00000$i.wav');
+          final bytes = await wav.readAsBytes();
+          final pcm = ByteData.sublistView(bytes);
+          for (var j = 44; j < bytes.length; j += 2) {
+            final t = (j - 44) / 32000 + 12 * i;
+            final amp = t < 1 || t > 22
+                ? 0
+                : math.pow(math.sin(t * .57), 2) * .6 + .25;
+            pcm.setInt16(
+              j,
+              (29000 * amp * math.sin(t * 1710) * math.cos(t * 4.6)).round(),
+              Endian.little,
+            );
+          }
+          await wav.writeAsBytes(bytes);
+        }
+        await local.recordings.setStatus('echo', 'ready');
+        await local.recordings.reconcile('echo');
+        await local.save(draft);
+      });
+      await open(
+        tester,
+        RecordDetail(repository: local, entryId: draft.entryId),
+        scale: scale,
+        width: scale == 1 ? 390 : 340,
+      );
+      final slider = find.byKey(const Key('original-wave-seek'));
+      await waitForLocal(tester, slider);
+      await tester.ensureVisible(slider);
+      for (
+        var i = 0;
+        i < 60 &&
+            tester
+                .widget<OriginalWaveform>(find.byType(OriginalWaveform))
+                .peaks
+                .isEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pump();
+      }
+      final peaks = tester
+          .widget<OriginalWaveform>(find.byType(OriginalWaveform))
+          .peaks;
+      expect(peaks.first, 0);
+      expect(peaks.reduce(math.max), greaterThan(.5));
+      final rect = tester.getRect(slider);
+      await tester.tapAt(Offset(rect.left + rect.width * .4, rect.center.dy));
+      await tester.pumpAndSettle();
+      expect(find.text('00:09'), findsOneWidget);
+      await capture(tester, 'wave-$scale');
+      await tester.pumpWidget(const SizedBox());
+    });
+    testWidgets('第三批 记忆逐条溯源与撤回 $scale', (tester) async {
+      final store = CompanionMemoryStore(repo.database);
+      for (final (id, day, title, body, note) in [
+        ('film', 9, '第一卷胶片', '洗出来的照片有点糊，却比手机里那张更像那天的风。', '我在学着用胶片拍照。'),
+        ('music', 11, '雨天听的唱片', '下雨的晚上，放了一张轻轻的钢琴曲。', '我喜欢在雨天听钢琴。'),
+      ]) {
+        await insertRecord(
+          repo,
+          id: id,
+          createdAt: DateTime(2026, 12, day),
+          title: title,
+          body: body,
+        );
+        await store.confirm(
+          await CompanionMemoryStore.sourceOn(repo.database, id),
+          note,
+        );
+      }
+      await startShell(tester, scale);
+      await tap(tester, find.text('记忆').last);
+      await waitForLocal(tester, find.text('我喜欢在晚饭后沿河散步。'));
+      await tap(tester, find.text('我喜欢在晚饭后沿河散步。'));
+      expect(find.textContaining('今天走了另一条'), findsOneWidget);
+      await capture(tester, 'origins-$scale');
+      await tap(tester, find.text('回到记录  ↗'));
+      await waitForLocal(tester, find.text('今天走了另一条回家的路。'));
+      expect(
+        tester.widget<RecordDetail>(find.byType(RecordDetail)).entryId,
+        'hike',
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('今天走了另一条'), findsOneWidget);
+      await tap(tester, find.text('我喜欢在雨天听钢琴。'));
+      expect(find.textContaining('今天走了另一条'), findsNothing);
+      expect(find.textContaining('下雨的晚上'), findsOneWidget);
+      await store.stop(
+        (await store.list()).firstWhere((m) => m.source.id == 'music'),
+      );
+      repo.notifyChanged();
+      await waitForLocal(tester, find.textContaining('2 条记忆'));
+      expect(find.textContaining('下雨的晚上'), findsNothing);
+      await tap(tester, find.text('我喜欢在晚饭后沿河散步。'));
+      expect(find.textContaining('今天走了另一条'), findsOneWidget);
+      await repo.database.update(
+        'entries',
+        {'allow_ai': 0},
+        where: 'id = ?',
+        whereArgs: ['hike'],
+      );
+      repo.notifyChanged();
+      await waitForLocal(tester, find.textContaining('1 条记忆'));
+      expect(find.textContaining('今天走了另一条'), findsNothing);
+      expect(find.text('河边的傍晚'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+    testWidgets('第三批 对话引用保留草稿不发送 $scale', (tester) async {
+      final agent = repo.agent;
+      final thread = await agent.generalThread();
+      const answer = '可以先写一个声音。比如风穿过桥洞的那一刻，你听见了什么？';
+      for (final (question, reply) in [
+        ('想记下今天傍晚的散步，却不知道从哪儿写起。', answer),
+        ('有一辆自行车经过，铃声特别清楚。', '那就从这声车铃开始吧。\n\n“桥下的风正好停了一下，一声车铃从身后追上来。”'),
+      ]) {
+        final message = await agent.send(thread.id, question);
+        await agent.answer(
+          message,
+          overrideProvider: FakeAgentProvider([
+            (content: reply, toolCalls: []),
+          ]),
+        );
+      }
+      final turns = await agent.messages(thread.id);
+      await open(
+        tester,
+        AgentWorkbenchScreen(runtime: agent),
+        scale: scale,
+        width: scale == 1 ? 390 : 340,
+      );
+      await capture(tester, 'dialogue-$scale');
+      await tester.enterText(find.byType(TextField), '原来的想法');
+      await tap(tester, find.byKey(ValueKey('agent-quote:${turns.last.id}')));
+      await capture(tester, 'pick-quote-$scale');
+      await tap(tester, find.byKey(const ValueKey('agent-paragraph:2')));
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '原来的想法\n「${turns.last.text.split('\n').last}」\n',
+      );
+      expect((await agent.messages(thread.id)).length, turns.length);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+  testWidgets('第三批 开场建议只写入草稿', (tester) async {
+    await open(tester, AgentWorkbenchScreen(runtime: repo.agent));
+    await capture(tester, 'opening');
+    await tap(tester, find.text('一起回顾今天的记录'));
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      '一起回顾今天的记录',
+    );
+    expect(
+      await repo.agent.messages((await repo.agent.generalThread()).id),
+      isEmpty,
+    );
+  });
   testWidgets('全站走查 记忆入口与撤权后实时更新', (tester) async {
     await startShell(tester, 1);
     await tap(tester, find.byTooltip('记忆与待确认提议'));

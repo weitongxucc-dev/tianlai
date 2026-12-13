@@ -9,6 +9,30 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
+  test('片段与偏移传给原生层，错段回执不能开始播放', () async {
+    var confirmed = false;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      final args = call.arguments as Map;
+      if (call.method == 'load') {
+        expect(args['index'], 1);
+        expect(args['positionMs'], 1750);
+      }
+      return {
+        'id': args['id'],
+        'state': call.method == 'dispose' ? 'closed' : 'ready',
+        'playing': false,
+        'index': confirmed ? 1 : 0,
+        'positionMs': 1750,
+      };
+    });
+    final device = AndroidOriginalAudioDevice();
+    Future<void> cue() => device.load(['a', 'b'], index: 1, positionMs: 1750);
+    await expectLater(cue(), throwsStateError);
+    confirmed = true;
+    await cue();
+    await device.dispose();
+  });
+
   test('暂停失败后再次确认仍调用原生，并拒绝仍在播放的暂停回执', () async {
     var calls = 0;
     messenger.setMockMethodCallHandler(channel, (call) async {

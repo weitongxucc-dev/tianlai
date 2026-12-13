@@ -394,14 +394,20 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
   @override
   Widget build(BuildContext context) => TianlaiSpaceScaffold(
     appBar: AppBar(
+      titleSpacing: Navigator.canPop(context) ? 0 : 20,
       title: Row(
         children: [
-          AgentOrb(size: 24, phase: _phase),
+          if (MediaQuery.textScalerOf(context).scale(16) < 22)
+            AgentOrb(size: 24, phase: _phase),
           const SizedBox(width: 8),
           Flexible(
             child: Semantics(
               liveRegion: _phase != AgentOrbPhase.idle,
-              child: Text(_phase == AgentOrbPhase.idle ? '陪伴' : _phase.label),
+              child: Text(
+                _phase == AgentOrbPhase.idle ? '陪伴' : _phase.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ),
         ],
@@ -477,7 +483,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
       controller: _scroll,
       slivers: [
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
           sliver: SliverToBoxAdapter(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -494,6 +500,12 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
                     '会话已恢复 · 任务 ${state.tasks.length} · 待确认记忆 $pending',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
+                if (state.messages.isEmpty &&
+                    widget.scene == null &&
+                    !_busy &&
+                    state.tasks.isEmpty &&
+                    pending == 0)
+                  _opening(context),
                 if (widget.scene case final scene?) ...[
                   const SizedBox(height: 12),
                   CompanionSceneResult(
@@ -521,7 +533,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
           ),
         ),
         SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
+          padding: const EdgeInsets.symmetric(horizontal: 20),
           sliver: SliverList.builder(
             itemCount: state.messages.length,
             itemBuilder: (context, index) {
@@ -529,12 +541,47 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
               final audits = message.role == AgentMessageRole.assistant
                   ? state.audits[message.id] ?? const []
                   : const <AgentRunAudit>[];
-              return _message(context, state, message, audits);
+              final day = message.createdAt.toLocal();
+              final turn = _message(context, state, message, audits);
+              if (index > 0 &&
+                  DateUtils.isSameDay(
+                    day,
+                    state.messages[index - 1].createdAt.toLocal(),
+                  )) {
+                return turn;
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4, bottom: 18),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Expanded(child: TianlaiRule()),
+                        Flexible(
+                          flex: 8,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            child: Text(
+                              dateLabel(day),
+                              textAlign: TextAlign.center,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                        ),
+                        const Expanded(child: TianlaiRule()),
+                      ],
+                    ),
+                  ),
+                  turn,
+                ],
+              );
             },
           ),
         ),
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(24, 0, 24, 18),
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
           sliver: SliverToBoxAdapter(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -873,6 +920,50 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
     AgentTaskStatus.cancelled => '已取消',
   };
 
+  Widget _opening(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final colors = context.tianlai;
+    return Padding(
+      padding: const EdgeInsets.only(top: 32),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: TickerMode(enabled: false, child: AgentOrb(size: 86)),
+          ),
+          const SizedBox(height: 14),
+          Text('今天，想从哪里聊起？', style: text.headlineLarge),
+          const SizedBox(height: 24),
+          for (final (icon, prompt) in const [
+            (Icons.wb_twilight_outlined, '一起回顾今天的记录'),
+            (Icons.calendar_today_outlined, '帮我梳理明天的安排'),
+            (Icons.edit_note_rounded, '把这段话整理成手札'),
+          ]) ...[
+            const TianlaiRule(),
+            TextButton(
+              onPressed: () {
+                _appendExcerpt(prompt);
+                _inputFocus.requestFocus();
+              },
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
+              child: Row(
+                children: [
+                  Icon(icon, size: 19, color: colors.accentText),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(prompt, style: text.bodyLarge)),
+                  const Icon(Icons.north_west_rounded, size: 18),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _message(
     BuildContext context,
     _AgentWorkbenchState state,
@@ -889,7 +980,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
       child: Column(
         crossAxisAlignment: isUser
             ? CrossAxisAlignment.end
-            : CrossAxisAlignment.start,
+            : CrossAxisAlignment.stretch,
         children: [
           if (isUser)
             Semantics(
@@ -901,8 +992,13 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
                   alignment: Alignment.centerRight,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: context.tianlai.accent,
-                      borderRadius: TianlaiRadii.feature,
+                      color: context.tianlai.accentSoft,
+                      borderRadius: const BorderRadius.only(
+                        topLeft: Radius.circular(20),
+                        topRight: Radius.circular(20),
+                        bottomLeft: Radius.circular(20),
+                        bottomRight: Radius.circular(4),
+                      ),
                     ),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
@@ -912,7 +1008,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
                       child: Text(
                         message.text,
                         style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                          color: context.tianlai.onAccent,
+                          color: context.tianlai.ink,
                         ),
                       ),
                     ),
@@ -920,7 +1016,8 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
                 ),
               ),
             )
-          else
+          else ...[
+            _replyLine(message),
             Semantics(
               label: '陪伴回复',
               child: SelectableText(
@@ -928,6 +1025,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
                 style: Theme.of(context).textTheme.bodyLarge,
               ),
             ),
+          ],
           if (message.role == AgentMessageRole.user &&
               (message.status == AgentMessageStatus.failed ||
                   message.status == AgentMessageStatus.cancelled))
@@ -977,11 +1075,6 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
                 when state.inlineConfirmations[id] == message.id)
               _toolAction(context, state, state.confirmations[id]!),
           ],
-          if (message.role == AgentMessageRole.assistant &&
-              message.status == AgentMessageStatus.done &&
-              message.text.trim().isNotEmpty &&
-              message.citations.every((c) => c.valid))
-            _voiceAction(message),
           if (audits.isNotEmpty) _auditSummary(context, audits),
           for (final citation in message.citations)
             Padding(
@@ -1045,6 +1138,139 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
     }
   }
 
+  Future<void> _quote(AgentMessage message) async {
+    _interrupt();
+    final parts = message.text
+        .split(RegExp(r'\n+'))
+        .where((part) => part.trim().isNotEmpty)
+        .toList();
+    String? selected = message.text;
+    if (parts.length > 1) {
+      selected = await showModalBottomSheet<String>(
+        context: context,
+        showDragHandle: true,
+        useSafeArea: true,
+        builder: (sheet) => SafeArea(
+          child: ListView.builder(
+            shrinkWrap: true,
+            itemCount: parts.length + 1,
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+            itemBuilder: (context, i) {
+              if (i == 0) {
+                return Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text('摘一段', style: Theme.of(context).textTheme.titleLarge),
+                    TextButton(
+                      onPressed: () => Navigator.pop(sheet, message.text),
+                      child: const Text('引用全文'),
+                    ),
+                  ],
+                );
+              }
+              final part = parts[i - 1];
+              return Column(
+                children: [
+                  const TianlaiRule(),
+                  ListTile(
+                    key: ValueKey('agent-paragraph:$i'),
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      part,
+                      style: Theme.of(context).textTheme.bodyLarge,
+                    ),
+                    trailing: const Icon(Icons.format_quote_rounded),
+                    onTap: () => Navigator.pop(sheet, part),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+    }
+    if (!mounted || selected == null || _busy) return;
+    try {
+      final turns = await widget.runtime.messages(message.threadId);
+      if (!mounted || _busy) return;
+      if (!turns.any(
+        (m) =>
+            m.id == message.id &&
+            m.status == AgentMessageStatus.done &&
+            m.text == message.text &&
+            m.citations.every((c) => c.valid),
+      )) {
+        _refresh();
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('这条回复的来源已变化。')));
+        return;
+      }
+      _appendExcerpt('「$selected」\n');
+      _inputFocus.requestFocus();
+    } catch (error) {
+      if (mounted) showFailure(context, error);
+    }
+  }
+
+  Widget _replyLine(AgentMessage message) {
+    final time = message.createdAt.toLocal();
+    final readable =
+        message.role == AgentMessageRole.assistant &&
+        message.status == AgentMessageStatus.done &&
+        message.text.trim().isNotEmpty &&
+        message.citations.every((c) => c.valid);
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 5),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const AgentOrb(size: 24),
+              const SizedBox(width: 6),
+              Text(
+                '陪伴',
+                style: text.titleMedium?.copyWith(
+                  color: context.tianlai.accentText,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}',
+                style: numerals(text.bodySmall!),
+              ),
+            ],
+          ),
+          if (readable)
+            Wrap(
+              spacing: 16,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                _voiceAction(message),
+                TextButton.icon(
+                  key: ValueKey('agent-quote:${message.id}'),
+                  style: TextButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size(48, 48),
+                    foregroundColor: context.tianlai.signal,
+                  ),
+                  onPressed: _busy ? null : () => _quote(message),
+                  icon: const Icon(Icons.format_quote_rounded, size: 19),
+                  label: const Text('引用'),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _voiceAction(AgentMessage message) => ListenableBuilder(
     listenable: _voice,
     builder: (context, _) {
@@ -1101,6 +1327,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
     return ExpansionTile(
       key: ValueKey('agent-audit:${latest.messageId}'),
       tilePadding: EdgeInsets.zero,
+      minTileHeight: 48,
       shape: const Border(),
       collapsedShape: const Border(),
       childrenPadding: const EdgeInsets.only(bottom: 8),
