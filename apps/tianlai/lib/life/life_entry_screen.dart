@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../records/record.dart';
 import '../ui/app_theme.dart';
+import '../ui/editor_scaffold.dart';
 import 'life_models.dart';
 import 'life_sources.dart';
 import 'life_store.dart';
@@ -43,6 +44,44 @@ class _LifeEntryScreenState extends State<LifeEntryScreen> {
   final _meal = TextEditingController();
   DateTime get _day => widget.initial.day;
   bool _saving = false;
+  bool _confirming = false;
+  String? _error;
+
+  bool get _changed =>
+      _weight.text != (widget.initial.weight?.value.toStringAsFixed(1) ?? '') ||
+      _steps.text != (widget.initial.steps?.value.toString() ?? '') ||
+      _systolic.text !=
+          (widget.initial.bloodPressure?.value.systolic.toString() ?? '') ||
+      _diastolic.text !=
+          (widget.initial.bloodPressure?.value.diastolic.toString() ?? '') ||
+      _meal.text.trim().isNotEmpty;
+
+  Future<bool> _confirmClear(List<String> fields) async {
+    _confirming = true;
+    try {
+      final clear = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          scrollable: true,
+          title: const Text('清除已有指标？'),
+          content: Text('保存后将清除当天的${fields.join('、')}。'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('清除并保存'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('继续编辑'),
+            ),
+          ],
+        ),
+      );
+      return clear == true;
+    } finally {
+      _confirming = false;
+    }
+  }
 
   @override
   void dispose() {
@@ -84,16 +123,40 @@ class _LifeEntryScreenState extends State<LifeEntryScreen> {
   }
 
   Future<void> _save() async {
-    if (_saving || !_form.currentState!.validate()) return;
+    if (_saving || _confirming) return;
     FocusScope.of(context).unfocus();
-    setState(() => _saving = true);
+    final invalid = _form.currentState!.validateGranularly();
+    if (invalid.isNotEmpty) {
+      final field = invalid.first;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (field.mounted) {
+          Scrollable.ensureVisible(field.context, alignment: .3);
+        }
+      });
+      return;
+    }
+    final weight = LifeRules.parseWeight(_weight.text);
+    final steps = LifeRules.parseSteps(_steps.text);
+    final pressure = _pressure();
+    final removed = [
+      if (weight == null && widget.initial.weight != null) '体重',
+      if (steps == null && widget.initial.steps != null) '步数',
+      if (pressure == null && widget.initial.bloodPressure != null) '血压',
+    ];
+    if (removed.isNotEmpty && (!await _confirmClear(removed) || !mounted)) {
+      return;
+    }
+    setState(() {
+      _error = null;
+      _saving = true;
+    });
     try {
       final now = DateTime.now();
       await widget.store.saveDailyEntry(
         initial: widget.initial,
-        weight: LifeRules.parseWeight(_weight.text),
-        steps: LifeRules.parseSteps(_steps.text),
-        pressure: _pressure(),
+        weight: weight,
+        steps: steps,
+        pressure: pressure,
         meal: _meal.text,
         eatenAt: DateTime(
           _day.year,
@@ -106,7 +169,9 @@ class _LifeEntryScreenState extends State<LifeEntryScreen> {
       );
       if (mounted) Navigator.of(context).pop(true);
     } catch (error) {
-      if (mounted) showFailure(context, error);
+      if (mounted) {
+        _error = error is RecordConflict ? error.message : '未能保存，输入已保留，请重试。';
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -116,95 +181,88 @@ class _LifeEntryScreenState extends State<LifeEntryScreen> {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final largeText = MediaQuery.textScalerOf(context).scale(16) > 21;
-    return PopScope(
-      canPop: !_saving,
-      child: TianlaiSpaceScaffold(
-        space: TianlaiVisualSpace.daylight,
-        appBar: AppBar(
-          toolbarHeight: largeText ? 96 : 64,
-          titleSpacing: 4,
-          title: Text('今日生活录入', style: text.titleLarge, maxLines: 2),
-          actions: [
-            Padding(
-              padding: const EdgeInsetsDirectional.only(end: 16),
-              child: FilledButton(
-                onPressed: _saving ? null : _save,
-                child: Text(_saving ? '保存中' : '保存'),
+    return TianlaiEditorScaffold(
+      title: '今日生活录入',
+      changed: _changed,
+      errorText: _error,
+      saving: _saving,
+      onSave: _save,
+      body: Form(
+        key: _form,
+        onChanged: () => setState(() => _error = null),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  Text('身体指标', style: text.titleMedium),
+                  Text(
+                    '${_day.year}.${_day.month.toString().padLeft(2, '0')}.${_day.day.toString().padLeft(2, '0')}',
+                    style: numerals(text.bodySmall!),
+                  ),
+                ],
               ),
-            ),
-          ],
-        ),
-        body: Form(
-          key: _form,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _sourceCard(context),
-                const SizedBox(height: 16),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Wrap(
-                          alignment: WrapAlignment.spaceBetween,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          spacing: 8,
-                          runSpacing: 4,
-                          children: [
-                            Text('身体指标', style: text.titleMedium),
-                            Text(
-                              '${_day.year}.${_day.month.toString().padLeft(2, '0')}.${_day.day.toString().padLeft(2, '0')}',
-                              style: numerals(text.bodySmall!),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-                        _numberField(
-                          'weight',
-                          '体重 (kg)',
-                          _weight,
-                          decimal: true,
-                          validate: () => LifeRules.parseWeight(_weight.text),
-                        ),
-                        const SizedBox(height: 12),
-                        _numberField(
-                          'steps',
-                          '今日步数 (步)',
-                          _steps,
-                          validate: () => LifeRules.parseSteps(_steps.text),
-                        ),
-                        const SizedBox(height: 12),
-                        Text('血压 (mmHg)', style: text.labelLarge),
-                        const SizedBox(height: 4),
-                        _pressureFields(largeText),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: TextFormField(
-                      key: const ValueKey('life-entry-meal'),
-                      controller: _meal,
-                      readOnly: _saving,
-                      keyboardType: TextInputType.multiline,
-                      minLines: 3,
-                      maxLines: 5,
-                      decoration: _fieldDecoration('今日饮食').copyWith(
-                        hintText: '记下这一餐吃了什么',
-                        alignLabelWithHint: true,
+              const SizedBox(height: 12),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _numberField(
+                        'weight',
+                        '体重 (kg)',
+                        _weight,
+                        decimal: true,
+                        validate: () => LifeRules.parseWeight(_weight.text),
                       ),
+                      const SizedBox(height: 12),
+                      _numberField(
+                        'steps',
+                        '今日步数 (步)',
+                        _steps,
+                        validate: () => LifeRules.parseSteps(_steps.text),
+                      ),
+                      const SizedBox(height: 12),
+                      Text('血压 (mmHg)', style: text.labelLarge),
+                      const SizedBox(height: 4),
+                      _pressureFields(largeText),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              Text('今日饮食', style: text.titleMedium),
+              const SizedBox(height: 12),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  child: TextFormField(
+                    key: const ValueKey('life-entry-meal'),
+                    controller: _meal,
+                    readOnly: _saving,
+                    keyboardType: TextInputType.multiline,
+                    minLines: 2,
+                    maxLines: 5,
+                    decoration: const InputDecoration(
+                      hintText: '记下这一餐吃了什么',
+                      border: InputBorder.none,
                     ),
                   ),
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 12),
+              _sourceCard(context),
+            ],
           ),
         ),
       ),
@@ -212,8 +270,6 @@ class _LifeEntryScreenState extends State<LifeEntryScreen> {
   }
 
   Widget _sourceCard(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final tokens = context.tianlai;
     final authorized = _readings
         .where(
           (reading) =>
@@ -222,52 +278,21 @@ class _LifeEntryScreenState extends State<LifeEntryScreen> {
         )
         .map((reading) => reading.kind.label)
         .toSet();
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                Text('Health Connect 同步', style: text.labelLarge),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: tokens.signalSoft,
-                    borderRadius: TianlaiRadii.control,
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    child: Text(
-                      authorized.isEmpty ? '手动模式' : '已连接',
-                      style: text.bodySmall?.copyWith(color: tokens.signal),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              authorized.isEmpty
-                  ? '可以手动录入体重、步数、血压和饮食。'
-                  : '已授权读取${authorized.join('、')}，仍可手动录入。',
-              style: text.bodySmall,
-            ),
-            const SizedBox(height: 8),
-            OutlinedButton(
-              onPressed: _saving ? null : _openSources,
-              child: const Text('查看授权与来源'),
-            ),
-          ],
-        ),
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: const Icon(Icons.health_and_safety_outlined),
+      title: const Text('Health Connect 同步'),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(authorized.isEmpty ? '手动模式' : '已连接'),
+          if (authorized.isNotEmpty) Text('已授权读取${authorized.join('、')}'),
+          Text('查看授权与来源', style: TextStyle(color: context.tianlai.signal)),
+        ],
       ),
+      trailing: const Icon(Icons.chevron_right),
+      enabled: !_saving,
+      onTap: _openSources,
     );
   }
 

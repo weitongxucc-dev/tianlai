@@ -2,6 +2,10 @@
 
 本文件是 GitHub Issues 的本地索引。产品行为仍以 [PRD.md](../PRD.md) 为准，视觉实现以 [DESIGN.md](../DESIGN.md) 为准；本文件只维护执行顺序、依赖和验收入口。GitHub # 编号与标题中的 TL 编号分别列示，#16 起二者不等。
 
+## 2026-12-13 编辑操作走查
+
+[#49](https://github.com/weitongxucc-dev/tianlai/issues/49) 和 [#50](https://github.com/weitongxucc-dev/tianlai/issues/50) 的第二轮覆盖待办、今日生活录入和成长故事。见 [编辑页对照与操作记录](evidence/tl053-editors/README.md)。剩余重点是手札草稿与附件、录音中断、设置弹窗和权限撤回。系统交接与真机验收继续单列。
+
 ## 2026-12-12 后续 Issue 顺序
 
 优先修复 [#49 操作与返回](https://github.com/weitongxucc-dev/tianlai/issues/49) 和 [#50 视觉统一](https://github.com/weitongxucc-dev/tianlai/issues/50)，再做提醒与主动陪伴。本轮只用电脑和合成资料。参见 [56 条 Issue 核对表与路线图](issue-review-2026-12-12.md) 和 [按钮走查及改版前后截图](evidence/tl053/README.md)。产品内 GitHub 连接仍暂缓。

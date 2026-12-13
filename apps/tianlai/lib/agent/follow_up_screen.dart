@@ -10,6 +10,7 @@ import '../connectors/connector_contract.dart';
 import '../records/record.dart';
 import '../share/shared_text.dart';
 import '../ui/app_theme.dart';
+import '../ui/editor_scaffold.dart';
 import 'daily_agenda.dart';
 import 'external_brief.dart';
 import 'external_brief_view.dart';
@@ -551,6 +552,19 @@ class _EditorState extends State<_Editor> {
   String? notice;
   bool busy = false;
   bool saving = false;
+  bool _checking = false;
+  String? _error;
+
+  bool get _changed =>
+      title.text != (widget.item?.task.title ?? widget.issueTitle ?? '') ||
+      excerpt.text != widget.draft.trim() ||
+      at != (widget.item == null ? widget.issue?.dueAt : widget.item!.at) ||
+      day != (widget.item == null ? widget.issue?.dueDay : widget.item!.day);
+
+  void _changedText(String _) => setState(() {
+    _error = null;
+    notice = null;
+  });
 
   String get source {
     if (widget.shared) return '系统分享';
@@ -588,6 +602,7 @@ class _EditorState extends State<_Editor> {
     setState(() {
       at = DateTime(date.year, date.month, date.day, time.hour, time.minute);
       day = null;
+      _error = null;
       notice = null;
     });
   }
@@ -602,8 +617,26 @@ class _EditorState extends State<_Editor> {
       setState(() => notice = '请把要识别的文字调整为 1 到 500 个字。');
       return;
     }
+    if (busy || saving || _checking) return;
+    _checking = true;
+    try {
+      await _confirmExtraction(text);
+    } catch (_) {
+      if (mounted) setState(() => notice = '未能读取模型配置，可直接填写标题与时间。');
+    } finally {
+      _checking = false;
+    }
+  }
+
+  Future<void> _confirmExtraction(String text) async {
     final config = await AiConfigDevice.read();
-    if (!mounted || busy) return;
+    if (!mounted ||
+        busy ||
+        saving ||
+        excerpt.text.trim() != text ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
     if (!config.deepseekConfigured) {
       setState(() => notice = '未配置 DeepSeek，可直接填写标题与时间。');
       return;
@@ -631,6 +664,7 @@ class _EditorState extends State<_Editor> {
     }
     setState(() {
       busy = true;
+      _error = null;
       notice = null;
     });
     try {
@@ -647,6 +681,7 @@ class _EditorState extends State<_Editor> {
         } else {
           title.text = result.title;
           at = result.at;
+          day = null;
           notice = at == null ? '未找到明确时间，可手动选择。' : '请核对识别出的标题和时间。';
         }
       });
@@ -659,15 +694,20 @@ class _EditorState extends State<_Editor> {
 
   Future<void> _save() async {
     if (busy || saving) return;
+    FocusScope.of(context).unfocus();
+    notice = null;
     if (title.text.trim().isEmpty || title.text.length > 80) {
-      setState(() => notice = '请填写 1 到 80 个字的标题。');
+      setState(() => _error = '请填写 1 到 80 个字的标题。');
       return;
     }
     if (at != null && !at!.isAfter(DateTime.now())) {
-      setState(() => notice = '时间已过，请修改或清除时间。');
+      setState(() => _error = '时间已过，请修改或清除时间。');
       return;
     }
-    setState(() => saving = true);
+    setState(() {
+      _error = null;
+      saving = true;
+    });
     try {
       await widget.store.save(
         (title: title.text, at: at),
@@ -682,20 +722,25 @@ class _EditorState extends State<_Editor> {
       if (mounted) {
         setState(() {
           saving = false;
-          notice = e is RecordConflict ? e.message : '未能保存待办，请返回列表核对。';
+          _error = e is RecordConflict ? e.message : '待办未能保存，输入已保留，请重试。';
         });
       }
     }
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !saving,
-    child: TianlaiSpaceScaffold(
-      appBar: tianlaiDetailBar(context, widget.item == null ? '新建待办' : '修改待办'),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
+  Widget build(BuildContext context) => TianlaiEditorScaffold(
+    title: widget.item == null ? '新建待办' : '修改待办',
+    saving: saving,
+    changed: _changed,
+    saveLabel: '确认保存',
+    errorText: _error,
+    onSave: busy ? null : _save,
+    body: SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (widget.issueTitle != null && widget.item != null)
               const Text('已关联这条事项，正在查看已有待办。'),
@@ -705,6 +750,7 @@ class _EditorState extends State<_Editor> {
               TextField(
                 controller: excerpt,
                 enabled: !busy && !saving,
+                onChanged: _changedText,
                 minLines: 2,
                 maxLines: 5,
                 autocorrect: false,
@@ -712,6 +758,7 @@ class _EditorState extends State<_Editor> {
                 decoration: const InputDecoration(
                   labelText: '要提取的文字',
                   helperText: '可删去隐私内容，原草稿不变',
+                  helperMaxLines: 3,
                 ),
               ),
               const SizedBox(height: 8),
@@ -721,47 +768,58 @@ class _EditorState extends State<_Editor> {
                 label: const Text('用 DeepSeek 提取'),
               ),
               if (busy) const LinearProgressIndicator(),
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
             ],
-            TextField(
-              controller: title,
-              enabled: !busy && !saving,
-              maxLength: 80,
-              decoration: const InputDecoration(labelText: '待办标题'),
-            ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.event_outlined),
-              title: Text(dueLabel(day, at)),
-              onTap: busy || saving ? null : _time,
-              trailing: at == null && day == null
-                  ? const Icon(Icons.chevron_right)
-                  : IconButton(
-                      onPressed: busy || saving
-                          ? null
-                          : () => setState(() {
-                              at = null;
-                              day = null;
-                            }),
-                      tooltip: '清除时间',
-                      icon: const Icon(Icons.clear),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: Column(
+                  children: [
+                    TextField(
+                      controller: title,
+                      onChanged: _changedText,
+                      enabled: !busy && !saving,
+                      maxLength: 80,
+                      minLines: 1,
+                      maxLines: 3,
+                      textInputAction: TextInputAction.done,
+                      decoration: const InputDecoration(labelText: '待办标题'),
                     ),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.event_outlined),
+                      title: Text(dueLabel(day, at)),
+                      onTap: busy || saving ? null : _time,
+                      trailing: at == null && day == null
+                          ? const Icon(Icons.chevron_right)
+                          : IconButton(
+                              onPressed: busy || saving
+                                  ? null
+                                  : () => setState(() {
+                                      at = null;
+                                      day = null;
+                                      _error = null;
+                                      notice = null;
+                                    }),
+                              tooltip: '清除时间',
+                              icon: const Icon(Icons.clear),
+                            ),
+                    ),
+                  ],
+                ),
+              ),
             ),
             if (notice != null)
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Text(notice!),
+                padding: const EdgeInsets.only(top: 12),
+                child: Semantics(liveRegion: true, child: Text(notice!)),
               ),
             const SizedBox(height: 12),
             Text(
               (widget.item?.issue ?? widget.issue) != null
                   ? '会保存标题、时间和事项出处，不修改 $source。'
                   : '仅保存标题、时间和来源类型。不会发送对话，也不会自动写入日历。',
-            ),
-            const SizedBox(height: 20),
-            FilledButton(
-              onPressed: busy || saving ? null : _save,
-              child: const Text('确认保存'),
+              style: Theme.of(context).textTheme.bodySmall,
             ),
           ],
         ),

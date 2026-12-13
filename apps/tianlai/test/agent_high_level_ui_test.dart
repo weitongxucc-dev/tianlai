@@ -406,6 +406,103 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('编辑走查 待办校验、返回确认、恢复原值与连点 $scale', (tester) async {
+      await startShell(tester, scale);
+      await tap(tester, find.text('每日简报'));
+      await tap(tester, find.text('新建待办'));
+      final save = find.text('确认保存');
+      expect(
+        find.descendant(of: find.byType(AppBar), matching: save).hitTestable(),
+        findsOneWidget,
+      );
+      await tap(tester, save);
+      expect(find.textContaining('请填写 1 到 80'), findsOneWidget);
+      final title = find.byType(TextField).last;
+      await tester.enterText(title, '取回新相框');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('请填写 1 到 80'), findsNothing);
+      await capture(tester, 'task-$scale');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('继续编辑'), findsOneWidget);
+      await capture(tester, 'exit-$scale');
+      await tap(tester, find.text('继续编辑'));
+      expect(find.text('取回新相框'), findsOneWidget);
+      await tester.enterText(title, '');
+      await tester.pump();
+      await tap(tester, find.byType(BackButton));
+      expect(find.text('新建待办'), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      await tap(tester, find.text('新建待办'));
+      await tester.enterText(find.byType(TextField).last, '取回新相框');
+      await tester.pump();
+      final spot = tester.getCenter(save.hitTestable());
+      await tester.tapAt(spot);
+      await tester.tapAt(spot);
+      await tester.pumpAndSettle();
+      expect(
+        (await FollowUpStore(
+          repo.agent,
+        ).active()).where((v) => v.task.title == '取回新相框'),
+        hasLength(1),
+      );
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('编辑走查 生活清除、放弃、失败重试与连点 $scale', (tester) async {
+      await startShell(tester, scale);
+      await tap(tester, find.text('生活').last);
+      await tap(tester, find.byTooltip('指标录入'));
+      final steps = find.byKey(const ValueKey('life-entry-steps'));
+      final meal = find.byKey(const ValueKey('life-entry-meal'));
+      final save = find.widgetWithText(FilledButton, '保存');
+      final store = LifeStore.of(repo);
+      final now = DateTime.now();
+      await tester.enterText(steps, '');
+      await tester.pump();
+      await tap(tester, save);
+      expect(find.text('清除已有指标？'), findsOneWidget);
+      await capture(tester, 'clear-$scale');
+      await tap(tester, find.text('继续编辑'));
+      await tap(tester, find.byType(BackButton));
+      await tap(tester, find.text('放弃修改'));
+      expect((await store.day(now))!.steps!.value, 5276);
+      await tap(tester, find.byTooltip('指标录入'));
+      await tester.enterText(steps, '6000');
+      await tester.ensureVisible(meal);
+      await tester.enterText(meal, '蔬菜面');
+      await tester.pumpAndSettle();
+      await repo.database.execute(
+        "CREATE TEMP TRIGGER fail_diet BEFORE INSERT ON life_diet_entries BEGIN SELECT RAISE(ABORT, 'private_test_error'); END",
+      );
+      await tap(tester, save);
+      await waitForLocal(tester, find.textContaining('未能保存'));
+      expect(find.textContaining('private_test_error'), findsNothing);
+      expect((await store.day(now))!.steps!.value, 5276);
+      expect(find.text('蔬菜面'), findsOneWidget);
+      await capture(tester, 'retry-$scale');
+      await repo.database.execute('DROP TRIGGER fail_diet');
+      final spot = tester.getCenter(save.hitTestable());
+      await tester.tapAt(spot);
+      await tester.tapAt(spot);
+      await tester.pumpAndSettle();
+      await waitForLocal(tester, find.text('记录一餐'));
+      expect(find.textContaining('未能保存'), findsNothing);
+      expect((await store.day(now))!.steps!.value, 6000);
+      expect((await store.dietFor(now)).single.name, '蔬菜面');
+      await tap(tester, find.byTooltip('指标录入'));
+      await tester.enterText(steps, '');
+      await tester.pump();
+      await tap(tester, save);
+      await tap(tester, find.text('清除并保存'));
+      await waitForLocal(tester, find.text('记录一餐'));
+      expect((await store.day(now))?.steps, isNull);
+      expect((await store.dietFor(now)).single.name, '蔬菜面');
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   testWidgets('全站走查 简报新建取消与生活历史逐层返回', (tester) async {
     await startShell(tester, 1);
     await tap(tester, find.text('每日简报'));
@@ -1494,6 +1591,7 @@ void main() {
     await capture(tester, 'follow-up-editor');
     await tester.pageBack();
     await tester.pumpAndSettle();
+    await tap(tester, find.text('放弃修改'));
     expect(await store.active(), isEmpty);
     await tap(tester, find.text('用当前草稿建待办'));
     await tester.enterText(find.byType(TextField).last, '周末取件');
