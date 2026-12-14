@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file: data:; connect-src 'none'; style-src 'self' 'unsafe-inline' file:; form-action 'none'; object-src 'none'">
+<title>天籁之声 · V5 组件对照</title>
+<link rel="stylesheet" href="review.css">
+<header><img src="../../../apps/tianlai/assets/visuals/orb-idle.png" alt="">天籁之声 <span>组件对照　/　V5.0</span><small>合成资料　·　仅供评审</small></header>
+<main>
+<aside><nav aria-label="组件"></nav><select aria-label="切换组件"></select></aside>
+<section id="stage">
+<div class="pair">
+<article class="old"><div class="cap"><b>当前版</b> Flutter 截图</div><div class="frame"><img id="original" alt="当前应用截图"></div></article>
+<article class="new"><div class="cap"><b>V5 候选</b> 可交互样板</div><div class="frame"><div id="phone"></div></div></article>
+</div></section>
+<section class="guide"><div id="count"></div><h1></h1><p id="why"></p>
+<div class="try">试一试</div><p id="goal"></p><div id="tools"><button id="reset">重置样板</button><button id="size" aria-pressed="false">双倍字号</button></div>
+<p id="notice" role="status"></p><footer><button id="prev">上一组</button><button id="next">下一组</button></footer>
+</section>
+</main>
+<script src="review.js"></script>
+</html>

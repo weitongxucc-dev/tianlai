@@ -15,6 +15,7 @@ import 'package:tianlai/companion/companion_memory.dart';
 import 'package:tianlai/companion/conversation.dart';
 import 'package:tianlai/media/attachment_store.dart';
 import 'package:tianlai/records/record.dart';
+import 'package:tianlai/records/personal_profile.dart';
 import 'package:tianlai/records/record_repository.dart';
 
 RecordDraft recordDraft(
@@ -246,7 +247,10 @@ void main() {
         eventDate: DateTime(2024, 5, 1),
         pages: [(photoId: photo.id, caption: '测试配文')],
       );
-      await repository.sync.bindOwner('fixture-owner');
+      await repository.sync.bindOwner(
+        'fixture-owner',
+        projectUrl: 'https://example.test',
+      );
       await repository.voices.setDefaultSelection('standard:test');
       final voiceFile = await repository.voices.previewFile('standard:test');
       await voiceFile.writeAsBytes([1, 2, 3]);
@@ -604,6 +608,9 @@ void main() {
     'separates backup format from database schema and marks uncovered data',
     () async {
       final package = File(path.join(temporary.path, 'versioned-backup.zip'));
+      await repository.saveProfile(
+        PersonalProfile(address: '本机专属称呼', readerName: '仅本机读者'),
+      );
       await LocalBackupStore(repository).exportTo(package);
 
       final archive = ZipDecoder().decodeBytes(await package.readAsBytes());
@@ -615,6 +622,9 @@ void main() {
               as Map<String, dynamic>;
       expect(manifest['formatVersion'], 1);
       expect(data['formatVersion'], 1);
+      expect(data['tables'], isNot(contains('local_personal_profile')));
+      expect(jsonEncode(data), isNot(contains('本机专属称呼')));
+      expect(jsonEncode(data), isNot(contains('仅本机读者')));
       expect(manifest['schemaVersion'], await repository.database.getVersion());
       expect(data['schemaVersion'], manifest['schemaVersion']);
       expect(manifest['schemaVersion'], isNot(8));
@@ -628,6 +638,11 @@ void main() {
 
       final legacyPackage = File(
         path.join(temporary.path, 'legacy-backup.zip'),
+      );
+      await rewriteBackupSchema(package, legacyPackage, 19);
+      expect(
+        await LocalBackupStore(repository).previewImport(legacyPackage),
+        isNotEmpty,
       );
       await rewriteBackupSchema(package, legacyPackage, 8);
       final restored = await RecordRepository.open(

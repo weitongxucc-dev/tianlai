@@ -36,7 +36,7 @@ class _RecordsScreenState extends State<RecordsScreen> {
   late Future<Set<DateTime>> _monthDays;
   String _search = '';
   DateTime? _dateFilter;
-  String _category = '全部';
+  RecordCategory _category = RecordCategory.all;
   @override
   void initState() {
     super.initState();
@@ -387,8 +387,8 @@ class _RecordsScreenState extends State<RecordsScreen> {
                 }
                 if (snapshot.data!.isEmpty) {
                   final filtered = _dateFilter != null;
-                  if (_category != '全部' && !filtered) {
-                    return Center(child: Text('没有符合「$_category」的记录'));
+                  if (_category != RecordCategory.all && !filtered) {
+                    return Center(child: Text('没有符合「${_label(_category)}」的记录'));
                   }
                   return EmptyState(
                     icon: filtered
@@ -477,7 +477,9 @@ class _RecordsScreenState extends State<RecordsScreen> {
                           runSpacing: 4,
                           children: [
                             Text(
-                              entry.forXiaotong ? '留给小桐' : '私密',
+                              entry.forXiaotong
+                                  ? widget.repository.profile.keepsakeLabel
+                                  : '私密',
                               style: text.labelSmall,
                             ),
                             if (entry.song case final song?)
@@ -590,27 +592,34 @@ class _RecordsScreenState extends State<RecordsScreen> {
     );
   }
 
+  String _label(RecordCategory category) => switch (category) {
+    RecordCategory.all => '全部',
+    RecordCategory.audio => '有原音',
+    RecordCategory.keepsakes => widget.repository.profile.keepsakeLabel,
+    RecordCategory.songs => '关联歌曲',
+  };
+
   Widget _categoryIndex() {
-    const labels = ['全部', '有原音', '留给小桐', '关联歌曲'];
+    const categories = RecordCategory.values;
     return Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        for (var i = 0; i < labels.length; i++) ...[
+        for (var i = 0; i < categories.length; i++) ...[
           if (i > 0) Text(' · ', style: Theme.of(context).textTheme.bodySmall),
           InkWell(
             onTap: () {
-              _category = labels[i];
+              _category = categories[i];
               _reload();
             },
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 2),
               child: Text(
-                labels[i],
+                _label(categories[i]),
                 style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  fontWeight: _category == labels[i]
+                  fontWeight: _category == categories[i]
                       ? TianlaiType.emphasis
                       : TianlaiType.body,
-                  color: _category == labels[i]
+                  color: _category == categories[i]
                       ? context.tianlai.ink
                       : context.tianlai.muted,
                 ),

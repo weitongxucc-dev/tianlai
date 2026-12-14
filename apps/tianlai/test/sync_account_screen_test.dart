@@ -10,6 +10,7 @@ import 'package:tianlai/records/record_repository.dart';
 import 'package:tianlai/sync/cloud_sync.dart';
 import 'package:tianlai/sync/local_sync.dart';
 import 'package:tianlai/sync/media_cloud_sync.dart';
+import 'package:tianlai/sync/supabase_auth.dart';
 import 'package:tianlai/sync/sync_account_screen.dart';
 import 'package:tianlai/sync/sync_queue.dart';
 import 'package:tianlai/ui/app_theme.dart';
@@ -24,6 +25,35 @@ class _LocalCloud extends CloudSync {
 
 class _PreviewCloud extends CloudSync {
   _PreviewCloud(super.repository);
+  String? owner = 'test-owner';
+  bool signedIn = true;
+  @override
+  Future<SupabaseAuthSession> signUp(String email, String password) async {
+    signedIn = true;
+    return SupabaseAuthSession(
+      ownerId: 'test-owner',
+      email: email,
+      accessToken: 'fixture',
+      refreshToken: 'fixture',
+      expiresAt: DateTime(2030),
+    );
+  }
+
+  @override
+  Future<void> logout() async {
+    signedIn = false;
+  }
+
+  bool legacy = false;
+  int confirmations = 0;
+  @override
+  Future<void> confirmArchiveOwner(String expectedOwner) async {
+    expect(expectedOwner, 'test-owner');
+    confirmations++;
+    legacy = false;
+    owner = expectedOwner;
+  }
+
   bool selected = false;
   int passes = 0;
   final edits = <(String, bool)>[];
@@ -36,8 +66,11 @@ class _PreviewCloud extends CloudSync {
 
   @override
   Future<CloudSyncSummary> summary() async => CloudSyncSummary(
-    session: (ownerId: 'test-owner', email: 'demo@example.test'),
-    owner: 'test-owner',
+    session: signedIn
+        ? (ownerId: 'test-owner', email: 'demo@example.test')
+        : null,
+    owner: owner,
+    needsProjectConfirmation: legacy,
     pending: 0,
     queue: [],
     lastRun: null,
@@ -110,7 +143,7 @@ void main() {
       expect(find.textContaining('这个版本暂不支持云端同步'), findsOneWidget);
       expect(find.text('立即同步'), findsNothing);
       expect(find.text('重试'), findsNothing);
-      expect(find.text('登录并同步'), findsNothing);
+      expect(find.text('登录账号'), findsNothing);
       expect(find.textContaining('条待上传'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('本机暂无媒体原件'),
@@ -120,6 +153,124 @@ void main() {
       expect(find.text('本机暂无媒体原件'), findsOneWidget);
     },
   );
+
+  testWidgets('首次同步取消后不上传，确认目标账号后才允许同步和媒体勾选', (tester) async {
+    final cloud = _PreviewCloud(repo)..owner = null;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: SyncAccountScreen(repository: repo, cloud: cloud),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final start = find.text('核对账号并开启同步');
+    expect(find.text('立即同步'), findsNothing);
+    await tester.scrollUntilVisible(
+      find.byType(CheckboxListTile),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).onChanged,
+      isNull,
+    );
+    await tester.scrollUntilVisible(
+      start,
+      -120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(start);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.textContaining('demo@example.test'),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(cloud.confirmations, 0);
+    expect(cloud.passes, 0);
+    await tester.tap(start);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认并同步'));
+    await tester.pumpAndSettle();
+    expect(cloud.confirmations, 1);
+    expect(cloud.passes, 1);
+    expect(find.text('立即同步'), findsOneWidget);
+    expect(start, findsNothing);
+  });
+
+  testWidgets('旧版已绑定账号还需核对服务，确认前不允许上传', (tester) async {
+    final cloud = _PreviewCloud(repo)..legacy = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: SyncAccountScreen(repository: repo, cloud: cloud),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('立即同步'), findsNothing);
+    expect(find.text('注册'), findsNothing);
+    await tester.tap(find.text('核对账号并开启同步'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('https://example.test'), findsOneWidget);
+    expect(cloud.passes, 0);
+    await tester.tap(find.text('确认并同步'));
+    await tester.pumpAndSettle();
+    expect(cloud.passes, 1);
+    expect(find.text('立即同步'), findsOneWidget);
+  });
+
+  testWidgets('首次注册确认后退出只可登录原账号，表单不保留上次输入', (tester) async {
+    final cloud = _PreviewCloud(repo)
+      ..owner = null
+      ..signedIn = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: SyncAccountScreen(repository: repo, cloud: cloud),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> press(String label) async {
+      final button = find.text(label);
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button.hitTestable());
+      await tester.pumpAndSettle();
+    }
+
+    await press('注册');
+    await tester.enterText(find.byType(TextField).first, 'demo@example.test');
+    await tester.enterText(find.byType(TextField).last, 'fixture-password');
+    await press('创建账号');
+    expect(cloud.passes, 0);
+    await press('确认并同步');
+    expect(cloud.passes, 1);
+    await tester.scrollUntilVisible(
+      find.text('退出登录'),
+      140,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await press('退出登录');
+    await press('退出');
+    await tester.scrollUntilVisible(
+      find.text('请使用原账号登录'),
+      -140,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('创建账号'), findsNothing);
+    expect(find.text('注册'), findsNothing);
+    expect(find.text('登录账号'), findsOneWidget);
+    for (final field in tester.widgetList<TextField>(find.byType(TextField))) {
+      expect(field.controller!.text, isEmpty);
+    }
+  });
 
   testWidgets('manual sync, read-only conflict and explicit selection', (
     tester,

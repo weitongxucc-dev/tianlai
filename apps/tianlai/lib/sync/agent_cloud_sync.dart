@@ -116,6 +116,7 @@ class AgentCloudSync {
   /// commit cursor. The inbox state and snapshot/conflict commit together.
   Future<({int applied, int conflicts, int processed})> replayIncoming(
     String owner, {
+    void Function()? checkActive,
     Future<bool> Function(
       Transaction txn,
       AgentCloudEntity type,
@@ -126,8 +127,9 @@ class AgentCloudSync {
     )?
     applyDomain,
   }) async {
-    await store.bindOwner(owner);
+    await store.requireOwner(owner);
     return store.database.transaction((txn) async {
+      checkActive?.call();
       await _createSchema(txn);
       final pending = await txn.query(
         'sync_inbox',
@@ -217,6 +219,7 @@ class AgentCloudSync {
           whereArgs: [operationId],
         );
       }
+      checkActive?.call();
       return (applied: applied, conflicts: conflicts, processed: processed);
     });
   }

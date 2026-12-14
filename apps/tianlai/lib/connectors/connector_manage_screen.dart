@@ -12,6 +12,17 @@ import 'github_screen.dart';
 import 'todo_registration.dart';
 import 'microsoft_todo.dart';
 
+Future<bool?> connectFeishu(BuildContext context, ConnectorRegistry registry) =>
+    showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      enableDrag: false,
+      showDragHandle: false,
+      isDismissible: false,
+      builder: (_) => _Registration(registry: registry),
+    );
+
 class ConnectorManageScreen extends StatefulWidget {
   const ConnectorManageScreen({super.key, required this.repository});
   final RecordRepository repository;
@@ -269,15 +280,7 @@ class _ConnectorManageScreenState extends State<ConnectorManageScreen> {
                       leading: const Icon(Icons.forum_outlined),
                       trailing: const Icon(Icons.add_rounded),
                       onTap: () async {
-                        final saved = await showModalBottomSheet<bool>(
-                          context: context,
-                          isScrollControlled: true,
-                          useSafeArea: true,
-                          enableDrag: false,
-                          showDragHandle: false,
-                          isDismissible: false,
-                          builder: (_) => _Registration(registry: registry),
-                        );
+                        final saved = await connectFeishu(context, registry);
                         if (mounted && saved == true) reload();
                       },
                     ),

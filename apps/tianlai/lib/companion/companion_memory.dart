@@ -109,6 +109,53 @@ class CompanionMemoryStore {
     ];
   }
 
+  /// 先按来源版本和本人授权过滤。中文按连续两字匹配，英文和数字按词匹配。
+  /// 同分沿用最近更新时间，命中时不塞入无关的近期事实。
+  Future<List<CompanionMemory>> forQuestion(String question) async {
+    final memories = await list(forModel: true);
+    final terms = _terms(question);
+    final ranked = <({int score, int index})>[];
+    for (final (index, memory) in memories.indexed) {
+      final score = _terms(memory.text).intersection(terms).length;
+      if (score > 0) ranked.add((score: score, index: index));
+    }
+    if (ranked.isEmpty) return memories.take(5).toList();
+    ranked.sort(
+      (a, b) => a.score == b.score
+          ? a.index.compareTo(b.index)
+          : b.score.compareTo(a.score),
+    );
+    return [for (final entry in ranked.take(5)) memories[entry.index]];
+  }
+
+  static Set<String> _terms(String text) {
+    final terms = <String>{};
+    for (final match in RegExp(
+      r'[一-鿿]+|[a-z0-9]+',
+    ).allMatches(text.toLowerCase())) {
+      final word = match[0]!;
+      if (word.codeUnitAt(0) < 0x4e00) {
+        terms.add(word);
+      } else {
+        for (var i = 1; i < word.length; i++) {
+          terms.add(word.substring(i - 1, i + 1));
+        }
+      }
+    }
+    return terms..removeAll(const {
+      '什么',
+      '怎么',
+      '我的',
+      '我们',
+      '那个',
+      '这个',
+      '一下',
+      '我在',
+      '记得',
+      '以前',
+    });
+  }
+
   Future<void> confirm(
     MemorySource source,
     String text, {

@@ -12,7 +12,7 @@ import '../ui/app_theme.dart';
 enum CompanionScene {
   voice('整理声音手札', TianlaiVisualAssets.objectVoiceJournal),
   health('查看近期身体变化', TianlaiVisualAssets.objectHealthDiet),
-  album('小桐成长相册', TianlaiVisualAssets.objectGrowthAlbum);
+  album('成长相册', TianlaiVisualAssets.objectGrowthAlbum);
 
   const CompanionScene(this.title, this.asset);
   final String title;

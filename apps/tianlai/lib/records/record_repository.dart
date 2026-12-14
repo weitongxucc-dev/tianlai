@@ -19,13 +19,22 @@ import '../connectors/connector_registry.dart';
 import '../ai/ai_services.dart';
 import '../life/life_store.dart';
 import '../sync/local_sync.dart';
+import '../sync/supabase_auth.dart';
+import 'archive_storage.dart';
 import '../sync/sync_queue.dart';
 import '../voice/voice_store.dart';
 import 'record.dart';
+import 'personal_profile.dart';
+
+enum RecordCategory { all, audio, keepsakes, songs }
 
 class RecordRepository extends ChangeNotifier {
-  RecordRepository._(this._database, this.recordings)
-    : attachments = AttachmentStore(
+  RecordRepository._(
+    this._database,
+    this.recordings,
+    this._profile,
+    this.credentialScope,
+  ) : attachments = AttachmentStore(
         _database,
         Directory(paths.dirname(_database.path)),
       ) {
@@ -40,7 +49,10 @@ class RecordRepository extends ChangeNotifier {
     agent = AgentRuntime(this);
     memoryGovernance = AgentMemoryGovernance(agent);
     scheduler = AgentScheduler(agent);
-    connectors = ConnectorRegistry(_database, DeviceConnectorCredentialStore());
+    connectors = ConnectorRegistry(
+      _database,
+      DeviceConnectorCredentialStore(archiveScope: credentialScope),
+    );
   }
 
   /// Count the same primary records as the unfiltered journal, without loading bodies.
@@ -54,6 +66,16 @@ class RecordRepository extends ChangeNotifier {
   }
 
   final Database _database;
+  final String? credentialScope;
+  PersonalProfile _profile;
+  PersonalProfile get profile => _profile;
+
+  Future<void> saveProfile(PersonalProfile profile) async {
+    await profile.save(_database);
+    _profile = profile;
+    notifyListeners();
+  }
+
   final RecordingStore recordings;
   final AttachmentStore attachments;
   late final AlbumStore album;
@@ -90,34 +112,71 @@ class RecordRepository extends ChangeNotifier {
   }
 
   /// Runs one bounded sync pass when a complete runtime configuration exists.
-  /// The local database is bound to the sending owner on first success path
-  /// setup; a different owner is refused instead of uploading another
-  /// account's data. No network request is made for the default local-only
-  /// build.
+  /// A build-time config cannot claim an unbound archive.
   Future<SyncQueueResult?> syncOnce({
     SupabaseSyncConfig? config,
     HttpClient? client,
   }) async {
     final resolved = config ?? SupabaseSyncConfig.fromEnvironment();
     if (resolved == null) return null;
-    await sync.bindOwner(resolved.ownerId);
+    await sync.requireOwner(resolved.ownerId, projectUrl: resolved.projectUrl);
     return syncQueue.runOnce(
       transport: SupabaseSyncTransport(resolved, client: client),
     );
   }
 
   /// 当前数据库结构版本；迁移入口与升级测试都以这一处为准。
-  static const schemaVersion = 19;
+  static const schemaVersion = 20;
+
+  static Future<RecordRepository> openLocal(
+    Directory root, {
+    DatabaseFactory? factory,
+  }) => open(ArchiveStorage(root).localPath, factory: factory);
+
+  /// Storage boundary only. The UI must still finish stopping old background
+  /// work and isolating native services before it can switch live accounts.
+  static Future<RecordRepository> openAccount(
+    Directory root,
+    VerifiedLogin login, {
+    DatabaseFactory? factory,
+  }) async {
+    final storage = ArchiveStorage(root);
+    final dbFactory = factory ?? databaseFactory;
+    final path = await storage.forLogin(login, dbFactory);
+    return _open(
+      path,
+      dbFactory,
+      login: login,
+      credentialScope: path == storage.localPath
+          ? null
+          : paths.basename(paths.dirname(path)),
+    );
+  }
 
   static Future<RecordRepository> open(
     String path, {
     DatabaseFactory? factory,
+  }) => _open(path, factory ?? databaseFactory);
+
+  static Future<RecordRepository> _open(
+    String path,
+    DatabaseFactory factory, {
+    VerifiedLogin? login,
+    String? credentialScope,
   }) async {
-    final database = await (factory ?? databaseFactory).openDatabase(
+    final database = await factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
         version: schemaVersion,
+        singleInstance: login == null,
         onConfigure: (database) async {
+          if (login != null && await database.getVersion() != 0) {
+            final identity = await LocalSyncStore.readBinding(database);
+            if (identity.owner != login.ownerId ||
+                identity.project != login.projectId) {
+              throw const SyncInputRejected('资料库归属不符，已停止打开。');
+            }
+          }
           await database.execute('PRAGMA foreign_keys = ON');
           await database.execute('PRAGMA synchronous = FULL');
         },
@@ -170,6 +229,18 @@ class RecordRepository extends ChangeNotifier {
           await ConnectorRegistry.createSchema(database);
           await _createGrowthFragmentSchema(database);
           await _createCompanionSchema(database);
+          await PersonalProfile.createSchema(database);
+          if (login != null) {
+            // sqflite wraps creation and attribution in one transaction.
+            if (credentialScope == null) {
+              throw const SyncInputRejected('原资料库已变化，请重新核对。');
+            }
+            await LocalSyncStore.bindOn(
+              database,
+              login.ownerId,
+              login.projectId,
+            );
+          }
         },
         onUpgrade: (database, oldVersion, newVersion) async {
           if (oldVersion < 2) {
@@ -299,6 +370,7 @@ class RecordRepository extends ChangeNotifier {
             await AgentScheduler.createSchema(database);
             await ConnectorRegistry.createSchema(database);
           }
+          if (oldVersion < 20) await PersonalProfile.createSchema(database);
         },
       ),
     );
@@ -308,6 +380,8 @@ class RecordRepository extends ChangeNotifier {
         database,
         Directory(paths.join(paths.dirname(database.path), 'recordings')),
       ),
+      await PersonalProfile.read(database),
+      credentialScope,
     );
   }
 
@@ -315,18 +389,22 @@ class RecordRepository extends ChangeNotifier {
     String? songId,
     String search = '',
     DateTime? date,
-    String category = '全部',
+    RecordCategory category = RecordCategory.all,
   }) async {
     final filters = _listFilters(songId: songId, search: search);
     final conditions = filters.conditions;
     final arguments = filters.arguments;
-    if (category == '有原音') {
+    if (category == RecordCategory.audio) {
       conditions.add(
         'EXISTS(SELECT 1 FROM entry_media audio WHERE audio.entry_id=entry.id AND audio.recording_id IS NOT NULL)',
       );
     }
-    if (category == '留给小桐') conditions.add('entry.for_xiaotong=1');
-    if (category == '关联歌曲') conditions.add('entry.song_json IS NOT NULL');
+    if (category == RecordCategory.keepsakes) {
+      conditions.add('entry.for_xiaotong=1');
+    }
+    if (category == RecordCategory.songs) {
+      conditions.add('entry.song_json IS NOT NULL');
+    }
     if (date != null) {
       final start = _localDay(date);
       final end = DateTime(start.year, start.month, start.day + 1);

@@ -162,7 +162,7 @@ void main() {
       find.text('联系人'),
       find.text('取消'),
       find.text('联系人'),
-      find.text('放入输入框'),
+      find.text('放入草稿'),
     ]) {
       await tester.tap(target);
       await tester.pumpAndSettle();
@@ -258,6 +258,26 @@ void main() {
     await tester.tap(find.text('运行'));
     await pumpUntil(tester, find.text('来源：本机生活记录'));
     expect(find.textContaining('6812 步'), findsOneWidget);
+  });
+
+  testWidgets('失败的任务从工作台重试，读回原件后才能成功', (tester) async {
+    final id = await repository.agent.createTask(
+      title: '找原文',
+      steps: ['读原文'],
+      input: {'tool': 'get_record', 'id': 'agent-ui-source'},
+    );
+    await tester.pumpWidget(screen(repository));
+    await pumpUntil(tester, find.text('运行'));
+    await tester.tap(find.text('运行'));
+    await pumpUntil(tester, find.text('重试'));
+    expect(find.text('暂停'), findsNothing);
+    expect((await repository.agent.task(id)).status, AgentTaskStatus.failed);
+    await seedRecord();
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    final result = await repository.agent.task(id);
+    expect(result.status, AgentTaskStatus.succeeded);
+    expect(result.resultJson, contains('agent-ui-source'));
   });
 
   testWidgets('工作台从 runtime 读取任务和待确认记忆', (tester) async {

@@ -3,6 +3,12 @@ import 'dart:io';
 
 import 'local_sync.dart';
 
+class SyncSessionEnded implements Exception {
+  const SyncSessionEnded();
+  @override
+  String toString() => '登录状态已变化，本轮同步已停止。';
+}
+
 abstract interface class SyncTransport {
   Future<void> send(SyncOperation operation);
 }
@@ -33,7 +39,12 @@ class LocalSyncQueue {
     DateTime? now,
     int limit = 10,
     Set<String>? only,
+    bool Function()? isActive,
   }) async {
+    if (transport is SupabaseSyncTransport) {
+      final config = transport.config;
+      await store.requireOwner(config.ownerId, projectUrl: config.projectUrl);
+    }
     final timestamp = now ?? DateTime.now();
     await store.recoverSending(now: timestamp);
     final due = only == null
@@ -42,12 +53,16 @@ class LocalSyncQueue {
     var sent = 0;
     var failed = 0;
     for (final operation in due) {
+      if (isActive?.call() == false) break;
       final claimed = await store.claim(operation.operationId, now: timestamp);
       if (claimed == null) continue;
       try {
         await transport.send(claimed);
         await store.markSuccess(claimed.operationId, now: timestamp);
         sent++;
+      } on SyncSessionEnded {
+        await store.setStatus(claimed.operationId, SyncOperationStatus.pending);
+        break;
       } catch (error) {
         await store.markFailure(claimed.operationId, error, now: timestamp);
         failed++;
@@ -88,12 +103,21 @@ class SupabaseSyncConfig {
     required this.publishableKey,
     required this.ownerId,
     this.accessToken,
+    this.isActive,
   });
 
   final String projectUrl;
   final String publishableKey;
   final String ownerId;
   final String? accessToken;
+  final bool Function()? isActive;
+  bool get active => isActive?.call() ?? true;
+
+  void checkActive([HttpClientRequest? request]) {
+    if (active) return;
+    request?.abort();
+    throw const SyncSessionEnded();
+  }
 
   /// Builds a configuration from `--dart-define` values without placing any
   /// project credential in the repository. The publishable key is safe for a
@@ -147,12 +171,14 @@ class SupabaseSyncTransport implements SyncTransport {
 
   @override
   Future<void> send(SyncOperation operation) async {
+    config.checkActive();
     if (!config.configured) throw const SupabaseNotConfigured();
     if (!config.authenticated) throw const SupabaseAuthRequired();
     final base = config.projectUrl.replaceFirst(RegExp(r'/+$'), '');
     final request = await _client.postUrl(
       Uri.parse('$base/rest/v1/sync_operations'),
     );
+    config.checkActive(request);
     request.headers
       ..set('apikey', config.publishableKey)
       ..set(

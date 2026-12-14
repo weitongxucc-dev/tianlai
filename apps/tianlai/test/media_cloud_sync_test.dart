@@ -108,6 +108,7 @@ void main() {
   test(
     'legacy ready is not consent and persisted selections alone reach Storage',
     () async {
+      await store.bindOwner(owner, projectUrl: config.projectUrl);
       await RecordingStore.createSchema(database);
       for (final id in [media, 'other', 'link']) {
         final f = await file(id).writeAsBytes(bytes);
@@ -160,6 +161,7 @@ void main() {
   test(
     'only explicitly selected and verified originals reach the private bucket',
     () async {
+      await store.bindOwner(owner, projectUrl: config.projectUrl);
       final original = await file('original').writeAsBytes(bytes);
       expect(
         await storage().upload(
@@ -210,6 +212,7 @@ void main() {
   test(
     'repeated uploads verify existing objects and preserve different originals',
     () async {
+      await store.bindOwner(owner, projectUrl: config.projectUrl);
       final original = await file('original').writeAsBytes(bytes);
       objects[media] = bytes;
       expect(
@@ -245,6 +248,7 @@ void main() {
   test(
     'download publishes only the full verified file, then marks ready',
     () async {
+      await store.bindOwner(owner, projectUrl: config.projectUrl);
       objects['paused'] = bytes;
       final target = file('restore/照片.jpg');
       final transfer = storage().download(
@@ -264,6 +268,7 @@ void main() {
   );
 
   test('corrupt bytes are rejected and the same operation can retry', () async {
+    await store.bindOwner(owner, projectUrl: config.projectUrl);
     final target = file('target');
     objects[media] = [1, 2, 3];
     final failed = await storage().download(
@@ -293,7 +298,49 @@ void main() {
     expect(await target.readAsBytes(), bytes);
   });
 
+  test('退出后迟到的原件不发布，临时副本清理并保留重试状态', () async {
+    await store.bindOwner(owner, projectUrl: config.projectUrl);
+    var active = true;
+    config = SupabaseSyncConfig(
+      projectUrl: config.projectUrl,
+      publishableKey: config.publishableKey,
+      ownerId: owner,
+      accessToken: config.accessToken,
+      isActive: () => active,
+    );
+    objects['paused'] = bytes;
+    final target = file('late-photo');
+    final transfer = storage().download(
+      mediaId: 'paused',
+      destination: target,
+      expectedSha256: digest,
+    );
+    await downloading.future.timeout(const Duration(seconds: 5));
+    active = false;
+    resumeDownload.complete();
+    await expectLater(transfer, throwsA(isA<SyncSessionEnded>()));
+    expect(await target.exists(), isFalse);
+    expect((await store.media('paused'))?.state, SyncMediaState.pending);
+    expect(
+      await directory
+          .list()
+          .where((f) => p.basename(f.path).startsWith('.tianlai-download-'))
+          .toList(),
+      isEmpty,
+    );
+    await expectLater(
+      storage().download(
+        mediaId: 'paused',
+        destination: target,
+        expectedSha256: digest,
+      ),
+      throwsA(isA<SyncSessionEnded>()),
+    );
+    expect(requests, hasLength(1));
+  });
+
   test('an original created during download is never replaced', () async {
+    await store.bindOwner(owner, projectUrl: config.projectUrl);
     objects['paused'] = bytes;
     final target = file('existing');
     final transfer = storage().download(
@@ -340,7 +387,17 @@ void main() {
         isNull,
       );
       expect(await store.boundOwner(), isNull);
-      await store.bindOwner('different-owner');
+      await expectLater(
+        storage().upload(
+          mediaId: media,
+          original: original,
+          expectedSha256: digest,
+          selected: true,
+        ),
+        throwsA(isA<SyncInputRejected>()),
+      );
+      expect(await store.boundOwner(), isNull);
+      await store.bindOwner('different-owner', projectUrl: config.projectUrl);
       await expectLater(
         storage().upload(
           mediaId: media,

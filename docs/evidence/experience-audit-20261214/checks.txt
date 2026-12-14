@@ -1,0 +1,30 @@
+## walk
+
+WALK extra-fragment PASS
+WALK extra-scenes PASS
+WALK extra-voices PASS
+WALK extra-records PASS
+WALK extra-draft PASS
+WALK extra-memories PASS
+WALK extra-sources PASS
+WALK companion PASS
+WALK conversation PASS
+WALK todo PASS
+WALK metrics PASS
+WALK calendar PASS
+WALK memory PASS
+WALK journal PASS
+WALK service PASS
+WALK access PASS
+WALK archive PASS
+02:37 +117: All tests passed!
+## main
+
+01:03 +87: All tests passed!
+## music
+
+00:42 +75: All tests passed!
+## probe
+
+2026-12-10 steps=null, 2026-12-14 steps=6300
+00:01 +1: All tests passed!

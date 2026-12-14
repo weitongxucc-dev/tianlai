@@ -10,6 +10,7 @@ import 'package:tianlai/album/album_screen.dart';
 import 'package:tianlai/companion/companion_screen.dart';
 import 'package:tianlai/records/record.dart';
 import 'package:tianlai/records/record_detail.dart';
+import 'package:tianlai/records/personal_profile.dart';
 import 'package:tianlai/records/record_repository.dart';
 import 'package:tianlai/ui/app_theme.dart';
 
@@ -115,6 +116,7 @@ void main() {
   testWidgets('1.4 的 390dp 小桐预览明确标识身份与隐私并能退出到作者入口', (tester) async {
     final date = DateTime(2026, 11, 29);
     await tester.runAsync(() async {
+      await repository.saveProfile(PersonalProfile(readerName: '小桐'));
       await insertRecord(
         repository,
         id: 'reader-public',

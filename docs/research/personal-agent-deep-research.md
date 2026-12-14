@@ -1,5 +1,7 @@
 # 天籁之声个人 Agent 深度研究
 
+> 2026-12-14 更新见 [能力审计、开源体系与运行方案](agent-capabilities-20261214/README.md)。下文历史 G01–G15 编排仅供追溯，当前按 [PRD](../../PRD.md) 第 9.6 节 G01–G14 对齐，技能为 G13，设备扩展为 G14。
+
 ## 2026-12-12 补充 · 手机资料的授权粒度
 
 [Today 产品介绍](https://play.google.com/store/apps/details?id=ai.today.android.app)把可管理的设备与服务访问和持续任务结合。[灵光产品介绍](https://apps.apple.com/cn/app/id6751496092)强调授权可撤回、任务进度可见。这些介绍支持按来源管理能力的方向，无法证明产品能够完整读取其他应用的聊天历史。

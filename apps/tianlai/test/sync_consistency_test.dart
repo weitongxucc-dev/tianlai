@@ -8,6 +8,7 @@ import 'package:tianlai/records/record.dart';
 import 'package:tianlai/records/record_repository.dart';
 import 'package:tianlai/sync/cloud_sync.dart';
 import 'package:tianlai/sync/local_sync.dart';
+import 'package:tianlai/sync/archive_identity.dart';
 import 'package:tianlai/sync/supabase_auth.dart';
 import 'package:tianlai/sync/supabase_session_store.dart';
 import 'package:tianlai/sync/sync_queue.dart';
@@ -37,7 +38,8 @@ class _MemorySessionStore implements SupabaseSessionStore {
   Future<void> clear() async => session = null;
 }
 
-SupabaseAuthSession _session(DateTime now) => SupabaseAuthSession(
+SupabaseAuthSession _session(DateTime now, String url) => SupabaseAuthSession(
+  projectId: syncProjectId(url),
   ownerId: 'owner-audit',
   email: 'owner@example.com',
   accessToken: 'access-audit',
@@ -214,13 +216,15 @@ void main() {
       final server = await fakeRestServer(201);
       try {
         await repository.save(_draft('launch-ok', '早上在公园走了两圈。'));
+        final url = 'http://${server.address.host}:${server.port}';
+        await store.bindOwner('owner-audit', projectUrl: url);
         final cloud = CloudSync(
           repository,
           project: SupabaseProject(
             projectUrl: 'http://${server.address.host}:${server.port}',
             publishableKey: 'publishable-audit',
           ),
-          sessionStore: _MemorySessionStore(_session(DateTime.now())),
+          sessionStore: _MemorySessionStore(_session(DateTime.now(), url)),
         );
 
         final result = await cloud.syncNow();
@@ -243,13 +247,15 @@ void main() {
       final server = await fakeRestServer(500);
       try {
         await repository.save(_draft('launch-fail', '夜里下了雨。'));
+        final url = 'http://${server.address.host}:${server.port}';
+        await store.bindOwner('owner-audit', projectUrl: url);
         final cloud = CloudSync(
           repository,
           project: SupabaseProject(
             projectUrl: 'http://${server.address.host}:${server.port}',
             publishableKey: 'publishable-audit',
           ),
-          sessionStore: _MemorySessionStore(_session(DateTime.now())),
+          sessionStore: _MemorySessionStore(_session(DateTime.now(), url)),
         );
 
         await expectLater(_launchSync(cloud), completes);
@@ -270,13 +276,15 @@ void main() {
       final port = server.port;
       await server.close(force: true);
       await repository.save(_draft('launch-offline', '断网时也能打开。'));
+      final url = 'http://127.0.0.1:$port';
+      await store.bindOwner('owner-audit', projectUrl: url);
       final cloud = CloudSync(
         repository,
         project: SupabaseProject(
           projectUrl: 'http://127.0.0.1:$port',
           publishableKey: 'publishable-audit',
         ),
-        sessionStore: _MemorySessionStore(_session(DateTime.now())),
+        sessionStore: _MemorySessionStore(_session(DateTime.now(), url)),
       );
 
       await expectLater(_launchSync(cloud), completes);

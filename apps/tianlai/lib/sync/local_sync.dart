@@ -5,6 +5,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
 import '../records/record.dart';
+import 'archive_identity.dart';
 import 'supabase_auth.dart';
 
 enum SyncOperationStatus { pending, sending, succeeded, failed, conflict }
@@ -853,33 +854,74 @@ class LocalSyncStore {
     return (await conflicts()).firstWhere((item) => item.id == id);
   }
 
-  /// The owner this local database is bound to. The first upload binds the
-  /// database to the signed-in account; a different account afterwards never
-  /// receives this database's pending operations (PRD account isolation).
-  Future<String?> boundOwner() async {
-    final rows = await database.query(
+  /// Owner explicitly confirmed for this database. Uploads are read-only
+  /// with respect to the binding.
+  static Future<({String? owner, String? project})> readBinding(
+    DatabaseExecutor db,
+  ) async {
+    final rows = await db.query(
       'sync_settings',
-      where: 'key = ?',
-      whereArgs: ['owner_id'],
+      where: 'key IN (?, ?)',
+      whereArgs: ['owner_id', 'project_id'],
     );
-    final value = rows.isEmpty ? null : rows.single['value'] as String?;
-    return (value == null || value.trim().isEmpty) ? null : value;
+    final values = {for (final row in rows) row['key']: row['value'] as String};
+    final owner = values['owner_id'];
+    final project = values['project_id'];
+    if ((owner != null && owner.trim().isEmpty) ||
+        (project != null && (owner == null || !isSyncProjectId(project)))) {
+      throw const SyncInputRejected('本机资料的账号归属异常，已暂停同步。');
+    }
+    return (owner: owner, project: project);
   }
 
-  Future<void> bindOwner(String ownerId) => database.transaction((txn) async {
-    await txn.insert('sync_settings', {
-      'key': 'owner_id',
-      'value': ownerId,
-    }, conflictAlgorithm: ConflictAlgorithm.ignore);
-    final rows = await txn.query(
-      'sync_settings',
-      columns: ['value'],
-      where: 'key = ?',
-      whereArgs: ['owner_id'],
-    );
-    final bound = rows.single['value'] as String;
-    if (bound != ownerId) throw SyncOwnerMismatch(bound, ownerId);
-  });
+  Future<String?> boundOwner() async => (await readBinding(database)).owner;
+
+  Future<void> requireOwner(String ownerId, {String? projectUrl}) async {
+    final binding = await readBinding(database);
+    if (binding.owner == null) {
+      throw const SyncInputRejected('请先确认本机资料要同步到哪个账号。');
+    }
+    if (binding.owner != ownerId) {
+      throw SyncOwnerMismatch(binding.owner!, ownerId);
+    }
+    if (projectUrl != null && binding.project != syncProjectId(projectUrl)) {
+      throw const SyncInputRejected('云端服务尚未核对或已变更，已暂停同步。');
+    }
+  }
+
+  Future<void> bindOwner(String ownerId, {required String projectUrl}) =>
+      database.transaction(
+        (txn) => bindOn(txn, ownerId, syncProjectId(projectUrl)),
+      );
+
+  /// Both fields commit together. Old backups can carry an owner without a
+  /// service identity. They must stay offline until the user confirms again.
+  static Future<void> bindOn(
+    DatabaseExecutor txn,
+    String ownerId,
+    String? projectId,
+  ) async {
+    if (ownerId.trim().isEmpty) throw const SyncInputRejected('账号无效。');
+    final current = await readBinding(txn);
+    if (current.owner != null && current.owner != ownerId) {
+      throw SyncOwnerMismatch(current.owner!, ownerId);
+    }
+    if (current.project != null && current.project != projectId) {
+      throw const SyncInputRejected('本机资料已关联其他云端服务。');
+    }
+    if (projectId != null && !isSyncProjectId(projectId)) {
+      throw const SyncInputRejected('云端项目标识无效。');
+    }
+    if (current.owner == null) {
+      await txn.insert('sync_settings', {'key': 'owner_id', 'value': ownerId});
+    }
+    if (current.project == null && projectId != null) {
+      await txn.insert('sync_settings', {
+        'key': 'project_id',
+        'value': projectId,
+      });
+    }
+  }
 
   Future<List<SyncConflictRecord>> conflicts() async {
     final rows = await database.query(

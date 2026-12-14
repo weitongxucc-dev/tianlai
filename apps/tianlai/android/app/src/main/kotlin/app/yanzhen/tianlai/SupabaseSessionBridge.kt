@@ -9,32 +9,42 @@ import io.flutter.plugin.common.MethodChannel
 /// written to logs or shared backups.
 class SupabaseSessionBridge(context: Context) {
     private val preferences = context.getSharedPreferences("supabase_session", Context.MODE_PRIVATE)
-    private val alias = "tianlai_supabase_session_key"
+    private val validScope = Regex("v1-[a-f0-9]{64}")
 
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         try {
-            when (call.method) {
+            // A separate method contract prevents older clients from accidentally
+            // addressing the legacy slot when an account scope is malformed.
+            val scoped = call.method in setOf("readAccount", "saveAccount", "clearAccount")
+            val suffix = if (scoped) {
+                val scope = call.argument<String>("scope")
+                require(scope != null && validScope.matches(scope)) { "资料库标识无效" }
+                "_$scope"
+            } else ""
+            val alias = "tianlai_supabase_session_key$suffix"
+            val slot = "session$suffix"
+            when (if (scoped) call.method.removeSuffix("Account") else call.method) {
                 "read" -> result.success(
-                    KeystoreCrypto.decrypt(alias, preferences.getString("session", null))
+                    KeystoreCrypto.decrypt(alias, preferences.getString(slot, null))
                 )
                 "save" -> {
-                    val session = call.arguments as? String
+                    val session = if (scoped) call.argument<String>("session") else call.arguments as? String
                     check(!session.isNullOrBlank()) { "会话内容为空" }
                     check(
                         preferences.edit()
-                            .putString("session", KeystoreCrypto.encrypt(alias, session))
+                            .putString(slot, KeystoreCrypto.encrypt(alias, session))
                             .commit()
                     ) { "会话未能保存" }
                     result.success(true)
                 }
                 "clear" -> {
-                    check(preferences.edit().clear().commit()) { "会话未能清除" }
+                    check(preferences.edit().remove(slot).commit()) { "会话未能清除" }
                     result.success(true)
                 }
                 else -> result.notImplemented()
             }
-        } catch (failure: Exception) {
-            result.error("supabase_session", failure.message ?: "同步会话不可用", null)
+        } catch (_: Exception) {
+            result.error("supabase_session", "同步会话不可用", null)
         }
     }
 }

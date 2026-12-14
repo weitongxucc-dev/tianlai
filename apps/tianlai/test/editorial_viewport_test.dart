@@ -272,7 +272,7 @@ void main() {
       tester.platformDispatcher.clearTextScaleFactorTestValue();
       await show(ArchiveScreen(repository: db), detail: true);
       await check('1.3');
-      await tester.tap(find.text('留给小桐预览'));
+      await tester.tap(find.text('留给未来预览'));
       await settle();
       await check('1.4');
       expect(find.text('私密记录哨兵'), findsNothing);
@@ -310,7 +310,7 @@ void main() {
       expect(find.text('确认写入润色版'), findsOneWidget);
       await check('2.3');
       await home('我的');
-      await tester.tap(find.text('小桐相册'));
+      await tester.tap(find.text('成长相册'));
       await settle();
       await check('03');
       final addPhoto = find.byKey(const Key('album-add-photo'));
@@ -402,7 +402,7 @@ void main() {
       await settle();
       await check('3.3');
       await home('我的');
-      await tester.tap(find.text('小桐相册'));
+      await tester.tap(find.text('成长相册'));
       await settle();
       await tester.tap(find.byTooltip('成长故事'));
       await settle();

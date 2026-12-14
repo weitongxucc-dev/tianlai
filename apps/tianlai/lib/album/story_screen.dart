@@ -472,7 +472,7 @@ class _StoryEditorState extends State<_StoryEditor> {
               ),
             ],
           ),
-          if (photos.isEmpty) const Text('请先回到小桐相册添加照片。'),
+          if (photos.isEmpty) const Text('请先回到相册添加照片。'),
           for (var i = 0; i < pages.length; i++) _page(i),
           if (widget.story != null)
             TextButton(

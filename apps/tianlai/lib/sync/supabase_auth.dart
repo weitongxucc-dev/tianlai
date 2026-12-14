@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'archive_identity.dart';
+
 /// A Supabase Auth session for the signed-in owner.
 ///
 /// The access token is short lived; [refreshToken] renews it. Both are stored
@@ -8,6 +10,7 @@ import 'dart:io';
 class SupabaseAuthSession {
   const SupabaseAuthSession({
     required this.ownerId,
+    this.projectId,
     required this.email,
     required this.accessToken,
     required this.refreshToken,
@@ -15,6 +18,7 @@ class SupabaseAuthSession {
   });
 
   final String ownerId;
+  final String? projectId;
   final String email;
   final String accessToken;
   final String refreshToken;
@@ -25,6 +29,7 @@ class SupabaseAuthSession {
 
   Map<String, Object?> toJson() => {
     'ownerId': ownerId,
+    if (projectId != null) 'projectId': projectId,
     'email': email,
     'accessToken': accessToken,
     'refreshToken': refreshToken,
@@ -34,11 +39,25 @@ class SupabaseAuthSession {
   factory SupabaseAuthSession.fromJson(Map<String, Object?> json) =>
       SupabaseAuthSession(
         ownerId: json['ownerId'] as String,
+        projectId: json['projectId'] as String?,
         email: json['email'] as String,
         accessToken: json['accessToken'] as String,
         refreshToken: json['refreshToken'] as String,
         expiresAt: DateTime.parse(json['expiresAt'] as String),
       );
+}
+
+/// Only a successful password exchange can create this value. Reading cached
+/// JSON must never authorize an account switch.
+final class VerifiedLogin extends SupabaseAuthSession {
+  VerifiedLogin._({
+    required super.projectId,
+    required super.ownerId,
+    required super.email,
+    required super.accessToken,
+    required super.refreshToken,
+    required super.expiresAt,
+  });
 }
 
 class SupabaseAuthError implements Exception {
@@ -72,39 +91,36 @@ class SupabaseAuthClient {
 
   /// Creates the owner account on first use and returns the first session.
   /// The project must allow signups without email confirmation.
-  Future<SupabaseAuthSession> signUp(String email, String password) async {
-    final body = await _post(
-      '/auth/v1/signup',
-      {'email': email.trim(), 'password': password},
-      authenticated: false,
-    );
+  Future<VerifiedLogin> signUp(String email, String password) async {
+    final body = await _post('/auth/v1/signup', {
+      'email': email.trim(),
+      'password': password,
+    }, authenticated: false);
     return _session(body);
   }
 
   /// Signs the owner in with email and password.
-  Future<SupabaseAuthSession> loginWithPassword(
-    String email,
-    String password,
-  ) async {
-    final body = await _post(
-      '/auth/v1/token?grant_type=password',
-      {'email': email.trim(), 'password': password},
-      authenticated: false,
-    );
+  Future<VerifiedLogin> loginWithPassword(String email, String password) async {
+    final body = await _post('/auth/v1/token?grant_type=password', {
+      'email': email.trim(),
+      'password': password,
+    }, authenticated: false);
     return _session(body);
   }
 
   /// Renews an expired access token. Supabase rotates the refresh token, so
   /// the caller must persist the returned session.
   Future<SupabaseAuthSession> refresh(SupabaseAuthSession session) async {
-    final body = await _post(
-      '/auth/v1/token?grant_type=refresh_token',
-      {'refresh_token': session.refreshToken},
-      authenticated: false,
-    );
+    if (session.projectId != syncProjectId(projectUrl)) {
+      throw const SupabaseAuthError('登录服务已变化，请重新登录。');
+    }
+    final body = await _post('/auth/v1/token?grant_type=refresh_token', {
+      'refresh_token': session.refreshToken,
+    }, authenticated: false);
     final renewed = _session(body);
     return SupabaseAuthSession(
       ownerId: renewed.ownerId,
+      projectId: renewed.projectId,
       email: renewed.email.isEmpty ? session.email : renewed.email,
       accessToken: renewed.accessToken,
       refreshToken: renewed.refreshToken,
@@ -115,10 +131,15 @@ class SupabaseAuthClient {
   /// Revokes the refresh token server side. Failures are reported but never
   /// block local sign-out.
   Future<void> signOut(SupabaseAuthSession session) async {
-    await _post('/auth/v1/signout', {}, authenticated: true, bearer: session);
+    await _post(
+      '/auth/v1/logout?scope=local',
+      {},
+      authenticated: true,
+      bearer: session,
+    );
   }
 
-  SupabaseAuthSession _session(Map<String, Object?> body) {
+  VerifiedLogin _session(Map<String, Object?> body) {
     final user = body['user'] as Map<String, Object?>?;
     final ownerId = user?['id'] as String?;
     final accessToken = body['access_token'] as String?;
@@ -131,7 +152,8 @@ class SupabaseAuthClient {
         expiresIn == null) {
       throw const SupabaseAuthError('登录回复缺少会话信息，请稍后重试。');
     }
-    return SupabaseAuthSession(
+    return VerifiedLogin._(
+      projectId: syncProjectId(projectUrl),
       ownerId: ownerId!,
       email: email,
       accessToken: accessToken!,
@@ -146,14 +168,15 @@ class SupabaseAuthClient {
     required bool authenticated,
     SupabaseAuthSession? bearer,
   }) async {
+    final project = syncProjectId(projectUrl);
+    if (bearer != null && bearer.projectId != project) {
+      throw const SupabaseAuthError('登录服务已变化，请重新登录。');
+    }
     final base = projectUrl.replaceFirst(RegExp(r'/+$'), '');
     final request = await _client.postUrl(Uri.parse('$base$path'));
     request.headers
       ..set('apikey', publishableKey)
-      ..set(
-        HttpHeaders.contentTypeHeader,
-        'application/json; charset=utf-8',
-      );
+      ..set(HttpHeaders.contentTypeHeader, 'application/json; charset=utf-8');
     if (authenticated && bearer != null) {
       request.headers.set(
         HttpHeaders.authorizationHeader,
@@ -206,9 +229,7 @@ class SupabaseAuthClient {
       case 'weak_password':
         return '密码强度不足，请使用至少 8 位的密码。';
       case 'validation_failed':
-        return detail?.contains('password') == true
-            ? '密码至少 8 位。'
-            : '邮箱格式不正确。';
+        return detail?.contains('password') == true ? '密码至少 8 位。' : '邮箱格式不正确。';
     }
     if (statusCode == 429) return '请求过于频繁，请稍后再试。';
     if (statusCode >= 500) return '登录服务暂时不可用，请稍后重试。';

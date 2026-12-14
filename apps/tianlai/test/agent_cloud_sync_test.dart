@@ -11,6 +11,7 @@ import 'package:tianlai/life/life_store.dart';
 import 'package:tianlai/sync/agent_cloud_sync.dart';
 import 'package:tianlai/sync/cloud_sync.dart';
 import 'package:tianlai/sync/local_sync.dart';
+import 'package:tianlai/sync/archive_identity.dart';
 import 'package:tianlai/sync/supabase_auth.dart';
 import 'package:tianlai/sync/supabase_session_store.dart';
 import 'package:tianlai/sync/sync_queue.dart';
@@ -52,6 +53,7 @@ void main() {
   SupabaseAuthSession account(String id, {bool expired = false}) =>
       SupabaseAuthSession(
         ownerId: id,
+        projectId: syncProjectId(project.projectUrl),
         email: 'owner@example.test',
         accessToken: 'jwt-$id',
         refreshToken: 'refresh-$id',
@@ -77,7 +79,6 @@ void main() {
       p.join(directory.path, 'second.sqlite'),
       factory: databaseFactoryFfiNoIsolate,
     );
-    session = _SessionStore(account(owner));
     client = HttpClient();
     rows = [];
     requests = [];
@@ -87,6 +88,7 @@ void main() {
       projectUrl: 'http://${server.address.host}:${server.port}',
       publishableKey: 'test-publishable',
     );
+    session = _SessionStore(account(owner));
     server.listen((request) async {
       requests.add('${request.method} ${request.uri.path}');
       final response = request.response;
@@ -137,6 +139,8 @@ void main() {
   test(
     'two devices read LifeStore edits, clear values, and preserve divergent edits',
     () async {
+      await cloud(first).confirmArchiveOwner(owner);
+      await cloud(second).confirmArchiveOwner(owner);
       final day = DateTime(2026, 12, 8);
       final left = LifeStore.of(first);
       final right = LifeStore.of(second);
@@ -191,6 +195,8 @@ void main() {
   test(
     'all eight entity types push once, replay by cursor and persist tombstones',
     () async {
+      await cloud(first).confirmArchiveOwner(owner);
+      await cloud(second).confirmArchiveOwner(owner);
       final sender = cloud(first);
       final receiver = cloud(second);
       for (final type in AgentCloudEntity.values) {
@@ -266,6 +272,8 @@ void main() {
   test(
     'divergent edits keep both local heads and register stable conflicts',
     () async {
+      await cloud(first).confirmArchiveOwner(owner);
+      await cloud(second).confirmArchiveOwner(owner);
       final sender = cloud(first);
       final receiver = cloud(second);
       const type = AgentCloudEntity.task;
@@ -345,7 +353,7 @@ void main() {
     'switching a bound account also blocks token refresh and retries',
     () async {
       final sender = cloud(first);
-      await first.sync.bindOwner(owner);
+      await first.sync.bindOwner(owner, projectUrl: project.projectUrl);
       await sender.agentLife.enqueue(
         type: AgentCloudEntity.memory,
         id: 'memory',

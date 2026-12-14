@@ -45,6 +45,7 @@ void everydayWalk({
         final messenger = tester.binding.defaultBinaryMessenger;
         messenger.setMockMethodCallHandler(share, (call) async => []);
         messenger.setMockMethodCallHandler(phoneChannel, (call) async {
+          if (call.method == 'agendaStatus') return false;
           expect(call.method, 'status');
           return {'sms': false, 'notices': false};
         });
@@ -245,7 +246,7 @@ void everydayWalk({
     '?记录一餐',
     '<',
     '<',
-    '小桐成长相册',
+    '成长相册',
     '设置出生日期',
     '<',
     '@成长故事',
@@ -280,7 +281,7 @@ void everydayWalk({
     '<',
     '有原音',
     '关联歌曲',
-    '留给小桐',
+    '留给未来',
     '全部',
     '#record-search=桥边',
     '桥边散步',
@@ -379,8 +380,10 @@ void everydayWalk({
     '取消',
     '@引用手机资料',
     '当前通知',
+    '暂不允许',
     '短信',
-    '?申请短信权限',
+    '?继续授权',
+    '暂不允许',
     '<',
     '@每日简报与待办',
     '?新建待办',
@@ -450,7 +453,7 @@ void everydayWalk({
     '当天详情',
     '<',
     '@生活选项',
-    '小桐相册',
+    '成长相册',
     '@成长故事',
     '<',
     '<',
@@ -512,13 +515,13 @@ void everydayWalk({
   ]);
   route('access', [
     '我的',
-    '手机资料',
+    '连接应用',
     '当前通知',
+    '暂不允许',
     '短信',
-    '申请短信权限',
+    '?继续授权',
     '!permission',
-    '取消',
-    '<',
+    '暂不允许',
     '健康数据',
     '?查看权限说明',
     '<',
@@ -527,6 +530,7 @@ void everydayWalk({
     '保存授权',
     '?请填写显示名和访问令牌。',
     '取消',
+    '<',
     '<',
     '关于天籁',
     '字体与第三方许可',
@@ -556,7 +560,7 @@ void everydayWalk({
     '包含陪伴记忆与会话',
     '!copy',
     '取消',
-    '留给小桐预览',
+    '留给未来预览',
     '?桥边散步',
     '退出预览',
     '本机查找',

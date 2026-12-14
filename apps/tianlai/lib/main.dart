@@ -5,7 +5,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:tianlai_music/tianlai_music.dart';
 
@@ -55,9 +54,7 @@ class _TianlaiBootstrapState extends State<TianlaiBootstrap> {
 
   Future<(RecordRepository, Directory)> _open() async {
     final directory = await getApplicationSupportDirectory();
-    final repository = await RecordRepository.open(
-      path.join(directory.path, 'records.sqlite'),
-    );
+    final repository = await RecordRepository.openLocal(directory);
     await repository.agent.recoverInterruptedMessages();
     await repository.agent.recoverInterruptedTasks();
     await repository.recordings.recover(activeId: await _activeRecordingId());
@@ -69,7 +66,7 @@ class _TianlaiBootstrapState extends State<TianlaiBootstrap> {
         repository,
       ).syncNow().then<void>((_) {}).catchError((Object _) {}),
     );
-    return (repository, directory);
+    return (repository, repository.supportDirectory);
   }
 
   /// 原生录音状态；启动时通道偶发还没注册（小米 8 首启真机复现
@@ -636,7 +633,24 @@ class _TianlaiHomeState extends State<TianlaiHome>
       ),
       LifeScreen(repository: widget.repository),
       MemoryScreen(repository: widget.repository),
-      MyScreen(repository: widget.repository),
+      MyScreen(
+        repository: widget.repository,
+        onDraft: (excerpt) {
+          if (excerpt.isNotEmpty &&
+              !ShareDraftTargets.of(widget.repository).appendExcerpt(excerpt)) {
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(const SnackBar(content: Text('对话暂时无法接收摘录，请稍后重试。')));
+            return;
+          }
+          _select(0, shortcut: true);
+          if (excerpt.isNotEmpty) {
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(const SnackBar(content: Text('已追加到对话草稿，尚未发送')));
+          }
+        },
+      ),
     ];
     final tokens = context.tianlai;
     return PopScope(

@@ -163,7 +163,7 @@ void main() {
     await tester.tap(find.text('我的').last);
     await settle(tester, frames: 8);
     expect(find.text('全部手札记录'), findsOneWidget);
-    expect(find.text('小桐相册'), findsOneWidget);
+    expect(find.text('成长相册'), findsOneWidget);
     await shot(tester, 'v3-mi8-04-my');
 
     Future<void> openTool(String entry, Finder ready) async {
@@ -191,11 +191,11 @@ void main() {
     await backToMy();
     await openTool('备份与找回记录', find.textContaining('文字记录与补充'));
     await shot(tester, 'v3-mi8-12-archive');
-    await tester.tap(find.text('留给小桐预览'));
+    await tester.tap(find.text('留给未来预览'));
     await waitFor(tester, find.text('晚风里的旋律').hitTestable());
     await shot(tester, 'v3-mi8-13-reader-preview');
     await tester.tap(find.text('退出预览'));
-    await waitFor(tester, find.text('留给小桐预览').hitTestable());
+    await waitFor(tester, find.text('留给未来预览').hitTestable());
     await backToMy();
 
     // 切回「陪伴」后打开中央音乐入口并导入合成静音 WAV

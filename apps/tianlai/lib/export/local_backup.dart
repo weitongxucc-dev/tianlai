@@ -11,6 +11,8 @@ import 'music_archive.dart';
 
 import '../records/record.dart';
 import '../records/record_repository.dart';
+import '../sync/archive_identity.dart';
+import '../sync/local_sync.dart';
 
 class BackupExportResult {
   const BackupExportResult({
@@ -38,7 +40,7 @@ class LocalBackupStore {
 
   static const _backupFormatVersion = 1;
   // 这些 schema 是旧版备份已经发布的数据库版本，必须继续允许导入。
-  static const _legacyDatabaseSchemaVersions = {4, 5, 6, 7, 8, 12, 18};
+  static const _legacyDatabaseSchemaVersions = {4, 5, 6, 7, 8, 12, 18, 19};
   // 当前备份实现尚未覆盖这些独立的数据范围，写入清单供恢复前检查。
 
   static const _lifeTables = [
@@ -172,6 +174,7 @@ class LocalBackupStore {
             'sha256': file.digest,
           },
       ];
+      final binding = await LocalSyncStore.readBinding(repository.database);
       final manifest = {
         'formatVersion': _backupFormatVersion,
         'schemaVersion': databaseSchemaVersion,
@@ -187,7 +190,8 @@ class LocalBackupStore {
             'agent_memory_proposals',
           ],
         ],
-        'syncOwner': await repository.sync.boundOwner(),
+        'syncOwner': binding.owner,
+        'syncProject': binding.project,
         'rowCounts': {
           for (final entry in normalized.entries)
             entry.key: (entry.value as List<Object?>).length,
@@ -271,18 +275,11 @@ class LocalBackupStore {
       try {
         await repository.database.transaction((transaction) async {
           if (snapshot.syncOwner != null) {
-            await transaction.insert('sync_settings', {
-              'key': 'owner_id',
-              'value': snapshot.syncOwner,
-            }, conflictAlgorithm: ConflictAlgorithm.ignore);
-            final rows = await transaction.query(
-              'sync_settings',
-              where: 'key = ?',
-              whereArgs: ['owner_id'],
+            await LocalSyncStore.bindOn(
+              transaction,
+              snapshot.syncOwner!,
+              snapshot.syncProject,
             );
-            if (rows.single['value'] != snapshot.syncOwner) {
-              throw const RecordConflict('恢复时同步账号已变更。');
-            }
           }
           final missing = await _missingRows(transaction, snapshot.tables);
           await _insertData(transaction, missing);
@@ -326,6 +323,7 @@ class LocalBackupStore {
       bool imported,
       bool hasLife,
       String? syncOwner,
+      String? syncProject,
       LibrarySnapshot? music,
       Map<String, List<Map<String, Object?>>> tables,
     })
@@ -339,7 +337,16 @@ class LocalBackupStore {
       File(paths.join(staging.path, 'data.json')),
     );
     final syncOwner = manifest['syncOwner'] as String?;
-    final bound = await repository.sync.boundOwner();
+    final syncProject = manifest['syncProject'] as String?;
+    final binding = await LocalSyncStore.readBinding(repository.database);
+    if ((syncProject != null &&
+            (syncOwner == null || !isSyncProjectId(syncProject))) ||
+        (binding.project != null &&
+            syncOwner != null &&
+            binding.project != syncProject)) {
+      throw const RecordConflict('无法确认备份来自同一云端服务，请先在独立的本机资料库中核对。');
+    }
+    final bound = binding.owner;
     if (bound != null && syncOwner != null && bound != syncOwner) {
       throw const RecordConflict('备份来自其他同步账号，无法恢复到当前资料库。');
     }
@@ -420,6 +427,7 @@ class LocalBackupStore {
       imported: existing.isNotEmpty,
       hasLife: hasLife,
       syncOwner: syncOwner,
+      syncProject: syncProject,
       music: music,
       tables: _absoluteImportTables(portableTables),
     );

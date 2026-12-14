@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tianlai/sync/archive_identity.dart';
 import 'package:tianlai/sync/supabase_auth.dart';
 
 void main() {
@@ -86,6 +87,7 @@ void main() {
     final session = SupabaseAuthSession(
       ownerId: 'owner-uuid-1',
       email: 'father@example.com',
+      projectId: syncProjectId(client().projectUrl),
       accessToken: 'stale',
       refreshToken: 'refresh-token-1',
       expiresAt: DateTime.utc(2026, 11, 15, 11),

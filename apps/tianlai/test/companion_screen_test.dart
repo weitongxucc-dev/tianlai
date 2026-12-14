@@ -137,7 +137,7 @@ void main() {
     );
     expect(find.text('整理声音手札'), findsOneWidget);
     expect(find.text('查看近期身体变化'), findsOneWidget);
-    expect(find.text('小桐成长相册'), findsOneWidget);
+    expect(find.text('成长相册'), findsOneWidget);
     expect(find.textContaining('湖畔'), findsNothing);
 
     await tester.tap(find.byTooltip('语音输入'));

@@ -87,7 +87,11 @@ class MediaCloudSync {
     }).toList();
   }
 
-  Future<void> selectOriginal(String id, bool selected) async {
+  Future<void> selectOriginal(
+    String id,
+    bool selected, {
+    void Function()? checkActive,
+  }) async {
     await store.database.transaction((txn) async {
       final originals = await originalsOn(txn);
       final item = originals.where((v) => v.id == id).firstOrNull;
@@ -105,12 +109,14 @@ class MediaCloudSync {
           'state': SyncMediaState.pending.name,
         }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
+      checkActive?.call();
     });
   }
 
   Future<void> uploadSelected({String? only}) async {
     final originals = await originalsOn(store.database);
     for (final item in originals) {
+      config?.checkActive();
       if (item.state == null ||
           item.state == SyncMediaState.ready ||
           (only != null && only != item.id)) {
@@ -202,6 +208,7 @@ class MediaCloudSync {
         }
         await _verify(snapshot, digest);
         final size = await snapshot.length();
+        config!.checkActive();
         if (!_publishWithoutReplacing(snapshot, target)) {
           if (!await _destinationExists(target)) {
             throw const FileSystemException('无法原子保存媒体原件。');
@@ -244,13 +251,14 @@ class MediaCloudSync {
         mediaId,
       ],
     );
-    await store.bindOwner(target.ownerId);
+    await store.requireOwner(target.ownerId, projectUrl: target.projectUrl);
     final key = (store.database, mediaId);
     final previous = _activeTransfers[key];
     final finished = Completer<void>();
     _activeTransfers[key] = finished.future;
     try {
       if (previous != null) await previous;
+      target.checkActive();
       return await _runTransfer(mediaId, digest, uri, transfer);
     } finally {
       finished.complete();
@@ -293,6 +301,14 @@ class MediaCloudSync {
         bytes: size,
         sha256: digest,
       );
+    } on SyncSessionEnded {
+      await store.setMediaState(
+        mediaId: mediaId,
+        operationId: initial.operationId,
+        state: SyncMediaState.pending,
+        sha256: digest,
+      );
+      rethrow;
     } on IOException catch (error) {
       return _fail(initial, digest, error);
     } on TimeoutException catch (error) {
@@ -323,7 +339,9 @@ class MediaCloudSync {
     String method,
     Uri uri,
   ) async {
+    config!.checkActive();
     final request = await http.openUrl(method, uri).timeout(_idleTimeout);
+    config!.checkActive(request);
     request.followRedirects = false;
     request.headers
       ..set('apikey', config!.publishableKey)

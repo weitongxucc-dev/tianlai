@@ -1,0 +1,172 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>V5.0 升级提案</title><style>
+ body{margin:0;background:#f3f6f9;color:#17324c;font:16px/1.85 "Microsoft YaHei UI",sans-serif}main,nav div{width:min(1090px,92%);margin:auto}main{padding:22px 0 70px}nav{background:#152e48;position:sticky;top:0}nav div{display:flex;gap:22px;padding:14px 0;flex-wrap:wrap}a{color:#1266a1;text-underline-offset:4px}nav a{color:#d7ebfc;text-decoration:none;font-size:14px}h1,h2,h3{font-weight:500;line-height:1.45}h1{font-size:30px}h2{margin-top:40px;font-size:23px}h3{margin-top:30px}p,li{overflow-wrap:anywhere}li{margin-bottom:9px}table{width:100%;border-collapse:collapse;font-size:15px;background:white;table-layout:fixed}th{background:#dde8f2;text-align:left}th,td{padding:13px 15px;border-bottom:1px solid #d5e0ea;vertical-align:top;overflow-wrap:anywhere}td:first-child,th:first-child{width:21%}code{font-size:14px;color:#415e77}@media(max-width:680px){table,tbody,tr,td{display:block}thead{display:none}tr{border-bottom:8px solid #f3f6f9}td:first-child{background:#dde8f2;width:auto}td:before{content:attr(data-label);display:block;color:#4b6681;font-size:12px}nav div{gap:12px}h1{font-size:24px}}
+ </style><nav><div><a href="index.html">逐页审计</a><a href="report.html">审计结论</a><a href="proposal.html">V5.0 提案</a></div></nav><main><h1>DESIGN.md V5.0 升级提案 · 供评审</h1>
+<p>2026-12-14　｜　<a href="report.html">审计报告</a>　<a href="index.html">逐页证据</a>　现行 V4.0</p>
+<p><strong>建议把 V5.0 的基本单位定为一件能完成、能中断、能找回的事。</strong> V4.0 已经写过内容优先、避免技术词和保留草稿。这次缺少的是处理例外的规则、一个可比较的样例和明确的失败条件。保持文档单一来源，在原有八章上修订。此提案不生效，也不预设已获开发批准。</p>
+<h2>一　用两组案例检验新规则</h2>
+<h3>连接应用给出的正例与反例</h3>
+<table>
+<thead>
+<tr>
+<th>时刻</th>
+<th>原手机资料</th>
+<th>A 版现状</th>
+<th>V5.0 的可检验要求</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>看见</td>
+<td>先解释读取机制，联系人在管理页不可点</td>
+<td>熟悉的来源、用途、可执行的行尾动作</td>
+<td>不读长说明能找出查短信和选联系人。只读说明不能伪装成可点行</td>
+</tr>
+<tr>
+<td>决定</td>
+<td>「申请短信权限」作为主要动作</td>
+<td>点击来源后才显示权限与用途</td>
+<td>对系统权限、按次选取、专业凭据分别命名。授权前能回答读取范围、处理位置和拒绝后果</td>
+</tr>
+<tr>
+<td>完成</td>
+<td>只把状态改成已允许</td>
+<td>允许后进入查找，核对后放入草稿</td>
+<td>允许后能继续原任务，未发起查找不读取，放入草稿不自动发送</td>
+</tr>
+<tr>
+<td>例外</td>
+<td>从管理页到对话要重新找入口</td>
+<td>「连接飞书」仍直接面对 ID 和令牌，健康可能只显示获准项数</td>
+<td>飞书预告接入条件，健康说明具体项目及是否有读数。不能用一个「已连接」承诺所有能力</td>
+</tr>
+</tbody>
+</table>
+<p>可以复用的是对象、价值、下一步与控制权的关系。音乐继续用唱片和时间标记，手札继续用纸面与原音，记忆以原话和出处为中心。应用列表的分组白底和彩色图标仅适用于辨认来源。</p>
+<h3>历史步数给出的反例</h3>
+<p>同一面板副标题知道用户选了 12 月 10 日，清除动作仍然写今天。V5.0 要求<strong>读、改、清除、确认和结果共享同一份对象身份</strong>。示例为「清除 12 月 10 日步数」，跨年带年份。文字应来自实际写入目标，并用另一天的非空值做对照。相同规则适用于追加手札、歌单移除、切歌后保存随感、撤回某条记忆和预览家人可见内容。</p>
+<h2>二　按现行章节升级</h2>
+<table>
+<thead>
+<tr>
+<th>当前章节</th>
+<th>保留</th>
+<th>增补或改写</th>
+<th>评审失败条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>§1 先确定人要做的事</td>
+<td>场景、对象、记住的状态</td>
+<td>增加任务起点、可见结果、取消后的去向和不可自动执行的行为</td>
+<td>只写「打开页面」「授权成功」「保存成功」，说不出用户在哪里验证结果</td>
+</tr>
+<tr>
+<td>§2 骨架与操作位置</td>
+<td>4+1、切栏保留、编辑确认</td>
+<td>对照表写清左上退出、系统返回、关闭、收起、完成和保存。记录跨栏例外及键盘优先顺序</td>
+<td>同一入口在同一条件下两种返回方式丢失不同状态</td>
+</tr>
+<tr>
+<td>§3 空间与语义颜色</td>
+<td>浅蓝陪伴、中性工具、深海音乐</td>
+<td>区分来源图标、操作符号、真实内容缩略图、品牌视觉。颜色不能单独表示已授权、危险或成功</td>
+<td>「更多」直接切页，纯装饰被误认成可操作控件，授权状态只能靠颜色看懂</td>
+</tr>
+<tr>
+<td>§4 排版与组件</td>
+<td>MiSans 细字、滚轮加键入、轻按钮</td>
+<td>先以当前字号样板审阅。应用行、内容行、出处、草稿、确认、空状态各规定点击范围、禁用原因和长文本退让</td>
+<td>说明和主内容同权重，双倍字号靠截断隐藏后果，关键动作只能拖拽或长按</td>
+</tr>
+<tr>
+<td>§5 场景与页面</td>
+<td>生活日期、记忆溯源、声音和照片</td>
+<td>每章开头先写第一眼内容，再给出空、单条、多条、过期、断网、撤权和返回样例。按任务链接流程稿</td>
+<td>只交一张理想截图，换成零数据或真实长标题就找不到下一步</td>
+</tr>
+<tr>
+<td>§6 资产、动效与触觉</td>
+<td>原音波形、唱片、年龄尺、光球</td>
+<td>明确动效表达的变化，如时间定位、展开归属、保存落点。减少动态后仍看得懂状态</td>
+<td>动画重复阻塞点击，减动效后进度或当前选择消失</td>
+</tr>
+<tr>
+<td>§7 状态与验收</td>
+<td>本机保护、分层验证</td>
+<td>引入动作后果、跨页连续性、读屏替代、权限降级和任务级测试。每条证据写环境</td>
+<td>把组件通过写成真机通过，或没有验证取消、二次进入与数据归属</td>
+</tr>
+<tr>
+<td>§8 现状与迁移</td>
+<td>版本依据和链接</td>
+<td>保留当前成熟度、缺口和入口。历史批次移到证据目录，旧原型不反向定义产品</td>
+<td>已上线、待评审、原型演示混写成同一规则</td>
+</tr>
+</tbody>
+</table>
+<h2>三　准备先写入的六条规则</h2>
+<ol>
+<li><strong>先辨认对象，再选择行动。</strong> 入口说明正在操作哪篇手札、哪首歌、哪个日期、哪份资料。动作可能跨对象时直接带名字。省略号打开菜单，展开箭头改变行内状态，右向箭头进入下一层。播放、收起、定位等专门符号保留例外。</li>
+<li><strong>一条事实有一个主要位置。</strong> 扫读时先给最相关内容，再给操作。相同常规来源可以合并，最近状态发生异常、来源混合、涉及外发和只读限制时明确展示。空分组不逐个重复全局清除。</li>
+<li><strong>写入前后能说清去向。</strong> 「放入对话草稿」「追加到这篇」「添加到歌单」「保存副本」使用不同动词。自动草稿写出「草稿已保留」，正式保存给可核对的落点。录音落盘、转写、采用润色、允许 AI 参考和留给小桐分开处理。</li>
+<li><strong>只在需要时解释，关键后果始终可见。</strong> 连接前说明可用价值，发起权限前讲系统范围和实际用途，外发前展示内容、服务和费用条件。授权、查询、发送和长期记忆不能互相替代。按次选人不包装为持续连接。</li>
+<li><strong>成功后兑现第一步的意图。</strong> 连接后允许继续查找，完成设置回原录音，拒绝时保留手填或本机路径。后台或撤权后清除临时敏感预览，保留不敏感的筛选与未提交草稿。不得恢复过期权限。</li>
+<li><strong>核心体验不依赖猜手势。</strong> 拖动趋势有逐日列表与读屏增减，滚轮有键入，按住录音有点按，左右滑动有可见标签。图形可以小，触控区以 48 dp 为核查基准。字体放大时先换行、移次要操作、减装饰，保留日期、后果和拒绝。</li>
+</ol>
+<h2>四　组件样板和视觉取舍</h2>
+<p>以现行字号作为候选基线，先放在真实内容中比较。保留细 MiSans，正文辨读用墨色和字级优先调整，不默认整站加粗。数字突出只给当前选中对象。小字号不可承担授权、费用、清除对象等唯一说明。</p>
+<table>
+<thead>
+<tr>
+<th>样板</th>
+<th>初始层级</th>
+<th>必看变体</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>应用行与工作来源</td>
+<td>17 sp 名称、13 sp 用途、行尾动词</td>
+<td>未连接、已允许无数据、可查、部分授权、需专业资料、失权。大字把操作移到下一行</td>
+</tr>
+<tr>
+<td>今日安排与搜索结果</td>
+<td>17 sp 时间或对象、15 sp 内容、12–13 sp 辅助</td>
+<td>同一来源五条、外部只读、标题两行、全空、仅一类命中。相同事实不重复占行</td>
+</tr>
+<tr>
+<td>手札、对话与照片输入</td>
+<td>对象名优先，编辑文字与提示有明显明度差</td>
+<td>空白、长草稿、键盘遮挡、转场中断、修订旧版。每个发送图标具有明确目的地</td>
+</tr>
+<tr>
+<td>生活数字与时间</td>
+<td>选中值最大，日期和单位持续可见</td>
+<td>今天、历史、零、空、极值、非法配对、清除后取消</td>
+</tr>
+<tr>
+<td>记忆句与依据</td>
+<td>一句话在前，来源和使用状态可达</td>
+<td>单条更正、批量、冲突、暂停、原文撤权。移除与暂停分离</td>
+</tr>
+<tr>
+<td>权限与风险确认</td>
+<td>标题包含动作与对象，正文说明范围</td>
+<td>取消、系统拒绝、外部服务不可用、撤回、重复点击。动作区大字换行，返回行为明确</td>
+</tr>
+</tbody>
+</table>
+<h2>五　最小评审单与升级条件</h2>
+<p>每张候选稿同时记录以下项目。</p>
+<ul>
+<li><strong>任务和用户原话</strong>　例如「把昨天的步数补上，不影响今天」。</li>
+<li><strong>入口与对象</strong>　日期、原记录、歌曲及秒数、账户或授权范围。</li>
+<li><strong>第一眼</strong>　先看见什么、主要动作、被收起的信息与理由。</li>
+<li><strong>路径</strong>　进入、选择、确认、结果、返回。列出系统跳转和重新寻找入口的次数。</li>
+<li><strong>异常</strong>　取消、拒绝、失权、断网、后台、重复点击和局部失败。</li>
+<li><strong>证据</strong>　普通字号与 340 dp 双倍字号、键盘和减动效、组件实测、真机 TalkBack 与用户理解分别标记。真实照片、联系人和密钥不得进入样稿。</li>
+</ul>
+<p>建议优先做三组原版与候选对照。第一组是历史清除、对话摘录与手札追加，验证写入目标。第二组是陪伴、生活和记忆，验证首屏优先级。第三组是连接、配置与备份，验证连接后的结果和隐私控制。每组用相同内容，先让体验者在点击前说出预期，再观察实际结果。出现清错日期、误判会发送或误解谁可见，必须回到设计环节。若只剩偏好差异，再比较阅读与完成效率。</p>
+<p>PRD 维护产品范围与权限，DESIGN.md 维护表达和交互规则，流程稿维护跳转与返回，审计目录保存证据。对接新登录方式、自动读取新来源或改变家庭可见范围，需另立产品决策，不随 V5.0 自动生效。</p>
+</main><script>document.querySelectorAll('table').forEach(t=>{const heads=[...t.querySelectorAll('th')];t.querySelectorAll('td').forEach(d=>d.dataset.label=heads[d.cellIndex].textContent)})</script></html>

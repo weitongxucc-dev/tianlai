@@ -13,6 +13,7 @@ import 'agent_companion_controls.dart';
 import 'agent_contract.dart';
 import 'agent_provider.dart';
 import 'agent_runtime.dart';
+import 'agent_tools.dart';
 import 'agent_task_runner.dart';
 import 'agent_voice_playback.dart';
 import 'follow_up_screen.dart';
@@ -393,10 +394,10 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
     _interrupt();
     _inputFocus.unfocus();
     final quote = await Navigator.of(context).push<String>(
-      MaterialPageRoute(builder: (_) => const PhoneSourcesScreen(select: true)),
+      MaterialPageRoute(builder: (_) => const PhoneSourcesScreen.picker()),
     );
     if (!mounted || quote == null) return;
-    _appendExcerpt(quote);
+    if (quote.isNotEmpty) _appendExcerpt(quote);
     _inputFocus.requestFocus();
   }
 
@@ -1023,12 +1024,21 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
         '${task.title} · ${_taskStatus(task.status)} · 第 ${task.currentStep + 1} 步',
         style: Theme.of(context).textTheme.bodyLarge,
       ),
+      if (task.status == AgentTaskStatus.failed)
+        Text(
+          task.error?.contains('重新核对') == true
+              ? '请重新核对每一步要读取的资料，再创建任务。'
+              : '这一步没有完成。重试时会保留之前已完成的步骤。',
+        ),
       Wrap(
         children: [
           if (task.status == AgentTaskStatus.pending ||
               task.status == AgentTaskStatus.failed)
             TextButton(
-              onPressed: () => _runTask(task.id),
+              onPressed: () => _runTask(
+                task.id,
+                retryFailed: task.status == AgentTaskStatus.failed,
+              ),
               child: Text(task.status == AgentTaskStatus.failed ? '重试' : '运行'),
             ),
           if (task.status == AgentTaskStatus.paused)
@@ -1036,7 +1046,9 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
               onPressed: () => _taskAction('resumeTask', task.id),
               child: const Text('恢复'),
             )
-          else
+          else if (task.status == AgentTaskStatus.pending ||
+              task.status == AgentTaskStatus.running ||
+              task.status == AgentTaskStatus.waitingForUser)
             TextButton(
               onPressed: () => _taskAction('pauseTask', task.id),
               child: const Text('暂停'),
@@ -1066,11 +1078,13 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
     }
   }
 
-  Future<void> _runTask(String taskId) async {
+  Future<void> _runTask(String taskId, {required bool retryFailed}) async {
     if (_runningTaskId != null) return;
     setState(() => _runningTaskId = taskId);
     try {
-      final task = await AgentTaskRunner(widget.runtime).run(taskId);
+      final task = await AgentTaskRunner(
+        widget.runtime,
+      ).run(taskId, retryFailed: retryFailed);
       if (!mounted || task.status != AgentTaskStatus.succeeded) return;
       final raw = task.resultJson;
       if (raw == null) return;
@@ -1126,6 +1140,24 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
 
   String _confirmationLabel(AgentToolConfirmation confirmation) {
     final title = confirmation.taskTitle;
+    if (confirmation.toolName == 'create_task' && title != null) {
+      final args = confirmation.parsedArguments;
+      final inputs =
+          args['stepInputs'] ?? (args['tool'] == null ? null : [args]);
+      if (inputs is List && inputs.isNotEmpty) {
+        final summary = <String>[];
+        for (final input in inputs.whereType<Map>()) {
+          final scope = input['tool'] == 'query_life_metrics'
+              ? '查看近 ${input['days'] ?? 7} 天的生活指标'
+              : AgentToolRegistry.taskLabel(input['tool']) ?? '需要重新核对';
+          final query = input['query'];
+          summary.add(
+            query is String && query.isNotEmpty ? '$scope「$query」' : scope,
+          );
+        }
+        return '要创建「$title」这个任务吗？\n${summary.join(' → ')}';
+      }
+    }
     return switch (confirmation.toolName) {
       'create_task' => title == null ? '要为这件事建一个任务吗？' : '要创建「$title」这个任务吗？',
       'propose_memory' => '要把这条内容放到记忆里等你确认吗？',

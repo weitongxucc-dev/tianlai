@@ -186,6 +186,9 @@ void main() {
       'tool': 'search_records',
       'query': '海边',
     });
+    // D4 计划已触发仅代表排队，执行器完成前没有成果。
+    expect(task.status, AgentTaskStatus.pending);
+    expect(task.resultJson, isNull);
     expect(
       (await AgentTaskRunner(repo.agent).run(task.id)).status,
       AgentTaskStatus.succeeded,

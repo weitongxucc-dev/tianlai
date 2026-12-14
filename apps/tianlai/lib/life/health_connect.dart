@@ -123,6 +123,17 @@ class MethodChannelHealthConnectReader implements HealthConnectReader {
 
   static const _channel = MethodChannel(healthConnectChannelName);
 
+  /// Do not fetch a day's measurements to render the app directory.
+  static Future<List<String>?> grantedKinds() async {
+    try {
+      return await _channel.invokeListMethod<String>('grantedKinds');
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
   @override
   Future<HealthConnectDay> readDay(DateTime day) async {
     final start = lifeDay(day);

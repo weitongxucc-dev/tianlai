@@ -20,7 +20,7 @@ abstract final class TianlaiLifeColors {
 }
 
 /// 三种视觉空间：
-/// - [daylight]：清透日常（陪伴、生活与手札、记忆、小桐相册、曲库首页）
+/// - [daylight]：清透日常（陪伴、生活与手札、记忆、成长相册、曲库首页）
 /// - [deepsea]：深海沉浸（全屏黑胶播放器、同步歌词、无框深海书写面、沉浸语音层）
 /// - [tool]：中性工具（我的、设置、AI 配置、账号同步、连接器与备份）
 enum TianlaiVisualSpace { daylight, deepsea, tool }

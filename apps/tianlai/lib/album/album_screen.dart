@@ -75,7 +75,7 @@ class _AlbumScreenState extends State<AlbumScreen> {
       initialDate: current?.birthDate ?? DateTime.now(),
       firstDate: DateTime(1900),
       lastDate: DateTime.now(),
-      helpText: '选择小桐的出生日期',
+      helpText: '选择计算年龄的出生日期',
     );
     if (selected == null || !mounted) return;
     try {
@@ -184,7 +184,7 @@ class _AlbumScreenState extends State<AlbumScreen> {
       titleSpacing: Navigator.canPop(context) ? 0 : 20,
       toolbarHeight: MediaQuery.textScalerOf(context).scale(16) > 22 ? 86 : 56,
       title: Text(
-        '小桐相册',
+        widget.repository.profile.albumTitle,
         style: Theme.of(context).textTheme.titleLarge,
         maxLines: 2,
       ),
@@ -462,7 +462,7 @@ class _AlbumScreenState extends State<AlbumScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('小桐的成长', style: text.headlineLarge),
+              Text('成长时光', style: text.headlineLarge),
               Text(
                 '共 ${photos.length} 张 · ${config == null ? '按拍摄年份' : '按年龄'}',
                 style: text.bodySmall,
@@ -1165,7 +1165,11 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(entry.displayTitle),
-                  subtitle: Text(entry.forXiaotong ? '留给小桐' : '私密'),
+                  subtitle: Text(
+                    entry.forXiaotong
+                        ? widget.repository.profile.keepsakeLabel
+                        : '私密',
+                  ),
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) => RecordDetail(
@@ -1217,7 +1221,9 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
                           entryId: note.id,
                         ),
                         Text(
-                          note.forXiaotong ? '留给小桐' : '私密',
+                          note.forXiaotong
+                              ? widget.repository.profile.keepsakeLabel
+                              : '私密',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                         const Divider(height: 24),

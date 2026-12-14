@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
+import 'archive_identity.dart';
 import 'supabase_auth.dart';
 
 /// Persists the signed-in Supabase session through the Android Keystore
@@ -14,13 +15,24 @@ abstract interface class SupabaseSessionStore {
 }
 
 class _DeviceSupabaseSessionStore implements SupabaseSessionStore {
+  _DeviceSupabaseSessionStore(this.scope);
+  final String? scope;
+  bool _accepts(SupabaseAuthSession value) =>
+      scope == null ||
+      (value.projectId != null &&
+          archiveDirectoryName(value.projectId!, value.ownerId) == scope);
+
   static const _channel = MethodChannel('app.yanzhen.tianlai/supabase_session');
 
   @override
   Future<SupabaseAuthSession?> read() async {
     String? raw;
     try {
-      raw = await _channel.invokeMethod<String>('read');
+      raw = scope == null
+          ? await _channel.invokeMethod<String>('read')
+          : await _channel.invokeMethod<String>('readAccount', {
+              'scope': scope,
+            });
     } on MissingPluginException {
       // Host-side tests and non-Android builds have no secure store.
       return null;
@@ -29,21 +41,41 @@ class _DeviceSupabaseSessionStore implements SupabaseSessionStore {
     }
     if (raw == null || raw.trim().isEmpty) return null;
     try {
-      return SupabaseAuthSession.fromJson(
+      final session = SupabaseAuthSession.fromJson(
         jsonDecode(raw) as Map<String, Object?>,
       );
+      return _accepts(session) ? session : null;
+    } on TypeError {
+      return null;
     } on FormatException {
       return null;
     }
   }
 
   @override
-  Future<void> save(SupabaseAuthSession session) =>
-      _channel.invokeMethod<void>('save', jsonEncode(session.toJson()));
+  Future<void> save(SupabaseAuthSession session) async {
+    if (!_accepts(session)) throw const SupabaseAuthError('登录账号与本机资料不符。');
+    final json = jsonEncode(session.toJson());
+    if (scope == null) {
+      await _channel.invokeMethod<void>('save', json);
+    } else {
+      await _channel.invokeMethod<void>('saveAccount', {
+        'scope': scope,
+        'session': json,
+      });
+    }
+  }
 
   @override
-  Future<void> clear() => _channel.invokeMethod<void>('clear');
+  Future<void> clear() => scope == null
+      ? _channel.invokeMethod<void>('clear')
+      : _channel.invokeMethod<void>('clearAccount', {'scope': scope});
 }
 
-/// The app-wide session store backed by the encrypted native bridge.
-final SupabaseSessionStore supabaseSessionDevice = _DeviceSupabaseSessionStore();
+/// One object per native slot so all callers share the same logout barrier.
+/// This map contains only opaque directory names and channel adapters.
+final _stores = <String?, SupabaseSessionStore>{};
+SupabaseSessionStore sessionStoreForArchive(String? scope) =>
+    _stores.putIfAbsent(scope, () => _DeviceSupabaseSessionStore(scope));
+
+final SupabaseSessionStore supabaseSessionDevice = sessionStoreForArchive(null);

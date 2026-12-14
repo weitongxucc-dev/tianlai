@@ -308,9 +308,9 @@ class _LifeScreenState extends State<LifeScreen> with WidgetsBindingObserver {
                   value: _LifeAction.day,
                   child: Text('当天详情'),
                 ),
-                const PopupMenuItem(
+                PopupMenuItem(
                   value: _LifeAction.album,
-                  child: Text('小桐相册'),
+                  child: Text(widget.repository.profile.albumTitle),
                 ),
               ],
             ),

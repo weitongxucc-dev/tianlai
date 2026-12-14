@@ -80,7 +80,7 @@ class AlbumStore {
   }) async {
     final media = await attachments.get(mediaId);
     if (media.kind != AttachmentKind.image) {
-      throw const RecordConflict('小桐相册目前只接收照片原件。');
+      throw const RecordConflict('成长相册目前只接收照片原件。');
     }
     if (!await File(media.path).exists()) {
       throw const RecordConflict('照片原件不存在，相册未保存。');

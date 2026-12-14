@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'agent_contract.dart';
 import 'agent_runtime.dart';
+import 'agent_tools.dart';
 
 /// 应用内生命周期任务执行器。
 ///
@@ -13,33 +14,41 @@ class AgentTaskRunner {
 
   final AgentRuntime runtime;
 
-  Future<AgentTask> run(String taskId) async {
+  Future<AgentTask> run(String taskId, {bool retryFailed = false}) async {
     while (true) {
-      final step = await runtime.claimNextStep(taskId);
+      final step = await runtime.claimNextStep(
+        taskId,
+        retryFailed: retryFailed,
+      );
+      retryFailed = false;
       if (step == null) return runtime.task(taskId);
+      final String result;
       try {
-        final result = await _execute(taskId, step);
-        await runtime.completeStep(taskId, step.id, resultJson: result);
+        result = await _execute(taskId, step);
       } catch (error) {
         final failure = jsonEncode({'error': '$error'});
-        await runtime.completeStep(
-          taskId,
-          step.id,
-          resultJson: failure,
-          success: false,
-        );
+        await runtime.completeStep(step, resultJson: failure, success: false);
+        return runtime.task(taskId);
+      }
+      if (!await runtime.completeStep(step, resultJson: result)) {
         return runtime.task(taskId);
       }
     }
   }
 
   Future<String> _execute(String taskId, AgentTaskStep step) async {
-    final task = await runtime.task(taskId);
-    final rawSnapshot = step.inputJson?.trim().isNotEmpty == true
-        ? step.inputJson!
-        : task.inputJson;
+    var rawSnapshot = step.inputJson;
+    if (rawSnapshot == null) {
+      if ((await runtime.taskSteps(taskId)).length != 1) {
+        throw const FormatException('请重新核对每一步要读取的资料，再创建任务。');
+      }
+      rawSnapshot = (await runtime.task(taskId)).inputJson;
+    }
     final input = jsonDecode(rawSnapshot);
-    if (input is! Map) throw const FormatException('任务输入快照无效。');
+    if (input is! Map<String, Object?>) {
+      throw const FormatException('任务输入快照无效。');
+    }
+    AgentToolRegistry.validateLocalInput(input);
     final tool = input['tool'];
     switch (tool) {
       case 'search_records':
@@ -66,7 +75,11 @@ class AgentTaskRunner {
         return jsonEncode({
           'tool': tool,
           'step': step.title,
-          'record': {'id': record.id, 'title': record.title, 'body': record.body},
+          'record': {
+            'id': record.id,
+            'title': record.title,
+            'body': record.body,
+          },
         });
       case 'query_life_metrics':
         final days = _intParam(input['days'], fallback: 7, min: 1, max: 90);

@@ -149,7 +149,10 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('留给小桐预览', style: text.titleMedium),
+                              Text(
+                                '${widget.repository.profile.keepsakeLabel}预览',
+                                style: text.titleMedium,
+                              ),
                               Text('看看她能读到什么。私密内容会隐藏。', style: text.bodyMedium),
                             ],
                           ),
@@ -283,7 +286,10 @@ class _ReaderPreviewState extends State<ReaderPreview> {
                           children: [
                             Semantics(
                               header: true,
-                              child: Text('小桐阅读视角预览', style: text.titleMedium),
+                              child: Text(
+                                widget.repository.profile.previewLabel,
+                                style: text.titleMedium,
+                              ),
                             ),
                             Text('私密内容已隐藏', style: text.bodySmall),
                           ],
@@ -319,7 +325,7 @@ class _ReaderPreviewState extends State<ReaderPreview> {
         children: [
           Text('声音、照片与写给你的信', style: Theme.of(context).textTheme.headlineLarge),
           const SizedBox(height: 16),
-          if (entries.isEmpty) const Text('还没有标记为「留给小桐」的内容'),
+          if (entries.isEmpty) Text(widget.repository.profile.emptyKeepsakes),
           for (final e in entries)
             Padding(
               key: ValueKey(e.id),

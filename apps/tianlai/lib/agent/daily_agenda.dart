@@ -6,18 +6,12 @@ import '../ui/app_theme.dart';
 import 'agenda_suggestion.dart';
 import 'daylight_scale.dart';
 import 'follow_ups.dart';
-import 'phone_sources_screen.dart';
+import 'phone_agenda.dart';
 import 'review_reminders.dart';
 
 String briefDate(DateTime day) =>
     '${day.month}月${day.day}日  星期${'一二三四五六日'[day.weekday - 1]}';
 
-typedef CalendarEntry = ({
-  String title,
-  DateTime start,
-  DateTime end,
-  bool all,
-});
 typedef _Line = ({
   String title,
   DateTime? at,
@@ -52,7 +46,6 @@ class DailyAgenda extends StatefulWidget {
 }
 
 class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
-  static final _calendarChanged = ValueNotifier<int>(0);
   bool enabled = false;
   bool busy = false;
   String? error;
@@ -89,7 +82,7 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _calendarChanged.addListener(_read);
+    agendaChanges.addListener(_read);
     _read();
     var day = now;
     clock = Timer.periodic(const Duration(minutes: 1), (_) {
@@ -110,7 +103,7 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
     clock.cancel();
     epoch++;
     WidgetsBinding.instance.removeObserver(this);
-    _calendarChanged.removeListener(_read);
+    agendaChanges.removeListener(_read);
     super.dispose();
   }
 
@@ -132,7 +125,7 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
     final ticket = ++epoch;
     final day = now;
     try {
-      final on = await phoneChannel.invokeMethod<bool>('agendaStatus') == true;
+      final on = await agendaEnabled();
       if (!mounted || ticket != epoch) return;
       setState(() {
         enabled = on;
@@ -141,26 +134,8 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
         error = null;
       });
       if (!on) return;
-      final values = await phoneChannel.invokeListMethod<Object?>(
-        'agendaToday',
-      );
+      final rows = await todayCalendar();
       if (!mounted || ticket != epoch || !DateUtils.isSameDay(day, now)) return;
-      final rows = <CalendarEntry>[];
-      for (final value in values ?? const []) {
-        if (value case {
-          'title': final String title,
-          'start': final int start,
-          'end': final int end,
-          'all': final bool all,
-        }) {
-          rows.add((
-            title: title,
-            start: DateTime.fromMillisecondsSinceEpoch(start),
-            end: DateTime.fromMillisecondsSinceEpoch(end),
-            all: all,
-          ));
-        }
-      }
       setState(() {
         calendarDay = day;
         events = rows;
@@ -192,7 +167,7 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
           title: const Text('显示今日日历？'),
           scrollable: true,
           content: const Text(
-            '系统会授予日历读取权限。陪伴首页和简报只查今天可见的日程标题与时间，留在本机，不交给模型。可随时停止显示，系统授权可在应用设置中撤回。',
+            '系统会授予日历读取权限。陪伴首页、简报和连接应用只查今天可见的日程标题与时间，留在本机，不交给模型。可随时停止显示，系统授权可在应用设置中撤回。',
           ),
           actions: [
             TextButton(
@@ -214,13 +189,9 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
     });
     epoch++;
     try {
-      if (enabled) {
-        await phoneChannel.invokeMethod<void>('agendaOff');
-      } else if (await phoneChannel.invokeMethod<bool>('agendaOn') != true) {
-        if (mounted) setState(() => error = '未获得日历权限，待办仍可使用。');
-        return;
+      if (!await setAgendaEnabled(!enabled) && mounted) {
+        setState(() => error = '未获得日历权限，待办仍可使用。');
       }
-      _calendarChanged.value++;
     } on PlatformException {
       if (mounted) setState(() => error = '日历暂不可用，请检查系统权限。');
     } on MissingPluginException {

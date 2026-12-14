@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// Blue Hour 视觉里的小桐记忆形象。
+/// Blue Hour 视觉里的记忆形象。
 ///
 /// 图片是预渲染的透明低多边形资产，组件只负责轻微视差、呼吸和触觉反馈。
 /// 设备关闭动效时保留静态构图与语义文本。
@@ -146,7 +146,7 @@ class _MosaicMemoryHeroState extends State<MosaicMemoryHero>
                               height: stageHeight * .88,
                               fit: BoxFit.contain,
                               filterQuality: FilterQuality.medium,
-                              semanticLabel: '小桐的马赛克成长形象',
+                              semanticLabel: '相册马赛克图案',
                             ),
                           ),
                         ),

@@ -80,6 +80,16 @@ class HealthBridge(private val activity: Activity) {
 
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
+            "grantedKinds" -> {
+                val client = client() ?: return result.success(null)
+                scope.launch {
+                    try {
+                        result.success(client.permissionController.getGrantedPermissions().mapNotNull { kindFor(it) })
+                    } catch (failure: Exception) {
+                        result.error("status_failed", "暂时无法检查健康权限", null)
+                    }
+                }
+            }
             "readDay" -> readDay(call, result)
             "requestPermissions" -> requestPermissions(result)
             "openSettings" -> openSettings(result)

@@ -17,7 +17,7 @@ Future<({int applied, int waiting, int conflicts})> pullRecords(
 }) async {
   final db = repo.database;
   final owner = config.ownerId;
-  await repo.sync.bindOwner(owner);
+  await repo.sync.requireOwner(owner, projectUrl: config.projectUrl);
   final cursor =
       Sqflite.firstIntValue(
         await db.rawQuery(
@@ -42,7 +42,9 @@ Future<({int applied, int waiting, int conflicts})> pullRecords(
   final http = client ?? HttpClient();
   late final List<dynamic> rows;
   try {
+    config.checkActive();
     final request = await http.getUrl(uri);
+    config.checkActive(request);
     request.headers.set('apikey', config.publishableKey);
     request.headers.set(
       HttpHeaders.authorizationHeader,
@@ -59,6 +61,7 @@ Future<({int applied, int waiting, int conflicts})> pullRecords(
   }
   var applied = 0;
   final result = await db.transaction((txn) async {
+    config.checkActive();
     var last = cursor;
     for (final row in rows.cast<Map<String, dynamic>>()) {
       final sequence = row['server_cursor'] as int;
@@ -161,6 +164,7 @@ Future<({int applied, int waiting, int conflicts})> pullRecords(
       [owner],
     );
     final byState = {for (final row in counts) row['state']: row['n'] as int};
+    config.checkActive();
     return (
       applied: applied,
       waiting: byState['waiting'] ?? 0,

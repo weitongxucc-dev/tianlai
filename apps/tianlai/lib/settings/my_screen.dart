@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 
 import 'about_screen.dart';
+import 'personal_profile_screen.dart';
 import '../ai/ai_config_screen.dart';
 import '../agent/phone_sources_screen.dart';
 import '../album/album_screen.dart';
 import '../companion/archive_screen.dart';
 import '../companion/companion_screen.dart';
-import '../connectors/connector_manage_screen.dart';
-import '../life/life_sources_screen.dart';
+import '../agent/agent_workbench_screen.dart';
 import '../records/record_repository.dart';
 import '../records/records_screen.dart';
 import '../sync/sync_account_screen.dart';
@@ -16,9 +16,10 @@ import '../ui/app_theme.dart';
 import '../voice/voice_screen.dart';
 
 /// 「我的」中性工具空间：集中承载账号同步、模型配置、资料与隐私、
-/// 本地加密备份、留给小桐权限与声音收藏。零氛围渐变、零多余标签。
+/// 本地加密备份、未来阅读范围与声音收藏。零氛围渐变、零多余标签。
 class MyScreen extends StatefulWidget {
-  const MyScreen({super.key, required this.repository});
+  const MyScreen({super.key, required this.repository, this.onDraft});
+  final ValueChanged<String>? onDraft;
 
   final RecordRepository repository;
 
@@ -89,6 +90,26 @@ class _MyScreenState extends State<MyScreen> {
     if (mounted) _refresh();
   }
 
+  Future<void> _apps() async {
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    final text = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => PhoneSourcesScreen(repository: widget.repository),
+      ),
+    );
+    if (!mounted || text == null) return;
+    if (widget.onDraft case final accept?) {
+      accept(text);
+    } else {
+      await _open(
+        AgentWorkbenchScreen(
+          runtime: widget.repository.agent,
+          initialDraft: text,
+        ),
+      );
+    }
+  }
+
   void _archive() => _open(
     Builder(
       builder: (archiveContext) => ArchiveScreen(
@@ -145,7 +166,7 @@ class _MyScreenState extends State<MyScreen> {
                           MediaQuery.sizeOf(context).width >= 360;
                       final entries = [
                         _ShelfLink(
-                          title: '小桐相册',
+                          title: widget.repository.profile.albumTitle,
                           asset: TianlaiVisualAssets.objectGrowthAlbum,
                           count: data == null ? '—' : '${data.photos} 张',
                           onTap: () =>
@@ -229,6 +250,14 @@ class _MyScreenState extends State<MyScreen> {
                   Column(
                     children: [
                       _ToolRow(
+                        icon: Icons.person_outline_rounded,
+                        title: '称呼与相册',
+                        subtitle: '设置自己的称呼、相册名称和未来读者',
+                        onTap: () => _open(
+                          PersonalProfileScreen(repository: widget.repository),
+                        ),
+                      ),
+                      _ToolRow(
                         icon: Icons.chat_bubble_outline_rounded,
                         title: '对话与语音',
                         subtitle: '设置在线服务，查看资料去向',
@@ -250,26 +279,10 @@ class _MyScreenState extends State<MyScreen> {
                   Column(
                     children: [
                       _ToolRow(
-                        icon: Icons.phonelink_lock_rounded,
-                        title: '手机资料',
-                        subtitle: '联系人、短信、通知与文件',
-                        onTap: () => _open(const PhoneSourcesScreen()),
-                      ),
-                      _ToolRow(
-                        icon: Icons.monitor_heart_outlined,
-                        title: '健康数据',
-                        subtitle: '自动读取步数、体重和血压',
-                        onTap: () => _open(
-                          LifeSourcesScreen(repository: widget.repository),
-                        ),
-                      ),
-                      _ToolRow(
-                        icon: Icons.hub_outlined,
-                        title: '其他应用',
-                        subtitle: '查看可读取的文档和待办',
-                        onTap: () => _open(
-                          ConnectorManageScreen(repository: widget.repository),
-                        ),
+                        icon: Icons.apps_rounded,
+                        title: '连接应用',
+                        subtitle: '日历、短信、联系人、健康与更多应用',
+                        onTap: _apps,
                       ),
                     ],
                   ),
@@ -280,7 +293,7 @@ class _MyScreenState extends State<MyScreen> {
                       _ToolRow(
                         icon: Icons.inventory_2_outlined,
                         title: '备份与找回记录',
-                        subtitle: '换手机、保存副本或预览留给小桐的内容',
+                        subtitle: '换手机、保存副本或预览留给未来的内容',
                         onTap: _archive,
                       ),
                       _ToolRow(

@@ -23,11 +23,13 @@ class AgentToolDefinition {
     required this.name,
     required this.description,
     required this.parameters,
+    this.taskLabel,
   });
 
   final String name;
   final String description;
   final Map<String, Object?> parameters;
+  final String? taskLabel;
 
   Map<String, Object?> toProviderTool() => {
     'type': 'function',
@@ -44,19 +46,87 @@ class AgentToolRegistry {
 
   final AgentRuntime runtime;
 
-  static const connectorToolNames = {'search_connector', 'read_connector_item'};
+  // Each tool belongs to exactly one execution scope. Derive the model
+  // contract, schedule eligibility and validation from the same definitions.
+  static final connectorToolNames = Set<String>.unmodifiable(
+    _connectors.map((definition) => definition.name),
+  );
+  static final _taskTools = Map<String, AgentToolDefinition>.unmodifiable({
+    for (final definition in _localReads) definition.name: definition,
+  });
+  static final readOnlyToolNames = Set<String>.unmodifiable(_taskTools.keys);
+  static String? taskLabel(Object? name) => _taskTools[name]?.taskLabel;
 
-  // Local tools eligible for unattended schedules and tasks.
-  static const readOnlyToolNames = {
-    'search_records',
-    'get_record',
-    'query_life_metrics',
-    'search_album_photos',
-    'search_music_notes',
-    'list_active_memories',
-  };
+  // 对话提议、确认与重新执行都要核对。来源于模型的 JSON 不能自行扩权。
+  static void validateLocalInput(Map<String, Object?> input) {
+    final tool = input['tool'];
+    if (tool is! String || !readOnlyToolNames.contains(tool)) {
+      throw const AgentToolFailure('当前任务只允许本地只读工具。');
+    }
+    final schema = _taskTools[tool]!.parameters;
+    final fields = schema['properties'] as Map;
+    for (final key in (schema['required'] as List?) ?? const []) {
+      _requiredString(input, key as String);
+    }
+    for (final entry in input.entries) {
+      if (entry.key == 'tool') continue;
+      final field = fields[entry.key];
+      final value = entry.value;
+      if (field is! Map ||
+          (field['type'] == 'string' && value is! String) ||
+          (field['type'] == 'integer' &&
+              (value is! int ||
+                  value < (field['minimum'] as int) ||
+                  value > (field['maximum'] as int)))) {
+        throw AgentToolFailure('请重新核对任务参数 ${entry.key}。');
+      }
+    }
+  }
 
-  static const definitions = [
+  /// 旧版本待确认草稿仍可能携带原字段，冲突时禁止扩大范围。
+  static bool keepsakePreference(Map<String, Object?> args) {
+    final value = args['includeInKeepsakes'];
+    final legacy = args['forXiaotong'];
+    if ((value != null && value is! bool) ||
+        (legacy != null && legacy is! bool) ||
+        (value != null && legacy != null && value != legacy)) {
+      throw const AgentToolFailure('请重新核对草稿的留存范围。');
+    }
+    return (value ?? legacy ?? true) as bool;
+  }
+
+  static const _planFields = {'title', 'steps', 'stepInputs'};
+
+  static Map<String, Object?> singleTaskInput(Map<String, Object?> args) =>
+      {...args}..removeWhere((key, _) => _planFields.contains(key));
+
+  static List<Map<String, Object?>>? stepInputs(
+    Map<String, Object?> args,
+    int count,
+  ) {
+    final raw = args['stepInputs'];
+    if (raw == null) {
+      if (args['tool'] != null) {
+        if (count != 1) throw const AgentToolFailure('请为每个步骤分别指定只读工具。');
+        validateLocalInput(singleTaskInput(args));
+      }
+      return null;
+    }
+    if (raw is! List ||
+        raw.length != count ||
+        args.keys.any((k) => !_planFields.contains(k))) {
+      throw const AgentToolFailure('每个步骤需要一份独立的参数，不能混用任务级参数。');
+    }
+    return raw.map((value) {
+      if (value is! Map<String, Object?>) {
+        throw const AgentToolFailure('步骤参数无效。');
+      }
+      validateLocalInput(value);
+      return value;
+    }).toList();
+  }
+
+  static const _connectors = [
     AgentToolDefinition(
       name: 'search_connector',
       description:
@@ -85,8 +155,12 @@ class AgentToolRegistry {
         'additionalProperties': false,
       },
     ),
+  ];
+
+  static const _localReads = [
     AgentToolDefinition(
       name: 'search_records',
+      taskLabel: '搜索手札',
       description: '搜索本人允许 Agent 参考的本地手札与记录。',
       parameters: {
         'type': 'object',
@@ -99,6 +173,7 @@ class AgentToolRegistry {
     ),
     AgentToolDefinition(
       name: 'get_record',
+      taskLabel: '读取指定记录',
       description: '读取一条本人允许 Agent 参考的本地记录详情。',
       parameters: {
         'type': 'object',
@@ -111,6 +186,7 @@ class AgentToolRegistry {
     ),
     AgentToolDefinition(
       name: 'query_life_metrics',
+      taskLabel: '查看生活指标',
       description: '查询近期生活指标（血压、心率、体重、步数与饮食记录数），只返回原始记录数据，不做任何医疗诊断。',
       parameters: {
         'type': 'object',
@@ -122,7 +198,8 @@ class AgentToolRegistry {
     ),
     AgentToolDefinition(
       name: 'search_album_photos',
-      description: '按关键词搜索小桐相册中允许 Agent 参考的照片备注与关联记录；留空返回最近照片。',
+      taskLabel: '查找照片备注',
+      description: '按关键词搜索相册中允许 Agent 参考的照片备注与关联记录；留空返回最近照片。',
       parameters: {
         'type': 'object',
         'properties': {
@@ -134,6 +211,7 @@ class AgentToolRegistry {
     ),
     AgentToolDefinition(
       name: 'search_music_notes',
+      taskLabel: '查找音乐随感',
       description: '按歌名、歌手或感受关键词检索用户在歌曲下写过且允许 Agent 参考的音乐随感。',
       parameters: {
         'type': 'object',
@@ -146,6 +224,7 @@ class AgentToolRegistry {
     ),
     AgentToolDefinition(
       name: 'list_active_memories',
+      taskLabel: '查看已确认的记忆',
       description: '查看当前已确认且仍生效的长期个人记忆条目，可按关键词筛选。',
       parameters: {
         'type': 'object',
@@ -155,7 +234,23 @@ class AgentToolRegistry {
         'additionalProperties': false,
       },
     ),
-    AgentToolDefinition(
+  ];
+
+  // Flat tool schema for model providers. Validate each selected tool against
+  // its own required fields and constraints before accepting a step.
+  static final _taskProperties = Map<String, Object?>.unmodifiable({
+    for (final tool in _localReads)
+      ...(tool.parameters['properties'] as Map<String, Object?>),
+    'tool': {
+      'type': 'string',
+      'enum': readOnlyToolNames.toList(growable: false),
+    },
+  });
+
+  static final definitions = List<AgentToolDefinition>.unmodifiable([
+    ..._connectors,
+    ..._localReads,
+    const AgentToolDefinition(
       name: 'propose_memory',
       description: '提出一条来源明确的记忆候选，经本人确认后才进入长期记忆。',
       parameters: {
@@ -171,7 +266,8 @@ class AgentToolRegistry {
     ),
     AgentToolDefinition(
       name: 'create_task',
-      description: '提出一个应用内只读整理或追踪任务。执行前需要本人确认。',
+      description:
+          '提出应用内只读任务，等待本人确认。多步骤按顺序给出 steps 标题和等长的 stepInputs，每步指定本地工具及参数，禁止共用顶层工具。',
       parameters: {
         'type': 'object',
         'properties': {
@@ -180,17 +276,22 @@ class AgentToolRegistry {
             'type': 'array',
             'items': {'type': 'string'},
           },
-          'tool': {'type': 'string'},
-          'query': {'type': 'string'},
-          'id': {'type': 'string'},
-          'days': {'type': 'integer', 'minimum': 1, 'maximum': 90},
-          'limit': {'type': 'integer', 'minimum': 1, 'maximum': 12},
+          'stepInputs': {
+            'type': 'array',
+            'items': {
+              'type': 'object',
+              'properties': _taskProperties,
+              'required': ['tool'],
+              'additionalProperties': false,
+            },
+          },
+          ..._taskProperties,
         },
         'required': ['title', 'steps'],
         'additionalProperties': false,
       },
     ),
-    AgentToolDefinition(
+    const AgentToolDefinition(
       name: 'draft_growth_fragment',
       description: '起草一份手札/成长碎片草稿，不会覆盖已有记录；经本人确认后保存为草稿。',
       parameters: {
@@ -198,7 +299,10 @@ class AgentToolRegistry {
         'properties': {
           'title': {'type': 'string'},
           'body': {'type': 'string'},
-          'forXiaotong': {'type': 'boolean'},
+          'includeInKeepsakes': {
+            'type': 'boolean',
+            'description': '是否标记为留给未来的内容，不授予阅读权限',
+          },
           'songId': {'type': 'string'},
           'songTitle': {'type': 'string'},
           'songArtist': {'type': 'string'},
@@ -207,7 +311,7 @@ class AgentToolRegistry {
         'additionalProperties': false,
       },
     ),
-    AgentToolDefinition(
+    const AgentToolDefinition(
       name: 'propose_weekly_review',
       description: '汇总近期允许参考的记录、生活数值与音乐随感，生成阶段回顾草稿供本人确认保存。',
       parameters: {
@@ -219,7 +323,7 @@ class AgentToolRegistry {
         'additionalProperties': false,
       },
     ),
-  ];
+  ]);
 
   List<Map<String, Object?>> get providerTools => [
     for (final definition in definitions) definition.toProviderTool(),
@@ -273,22 +377,33 @@ class AgentToolRegistry {
           artifact: null,
         );
       case 'query_life_metrics':
-        final days = _optionalInt(arguments, 'days', fallback: 7, min: 1, max: 90);
+        final days = _optionalInt(
+          arguments,
+          'days',
+          fallback: 7,
+          min: 1,
+          max: 90,
+        );
         final payload = await runtime.queryLifeMetrics(days: days);
         return (
           text: jsonEncode(payload),
           sources: const <AgentRecordResult>[],
           confirmationId: null,
-          artifact: {
-            'kind': 'life_metrics',
-            'days': days,
-            ...payload,
-          },
+          artifact: {'kind': 'life_metrics', 'days': days, ...payload},
         );
       case 'search_album_photos':
         final query = _optionalString(arguments, 'query') ?? '';
-        final limit = _optionalInt(arguments, 'limit', fallback: 6, min: 1, max: 12);
-        final hits = await runtime.searchAlbumPhotos(query: query, limit: limit);
+        final limit = _optionalInt(
+          arguments,
+          'limit',
+          fallback: 6,
+          min: 1,
+          max: 12,
+        );
+        final hits = await runtime.searchAlbumPhotos(
+          query: query,
+          limit: limit,
+        );
         return (
           text: jsonEncode(hits.payload),
           sources: hits.sources,
@@ -302,8 +417,17 @@ class AgentToolRegistry {
         );
       case 'search_music_notes':
         final query = _optionalString(arguments, 'query') ?? '';
-        final limit = _optionalInt(arguments, 'limit', fallback: 8, min: 1, max: 12);
-        final notes = await runtime.searchMusicNotes(query: query, limit: limit);
+        final limit = _optionalInt(
+          arguments,
+          'limit',
+          fallback: 8,
+          min: 1,
+          max: 12,
+        );
+        final notes = await runtime.searchMusicNotes(
+          query: query,
+          limit: limit,
+        );
         return (
           text: jsonEncode(notes.payload),
           sources: notes.sources,
@@ -362,11 +486,12 @@ class AgentToolRegistry {
         if (rawSteps is! List || rawSteps.any((item) => item is! String)) {
           throw const AgentToolFailure('create_task.steps 必须是字符串数组。');
         }
-        if (rawSteps.isEmpty) throw const AgentToolFailure('任务至少需要一个步骤。');
-        final tool = _optionalString(arguments, 'tool');
-        if (tool != null && !readOnlyToolNames.contains(tool)) {
-          throw AgentToolFailure('任务仅允许绑定本地只读工具：$tool');
+        if (rawSteps.isEmpty ||
+            rawSteps.any((s) => (s as String).trim().isEmpty)) {
+          throw const AgentToolFailure('请填写每个步骤的标题。');
         }
+        stepInputs(arguments, rawSteps.length);
+        final tool = _optionalString(arguments, 'tool');
         final confirmationId = await runtime.createToolConfirmation(
           threadId: threadId,
           messageId: messageId,
@@ -396,16 +521,14 @@ class AgentToolRegistry {
       case 'draft_growth_fragment':
         final body = _requiredString(arguments, 'body');
         final title = _optionalString(arguments, 'title') ?? '';
-        final forXiaotong = arguments['forXiaotong'] is bool
-            ? arguments['forXiaotong'] as bool
-            : true;
+        final includeInKeepsakes = keepsakePreference(arguments);
         final songId = _optionalString(arguments, 'songId');
         final songTitle = _optionalString(arguments, 'songTitle');
         final songArtist = _optionalString(arguments, 'songArtist') ?? '';
         final normalizedArgs = <String, Object?>{
           'title': title,
           'body': body,
-          'forXiaotong': forXiaotong,
+          'includeInKeepsakes': includeInKeepsakes,
           if (songId != null && songTitle != null) ...{
             'songId': songId,
             'songTitle': songTitle,
@@ -425,7 +548,7 @@ class AgentToolRegistry {
             'confirmationId': confirmationId,
             'title': title,
             'body': body,
-            'forXiaotong': forXiaotong,
+            'includeInKeepsakes': includeInKeepsakes,
           }),
           sources: const <AgentRecordResult>[],
           confirmationId: confirmationId,
@@ -435,12 +558,18 @@ class AgentToolRegistry {
             'confirmationId': confirmationId,
             'title': title.isEmpty ? '新的随记草稿' : title,
             'body': body,
-            'forXiaotong': forXiaotong,
+            'includeInKeepsakes': includeInKeepsakes,
             'songTitle': ?songTitle,
           },
         );
       case 'propose_weekly_review':
-        final days = _optionalInt(arguments, 'days', fallback: 7, min: 1, max: 30);
+        final days = _optionalInt(
+          arguments,
+          'days',
+          fallback: 7,
+          min: 1,
+          max: 30,
+        );
         final customTitle = _optionalString(arguments, 'title');
         final review = await runtime.buildWeeklyReviewDraftData(
           days: days,
@@ -489,9 +618,9 @@ class AgentToolRegistry {
     Map<String, Object?> args,
   ) async {
     final id = _optionalString(args, 'connectorId');
-    final accounts = (await runtime.connectorAccounts(activeOnly: true))
-        .where((a) => a.kind != ConnectorKind.microsoftTodo)
-        .toList();
+    final accounts = (await runtime.connectorAccounts(
+      activeOnly: true,
+    )).where((a) => a.kind != ConnectorKind.microsoftTodo).toList();
     final account = id == null
         ? accounts.singleOrNull
         : accounts.where((account) => account.id == id).firstOrNull;

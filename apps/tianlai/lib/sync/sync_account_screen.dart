@@ -12,9 +12,7 @@ import 'local_sync.dart';
 import 'sync_status.dart';
 import 'media_cloud_sync.dart';
 
-/// Account and cloud sync entry. Login uses an email and a password; nothing
-/// is uploaded until the owner signs in, and local records always stay on the
-/// device.
+/// First sync requires a separate decision about this local archive.
 class SyncAccountScreen extends StatefulWidget {
   const SyncAccountScreen({super.key, required this.repository, this.cloud});
 
@@ -42,8 +40,8 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
   bool get _canSync =>
       _cloud.project != null &&
       _summary?.session != null &&
-      (_summary!.owner == null ||
-          _summary!.owner == _summary!.session!.ownerId);
+      !_summary!.needsConfirmation &&
+      _summary!.owner == _summary!.session!.ownerId;
 
   @override
   void initState() {
@@ -70,6 +68,9 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
       if (!mounted || generation != _readGeneration) return;
       setState(() {
         _summary = summary;
+        if (summary.owner != null || summary.session != null) {
+          _signUpMode = false;
+        }
         _readFailed = false;
       });
     } on Exception {
@@ -273,16 +274,55 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
         await _cloud.login(email, password);
       }
       if (!mounted) return;
+      _email.clear();
       _password.clear();
       _showPassword = false;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(_signUpMode ? '账号已创建，本机记录开始同步。' : '登录成功，本机记录开始同步。'),
-        ),
-      );
-      await _runSync();
+      await _reload();
+      if (!mounted || _readFailed) return;
+      if (_canSync) {
+        await _runSync();
+      } else if (_summary?.needsConfirmation == true &&
+          _summary?.session != null) {
+        await _askToBind(_summary!);
+      }
     } catch (error) {
       if (mounted) showFailure(context, error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _askToBind(CloudSyncSummary snapshot) async {
+    final account = snapshot.session!;
+    final name = account.email.trim().isEmpty ? account.ownerId : account.email;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => ToolConfirmation(
+        title: '把这份资料同步到这个账号？',
+        icon: Icons.cloud_outlined,
+        confirm: '确认并同步',
+        body: Text(
+          '$name\n服务地址：${_cloud.project!.projectUrl}\n\n本机有 ${snapshot.pending} 项待上传，已勾选 ${snapshot.pendingMedia} 份待备份原件。'
+          '确认后会上传待同步内容并接收此账号的记录。以后这份本机资料只能和这个账号同步。'
+          '\n\n不确定时可以先取消，继续在本机使用。',
+        ),
+      ),
+    );
+    if (!mounted || ok != true) return;
+    await _cloud.confirmArchiveOwner(account.ownerId);
+    if (!mounted) return;
+    await _reload();
+    if (mounted && !_readFailed && _canSync) await _runSync();
+  }
+
+  Future<void> _confirmFirstSync(CloudSyncSummary summary) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await _askToBind(summary);
+    } catch (error) {
+      if (mounted) showFailure(context, error);
+      await _reload();
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -332,7 +372,7 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
         title: '退出登录？',
         icon: Icons.logout_rounded,
         confirm: '退出',
-        body: Text('本机记录、原音和照片都会保留。未完成的同步会等下次登录后继续。'),
+        body: Text('退出后停止云端同步。本机记录、原音和照片仍可在这台设备上查看。'),
       ),
     );
     if (!mounted || confirmed != true || _busy) return;
@@ -449,6 +489,7 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
     final signedIn = summary.session != null;
     final text = Theme.of(context).textTheme;
     final available = _cloud.project != null;
+    final awaitingOwner = available && signedIn && summary.needsConfirmation;
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
       children: [
@@ -460,12 +501,24 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
               : '记录保存在本机',
           !available
               ? '这个版本暂不支持云端同步。换手机前，请先到「备份与找回记录」保存副本。'
+              : awaitingOwner
+              ? '已登录，尚未开启同步。本机记录仍留在这台设备上。'
               : signedIn
               ? '最近同步 · ${summary.lastRun ?? '尚无记录'}'
-              : '只在本机记录，无需登录。',
+              : summary.owner == null
+              ? '登录后由你决定是否同步。不登录也能继续使用本机资料。'
+              : '登录原账号后继续同步。退出后本机资料仍可查看。',
           ToolDrawing.letter,
         ),
-        if (summary.owner != null && available && !_canSync) ...[
+        if (awaitingOwner)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton(
+              onPressed: _busy ? null : () => _confirmFirstSync(summary),
+              child: const Text('核对账号并开启同步'),
+            ),
+          ),
+        if (summary.owner != null && available && !signedIn) ...[
           ExpansionTile(
             tilePadding: EdgeInsets.zero,
             shape: const Border(),
@@ -477,18 +530,19 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
         ],
         if (available && !signedIn) ...[
           const SizedBox(height: 18),
-          ToolChoices(
-            first: '登录',
-            second: '注册',
-            secondSelected: _signUpMode,
-            onSelect: _busy
-                ? null
-                : (signup) => setState(() {
-                    _signUpMode = signup;
-                    _showPassword = false;
-                    _password.clear();
-                  }),
-          ),
+          if (summary.owner == null)
+            ToolChoices(
+              first: '登录',
+              second: '注册',
+              secondSelected: _signUpMode,
+              onSelect: _busy
+                  ? null
+                  : (signup) => setState(() {
+                      _signUpMode = signup;
+                      _showPassword = false;
+                      _password.clear();
+                    }),
+            ),
           const SizedBox(height: 12),
           TextField(
             controller: _email,
@@ -535,7 +589,7 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
               onPressed: _busy ? null : _submit,
               icon: _busy ? _spinner : const Icon(Icons.arrow_forward_rounded),
               iconAlignment: IconAlignment.end,
-              label: Text(_signUpMode ? '注册并同步' : '登录并同步'),
+              label: Text(_signUpMode ? '创建账号' : '登录账号'),
             ),
           ),
         ],
@@ -583,7 +637,7 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
           ),
         if (signedIn &&
             available &&
-            (!_canSync ||
+            ((!_canSync && !awaitingOwner) ||
                 queue.any(
                   (item) => item.failureKind == SyncFailureKind.authExpired,
                 )))
@@ -600,7 +654,9 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
             contentPadding: EdgeInsets.zero,
             title: Text('已勾选待备份 ${summary.pendingMedia} 份'),
             subtitle: Text(
-              '只上传勾选的原件，本机仍保留。${signedIn
+              '只上传勾选的原件，本机仍保留。${awaitingOwner
+                  ? '确认本机资料归属后可勾选。'
+                  : signedIn
                   ? '取消勾选会停止后续备份，已有云端副本保留。'
                   : available
                   ? '登录后可勾选。'

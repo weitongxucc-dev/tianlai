@@ -1,5 +1,66 @@
 # 天籁之声开发 Issue Backlog
 
+## 2026-12-14 · 多用户使用前的资料隔离
+
+| GitHub | 目标 | 进展 |
+|---|---|---|
+| [#67](https://github.com/weitongxucc-dev/tianlai/issues/67) TL-071 · P0 | 首次归属确认、退出时中止后续同步 | 已实现本机确认与会话失效。登录、重试、启动同步和挑选原件均不能自动认领资料库。等待真实服务与设备验收 |
+| [#68](https://github.com/weitongxucc-dev/tianlai/issues/68) TL-072 · P1 | 同机账号切换 | 已实现项目和主体校验、独立库与附件根目录、同步会话与连接器凭据分区。旧库原地保留。尚未开放切换，待隔离原生媒体、模型凭据、缓存、后台任务与通知并做真机验收 |
+
+修复前已用临时 SQLite 和回环 HTTP 服务复现三个问题。首次登录后自动上传，刷新响应晚于退出时恢复旧会话，退出后仍继续发送下一项。复现与预期见 [同步测试](../apps/tianlai/test/cloud_sync_test.dart)、[原件传输测试](../apps/tianlai/test/media_cloud_sync_test.dart)、[账号界面测试](../apps/tianlai/test/sync_account_screen_test.dart) 与 [开发说明](development.md)。同一进程的模拟结果不证明真实云端已撤销令牌或多账号切换已可用。
+
+## 2026-12-14 · Agent 能力迭代开工
+
+[#8](https://github.com/weitongxucc-dev/tianlai/issues/8) 汇总 19 个工作包的依赖。新增 #57–#66，复用 9 条主单并补充验收条件。下方研究快照保留开工前 56 条 Issue 用于追溯。UI 大改与产品内 GitHub 连接继续暂缓。下表按本轮交付顺序排列，优先级只用于本轮，不覆盖原单。
+
+| 工作包 | 级别 | GitHub 主单 | TL 编号 | 交付目标 | 前置 |
+|---|---|---|---|---|---|
+| Q1 | P0 | [#57](https://github.com/weitongxucc-dev/tianlai/issues/57) | TL-061 | 建立场景基准与隐私回归 | — |
+| R1 | P0 | [#58](https://github.com/weitongxucc-dev/tianlai/issues/58) | TL-062 | 修复领取、失败重试和父状态聚合 | #57 |
+| R0 | P0 | [#59](https://github.com/weitongxucc-dev/tianlai/issues/59) | TL-063 | 统一工具权限与模型出口 | #57 |
+| R2 | P0 | [#60](https://github.com/weitongxucc-dev/tianlai/issues/60) | TL-064 | 逐步输入、依赖和写入回执 | #58、#59 |
+| M1 | P0 | [#61](https://github.com/weitongxucc-dev/tianlai/issues/61) | TL-065 | 记忆更正、相关召回与身份边界 | #59 |
+| A1 | P0 | [#62](https://github.com/weitongxucc-dev/tianlai/issues/62) | TL-066 | 选一条通知，确认存一件待办 | #60 |
+| A2 | P1 | [#37](https://github.com/weitongxucc-dev/tianlai/issues/37) | TL-041 | 核对手机日程、重复和改期 | #62 |
+| R3 | P1 | [#29](https://github.com/weitongxucc-dev/tianlai/issues/29) | TL-033 | 跨天计划、提醒和进程恢复 | #60 |
+| P1 | P1 | [#51](https://github.com/weitongxucc-dev/tianlai/issues/51) | TL-055 | 有依据的跟进和低打扰复访 | #37、#29、#61 |
+| M2 | P1 | [#48](https://github.com/weitongxucc-dev/tianlai/issues/48) | TL-052 | 关联人、事、时间与原声 | #61 |
+| H1 | P1 | [#52](https://github.com/weitongxucc-dev/tianlai/issues/52) | TL-056 | 音乐、手札、真实声音与多模态整理 | #48 |
+| L1 | P1 | [#10](https://github.com/weitongxucc-dev/tianlai/issues/10) | TL-010 | 生活数据和照片识别的证据 | #59、#61 |
+| B1 | P1 | [#11](https://github.com/weitongxucc-dev/tianlai/issues/11) | TL-011 | 人生数据换机、备份与双端一致性 | #57 |
+| B2 | P1 | [#53](https://github.com/weitongxucc-dev/tianlai/issues/53) | TL-057 | 为小桐发布独立的只读版本 | #11、#48、#52 |
+| S1 | P1 | [#63](https://github.com/weitongxucc-dev/tianlai/issues/63) | TL-067 | 首个可复用技能与文件产物 | #62、#29 |
+| X1 | P2 | [#64](https://github.com/weitongxucc-dev/tianlai/issues/64) | TL-068 | 有引用的联网研究 | #59、#60 |
+| X2 | P1 | [#19](https://github.com/weitongxucc-dev/tianlai/issues/19) | TL-023 | 受限连接器与只读清单 | #59、#58 |
+| X3 | P2 | [#65](https://github.com/weitongxucc-dev/tianlai/issues/65) | TL-069 | 飞书按次确认写入 | #19、#60 |
+| X4 | P2 | [#66](https://github.com/weitongxucc-dev/tianlai/issues/66) | TL-070 | 电脑承接长任务与受限 CLI | #63、#11、#59 |
+
+[分项验收与范围](research/agent-capabilities-20261214/04-roadmap.md) · [诊断基线](research/agent-capabilities-20261214/evidence/README.md)
+
+### 第一批执行记录 · 2026-12-14
+
+本地工作区基于 c160f8c，包含已有的未提交改动。Windows Flutter、临时 SQLite、合成记录与替身模型。已回填 #57–#61，远端保持开放。此次未安装手机、调用真实模型或开通外部写入。
+
+| 目标 | 本地验证结果 | 保留边界 |
+|---|---|---|
+| #57 场景基准 | 修复前 D2、D3、D5、D6 四条正式测试均失败。现已覆盖 D1–D6，D4 明确断言计划触发后仍待执行且没有结果 | 通知与原声两条完整旅程仍待跨天、真机和独立读者验收 |
+| #58 任务可靠性 | 仅领取首个未成功步骤。D2 缺记录仍失败，补回原件后点重试能成功。D3 第二人不能抢先结束，取消、暂停和重领后旧回执无效。D6 后一步仍待执行 | 同进程双领取及模拟恢复，未测跨设备并发。没有自动改写历史任务结论 |
+| #59 工具边界 | 在任务提议、确认、执行阶段限制本地只读工具与参数。越权工具、缺参数、越界天数与未知字段均有拒绝测试 | 模型切换前的资料范围、目的地与费用核对未完成 |
+| #60 逐步执行 | D1 新计划从对话确认后先读记忆再查指标，分别保存回执。旧多步任务缺明细时停止并提示重新核对，单步兼容 | 当前只覆盖串行只读任务。没有引入任意依赖图或外部写入 |
+| #61 记忆召回 | D5 海边问题带入旧事实且不带入书架，修订原文后旧事实失效。固定 30 问中正确来源进入前五条 30 次 | 本地中文连续两字及英文数字匹配，无匹配沿用最近五条。不能代表自由提问、同义改写与模型回答正确率 |
+
+回归证据位于 [运行时](../apps/tianlai/test/agent_runtime_test.dart)、[计划](../apps/tianlai/test/agent_scheduler_test.dart)、[工作台](../apps/tianlai/test/agent_workbench_screen_test.dart)。原始 [六项诊断](research/agent-capabilities-20261214/evidence/probe_test.dart) 已兼容步骤无结果，研究表保留开工前快照。
+
+在 apps/tianlai 下使用 `flutter test --no-pub --concurrency=2 -r expanded`。下列文件名均加 test/ 前缀与 _test.dart 后缀。
+
+- 扩大回归共 233 项通过。范围为 agent_runtime、agent_provider、agent_memory_governance、agent_scheduler、follow_ups、external_brief、companion_memory、companion_controller、local_backup、agent_cloud_sync、sync_queue、sync_consistency、agent_workbench_screen、agent_high_level_ui。
+- 加入固定 30 问并清理新增的静态检查提示后，重测 agent_runtime、agent_scheduler、agent_workbench_screen、follow_ups 共 65 项通过。两轮用例有重合。
+- 本轮触及的 8 个应用 Dart 文件格式检查通过，静态分析无错误或警告。agent_runtime.dart 原有 9 条 use_null_aware_elements 风格建议保留。
+
+## 2026-12-14 能力优先 · 开工前审计
+
+全站 UI 精修后移。参见 [能力审计](research/agent-capabilities-20261214/README.md)、[研发建议与验收](research/agent-capabilities-20261214/04-roadmap.md) 和 [56 条 Issue 对照表](research/agent-capabilities-20261214/issues.csv)。优先核对 #15、#55 的任务失败与重试，再推进通知转待办和长期记忆。下方保留历史安排，本次未修改远端状态。
+
 本文件是 GitHub Issues 的本地索引。产品行为仍以 [PRD.md](../PRD.md) 为准，视觉实现以 [DESIGN.md](../DESIGN.md) 为准；本文件只维护执行顺序、依赖和验收入口。GitHub # 编号与标题中的 TL 编号分别列示，#16 起二者不等。
 
 ## 2026-12-13 V4.0 场景设计

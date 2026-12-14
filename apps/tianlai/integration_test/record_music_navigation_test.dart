@@ -236,7 +236,7 @@ void main() {
     await settle();
     await tester.pageBack();
     await settle();
-    await tester.tap(find.text('小桐相册'));
+    await tester.tap(find.text('成长相册'));
     await settle();
     expect(find.text(body), findsNothing);
     await waitFor(find.text('2024年3月1日'));
@@ -255,7 +255,7 @@ void main() {
     await settle();
     await tester.tap(myTab);
     await settle();
-    await tester.tap(find.text('小桐相册'));
+    await tester.tap(find.text('成长相册'));
     await settle();
     await waitFor(find.text('2024年3月1日'));
     await capture('album-landscape');

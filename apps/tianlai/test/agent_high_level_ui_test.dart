@@ -25,6 +25,7 @@ import 'package:tianlai/agent/follow_up_screen.dart';
 import 'package:tianlai/agent/follow_ups.dart';
 import 'package:tianlai/agent/linked_issue.dart';
 import 'package:tianlai/agent/phone_sources_screen.dart';
+import 'package:tianlai/life/health_connect.dart' show healthConnectChannelName;
 import 'package:tianlai/agent/text_excerpt.dart';
 import 'package:tianlai/companion/local_weather.dart';
 import 'package:tianlai/agent/review_reminders.dart';
@@ -652,7 +653,7 @@ void main() {
       await capture(tester, 'lookup-$scale');
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(find.text('留给小桐预览'), findsOneWidget);
+      expect(find.text('留给未来预览'), findsOneWidget);
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
       expect(find.text('备份与找回记录'), findsOneWidget);
@@ -881,7 +882,7 @@ void main() {
       });
       await tester.pumpAndSettle();
       await capture(tester, 'personal-$scale');
-      await tap(tester, find.text('小桐相册'));
+      await tap(tester, find.text('成长相册'));
       await waitForLocal(tester, find.text('2026年4月18日'));
 
       await tester.pumpAndSettle();
@@ -1375,12 +1376,12 @@ void main() {
       expect(password.obscureText, isTrue);
       await capture(tester, 'signup-$scale');
       await tester.scrollUntilVisible(
-        find.text('注册并同步'),
+        find.text('创建账号'),
         140,
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
-      await tap(tester, find.text('注册并同步'));
+      await tap(tester, find.text('创建账号'));
       expect(find.text('密码至少 8 位。'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -1436,22 +1437,41 @@ void main() {
     testWidgets('第五批 手机资料不主动授权 $scale', (tester) async {
       final messenger = tester.binding.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(phoneChannel, (call) async {
+        if (call.method == 'agendaStatus') return true;
+        if (call.method == 'agendaToday') {
+          final today = DateUtils.dateOnly(DateTime.now());
+          return [
+            for (final hour in [10, 13])
+              {
+                'title': '站立锻炼',
+                'all': false,
+                'start': today
+                    .add(Duration(hours: hour, minutes: 30))
+                    .millisecondsSinceEpoch,
+                'end': today
+                    .add(Duration(hours: hour, minutes: 40))
+                    .millisecondsSinceEpoch,
+              },
+          ];
+        }
         expect(call.method, 'status');
         return {'sms': false, 'notices': true};
       });
       addTearDown(() => messenger.setMockMethodCallHandler(phoneChannel, null));
-      await showTool(tester, const PhoneSourcesScreen());
+      const health = MethodChannel(healthConnectChannelName);
+      messenger.setMockMethodCallHandler(health, (call) async {
+        expect(call.method, 'grantedKinds');
+        return <String>[];
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(health, null));
+      await showTool(tester, PhoneSourcesScreen(repository: repo));
+      await waitForLocal(tester, find.text('连接').at(2));
       await capture(tester, 'access-$scale');
-      expect(find.text('已允许'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.text('申请短信权限'),
-        180,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pumpAndSettle();
-      await tap(tester, find.text('申请短信权限'));
+      expect(find.text('已连接'), findsOneWidget);
+      expect(find.text('站立锻炼'), findsNWidgets(2));
+      await tap(tester, find.text('短信'));
       await capture(tester, 'allow-$scale');
-      await tap(tester, find.text('取消'));
+      await tap(tester, find.text('暂不允许'));
       await tap(tester, find.text('当前通知'));
       expect(find.text('在系统设置中撤回权限'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -1497,6 +1517,150 @@ void main() {
     });
   }
 
+  testWidgets('连接应用 授权后查找，取消核对保留结果，确认只追加到已有草稿', (tester) async {
+    await startShell(tester, 1);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var granted = false;
+    final requests = <String>[];
+    messenger.setMockMethodCallHandler(phoneChannel, (call) async {
+      requests.add(call.method);
+      switch (call.method) {
+        case 'agendaStatus':
+          return false;
+        case 'status':
+          return {'sms': granted, 'notices': false};
+        case 'allowSms':
+          granted = true;
+          return true;
+        case 'sms':
+          expect(call.arguments, '取件');
+          return [
+            {'text': '请到青禾驿站取件', 'time': 1796961600000},
+          ];
+        default:
+          throw StateError(call.method);
+      }
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(phoneChannel, null));
+    await tester.enterText(find.byType(TextField).last, '帮我记一下');
+    await tap(tester, find.text('我的').last);
+    await tap(tester, find.text('连接应用'));
+    await tap(tester, find.text('短信'));
+    expect(requests, isNot(contains('allowSms')));
+    await tap(tester, find.text('继续授权'));
+    expect(find.text('查找短信'), findsOneWidget);
+    expect(requests, isNot(contains('sms')));
+    await capture(tester, 'sms-search');
+    await tap(tester, find.text('取件'));
+    await capture(tester, 'sms-result');
+    await tap(tester, find.text('请到青禾驿站取件'));
+    await tap(tester, find.text('取消'));
+    await tap(tester, find.text('请到青禾驿站取件'));
+    await capture(tester, 'sms-check');
+    await tap(tester, find.text('放入草稿'));
+    expect(find.byType(PhoneSourcesScreen), findsNothing);
+    final draft = tester
+        .widget<TextField>(find.byType(TextField).last)
+        .controller!
+        .text;
+    expect(draft, startsWith('帮我记一下\n【短信摘录】'));
+    expect(draft, endsWith('请到青禾驿站取件'));
+    expect(requests.where((m) => m == 'sms'), hasLength(1));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('连接应用 搜索列表、日历开关、管理、联系人单次选取', (tester) async {
+    var calendar = false;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(phoneChannel, (call) async {
+      switch (call.method) {
+        case 'status':
+          return {'sms': false, 'notices': false};
+        case 'agendaStatus':
+          return calendar;
+        case 'agendaOn':
+          calendar = true;
+          return true;
+        case 'agendaOff':
+          calendar = false;
+          return null;
+        case 'agendaToday':
+          expect(calendar, isTrue);
+          return [];
+        case 'contact':
+          return {'name': '林夏', 'number': '888888'};
+        default:
+          throw StateError(call.method);
+      }
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(phoneChannel, null));
+    await open(tester, PhoneSourcesScreen(repository: repo), asDetail: true);
+    await tap(tester, find.byTooltip('搜索应用'));
+    await tester.enterText(find.byType(TextField), '联系人');
+    await tester.pumpAndSettle();
+    expect(find.text('短信'), findsNothing);
+    await tap(tester, find.text('联系人').last);
+    expect(find.textContaining('林夏'), findsOneWidget);
+    expect(find.textContaining('888888'), findsNothing);
+    await capture(tester, 'contact');
+    await tap(tester, find.text('取消'));
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('日历'));
+    await tap(tester, find.text('继续授权'));
+    expect(calendar, isTrue);
+    expect(find.text('今天 0 项'), findsOneWidget);
+    await tap(tester, find.text('管理'));
+    await tap(tester, find.text('日历').last);
+    await tap(tester, find.text('停止显示今日日历'));
+    expect(calendar, isFalse);
+    expect(find.text('今天 0 项'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('连接应用 通知授权返回后等本人搜索，系统返回保留筛选', (tester) async {
+    var allowed = false;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var settings = 0;
+    messenger.setMockMethodCallHandler(phoneChannel, (call) async {
+      switch (call.method) {
+        case 'status':
+          return {'sms': false, 'notices': allowed};
+        case 'notificationSettings':
+          settings++;
+          return null;
+        default:
+          throw StateError(call.method);
+      }
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(phoneChannel, null));
+    await open(tester, const PhoneSourcesScreen.picker(), asDetail: true);
+    await tap(tester, find.byTooltip('搜索应用'));
+    await tester.enterText(find.byType(TextField), '通知');
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('当前通知'));
+    await tap(tester, find.text('继续授权'));
+    expect(settings, 1);
+    allowed = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('查找当前通知'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      '通知',
+    );
+    expect(find.text('查找'), findsOneWidget);
+    expect(find.text('短信'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('全站走查 我的各组入口和三级返回', (tester) async {
     await startShell(tester, 1);
     final input = find.byType(TextField).last;
@@ -1505,13 +1669,11 @@ void main() {
     expect(tester.testTextInput.isVisible, isFalse);
     for (final (entry, title) in [
       ('账号与同步', '账号与同步'),
-      ('小桐相册', '小桐相册'),
+      ('成长相册', '成长相册'),
       ('全部手札记录', '记录'),
       ('对话与语音', '对话与语音'),
       ('熟悉的声音与音色', '声音管理'),
-      ('手机资料', '手机资料'),
-      ('健康数据', '健康数据'),
-      ('其他应用', '其他应用'),
+      ('连接应用', '连接应用'),
       ('备份与找回记录', '备份与找回记录'),
     ]) {
       final row = find.text(entry);
@@ -1526,11 +1688,31 @@ void main() {
         tester,
         find.descendant(of: find.byType(AppBar), matching: find.text(title)),
       );
-      if (entry == '健康数据') await capture(tester, 'health');
+      if (entry == '连接应用') {
+        for (final nested in ['健康数据', '其他应用']) {
+          await tester.ensureVisible(find.text(nested));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(nested).hitTestable());
+          await waitForLocal(
+            tester,
+            find.text(nested == '健康数据' ? '自动读取' : '连接飞书'),
+          );
+          expect(
+            find.descendant(
+              of: find.byType(AppBar),
+              matching: find.text(nested),
+            ),
+            findsOneWidget,
+          );
+          if (nested == '健康数据') await capture(tester, 'health');
+          await tap(tester, find.byType(BackButton));
+          expect(find.text('连接应用'), findsOneWidget);
+        }
+      }
       if (entry == '账号与同步') await capture(tester, 'local-account');
       final back = find.byType(BackButton);
       expect(back.hitTestable(), findsOneWidget, reason: entry);
-      if (entry == '小桐相册') {
+      if (entry == '成长相册') {
         await tap(tester, find.byTooltip('成长故事'));
         await waitForLocal(tester, find.text('成长故事'));
         await tap(tester, back);
@@ -1674,8 +1856,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(await FollowUpStore(repo.agent).active(), hasLength(1));
     await tap(tester, find.byType(BackButton));
-    await tap(tester, find.text('生活').last);
-    await tap(tester, find.byKey(const ValueKey('life-metric-steps')));
+    // SQLite 在真实时钟里返回，先等内容出现，再等待转场结束。
+    await tester.tap(find.text('生活').last.hitTestable());
+    final steps = find.byKey(const ValueKey('life-metric-steps'));
+    await waitForLocal(tester, steps);
+    await tester.ensureVisible(steps);
+    await tester.pump();
+    await tester.tap(steps.hitTestable());
     await waitForLocal(tester, find.text('步数历史'));
     await tap(tester, find.byType(BackButton));
     await tap(tester, find.byTooltip('指标录入'));
@@ -1895,6 +2082,7 @@ void main() {
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     await open(tester, MyScreen(repository: repo));
+    await tap(tester, find.text('连接应用'));
     await tap(tester, find.text('其他应用'));
     await capture(tester, 'connectors');
     await tap(tester, find.text('添加 GitHub Issues'));
@@ -2106,20 +2294,20 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(phoneChannel, null));
     await open(tester, AgentWorkbenchScreen(runtime: repo.agent));
     await tap(tester, find.byTooltip('引用手机资料'));
-    await tap(tester, find.text('文本文件'));
+    await tap(tester, find.text('文件'));
     expect(find.text('摘录文字'), findsNothing);
-    await tap(tester, find.text('文本文件'));
+    await tap(tester, find.text('文件'));
     expect(find.textContaining('权限受限'), findsOneWidget);
-    await tap(tester, find.text('文本文件'));
+    await tap(tester, find.text('文件'));
     await tap(tester, find.text('核对全文'));
     await tap(tester, find.text('取消'));
-    await tap(tester, find.text('文本文件'));
+    await tap(tester, find.text('文件'));
     await tester.enterText(find.byType(TextField).first, '整理照片');
     await tap(tester, find.byTooltip('查找下一处'));
     await capture(tester, 'excerpt');
     await tap(tester, find.text('核对选段'));
     expect(find.textContaining('仅在原文'), findsNothing);
-    await tap(tester, find.text('放入输入框'));
+    await tap(tester, find.text('放入草稿'));
     expect(find.text('【文件摘录】整理照片'), findsOneWidget);
     await tap(tester, find.byTooltip('每日简报与待办'));
     await tap(tester, find.text('用当前草稿建待办'));
@@ -2141,13 +2329,8 @@ void main() {
           : <String, bool>{},
     );
     addTearDown(() => messenger.setMockMethodCallHandler(phoneChannel, null));
-    await open(
-      tester,
-      const PhoneSourcesScreen(select: true),
-      width: 340,
-      scale: 2,
-    );
-    await tap(tester, find.text('文本文件'));
+    await open(tester, const PhoneSourcesScreen.picker(), width: 340, scale: 2);
+    await tap(tester, find.text('文件'));
     expect(find.text('请先选段'), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, '末尾');
     await tap(tester, find.byTooltip('查找下一处'));
@@ -2718,14 +2901,14 @@ void main() {
       };
     });
     addTearDown(() => messenger.setMockMethodCallHandler(phoneChannel, null));
-    await open(tester, const PhoneSourcesScreen(select: true));
+    await open(tester, const PhoneSourcesScreen.picker());
     expect(requests, ['status']);
     await capture(tester, 'phone-sources');
-    await tap(tester, find.text('申请短信权限'));
-    await tap(tester, find.text('取消'));
+    await tap(tester, find.text('短信'));
+    await tap(tester, find.text('暂不允许'));
     expect(requests, ['status']);
-    await tap(tester, find.text('申请短信权限'));
-    await tap(tester, find.text('继续'));
+    await tap(tester, find.text('短信'));
+    await tap(tester, find.text('继续授权'));
     expect(find.textContaining('未获得短信权限'), findsOneWidget);
     await tap(tester, find.text('当前通知'));
     await tester.enterText(find.byType(TextField), '开会');
@@ -2733,7 +2916,7 @@ void main() {
     await tap(tester, find.textContaining('周五开会'));
     await capture(tester, 'phone-preview');
     granted = false;
-    await tap(tester, find.text('放入输入框'));
+    await tap(tester, find.text('放入草稿'));
     expect(find.textContaining('周五开会'), findsNothing);
     expect(find.text('权限已变更，请重新搜索。'), findsOneWidget);
     expect(requests.where((m) => m == 'notices'), hasLength(1));
@@ -3457,6 +3640,7 @@ void main() {
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     await open(tester, MyScreen(repository: repo));
+    await tap(tester, find.text('连接应用'));
     await tap(tester, find.text('其他应用'));
     await tap(tester, find.text('连接飞书'));
     const sample = 'fixture-only-access-value';

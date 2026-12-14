@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -8,6 +9,7 @@ import 'package:tianlai/records/record_repository.dart';
 import 'package:tianlai/records/record.dart';
 import 'package:tianlai/sync/cloud_sync.dart';
 import 'package:tianlai/sync/local_sync.dart';
+import 'package:tianlai/sync/archive_identity.dart';
 import 'package:tianlai/sync/supabase_auth.dart';
 import 'package:tianlai/sync/supabase_session_store.dart';
 import 'package:tianlai/sync/sync_queue.dart';
@@ -40,6 +42,10 @@ void main() {
   late String announceOwner;
   final sentOperations = <Map<String, Object?>>[];
   final authEvents = <String>[];
+  final pullRequests = <String>[];
+  Completer<void>? requestStarted;
+  Completer<void>? releaseRequest;
+  String? delayPath;
 
   setUp(() async {
     temporary = await Directory.systemTemp.createTemp('tianlai-cloud-');
@@ -50,16 +56,26 @@ void main() {
     sessionStore = _MemorySessionStore();
     sentOperations.clear();
     authEvents.clear();
+    pullRequests.clear();
+    delayPath = null;
+    requestStarted = null;
+    releaseRequest = null;
     clock = DateTime(2026, 11, 15, 12);
     announceOwner = 'owner-first';
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {
       final chunks = await request.toList();
       final body = utf8.decode(chunks.expand((chunk) => chunk).toList());
+      if (delayPath != null &&
+          request.uri.toString().contains(delayPath!) &&
+          !requestStarted!.isCompleted) {
+        requestStarted!.complete();
+        await releaseRequest!.future;
+      }
       if (request.uri.path.startsWith('/auth/')) {
         final query = request.uri.query.isEmpty ? '' : '?${request.uri.query}';
         authEvents.add('${request.method} ${request.uri.path}$query');
-        if (request.uri.path == '/auth/v1/signout') {
+        if (request.uri.path == '/auth/v1/logout') {
           request.response
             ..statusCode = 204
             ..close();
@@ -79,6 +95,7 @@ void main() {
         return;
       }
       if (request.method == 'GET') {
+        pullRequests.add(request.uri.path);
         final after = int.parse(
           request.uri.queryParameters['server_cursor']!.substring(3),
         );
@@ -143,6 +160,8 @@ void main() {
           now: () => clock,
         );
         await first.login('test@example.test', 'password-123');
+        await first.confirmArchiveOwner('owner-first');
+        await second.confirmArchiveOwner('owner-first');
         RecordDraft change(String op, String body, {int? base}) => RecordDraft(
           id: op,
           scope: op,
@@ -173,12 +192,15 @@ void main() {
   );
 
   test(
-    'login stores the session and the first upload binds the owner',
+    'login stores the session but the owner is bound only on confirmation',
     () async {
       final sync = cloud();
       await enqueue('op-first');
       await sync.login('father@example.com', 'password-123');
       expect(sessionStore._session?.ownerId, 'owner-first');
+      expect(await repository.sync.boundOwner(), isNull);
+      await sync.confirmArchiveOwner('owner-first');
+      expect(sentOperations, isEmpty);
 
       final result = await sync.syncNow();
       expect(result, isNotNull);
@@ -193,15 +215,19 @@ void main() {
     },
   );
 
-  test('retry as the first upload binds its account before sending', () async {
+  test('retry as the first upload respects the confirmed account', () async {
     final sync = cloud();
     await enqueue('retry-first');
     await sync.login('first@example.test', 'password-123');
+    await sync.confirmArchiveOwner('owner-first');
     final result = await sync.retryOperation('retry-first');
     expect(result?.sent, 1);
     expect(await repository.sync.boundOwner(), 'owner-first');
     await expectLater(
-      repository.sync.bindOwner('owner-second'),
+      repository.sync.bindOwner(
+        'owner-second',
+        projectUrl: cloud().project!.projectUrl,
+      ),
       throwsA(isA<SyncOwnerMismatch>()),
     );
     expect(await repository.sync.boundOwner(), 'owner-first');
@@ -218,6 +244,7 @@ void main() {
       localRevision: 1,
     );
     await sync.login('father@example.com', 'password-123');
+    await sync.confirmArchiveOwner('owner-first');
 
     final result = await sync.syncNow();
 
@@ -236,6 +263,7 @@ void main() {
       final sync = cloud();
       await enqueue('op-private');
       await sync.login('father@example.com', 'password-123');
+      await sync.confirmArchiveOwner('owner-first');
       await sync.syncNow();
       expect(await repository.sync.boundOwner(), 'owner-first');
       sentOperations.clear();
@@ -260,13 +288,17 @@ void main() {
     () async {
       final sync = cloud();
       sessionStore._session = SupabaseAuthSession(
+        projectId: syncProjectId(cloud().project!.projectUrl),
         ownerId: 'owner-first',
         email: 'father@example.com',
         accessToken: 'access-stale',
         refreshToken: 'refresh-stale',
         expiresAt: clock.add(const Duration(minutes: 30)),
       );
-      await repository.sync.bindOwner('owner-first');
+      await repository.sync.bindOwner(
+        'owner-first',
+        projectUrl: cloud().project!.projectUrl,
+      );
       await enqueue('op-renewed');
 
       clock = clock.add(const Duration(minutes: 29, seconds: 45));
@@ -281,6 +313,171 @@ void main() {
     },
   );
 
+  test('更换云端项目，即使用户编号相同也不复用原会话或发送记录', () async {
+    final first = cloud();
+    await first.login('person@example.test', 'password-123');
+    await first.confirmArchiveOwner('owner-first');
+    await enqueue('private');
+    final other = CloudSync(
+      repository,
+      project: SupabaseProject(
+        projectUrl: '${first.project!.projectUrl}/other',
+        publishableKey: 'another-key',
+      ),
+      sessionStore: sessionStore,
+      client: HttpClient(),
+      now: () => clock,
+    );
+    expect(await other.syncNow(), isNull);
+    expect(await other.retryOperation('private'), isNull);
+    expect(await other.storedSession(), isNull);
+    expect(sentOperations, isEmpty);
+    expect(pullRequests, isEmpty);
+    await expectLater(
+      other.login('person@example.test', 'password-123'),
+      throwsA(isA<SyncInputRejected>()),
+    );
+    expect(authEvents, hasLength(1));
+    await other.logout();
+    expect(await first.storedSession(), isNotNull);
+    expect((await first.syncNow())?.sent, 1);
+  });
+
+  test('旧版归属保留，缺失项目信息的凭据不可自动刷新，重新核对后继续同步', () async {
+    await repository.database.insert('sync_settings', {
+      'key': 'owner_id',
+      'value': 'owner-first',
+    });
+    await enqueue('legacy-op');
+    final sync = cloud();
+    sessionStore._session = SupabaseAuthSession(
+      ownerId: 'owner-first',
+      email: 'test@example.test',
+      accessToken: 'legacy',
+      refreshToken: 'old',
+      expiresAt: clock,
+    );
+    expect(await sync.currentSession(), isNull);
+    expect(await sync.syncNow(), isNull);
+    expect(authEvents, isEmpty);
+    expect(await repository.sync.boundOwner(), 'owner-first');
+    await sync.login('test@example.test', 'password-123');
+    expect((await sync.summary()).needsConfirmation, isTrue);
+    expect(await sync.retryAll(), isNull);
+    expect(sentOperations, isEmpty);
+    await sync.confirmArchiveOwner('owner-first');
+    expect((await sync.summary()).needsConfirmation, isFalse);
+    expect((await sync.syncNow())?.sent, 1);
+    expect(sentOperations.single['operation_id'], 'legacy-op');
+    await expectLater(
+      repository.sync.bindOwner(
+        'owner-first',
+        projectUrl: 'https://other.test',
+      ),
+      throwsA(isA<SyncInputRejected>()),
+    );
+    await expectLater(
+      repository.syncOnce(
+        config: SupabaseSyncConfig(
+          projectUrl: '${sync.project!.projectUrl}/other',
+          ownerId: 'owner-first',
+          accessToken: 'fixture',
+          publishableKey: 'fixture',
+        ),
+      ),
+      throwsA(isA<SyncInputRejected>()),
+    );
+    expect(sentOperations, hasLength(1));
+  });
+
+  void hold(String path) {
+    requestStarted = Completer<void>();
+    releaseRequest = Completer<void>();
+    delayPath = path;
+    addTearDown(() {
+      if (!releaseRequest!.isCompleted) releaseRequest!.complete();
+    });
+  }
+
+  test('未确认归属的资料库不因登录、自动同步或重试上传', () async {
+    await enqueue('pending-before-login');
+    final sync = cloud();
+    await sync.login('person@example.test', 'password-123');
+    expect(await cloud().syncNow(), isNull);
+    expect(await cloud().retryOperation('pending-before-login'), isNull);
+    expect(await cloud().retryAll(), isNull);
+    await expectLater(
+      cloud().selectMedia('unavailable', true),
+      throwsA(isA<SyncInputRejected>()),
+    );
+    expect(await repository.sync.boundOwner(), isNull);
+    expect(sentOperations, isEmpty);
+    expect(
+      (await repository.sync.get('pending-before-login'))!.status,
+      SyncOperationStatus.pending,
+    );
+  });
+
+  test('刷新在另一入口退出登录后才返回，不得恢复会话或发送队列', () async {
+    await repository.sync.bindOwner(
+      'owner-first',
+      projectUrl: cloud().project!.projectUrl,
+    );
+    await cloud().login('person@example.test', 'password-123');
+    await enqueue('waiting');
+    clock = clock.add(const Duration(hours: 2));
+    hold('grant_type=refresh_token');
+    final pass = cloud().syncNow();
+    await requestStarted!.future.timeout(const Duration(seconds: 5));
+    await cloud().logout();
+    releaseRequest!.complete();
+    await pass;
+    expect(await sessionStore.read(), isNull);
+    expect(sentOperations, isEmpty);
+    expect(
+      (await repository.sync.get('waiting'))!.status,
+      SyncOperationStatus.pending,
+    );
+  });
+
+  test('退出只允许已经发出的请求收尾，停止后续发送及拉取', () async {
+    await repository.sync.bindOwner(
+      'owner-first',
+      projectUrl: cloud().project!.projectUrl,
+    );
+    await cloud().login('person@example.test', 'password-123');
+    await enqueue('one');
+    await enqueue('two');
+    hold('/rest/');
+    final pass = cloud().syncNow();
+    await requestStarted!.future.timeout(const Duration(seconds: 5));
+    await cloud().logout();
+    releaseRequest!.complete();
+    await pass;
+    expect(sentOperations, hasLength(1));
+    expect(pullRequests, isEmpty);
+    expect(await cloud().pendingCount(), 1);
+    expect(await sessionStore.read(), isNull);
+  });
+
+  test('退出时尚未返回的拉取不写入收件箱，也不执行排队的另一轮同步', () async {
+    await cloud().login('a@example.test', 'password-123');
+    await cloud().confirmArchiveOwner('owner-first');
+    await enqueue('previously-sent');
+    await cloud().retryOperation('previously-sent');
+    hold('/rest/');
+    final pass = cloud().syncNow();
+    await requestStarted!.future.timeout(const Duration(seconds: 5));
+    final queued = cloud().syncNow();
+    await cloud().logout();
+    releaseRequest!.complete();
+    await expectLater(queued, throwsA(isA<SyncSessionEnded>()));
+    expect(await pass, isNull);
+    expect(await repository.database.query('sync_inbox'), isEmpty);
+    expect(pullRequests, hasLength(1));
+    expect(await repository.sync.boundOwner(), 'owner-first');
+  });
+
   test('logout clears the session and keeps every local operation', () async {
     final sync = cloud();
     await enqueue('op-kept');
@@ -288,7 +485,7 @@ void main() {
     await sync.logout();
 
     expect(await sessionStore.read(), isNull);
-    expect(authEvents, contains('POST /auth/v1/signout'));
+    expect(authEvents, contains('POST /auth/v1/logout?scope=local'));
     expect(
       (await repository.sync.get('op-kept'))?.status,
       SyncOperationStatus.pending,
@@ -298,8 +495,66 @@ void main() {
     expect(sentOperations, isEmpty);
   });
 
+  test('核对期间账号变化时旧确认失效，未绑定库仍不能上传', () async {
+    await enqueue('private');
+    final first = await cloud().login('a@example.test', 'password-123');
+    announceOwner = 'owner-second';
+    await cloud().login('b@example.test', 'password-123');
+    await expectLater(
+      cloud().confirmArchiveOwner(first.ownerId),
+      throwsA(isA<SyncInputRejected>()),
+    );
+    expect(await cloud().syncNow(), isNull);
+    expect(await repository.sync.boundOwner(), isNull);
+    expect(sentOperations, isEmpty);
+  });
+
+  test('旧登录结果晚于退出返回时不能重新写入会话', () async {
+    hold('grant_type=password');
+    final login = cloud().login('a@example.test', 'password-123');
+    await requestStarted!.future.timeout(const Duration(seconds: 5));
+    await cloud().logout();
+    releaseRequest!.complete();
+    await expectLater(login, throwsA(isA<SyncSessionEnded>()));
+    expect(await sessionStore.read(), isNull);
+    expect(await repository.sync.boundOwner(), isNull);
+  });
+
+  test('直接同步不能用配置认领未绑定资料库', () async {
+    await enqueue('private');
+    await expectLater(
+      repository.syncOnce(
+        config: SupabaseSyncConfig(
+          projectUrl: cloud().project!.projectUrl,
+          publishableKey: 'test',
+          ownerId: 'owner-first',
+          accessToken: 'test',
+        ),
+      ),
+      throwsA(isA<SyncInputRejected>()),
+    );
+    expect(await repository.sync.boundOwner(), isNull);
+    expect(sentOperations, isEmpty);
+  });
+
+  test('已绑定的本机库不为另一个账号发起注册', () async {
+    await repository.sync.bindOwner(
+      'owner-first',
+      projectUrl: cloud().project!.projectUrl,
+    );
+    await expectLater(
+      cloud().signUp('other@example.test', 'password-123'),
+      throwsA(isA<SyncInputRejected>()),
+    );
+    expect(authEvents, isEmpty);
+    expect(await repository.sync.boundOwner(), 'owner-first');
+  });
+
   test('repository syncOnce refuses a different owner directly', () async {
-    await repository.sync.bindOwner('owner-first');
+    await repository.sync.bindOwner(
+      'owner-first',
+      projectUrl: cloud().project!.projectUrl,
+    );
     await enqueue('op-guarded');
     await expectLater(
       repository.syncOnce(
@@ -331,7 +586,10 @@ void main() {
       databasePath,
       factory: databaseFactoryFfiNoIsolate,
     );
-    await upgraded.sync.bindOwner('owner-first');
+    await upgraded.sync.bindOwner(
+      'owner-first',
+      projectUrl: cloud().project!.projectUrl,
+    );
     expect(await upgraded.sync.boundOwner(), 'owner-first');
     await upgraded.close();
   });

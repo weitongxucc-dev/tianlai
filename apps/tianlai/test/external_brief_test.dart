@@ -127,7 +127,7 @@ void main() {
     );
     expect((await store.active()).single.remind, true);
     await repo.connectors.resume(account.id);
-    await repo.sync.bindOwner('new-owner');
+    await repo.sync.bindOwner('new-owner', projectUrl: 'https://example.test');
     expect(await brief.sources(await store.active()), isEmpty);
     await expectLater(brief.refresh(source), throwsA(isA<ConnectorFailure>()));
   });

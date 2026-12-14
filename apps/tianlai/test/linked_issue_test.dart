@@ -149,7 +149,10 @@ void main() {
     await expectLater(create(local), throwsA(isA<RecordConflict>()));
     await repo.connectors.resume(a.id);
     await create(local);
-    await repo.sync.bindOwner('isolated-account');
+    await repo.sync.bindOwner(
+      'isolated-account',
+      projectUrl: 'https://example.test',
+    );
     expect(await local.available(repo.database), false);
     final signed = await origin(a);
     expect(signed.matches(local), false);

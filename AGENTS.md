@@ -7,7 +7,7 @@
 仓库内**现行有效规则仅以以下四处为唯一权威**，其余带历史日期的阶段草案、交接稿、早期视觉研究与旧原型目录均为历史归档，**严禁用于覆盖现行规则或指导新代码开发**：
 
 1. [PRD.md](PRD.md)（v1.4）：产品目标、Personal Agent 核心定位、范围、4+1 导航、数据关系、权限边界和验收条件。
-2. [DESIGN.md](DESIGN.md) V4.0 规定视觉、组件、场景交互与无障碍。原型仅演示具体动作，不能覆盖设计文档。
+2. [DESIGN.md](DESIGN.md) V5.0 规定视觉、组件、场景交互与无障碍。原型仅演示具体动作，不能覆盖设计文档。
 3. [交互流程稿](docs/design/interaction-flows.md)：对应 4+1 外壳的页面目录、返回规则、保存目标与中断恢复，不自行改变 PRD 行为。
 4. [开发说明](docs/development.md) 与 [Issue Backlog](docs/development-backlog.md)：当前工程入口、并行分工边界、真机 `uitest` 包隔离与验收证据。
 
@@ -29,6 +29,8 @@
 - 不确定的 API、SDK、模型能力按实际版本查官方文档或类型定义。性能优化先测瓶颈，再用相同负载比较效果；不预先堆缓存、并发或基础设施。
 
 ## 3. 代码与职责边界
+
+- 通用逻辑不依赖某位用户的姓名、家庭关系或界面文案。个性化通过当前资料库的设置与授权资料表达，场景样例放在测试夹具中。用两套无关资料验证个性化、权限与数据归属。
 
 - 选择完整满足当前要求、易理解和维护的最简单方案。“最小改动”不等于最少行数，也不能省略必要的消费者适配；不添加未要求的功能、配置项或扩展点。
 - 按业务职责和变化原因组织模块，让维护同一规则的数据与行为集中。每份权威状态有明确归属，模块通过必要接口协作；避免跨模块修改内部状态、循环依赖和重复维护业务规则。
@@ -62,8 +64,8 @@
 | 任务 | 读取入口 |
 | --- | --- |
 | 产品需求、模块规则、交付建议、验收与关键待定 | [PRD.md](PRD.md)，当前唯一产品需求依据（v1.4，2026-12-08 统一基线）；区分已确认、设计默认与待验证 |
-| 实现中的视觉、组件、动效与可访问性 | [DESIGN.md](DESIGN.md) V4.0，唯一视觉与组件契约 |
-| 场景交互评审与美术资产 | [V4.0 场景样稿与演示边界](designs/prototypes/tianlai-v4/README.md) 与 [V3 历史原型和美术](designs/prototypes/tianlai-v3-daylight-deepsea/README.md)。样稿不改变产品规则 |
+| 实现中的视觉、组件、动效与可访问性 | [DESIGN.md](DESIGN.md) V5.0，唯一视觉与组件契约 |
+| 场景交互评审与美术资产 | [V5 组件评审](designs/prototypes/tianlai-v5-components/README.md)、[V4.0 场景样稿与演示边界](designs/prototypes/tianlai-v4/README.md) 与 [V3 历史原型和美术](designs/prototypes/tianlai-v3-daylight-deepsea/README.md)。样稿不改变产品规则 |
 | 简短产品定位与工作区阅读入口 | [PRODUCT.md](PRODUCT.md)、[README.md](README.md)，不重复维护需求 |
 | 开发分工、模块接入、真机包隔离与当前工程入口 | [开发说明](docs/development.md)、[Issue Backlog](docs/development-backlog.md)，共享接口与文件归属以该入口为准；产品行为仍以 PRD 为准 |
 | 页面目录、入口与返回、录音保存目标、关键使用路径 | [交互流程稿](docs/design/interaction-flows.md)，细化 PRD §4–§12 与 4+1 外壳路径 |
@@ -72,7 +74,7 @@
 | 音乐来源、下载途径、可用性与核验记录 | [音乐获取调研](docs/music-acquisition.md) |
 | 参考产品、原小桐信箱源码观察、Android／后端／AI 技术证据 | [参考与技术证据](docs/research/reference-and-technical-evidence.md)，仅作证据，不定义产品规则 |
 | 开源底座、组件、许可与接入成本候选 | [开源复用调研](docs/research/open-source-reuse.md)，选型建议不等于已采用或已验证 |
-| Today 等个人 Agent 的公开能力、持续任务与开源候选 | [个人 Agent 深度研究](docs/research/personal-agent-deep-research.md)，当前研究入口；[早期参考](docs/research/today-personal-agent.md)保留来源与前版评审，不覆盖当前开发分工或产品规则 |
+| Today 等个人 Agent 的公开能力、持续任务与开源候选 | [能力审计、架构与研发路线](docs/research/agent-capabilities-20261214/README.md)、[个人 Agent 深度研究](docs/research/personal-agent-deep-research.md)、[早期参考](docs/research/today-personal-agent.md)保留来源与前版评审，不覆盖当前开发分工或产品规则 |
 
 未来新增设计、架构或开发说明时，在此登记真实入口；不预建空文档或引用其他项目的专用路径。规则保持单一来源，下层文档链接引用；调研注明日期、来源和证据边界，历史方案不覆盖当前已确认决策。
 

@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 
 import 'connector_contract.dart';
@@ -36,16 +39,29 @@ class InMemoryConnectorCredentialStore implements ConnectorCredentialStore {
 /// delete({connectorId}). Native read must return null or a string-to-string map.
 class DeviceConnectorCredentialStore implements ConnectorCredentialStore {
   const DeviceConnectorCredentialStore({
+    this.archiveScope,
     MethodChannel channel = const MethodChannel(
       'app.yanzhen.tianlai/connector_credentials',
     ),
   }) : _channel = channel;
 
   final MethodChannel _channel;
+  final String? archiveScope;
+
+  String _storageId(String connectorId) {
+    if (archiveScope == null) return connectorId;
+    if (!RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(connectorId)) {
+      throw const ConnectorFailure('连接器标识无效。');
+    }
+    final bytes = utf8.encode(jsonEncode([archiveScope, connectorId]));
+    return 'account_${sha256.convert(bytes)}';
+  }
 
   @override
   Future<Map<String, String>?> read(String connectorId) async {
-    final value = await _invoke<Object>('read', {'connectorId': connectorId});
+    final value = await _invoke<Object>('read', {
+      'connectorId': _storageId(connectorId),
+    });
     if (value == null) return null;
     if (value is! Map ||
         value.entries.any(
@@ -58,11 +74,14 @@ class DeviceConnectorCredentialStore implements ConnectorCredentialStore {
 
   @override
   Future<void> write(String connectorId, Map<String, String> secrets) =>
-      _invoke<void>('write', {'connectorId': connectorId, 'secrets': secrets});
+      _invoke<void>('write', {
+        'connectorId': _storageId(connectorId),
+        'secrets': secrets,
+      });
 
   @override
   Future<void> delete(String connectorId) =>
-      _invoke<void>('delete', {'connectorId': connectorId});
+      _invoke<void>('delete', {'connectorId': _storageId(connectorId)});
 
   Future<T?> _invoke<T>(String method, Map<String, Object> arguments) async {
     try {

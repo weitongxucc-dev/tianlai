@@ -431,7 +431,7 @@ class _RecordEditorState extends State<RecordEditor> {
     return FutureBuilder(
       future: widget.repository.list(
         date: _tab == 1 ? _browseDay : null,
-        category: _tab == 3 ? '留给小桐' : '全部',
+        category: _tab == 3 ? RecordCategory.keepsakes : RecordCategory.all,
       ),
       builder: (context, s) {
         return ListView(
@@ -449,7 +449,11 @@ class _RecordEditorState extends State<RecordEditor> {
             else if (!s.hasData)
               const LinearProgressIndicator()
             else if (s.requireData.isEmpty)
-              Text(_tab == 1 ? '这一天还没有记录' : '还没有标记给小桐的记录')
+              Text(
+                _tab == 1
+                    ? '这一天还没有记录'
+                    : widget.repository.profile.emptyKeepsakes,
+              )
             else
               for (final e in s.requireData)
                 ListTile(
@@ -819,7 +823,7 @@ class _RecordEditorState extends State<RecordEditor> {
                       SwitchListTile.adaptive(
                         key: const Key('future-policy'),
                         contentPadding: EdgeInsets.zero,
-                        title: const Text('留给小桐'),
+                        title: Text(widget.repository.profile.keepsakeLabel),
                         value: _draft.forXiaotong,
                         onChanged: (value) => _policy(forXiaotong: value),
                       ),

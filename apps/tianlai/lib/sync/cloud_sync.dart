@@ -7,6 +7,7 @@ import 'package:sqflite/sqflite.dart';
 import '../life/life_store.dart';
 import '../records/record_repository.dart';
 import 'agent_cloud_sync.dart';
+import 'archive_identity.dart';
 import 'incoming_records.dart';
 import 'local_sync.dart';
 import 'media_cloud_sync.dart';
@@ -14,10 +15,29 @@ import 'supabase_auth.dart';
 import 'supabase_session_store.dart';
 import 'sync_queue.dart';
 
+/// Shared by all entry points using the same device session. Only local
+/// credential access is serialized. Invalidate local work before remote logout.
+class _SessionLifecycle {
+  int version = 0;
+  Future<void> _tail = Future.value();
+
+  Future<T> write<T>(Future<T> Function() action) {
+    final next = _tail.then((_) => action());
+    // The caller receives the original failure. Keep the queue usable after it.
+    _tail = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return next;
+  }
+
+  void check(int ticket) {
+    if (ticket != version) throw const SyncSessionEnded();
+  }
+}
+
 class CloudSyncSummary {
   const CloudSyncSummary({
     required this.session,
     required this.owner,
+    this.needsProjectConfirmation = false,
     required this.pending,
     required this.queue,
     required this.conflicts,
@@ -26,6 +46,8 @@ class CloudSyncSummary {
   });
   final ({String ownerId, String email})? session;
   final String? owner;
+  final bool needsProjectConfirmation;
+  bool get needsConfirmation => owner == null || needsProjectConfirmation;
   final int pending;
   final List<SyncOperation> queue;
   final List<Map<String, Object?>> conflicts;
@@ -50,7 +72,8 @@ class CloudSync {
     HttpClient? client,
     DateTime Function()? now,
   }) : _projectOverride = project,
-       _sessionStore = sessionStore ?? supabaseSessionDevice,
+       _sessionStore =
+           sessionStore ?? sessionStoreForArchive(repository.credentialScope),
        _client = client,
        _now = now ?? DateTime.now;
 
@@ -60,6 +83,9 @@ class CloudSync {
   final HttpClient? _client;
   final DateTime Function() _now;
   static final _activePasses = Expando<Future<void>>();
+  static final _lifecycles = Expando<_SessionLifecycle>();
+  _SessionLifecycle get _session =>
+      _lifecycles[_sessionStore] ??= _SessionLifecycle();
 
   AgentCloudSync get agentLife => AgentCloudSync(repository.sync);
 
@@ -74,54 +100,131 @@ class CloudSync {
   );
 
   /// The stored session without any network activity, for display only.
-  Future<SupabaseAuthSession?> storedSession() => _sessionStore.read();
+  Future<SupabaseAuthSession?> storedSession() async {
+    final ticket = _session.version;
+    final value = await _session.write(_sessionStore.read);
+    if (ticket != _session.version || value == null || !_belongsHere(value)) {
+      return null;
+    }
+    return value;
+  }
+
+  bool _belongsHere(SupabaseAuthSession session) {
+    final target = project;
+    return target != null &&
+        target.projectUrl.trim().isNotEmpty &&
+        session.projectId == syncProjectId(target.projectUrl);
+  }
+
+  Future<String?> _checkProject(SupabaseProject target) async {
+    final binding = await LocalSyncStore.readBinding(repository.database);
+    if (binding.project != null &&
+        binding.project != syncProjectId(target.projectUrl)) {
+      throw const SyncInputRejected('本机资料已关联其他云端服务，请使用原服务。');
+    }
+    return binding.owner;
+  }
 
   /// Reads the stored session and renews it when the access token is about to
   /// expire. Returns null when nobody has signed in on this device.
   Future<SupabaseAuthSession?> currentSession() async {
-    final session = await _sessionStore.read();
+    final ticket = _session.version;
+    final session = await storedSession();
     if (session == null) return null;
+    await _checkOwner(session.ownerId);
+    if (ticket != _session.version) return null;
     if (!session.needsRefresh(_now())) return session;
     final target = project;
     if (target == null || !await hasCloudNetwork(target.projectUrl)) {
       return session;
     }
-    await _checkOwner(session.ownerId);
+    if (ticket != _session.version) return null;
     final renewed = await _authClient(target).refresh(session);
+    if (ticket != _session.version) return null;
     if (renewed.ownerId != session.ownerId) {
       throw SyncOwnerMismatch(session.ownerId, renewed.ownerId);
     }
-    return _storeSession(renewed);
+    return _storeSession(renewed, ticket, refreshing: true);
   }
 
   /// Signs the owner in with email and password. Refuses to sign in a second
   /// account while the local database is already bound to another owner, so
   /// pending operations can never leak across accounts.
   Future<SupabaseAuthSession> login(String email, String password) async {
+    final ticket = _session.version;
     final target = project;
     if (target == null) throw const SupabaseNotConfigured();
+    await _checkProject(target);
+    _session.check(ticket);
     final session = await _authClient(
       target,
     ).loginWithPassword(email, password);
-    return _storeSession(session);
+    return _storeSession(session, ticket);
   }
 
   /// Creates the owner account on first use and stores the first session.
   Future<SupabaseAuthSession> signUp(String email, String password) async {
+    final ticket = _session.version;
     final target = project;
     if (target == null) throw const SupabaseNotConfigured();
+    if (await repository.sync.boundOwner() != null) {
+      throw const SyncInputRejected('这份本机资料已绑定账号，请用原账号登录。');
+    }
+    _session.check(ticket);
     final session = await _authClient(target).signUp(email, password);
-    return _storeSession(session);
+    return _storeSession(session, ticket);
   }
 
-  Future<SupabaseAuthSession> _storeSession(SupabaseAuthSession session) async {
+  Future<SupabaseAuthSession> _storeSession(
+    SupabaseAuthSession session,
+    int ticket, {
+    bool refreshing = false,
+  }) => _session.write(() async {
+    _session.check(ticket);
     await _checkOwner(session.ownerId);
+    _session.check(ticket);
     await _sessionStore.save(session);
+    _session.check(ticket);
+    if (!refreshing) _session.version++;
     return session;
+  });
+
+  /// The owner shown at confirmation must still be the authenticated owner.
+  /// Neither a stored session nor a background sync is permission to adopt a DB.
+  Future<void> confirmArchiveOwner(String expectedOwner) async {
+    final ticket = _session.version;
+    final target = project;
+    final verified = await currentSession();
+    if (target == null ||
+        target.projectUrl.trim().isEmpty ||
+        target.publishableKey.trim().isEmpty ||
+        verified == null ||
+        verified.accessToken.trim().isEmpty ||
+        verified.needsRefresh(_now()) ||
+        verified.ownerId != expectedOwner ||
+        expectedOwner.trim().isEmpty) {
+      throw const SyncInputRejected('账号已变化或已过期，请重新核对。');
+    }
+    await _session.write(() async {
+      _session.check(ticket);
+      final current = await _sessionStore.read();
+      _session.check(ticket);
+      if (current == null ||
+          !_belongsHere(current) ||
+          current.ownerId != expectedOwner ||
+          current.accessToken != verified.accessToken) {
+        throw const SyncInputRejected('账号已变化，请重新核对。');
+      }
+      await repository.sync.bindOwner(
+        expectedOwner,
+        projectUrl: target.projectUrl,
+      );
+    });
+    repository.notifyChanged();
   }
 
   Future<void> _checkOwner(String ownerId) async {
-    final bound = await repository.sync.boundOwner();
+    final bound = await _checkProject(project!);
     if (bound != null && bound != ownerId) {
       throw SyncOwnerMismatch(bound, ownerId);
     }
@@ -130,16 +233,24 @@ class CloudSync {
   /// Signs out and keeps every local record. Server sign-out is best effort;
   /// the stored session is always removed.
   Future<void> logout() async {
+    _session.version++;
     final target = project;
-    final session = await _sessionStore.read();
+    final session = await _session.write(() async {
+      final previous = await _sessionStore.read();
+      if (previous != null && !_belongsHere(previous)) return null;
+      await _sessionStore.clear();
+      return previous;
+    });
+    repository.notifyChanged();
     if (target != null && session != null) {
       try {
-        await _authClient(target).signOut(session);
+        await _authClient(
+          target,
+        ).signOut(session).timeout(const Duration(seconds: 8));
       } on Exception {
         // The refresh token may already be invalid; local sign-out continues.
       }
     }
-    await _sessionStore.clear();
   }
 
   /// Runs one bounded queue pass with the signed-in session. Returns null
@@ -151,17 +262,23 @@ class CloudSync {
       try {
         final uploaded = await repository.syncQueue.runOnce(
           transport: SupabaseSyncTransport(config, client: _client),
+          isActive: config.isActive,
         );
+        if (!config.active) return null;
         final pulled = await pullRecords(repository, config, client: _client);
+        if (!config.active) return null;
         final replayed = await agentLife.replayIncoming(
           config.ownerId,
+          checkActive: config.checkActive,
           applyDomain: LifeStore.applyIncoming,
         );
+        if (!config.active) return null;
         await MediaCloudSync(
           repository.sync,
           config: config,
           client: _client,
         ).uploadSelected();
+        if (!config.active) return null;
         final result = SyncQueueResult(
           sent: uploaded.sent,
           failed: uploaded.failed,
@@ -173,6 +290,8 @@ class CloudSync {
           '已推送 ${result.sent} 条，收到 ${result.received} 条，失败 ${result.failed} 条',
         );
         return result;
+      } on SyncSessionEnded {
+        return null;
       } on Exception {
         await _recordRun('同步中断，可重新同步');
         rethrow;
@@ -191,14 +310,22 @@ class CloudSync {
   }
 
   Future<void> selectMedia(String id, bool selected) => _serialize(() async {
+    final ticket = _session.version;
     final session = await storedSession();
     if (session == null || project == null) {
       throw const SyncInputRejected('请先登录云端账号。');
     }
-    await repository.sync.bindOwner(session.ownerId);
-    await MediaCloudSync(repository.sync).selectOriginal(id, selected);
+    await repository.sync.requireOwner(
+      session.ownerId,
+      projectUrl: project!.projectUrl,
+    );
+    _session.check(ticket);
+    await MediaCloudSync(
+      repository.sync,
+    ).selectOriginal(id, selected, checkActive: () => _session.check(ticket));
     repository.notifyChanged();
     if (selected) {
+      _session.check(ticket);
       final config = await _sessionConfig(online: true);
       if (config == null) return;
       await MediaCloudSync(
@@ -273,6 +400,7 @@ class CloudSync {
             ? null
             : (ownerId: session.ownerId, email: session.email),
         owner: settings['owner_id'],
+        needsProjectConfirmation: settings['project_id'] == null,
         pending: pending,
         queue: operations.map(SyncOperation.fromRow).toList(),
         conflicts: conflicts,
@@ -302,6 +430,7 @@ class CloudSync {
     if (restored == null) return const SyncQueueResult(sent: 0, failed: 0);
     return repository.syncQueue.runOnce(
       transport: SupabaseSyncTransport(config, client: _client),
+      isActive: config.isActive,
       only: {operationId},
     );
   });
@@ -317,10 +446,12 @@ class CloudSync {
         }, where: "status = 'failed'");
         return repository.syncQueue.runOnce(
           transport: SupabaseSyncTransport(config, client: _client),
+          isActive: config.isActive,
         );
       });
 
   Future<SupabaseSyncConfig?> _sessionConfig({required bool online}) async {
+    final ticket = _session.version;
     final target = project;
     if (!online ||
         target == null ||
@@ -329,14 +460,24 @@ class CloudSync {
         !await hasCloudNetwork(target.projectUrl)) {
       return null;
     }
+    if ((await LocalSyncStore.readBinding(repository.database)).project ==
+            null ||
+        ticket != _session.version) {
+      return null;
+    }
     final session = await currentSession();
     if (session == null ||
         session.ownerId.trim().isEmpty ||
         session.accessToken.trim().isEmpty) {
       return null;
     }
-    await repository.sync.bindOwner(session.ownerId);
+    await repository.sync.requireOwner(
+      session.ownerId,
+      projectUrl: project!.projectUrl,
+    );
+    if (ticket != _session.version) return null;
     return SupabaseSyncConfig(
+      isActive: () => ticket == _session.version,
       projectUrl: target.projectUrl,
       publishableKey: target.publishableKey,
       ownerId: session.ownerId,
@@ -347,12 +488,14 @@ class CloudSync {
   // Separate CloudSync instances can use the same repository. Keep recovery
   // from claiming an operation that another pass is still sending.
   Future<T> _serialize<T>(Future<T> Function() run) async {
+    final ticket = _session.version;
     final db = repository.database;
     final previous = _activePasses[db];
     final finished = Completer<void>();
     _activePasses[db] = finished.future;
     try {
       if (previous != null) await previous;
+      _session.check(ticket);
       return await run();
     } finally {
       finished.complete();

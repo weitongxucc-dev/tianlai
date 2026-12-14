@@ -16,8 +16,10 @@ class ShareDraftTargets {
     return () => _receivers.remove(receiver);
   }
 
-  bool append(String text) =>
-      _receivers.isNotEmpty && _receivers.last('【系统分享摘录】$text');
+  bool append(String text) => appendExcerpt('【系统分享摘录】$text');
+
+  bool appendExcerpt(String excerpt) =>
+      _receivers.isNotEmpty && _receivers.last(excerpt);
 }
 
 String? sharedTextProblem(String text) {

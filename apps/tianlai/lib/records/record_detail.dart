@@ -88,7 +88,7 @@ class _RecordDetailState extends State<RecordDetail> {
           icon: future
               ? Icons.bookmark_outline_rounded
               : Icons.lock_outline_rounded,
-          label: future ? '留给小桐' : '私密',
+          label: future ? widget.repository.profile.keepsakeLabel : '私密',
           color: future ? tokens.ink : tokens.muted,
         ),
         _policy(

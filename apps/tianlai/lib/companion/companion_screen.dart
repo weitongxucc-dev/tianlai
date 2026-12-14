@@ -980,7 +980,9 @@ class _CompanionScreenState extends State<CompanionScreen>
             : CrossAxisAlignment.center,
         children: [
           Text(
-            scene.title,
+            scene == CompanionScene.album
+                ? widget.repository.profile.albumTitle
+                : scene.title,
             textAlign: wideText ? TextAlign.start : TextAlign.center,
             style: text.bodyMedium?.copyWith(
               fontWeight: TianlaiType.emphasis,
