@@ -24,6 +24,7 @@ import 'follow_ups.dart';
 import 'local_follow_up.dart';
 import 'phone_sources_screen.dart';
 import 'task_read_preview.dart';
+import 'task_record_link.dart';
 import 'task_planning.dart';
 
 class _AddressReview extends StatefulWidget {
@@ -1485,6 +1486,11 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
     String? threadId,
     ({int done, int total, String next})? plan,
   }) {
+    final choosing =
+        plan != null &&
+        task.status == AgentTaskStatus.waitingForUser &&
+        task.threadId == threadId &&
+        threadId != null;
     final started = plan != null && plan.done > 0;
     final paused = task.status == AgentTaskStatus.paused;
     final failed = task.status == AgentTaskStatus.failed;
@@ -1500,14 +1506,24 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
           Text(
             '已完成 ${plan.done}/${plan.total} 步 · ${failed ? "这一步" : "下一步"}：${plan.next}',
           ),
+        if (choosing) const Text('找到多篇手札，选一篇后再继续。'),
         if (failed)
           Text(
-            task.error?.contains('重新核对') == true
+            task.error?.contains('没有找到对应手札') == true
+                ? '没有找到对应手札，后面的步骤还没开始。'
+                : task.error?.contains('重新核对') == true
                 ? '请重新核对每一步要读取的资料，再创建任务。'
                 : '这一步没有完成。重试时会保留之前已完成的步骤。',
           ),
         Wrap(
           children: [
+            if (choosing)
+              TextButton(
+                onPressed: _runningTaskId == null
+                    ? () => _pickRecord(task, threadId)
+                    : null,
+                child: const Text('选择手札'),
+              ),
             if (task.status == AgentTaskStatus.pending ||
                 failed ||
                 (paused && started))
@@ -1541,7 +1557,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
               )
             else if (task.status == AgentTaskStatus.pending ||
                 task.status == AgentTaskStatus.running ||
-                task.status == AgentTaskStatus.waitingForUser)
+                (!choosing && task.status == AgentTaskStatus.waitingForUser))
               TextButton(
                 onPressed: () => _taskAction('pauseTask', task.id),
                 child: const Text('暂停'),
@@ -1572,6 +1588,94 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
     }
   }
 
+  Future<void> _pickRecord(
+    AgentTask task,
+    String threadId, {
+    bool keepGoing = true,
+  }) async {
+    if (_runningTaskId != null) return;
+    setState(() => _runningTaskId = task.id);
+    try {
+      final links = TaskRecordLink(widget.runtime);
+      final items = await links.choices(task.id, threadId);
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      final picked = await showModalBottomSheet<TaskRecordChoice>(
+        context: context,
+        showDragHandle: true,
+        useSafeArea: true,
+        isScrollControlled: true,
+        builder: (sheet) => ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(sheet).height * .74,
+          ),
+          child: SafeArea(
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.only(bottom: 16),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 8,
+                  ),
+                  child: Text(
+                    items.isEmpty
+                        ? '这些手札已有变化，取消任务后可以重新查找。'
+                        : keepGoing
+                        ? '想接着看哪一篇？'
+                        : '选择手札，先停在这一步',
+                    style: Theme.of(sheet).textTheme.titleLarge,
+                  ),
+                ),
+                if (items.isNotEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 20),
+                    child: Text('最近匹配的手札 · 只用于这次整理'),
+                  ),
+                for (final item in items)
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 6,
+                    ),
+                    title: Text(
+                      '${DateTime.fromMillisecondsSinceEpoch(item.record.occurredAt).toString().substring(0, 10)}  ${item.record.title}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      item.record.body,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.pop(sheet, item),
+                  ),
+                TextButton(
+                  onPressed: () => Navigator.pop(sheet),
+                  child: const Text('稍后再选'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      if (!mounted || picked == null) return;
+      await links.choose(threadId, picked);
+    } catch (error) {
+      if (mounted) showFailure(context, error);
+      return;
+    } finally {
+      if (mounted) setState(() => _runningTaskId = null);
+    }
+    if (!mounted) return;
+    if (keepGoing) {
+      await _runTask(task.id, retryFailed: false);
+    } else {
+      _refresh(showLatest: true);
+    }
+  }
+
   Future<void> _runTask(
     String taskId, {
     required bool retryFailed,
@@ -1585,7 +1689,20 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
       final task = await AgentTaskRunner(
         widget.runtime,
       ).run(taskId, retryFailed: retryFailed, onlyStep: onlyStep);
-      if (!mounted || task.status != AgentTaskStatus.succeeded) return;
+      if (!mounted) return;
+      if (task.status == AgentTaskStatus.waitingForUser &&
+          task.threadId != null &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        // Release the run lock in finally before opening the picker.
+        scheduleMicrotask(() {
+          if (mounted) {
+            unawaited(
+              _pickRecord(task, task.threadId!, keepGoing: onlyStep == null),
+            );
+          }
+        });
+      }
+      if (task.status != AgentTaskStatus.succeeded) return;
       if (task.threadId case final threadId?) {
         // Resume, retry and repeat should open the exact result just produced.
         // Leave the next run independent of the lifetime of this sheet.

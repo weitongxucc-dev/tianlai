@@ -89,13 +89,29 @@ class AgentToolRegistry {
     if (tool is! String || !readOnlyToolNames.contains(tool)) {
       throw const AgentToolFailure('当前任务只允许本地只读工具。');
     }
+    if (input.containsKey('fromStep')) {
+      final ref = input['fromStep'];
+      if (ref is! int ||
+          ref < 1 ||
+          !const {
+            'get_record',
+            'query_life_metrics',
+            'search_album_photos',
+            'search_music_notes',
+          }.contains(tool) ||
+          input.containsKey('id') ||
+          input.containsKey('days')) {
+        throw const AgentToolFailure('请核对所选手札和当天要查的内容。');
+      }
+    }
     final schema = _taskTools[tool]!.parameters;
     final fields = schema['properties'] as Map;
     for (final key in (schema['required'] as List?) ?? const []) {
+      if (key == 'id' && input.containsKey('fromStep')) continue;
       _requiredString(input, key as String);
     }
     for (final entry in input.entries) {
-      if (entry.key == 'tool') continue;
+      if (entry.key == 'tool' || entry.key == 'fromStep') continue;
       final field = fields[entry.key];
       final value = entry.value;
       if (field is! Map ||
@@ -105,6 +121,17 @@ class AgentToolRegistry {
                   value < (field['minimum'] as int) ||
                   value > (field['maximum'] as int)))) {
         throw AgentToolFailure('请重新核对任务参数 ${entry.key}。');
+      }
+    }
+  }
+
+  static void validatePlan(List<Map<String, Object?>> inputs) {
+    for (final (i, input) in inputs.indexed) {
+      validateLocalInput(input);
+      if (input['fromStep'] case final int from) {
+        if (from > i || inputs[from - 1]['tool'] != 'search_records') {
+          throw const AgentToolFailure('只能选择前面查到的手札。');
+        }
       }
     }
   }
@@ -132,6 +159,7 @@ class AgentToolRegistry {
   ) {
     final raw = args['stepInputs'];
     if (raw == null) {
+      if (args.containsKey('fromStep')) throw const AgentToolFailure('请先查找手札。');
       if (args['tool'] != null) {
         if (count != 1) throw const AgentToolFailure('请为每个步骤分别指定只读工具。');
         validateLocalInput(singleTaskInput(args));
@@ -143,13 +171,14 @@ class AgentToolRegistry {
         args.keys.any((k) => !_planFields.contains(k))) {
       throw const AgentToolFailure('每个步骤需要一份独立的参数，不能混用任务级参数。');
     }
-    return raw.map((value) {
+    final inputs = raw.map((value) {
       if (value is! Map<String, Object?>) {
         throw const AgentToolFailure('步骤参数无效。');
       }
-      validateLocalInput(value);
       return value;
     }).toList();
+    validatePlan(inputs);
+    return inputs;
   }
 
   static const _connectors = [
@@ -320,7 +349,15 @@ class AgentToolRegistry {
             'type': 'array',
             'items': {
               'type': 'object',
-              'properties': _taskProperties,
+              'properties': {
+                ..._taskProperties,
+                'fromStep': {
+                  'type': 'integer',
+                  'minimum': 1,
+                  'description':
+                      '引用前面 search_records 的步骤序号，从 1 开始。get_record 读取所选手札，照片、音乐随感、生活指标查该手札当天。不可同时传 id 或 days。',
+                },
+              },
               'required': ['tool'],
               'additionalProperties': false,
             },

@@ -16,6 +16,14 @@ Future<String> describeTaskRead(
   final label = AgentToolRegistry.taskLabel(tool);
   if (label == null) throw const RecordConflict('请先核对要查看的资料。');
   final query = (input['query'] as String?)?.trim() ?? '';
+  if (input['fromStep'] case final int from) {
+    final origin = '第 $from 步选定的手札';
+    if (tool == 'get_record') return '读取$origin';
+    if (tool == 'query_life_metrics') return '查看$origin当天的生活指标';
+    final photos = tool == 'search_album_photos';
+    final limit = input['limit'] ?? (photos ? 6 : 8);
+    return '查找$origin当天的${photos ? "照片备注" : "音乐随感"}${query.isEmpty ? "" : "「$query」"}，最多 $limit 条';
+  }
   if (tool == 'get_record') {
     final id = input['id'] as String;
     versions.add(await CompanionMemoryStore.sourceOn(db, id));

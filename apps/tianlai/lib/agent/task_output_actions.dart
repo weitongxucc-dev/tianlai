@@ -59,12 +59,14 @@ class _TaskOutputActionsState extends State<TaskOutputActions> {
     }
   }
 
-  Future<void> _journal(List<JournalExcerpt> parts) async {
+  Future<void> _journal() async {
     final target = journal;
     final repo = widget.runner.runtime.repository;
     var receipt = await target.receipt();
     if (!mounted) return;
     if (receipt.entryId == null && receipt.draft == null) {
+      final parts = await target.availableExcerpts();
+      if (!mounted) return;
       if (parts.isEmpty) throw const RecordConflict('没有可用的文字，请重新查看整理结果。');
       final chosen = await showModalBottomSheet<List<JournalExcerpt>>(
         context: context,
@@ -172,7 +174,7 @@ class _TaskOutputActionsState extends State<TaskOutputActions> {
                           ? '继续写手札'
                           : '选入手札',
                     ),
-                    onPressed: busy ? null : () => _act(() => _journal(parts)),
+                    onPressed: busy ? null : () => _act(_journal),
                   ),
                 if (data.plan case final plan? when plan.existingId == null)
                   TextButton.icon(
@@ -196,16 +198,17 @@ class _TaskOutputActionsState extends State<TaskOutputActions> {
 
 class _ExcerptPicker extends StatefulWidget {
   const _ExcerptPicker({required this.parts});
-  final List<JournalExcerpt> parts;
+  final Map<JournalExcerpt, String> parts;
   @override
   State<_ExcerptPicker> createState() => _ExcerptPickerState();
 }
 
 class _ExcerptPickerState extends State<_ExcerptPicker> {
-  final selected = <JournalExcerpt>{};
+  final selected = <int>{};
   @override
   Widget build(BuildContext context) {
     final styles = Theme.of(context).textTheme;
+    final groups = TaskJournal.group(widget.parts.keys);
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
@@ -216,27 +219,37 @@ class _ExcerptPickerState extends State<_ExcerptPicker> {
             Text('选入手札', style: styles.titleLarge),
             const SizedBox(height: 8),
             Text(
-              '选中的文字会复制到独立草稿，原文改动后草稿仍会保留。默认只给自己看，编辑后再保存。',
+              '选中的文字会连同出处复制到草稿，原文改动后草稿仍会保留。默认只给自己看，编辑后再保存。',
               style: styles.bodyMedium,
             ),
             const SizedBox(height: 8),
             Flexible(
               child: ListView.separated(
                 shrinkWrap: true,
-                itemCount: widget.parts.length,
+                itemCount: groups.length,
                 separatorBuilder: (_, _) => const Divider(height: 1),
                 itemBuilder: (context, index) {
-                  final part = widget.parts[index];
+                  final group = groups[index];
+                  final labels = {
+                    for (final part in group) widget.parts[part]!,
+                  };
                   return CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
-                    value: selected.contains(part),
-                    title: Text(part.heading, style: styles.titleMedium),
-                    subtitle: Text(part.text, style: styles.bodyMedium),
+                    value: selected.contains(index),
+                    title: Text(group.first.heading, style: styles.titleMedium),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(group.first.text, style: styles.bodyMedium),
+                        for (final label in labels)
+                          Text(label, style: styles.bodySmall),
+                      ],
+                    ),
                     onChanged: (value) => setState(() {
                       if (value == true) {
-                        selected.add(part);
+                        selected.add(index);
                       } else {
-                        selected.remove(part);
+                        selected.remove(index);
                       }
                     }),
                   );
@@ -256,10 +269,10 @@ class _ExcerptPickerState extends State<_ExcerptPicker> {
                   FilledButton(
                     onPressed: selected.isEmpty
                         ? null
-                        : () => Navigator.pop(
-                            context,
-                            widget.parts.where(selected.contains).toList(),
-                          ),
+                        : () => Navigator.pop(context, [
+                            for (final (index, group) in groups.indexed)
+                              if (selected.contains(index)) ...group,
+                          ]),
                     child: Text(
                       selected.isEmpty ? '生成草稿' : '生成草稿（${selected.length}）',
                     ),

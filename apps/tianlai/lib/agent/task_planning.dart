@@ -15,6 +15,9 @@ abstract final class TaskPlanning {
       '每步提供 tool 及必要参数，按用户给的范围查找。不要猜测编号、扩大范围或编造查询条件。'
       '手札用 search_records，记忆用 list_active_memories，照片备注用 search_album_photos，音乐随感用 search_music_notes，'
       '这些步骤用 query 表示主题。生活指标用 query_life_metrics，days 表示近多少天。'
+      '若要按某篇手札的日期找同一天的照片、音乐随感或生活指标，先用 search_records 查找手札，'
+      '后续各步用 fromStep 引用该搜索步骤的序号（从 1 开始），不要再传 days，也不要把手札主题当作照片或歌曲的关键词。'
+      '同名手札由本人选择。只有需要读取选中手札详情时才用 get_record 加 fromStep，不传 id。'
       '不能安排外部操作。需要写手札时，本人可以在查阅结果后自行选取内容，保存不列入查询步骤。'
       '不能满足的需求用 ask_task_detail 说明限制并询问是否换个目标。每轮只选择一个动作。不要展示内部名称。';
 

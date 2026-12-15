@@ -6,12 +6,12 @@
 
 | 工单 | 当前进度 | 余项 |
 |---|---|---|
-| [#72](https://github.com/weitongxucc-dev/tianlai/issues/72) 判断原文能否回答 | 在线抽取实验同题迭代后成对通过 20/20，未启用 | 冻结提示并验证全新多句、时序、冲突样本 |
+| [#72](https://github.com/weitongxucc-dev/tianlai/issues/72) 判断原文能否回答 | 固定提示后，新合成题的引文和拒答成对通过 20/20，未启用 | 测试混合资料库检索、相似来源干扰和冲突依据 |
 | [#73](https://github.com/weitongxucc-dev/tianlai/issues/73) 记忆索引复用 | 已验证分批撤权、纠正与跨天到期 | 降低冷查开销，待测真机 |
 | [#74](https://github.com/weitongxucc-dev/tianlai/issues/74) 补线索与多条来源 | 补充线索后可继续改期与完成，已做两轮改写回放 | 减少无答案问题的误推 |
 | [#75](https://github.com/weitongxucc-dev/tianlai/issues/75) 日程建议与长期记忆 | 支持跨天、单项延后、提前恢复与停止建议 | 实际日常使用频率待观察 |
-| [#55](https://github.com/weitongxucc-dev/tianlai/issues/55) [#60](https://github.com/weitongxucc-dev/tianlai/issues/60) 连续整理 | 续办、重试及再整理后可直接看本次成果，重开后保留已完成步骤 | 已测真实模型追问和两步规划，扩大真实请求覆盖，外部写入未开放 |
-| [#33](https://github.com/weitongxucc-dev/tianlai/issues/33) 日常集成 | 小米 15 已测续办与跨目录恢复，正常入口为 Preview 49 | 跨安装恢复另验 |
+| [#55](https://github.com/weitongxucc-dev/tianlai/issues/55) [#60](https://github.com/weitongxucc-dev/tianlai/issues/60) 连续整理 | Preview 50 可选手札后继续查当天的照片、音乐随感与生活指标，勾选去重素材生成带出处的草稿 | 扩展其他跨步骤条件，补真机走查。外部写入未开放 |
+| [#33](https://github.com/weitongxucc-dev/tianlai/issues/33) 日常集成 | 小米 15 已测续办与跨目录恢复，已安装 Preview 50，新增流程仅电脑验证 | 跨安装恢复另验 |
 | [#11](https://github.com/weitongxucc-dev/tianlai/issues/11) 恢复与交付 | 手机实测从 ZIP 恢复后可续办，原件字节、草稿和已交付手札可找回 | 跨安装对照原件、权限和结果 |
 
 12 月 15 日已提前开始。以 12 月 22 日可交付安装包为目标。沿用三条线和现有工单，外部条件卡住的部分分开记，不因等待服务暂停本地开发。保留 PRD §17 首个日常可用版原验收范围，未实证的能力明确列出。

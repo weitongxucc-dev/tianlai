@@ -83,6 +83,7 @@ class TaskRepeat {
         inputs.add(input);
         steps.add(row['title'] as String);
       }
+      AgentToolRegistry.validatePlan(inputs);
       final id =
           'repeat:${sha256.convert(utf8.encode(jsonEncode([threadId, taskId])))}';
       final matches = await db.query(

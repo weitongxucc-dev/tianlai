@@ -151,7 +151,9 @@ void main() {
     await reopen(tester);
     expect(find.textContaining('这一步：读旅行手札'), findsOneWidget);
     await tap(tester, '重试');
-    expect(find.textContaining('所有步骤都已完成'), findsOneWidget);
+    await waitFor(tester, find.text('海边'));
+    expect(find.text('整理结果'), findsOneWidget);
+    expect(find.text('一起去看了海'), findsOneWidget);
     final steps = await repo.agent.taskSteps(id);
     expect(steps.first, completed);
     expect(steps[1].resultJson, contains('一起去看了海'));

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'agent_contract.dart';
 import 'agent_runtime.dart';
 import 'agent_tools.dart';
+import 'task_record_link.dart';
 
 typedef CompletedLookup = ({String id, String title, DateTime finished});
 typedef TaskProgress = ({
@@ -51,7 +52,18 @@ class AgentTaskRunner {
         if (step == null) return runtime.task(taskId);
         final String result;
         try {
-          result = jsonEncode(await _read(await runtime.task(taskId), step));
+          final data = await _read(await runtime.task(taskId), step);
+          result = jsonEncode(data);
+          if (data['candidates'] is List) {
+            changed =
+                await runtime.completeStep(
+                  step,
+                  resultJson: result,
+                  waitingForChoice: true,
+                ) ||
+                changed;
+            return runtime.task(taskId);
+          }
         } catch (error) {
           final failure = jsonEncode({'error': '$error'});
           if (await runtime.completeStep(
@@ -192,6 +204,17 @@ class AgentTaskRunner {
       throw const FormatException('任务输入快照无效。');
     }
     AgentToolRegistry.validateLocalInput(input);
+    final links = TaskRecordLink(runtime);
+    final from = input['fromStep'];
+    final selected = from is int ? await links.resolve(step, from) : null;
+    final day = selected == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(selected.occurredAt);
+    final scope = <String, Object?>{
+      'tool': input['tool'],
+      'step': step.title,
+      if (day != null) 'recordDay': day.toIso8601String().substring(0, 10),
+    };
     final tool = input['tool'];
     switch (tool) {
       case 'search_records':
@@ -199,7 +222,19 @@ class AgentTaskRunner {
         if (query is! String || query.trim().isEmpty) {
           throw const FormatException('search_records 缺少 query。');
         }
-        final records = await runtime.searchRecords(query);
+        final linked = await links.referenced(step);
+        final records = linked && step.status == AgentTaskStepStatus.succeeded
+            ? [await links.selected(step)]
+            : await runtime.searchRecords(query);
+        if (linked && sources == null) {
+          if (records.isEmpty) {
+            throw const FormatException('没有找到对应手札，后面的步骤还没开始。');
+          }
+          if (records.length > 1) {
+            return {'candidates': records.map(TaskRecordLink.pointer).toList()};
+          }
+          return TaskRecordLink.receipt(records.single);
+        }
         sources?.addAll(records);
         return {
           'tool': tool,
@@ -210,11 +245,11 @@ class AgentTaskRunner {
           ],
         };
       case 'get_record':
-        final id = input['id'];
+        final id = selected?.id ?? input['id'];
         if (id is! String || id.trim().isEmpty) {
           throw const FormatException('get_record 缺少 id。');
         }
-        final record = await runtime.getRecord(id);
+        final record = selected ?? await runtime.getRecord(id);
         if (record == null) throw const FormatException('记录不存在或已撤回权限。');
         sources?.add(record);
         return {
@@ -228,25 +263,30 @@ class AgentTaskRunner {
         };
       case 'query_life_metrics':
         final days = _intParam(input['days'], fallback: 7, min: 1, max: 90);
-        final payload = await runtime.queryLifeMetrics(days: days);
-        return {'tool': tool, 'step': step.title, 'metrics': payload};
+        final payload = await runtime.queryLifeMetrics(
+          days: day == null ? days : 1,
+          endDay: day,
+        );
+        return {...scope, 'metrics': payload};
       case 'search_album_photos':
         final query = input['query'] is String ? input['query'] as String : '';
         final limit = _intParam(input['limit'], fallback: 6, min: 1, max: 12);
         final result = await runtime.searchAlbumPhotos(
           query: query,
+          onDay: day,
           limit: limit,
         );
-        return {'tool': tool, 'step': step.title, 'photos': result.items};
+        return {...scope, 'photos': result.items};
       case 'search_music_notes':
         final query = input['query'] is String ? input['query'] as String : '';
         final limit = _intParam(input['limit'], fallback: 8, min: 1, max: 12);
         final result = await runtime.searchMusicNotes(
           query: query,
+          onDay: day,
           limit: limit,
         );
         sources?.addAll(result.sources);
-        return {'tool': tool, 'step': step.title, 'notes': result.items};
+        return {...scope, 'notes': result.items};
       case 'list_active_memories':
         final query = input['query'] is String ? input['query'] as String : '';
         final memories = await runtime.listActiveMemories(query: query);

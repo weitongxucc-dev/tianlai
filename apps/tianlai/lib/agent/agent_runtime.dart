@@ -918,7 +918,9 @@ class AgentRuntime {
           if (call.arguments['tool'] == 'get_record' ||
               (inputs is List &&
                   inputs.whereType<Map>().any(
-                    (step) => step['tool'] == 'get_record',
+                    (step) =>
+                        step['tool'] == 'get_record' &&
+                        step['fromStep'] == null,
                   ))) {
             throw const AgentProviderFailure('请先说明要按什么主题查找。');
           }
@@ -1926,7 +1928,7 @@ class AgentRuntime {
       List<AgentRecordResult> sources,
     })
   >
-  searchAlbumPhotos({String query = '', int limit = 6}) async {
+  searchAlbumPhotos({String query = '', int limit = 6, DateTime? onDay}) async {
     final term = query.trim();
     final boundedLimit = limit.clamp(1, 12);
     const allowedNote =
@@ -1955,6 +1957,7 @@ class AgentRuntime {
     final args = <Object?>[
       if (term.isNotEmpty) ...[term, term],
       if (term.isNotEmpty) ...[term, term],
+      if (onDay != null) ..._dayBounds(onDay),
       boundedLimit,
     ];
     final noteSelect = term.isEmpty
@@ -1994,6 +1997,7 @@ class AgentRuntime {
       FROM album_photos photo
       JOIN media_originals original ON original.id = photo.media_id
       $whereClause
+      ${onDay == null ? '' : "${term.isEmpty ? 'WHERE' : 'AND'} photo.captured_at >= ? AND photo.captured_at < ?"}
       ORDER BY photo.captured_at DESC, photo.id
       LIMIT ?''',
       args,
@@ -2065,7 +2069,7 @@ class AgentRuntime {
       List<AgentRecordResult> sources,
     })
   >
-  searchMusicNotes({String query = '', int limit = 8}) async {
+  searchMusicNotes({String query = '', int limit = 8, DateTime? onDay}) async {
     final term = query.trim();
     final boundedLimit = limit.clamp(1, 12);
     final rows = await database.rawQuery(
@@ -2076,10 +2080,12 @@ class AgentRuntime {
       WHERE e.song_id IS NOT NULL
         AND e.allow_ai = 1
         AND (e.parent_id IS NULL OR p.allow_ai = 1)
+        ${onDay == null ? '' : 'AND e.occurred_at >= ? AND e.occurred_at < ?'}
         ${term.isEmpty ? '' : 'AND (instr(lower(e.title), lower(?)) > 0 OR instr(lower(e.body), lower(?)) > 0 OR instr(lower(coalesce(e.song_json, \'\')), lower(?)) > 0)'}
       ORDER BY e.occurred_at DESC, e.id
       LIMIT ?''',
       [
+        if (onDay != null) ..._dayBounds(onDay),
         if (term.isNotEmpty) ...[term, term, term],
         boundedLimit,
       ],
@@ -2301,6 +2307,11 @@ class AgentRuntime {
       sources: sources,
     );
   }
+
+  static List<int> _dayBounds(DateTime day) => [
+    DateTime(day.year, day.month, day.day).millisecondsSinceEpoch,
+    DateTime(day.year, day.month, day.day + 1).millisecondsSinceEpoch,
+  ];
 
   static String _isoDate(DateTime date) =>
       '${date.year.toString().padLeft(4, '0')}-'
@@ -2930,7 +2941,7 @@ class AgentRuntime {
           steps.length != cleanSteps.length) {
         throw const RecordConflict('每个步骤需要一份独立的参数。');
       }
-      stepInputs.forEach(AgentToolRegistry.validateLocalInput);
+      AgentToolRegistry.validatePlan(stepInputs);
     }
     final now = DateTime.now().millisecondsSinceEpoch;
     await txn.insert('agent_tasks', {
@@ -3112,12 +3123,15 @@ class AgentRuntime {
     AgentTaskStep claim, {
     required String resultJson,
     bool success = true,
+    bool waitingForChoice = false,
   }) async {
     return database.transaction((txn) async {
       final changed = await txn.update(
         'agent_task_steps',
         {
-          'status': success
+          'status': waitingForChoice
+              ? AgentTaskStepStatus.pending.name
+              : success
               ? AgentTaskStepStatus.succeeded.name
               : AgentTaskStepStatus.failed.name,
           'result_json': resultJson,
@@ -3146,7 +3160,9 @@ class AgentRuntime {
         limit: 1,
       );
       final finished = success && remaining.isEmpty;
-      final next = !success
+      final next = waitingForChoice
+          ? AgentTaskStatus.waitingForUser
+          : !success
           ? AgentTaskStatus.failed
           : finished
           ? AgentTaskStatus.succeeded

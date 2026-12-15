@@ -10,12 +10,17 @@ class AgentArtifactCard extends StatelessWidget {
     super.key,
     required this.artifact,
     this.musicSource,
+    this.recordDay,
     this.hiddenMusicEntries = const {},
     this.showPhotoNotes = true,
     this.memoryIsCurrent,
   });
 
   final Map<String, Object?> artifact;
+  final String? recordDay;
+
+  String _dated(String label) =>
+      recordDay == null ? label : '$recordDay · $label';
   final VoidCallback? Function(String entryId)? musicSource;
   final Set<String> hiddenMusicEntries;
   final bool showPhotoNotes;
@@ -95,18 +100,26 @@ class AgentArtifactCard extends StatelessWidget {
       if (_number(steps['steps']) case final value?)
         ('步数', '$value 步', _date(steps['date'])),
     ];
-    return _section(context, days == null ? '近期身体记录' : '近 $days 天的身体记录', [
-      if (readings.isEmpty) const Text('这段时间没有身体数值记录。'),
-      for (final (label, value, date) in readings)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 4),
-          child: Text([label, value, ?date].join(' · ')),
+    return _section(
+      context,
+      recordDay != null
+          ? _dated('身体记录')
+          : days == null
+          ? '近期身体记录'
+          : '近 $days 天的身体记录',
+      [
+        if (readings.isEmpty) const Text('这段时间没有身体数值记录。'),
+        for (final (label, value, date) in readings)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Text([label, value, ?date].join(' · ')),
+          ),
+        _detail(
+          context,
+          '记录饮食 $dietDays 天${totalDietEntries == null ? '' : ' · $totalDietEntries 条'}',
         ),
-      _detail(
-        context,
-        '记录饮食 $dietDays 天${totalDietEntries == null ? '' : ' · $totalDietEntries 条'}',
-      ),
-    ]);
+      ],
+    );
   }
 
   Widget _musicNotes(BuildContext context) {
@@ -116,7 +129,7 @@ class AgentArtifactCard extends StatelessWidget {
       if (id == null || hiddenMusicEntries.contains(id)) continue;
       items[id] = item;
     }
-    return _section(context, '音乐随感', [
+    return _section(context, _dated('音乐随感'), [
       if (items.isEmpty) const Text('没有可用的相关音乐随感。'),
       for (final item in items.entries)
         Padding(
@@ -172,7 +185,7 @@ class AgentArtifactCard extends StatelessWidget {
 
   Widget _albumPhotos(BuildContext context) {
     final photos = _rows(artifact['items']);
-    return _section(context, '相册照片', [
+    return _section(context, _dated('相册照片'), [
       if (photos.isEmpty)
         const Text('没有找到相关照片。')
       else

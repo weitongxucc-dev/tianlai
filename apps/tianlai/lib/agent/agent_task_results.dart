@@ -182,6 +182,7 @@ class TaskResultsSheet extends StatelessWidget {
   List<Widget> _result(BuildContext context, LookupSection section) {
     final data = section.data;
     final sources = section.sources;
+    final day = data?['recordDay'] as String?;
     switch (data?['tool']) {
       case 'get_record':
       case 'search_records':
@@ -208,6 +209,7 @@ class TaskResultsSheet extends StatelessWidget {
       case 'query_life_metrics':
         return [
           AgentArtifactCard(
+            recordDay: day,
             artifact: {
               'kind': 'life_metrics',
               ...data!['metrics'] as Map<String, Object?>,
@@ -217,6 +219,7 @@ class TaskResultsSheet extends StatelessWidget {
       case 'search_album_photos':
         return [
           AgentArtifactCard(
+            recordDay: day,
             artifact: {'kind': 'album_photos', 'items': data!['photos']},
           ),
         ];
@@ -224,6 +227,7 @@ class TaskResultsSheet extends StatelessWidget {
         final byId = {for (final source in sources) source.id: _open(source)};
         return [
           AgentArtifactCard(
+            recordDay: day,
             artifact: {'kind': 'music_notes', 'items': data!['notes']},
             musicSource: (id) => byId[id],
           ),
