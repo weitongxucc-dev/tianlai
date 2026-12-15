@@ -7,6 +7,7 @@ import 'package:tianlai/agent/agent_provider.dart';
 import 'package:tianlai/agent/agent_runtime.dart';
 import 'package:tianlai/agent/agent_task_runner.dart';
 import 'package:tianlai/agent/task_read_preview.dart';
+import 'package:tianlai/agent/task_revision.dart';
 import 'package:tianlai/ai/ai_services.dart';
 import 'package:tianlai/records/record.dart';
 import 'package:tianlai/companion/companion_memory.dart';
@@ -136,6 +137,38 @@ void main() {
             AgentTaskStatus.succeeded,
           );
           expect(model.calls, before);
+          // Repeat the same plan, then change direction after the first read.
+          final next = await runtime.createTask(
+            threadId: thread.id,
+            title: '再次整理',
+            steps: preview.labels,
+            stepInputs: inputs.cast<Map<String, Object?>>(),
+          );
+          final runner = AgentTaskRunner(runtime);
+          final step = (await runner.progress(thread.id, next))!.next!;
+          await runner.run(next, onlyStep: step);
+          final receipt = (await runtime.taskSteps(next)).first;
+          final edit = await TaskRevision.load(runtime, thread.id, next);
+          final change = await edit.propose(
+            await edit.initial(),
+            '剩下的只看第 1 步那篇手札前一天的生活指标，最后再看看这篇手札确认过的记忆。',
+            AgentCancellationToken(),
+          );
+          expect(change.inputs.map((v) => v['tool']), [
+            'query_life_metrics',
+            'list_active_memories',
+          ]);
+          expect(change.inputs.first['dayOffset'], -1);
+          expect(change.inputs.map((v) => v['fromStep']), everyElement(1));
+          expect((await runtime.taskSteps(next)).length, 4);
+          await edit.save(change);
+          expect((await runner.run(next)).status, AgentTaskStatus.succeeded);
+          expect((await runtime.taskSteps(next)).first, receipt);
+          expect(
+            (await runner.review(thread.id, next)).last.data.toString(),
+            contains('藏青色'),
+          );
+          expect(model.calls, before + 1);
           return;
         }
         final question = await ask('我想把某个地方的往事整理一下，先翻翻手札，再找找我确认过的记忆。');

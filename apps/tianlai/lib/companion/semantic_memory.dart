@@ -59,26 +59,66 @@ class SemanticMemorySearch {
 
   /// Search is exploratory. A conversational suggestion needs a stronger,
   /// distinct match, and must still be presented as a possible lead.
-  static List<MemoryHit> select(List<MemoryHit> ranked, {required bool chat}) {
+  static List<MemoryHit> select(
+    List<MemoryHit> ranked, {
+    required bool chat,
+    String? question,
+    bool showCompeting = false,
+  }) {
     if (ranked.isEmpty) return const [];
     if (chat) {
-      if (ranked.first.score < .60 ||
-          (ranked.length == 1
-              ? ranked.first.score < .70
-              : ranked.first.score - ranked[1].score < .10)) {
+      final seen = <String>{};
+      final distinct = [
+        for (final hit in ranked)
+          if (seen.add(hit.memory.text.trim())) hit,
+      ];
+      final first = distinct.first;
+      if (first.score < .60) return const [];
+      final other = question == null
+          ? null
+          : _competingSource(question, distinct);
+      if (other != null) return showCompeting ? [first, other] : const [];
+      if (distinct.length == 1
+          ? first.score < .70
+          : first.score - distinct[1].score < .10) {
         return const [];
       }
-      return [ranked.first];
+      return [first];
     }
     if (ranked.first.score < .50) return const [];
     final floor = math.max(.45, ranked.first.score - .15);
     return ranked.where((hit) => hit.score >= floor).take(5).toList();
   }
 
+  /// Different current statements about the same wording may refer to
+  /// different versions, owners or details. Keep them as leads for review.
+  static MemoryHit? _competingSource(String question, List<MemoryHit> ranked) {
+    final asked = CompanionMemoryStore.retrievalTerms(question);
+    final first = ranked.first.memory;
+    final firstTerms = CompanionMemoryStore.retrievalTerms(first.text);
+    for (final hit in ranked.skip(1)) {
+      if (hit.score < .50) break;
+      if (hit.memory.source.id == first.source.id) continue;
+      final other = CompanionMemoryStore.retrievalTerms(hit.memory.text);
+      final shared = firstTerms.intersection(other);
+      if (shared.length * 2 > firstTerms.union(other).length &&
+          shared
+                  .where(
+                    (term) => !term.startsWith('@') && asked.contains(term),
+                  )
+                  .length >=
+              2) {
+        return hit;
+      }
+    }
+    return null;
+  }
+
   Future<List<MemoryHit>> find(
     String query, {
     String? entryId,
     bool chat = false,
+    bool showCompeting = false,
     void Function()? onAmbiguous,
     bool Function()? cancelled,
   }) async {
@@ -136,6 +176,8 @@ class SemanticMemorySearch {
       return _selectCurrent(
         scored,
         chat: chat,
+        showCompeting: showCompeting,
+        question: question,
         cancelled: cancelled,
         onAmbiguous: onAmbiguous,
       );
@@ -150,19 +192,26 @@ class SemanticMemorySearch {
   Future<List<MemoryHit>> _selectCurrent(
     List<MemoryHit> ranked, {
     required bool chat,
+    required bool showCompeting,
+    required String question,
     required bool Function()? cancelled,
     required void Function()? onAmbiguous,
   }) async {
-    final limit = chat ? 2 : 5;
+    const limit = 5;
     final checked = <MemoryHit>[];
     for (var offset = 0; offset < ranked.length && checked.length < limit;) {
       if (cancelled?.call() == true) return const [];
       final minimum = checked.isEmpty
           ? (chat ? .60 : .50)
-          : (chat
-                ? double.negativeInfinity
-                : math.max(.45, checked.first.score - .15));
-      final end = math.min(offset + limit - checked.length, ranked.length);
+          : chat
+          // Read the second distinct hit even if it is below the lead floor.
+          // Preserve the two-candidate margin decision for sparse libraries.
+          ? (checked.length < 2 ? double.negativeInfinity : .50)
+          : math.max(.45, checked.first.score - .15);
+      final end = math.min(
+        offset + (chat ? 16 : limit - checked.length),
+        ranked.length,
+      );
       final batch = ranked.sublist(offset, end);
       if (batch.first.score < minimum) break;
       final candidates = [...checked, ...batch];
@@ -170,9 +219,13 @@ class SemanticMemorySearch {
         for (final hit in candidates) hit.memory,
       ]);
       checked.clear();
+      final seen = <String>{};
       for (final hit in candidates) {
         if (ids.contains(hit.memory.id)) {
-          checked.add(hit);
+          if (checked.length < limit &&
+              (!chat || seen.add(hit.memory.text.trim()))) {
+            checked.add(hit);
+          }
         } else {
           _index.discard(SemanticIndex.keyFor(hit.memory));
         }
@@ -180,7 +233,12 @@ class SemanticMemorySearch {
       offset = end;
     }
     if (cancelled?.call() == true) return const [];
-    final selected = select(checked, chat: chat);
+    final selected = select(
+      checked,
+      chat: chat,
+      question: question,
+      showCompeting: showCompeting,
+    );
     if (chat && checked.isNotEmpty && selected.isEmpty) {
       onAmbiguous?.call();
     }

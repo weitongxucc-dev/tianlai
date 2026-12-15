@@ -17,6 +17,8 @@ abstract final class TaskPlanning {
       '这些步骤用 query 表示主题。生活指标用 query_life_metrics，days 表示近多少天。'
       '若要按某篇手札的日期找同一天的照片、音乐随感或生活指标，先用 search_records 查找手札，'
       '后续各步用 fromStep 引用该搜索步骤的序号（从 1 开始），不要再传 days，也不要把手札主题当作照片或歌曲的关键词。'
+      '如果要查所选手札前一天或后一天，照片、音乐、生活指标可加 dayOffset（整数，前负后正，最多相差90天）。'
+      '按主题找相关记忆、确认过的记忆或长期记忆时，list_active_memories 必须独立传相同主题的 query，不能用 fromStep 限缩到一篇手札。只有本人明确要求仅限从这篇手札提取或确认的记忆，才在 list_active_memories 设置 fromStep。'
       '同名手札由本人选择。只有需要读取选中手札详情时才用 get_record 加 fromStep，不传 id。'
       '不能安排外部操作。需要写手札时，本人可以在查阅结果后自行选取内容，保存不列入查询步骤。'
       '不能满足的需求用 ask_task_detail 说明限制并询问是否换个目标。每轮只选择一个动作。不要展示内部名称。';

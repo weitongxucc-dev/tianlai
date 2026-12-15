@@ -244,6 +244,11 @@ class AgentRuntime {
   Future<({String name, bool configured, String? customDestination})>
   availability() async {
     final selected = provider ?? await _configuredProvider();
+    return describeProvider(selected);
+  }
+
+  static ({String name, bool configured, String? customDestination})
+  describeProvider(AgentProvider selected) {
     final active = selected is FallbackAgentProvider
         ? selected.primary
         : selected;
@@ -613,6 +618,7 @@ class AgentRuntime {
                 user['text'] as String,
                 entryId: contextId,
                 chat: true,
+                showCompeting: true,
                 onAmbiguous: () => ambiguous = true,
               ))
                 hit.memory,
@@ -1128,6 +1134,10 @@ class AgentRuntime {
       );
     }
   }
+
+  /// A revision only sends the user's correction and a structural plan.
+  Future<AgentProvider> planProvider() async =>
+      provider ?? await _configuredProvider();
 
   Future<AgentProvider> _configuredProvider({
     Future<bool> Function(AgentFallbackReview)? reviewFallback,
@@ -2150,8 +2160,9 @@ class AgentRuntime {
     String query = '',
     String? threadId,
     String? messageId,
+    String? sourceEntryId,
   }) async {
-    String? entryId;
+    String? entryId = sourceEntryId;
     if (threadId != null) {
       final thread = _thread(await _threadRow(threadId));
       if (thread.kind != AgentThreadKind.general) {

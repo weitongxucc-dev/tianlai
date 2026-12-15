@@ -4,6 +4,9 @@ import '../records/record.dart';
 import '../records/record_detail.dart';
 import '../records/record_editor.dart';
 import 'agent_task_runner.dart';
+import 'follow_up_screen.dart';
+import 'follow_ups.dart';
+import 'task_delivery_editor.dart';
 import 'task_journal.dart';
 import 'task_repeat.dart';
 
@@ -30,11 +33,18 @@ class _TaskOutputActionsState extends State<TaskOutputActions> {
   bool busy = false;
   String? error;
 
-  Future<({TaskJournalReceipt receipt, TaskRepeatPlan? plan})> _load() async =>
-      (
-        receipt: await journal.receipt(),
-        plan: await repeat.preview(widget.threadId, widget.taskId),
-      );
+  Future<
+    ({
+      TaskJournalReceipt receipt,
+      TaskRepeatPlan? plan,
+      List<SavedJournalAction> actions,
+    })
+  >
+  _load() async => (
+    receipt: await journal.receipt(),
+    plan: await repeat.preview(widget.threadId, widget.taskId),
+    actions: await journal.savedActions(),
+  );
   late var info = _load();
 
   Future<void> _act(Future<void> Function() action) async {
@@ -65,19 +75,7 @@ class _TaskOutputActionsState extends State<TaskOutputActions> {
     var receipt = await target.receipt();
     if (!mounted) return;
     if (receipt.entryId == null && receipt.draft == null) {
-      final parts = await target.availableExcerpts();
-      if (!mounted) return;
-      if (parts.isEmpty) throw const RecordConflict('没有可用的文字，请重新查看整理结果。');
-      final chosen = await showModalBottomSheet<List<JournalExcerpt>>(
-        context: context,
-        useSafeArea: true,
-        showDragHandle: true,
-        isScrollControlled: true,
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * .85,
-        ),
-        builder: (_) => _ExcerptPicker(parts: parts),
-      );
+      final chosen = await _choose(target);
       if (chosen == null || !mounted) return;
       receipt = await target.createDraft(chosen);
       if (!mounted) return;
@@ -93,6 +91,51 @@ class _TaskOutputActionsState extends State<TaskOutputActions> {
       await openRecordEditor(context, repo, recoveredDraft: receipt.draft!);
     }
   }
+
+  Future<List<JournalExcerpt>?> _choose(
+    TaskJournal target, {
+    String label = '生成草稿',
+  }) async {
+    final parts = await target.availableExcerpts();
+    if (!mounted) return null;
+    if (parts.isEmpty) throw const RecordConflict('没有可用的文字，请重新查看整理结果。');
+    return showModalBottomSheet<List<JournalExcerpt>>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      isScrollControlled: true,
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * .85,
+      ),
+      builder: (_) => _ExcerptPicker(parts: parts, label: label),
+    );
+  }
+
+  Future<void> _assemble(TaskJournalReceipt receipt) async {
+    final target = journal;
+    final materials = await _choose(target, label: '整理所选素材');
+    if (materials == null || !mounted) return;
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => TaskDeliveryEditor(
+          journal: target,
+          materials: materials,
+          hasJournal: receipt.entryId != null || receipt.draft != null,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openFollowUps() => Navigator.push<void>(
+    context,
+    MaterialPageRoute(
+      builder: (_) => FollowUpScreen(
+        store: FollowUpStore(widget.runner.runtime),
+        draft: '',
+      ),
+    ),
+  );
 
   Future<void> _repeat(TaskRepeatPlan plan) async {
     final service = repeat;
@@ -176,6 +219,18 @@ class _TaskOutputActionsState extends State<TaskOutputActions> {
                     ),
                     onPressed: busy ? null : () => _act(_journal),
                   ),
+                if (parts.isNotEmpty)
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () => _act(() => _assemble(receipt)),
+                    child: const Text('整理摘要和待办'),
+                  ),
+                if (data.actions.isNotEmpty)
+                  TextButton(
+                    onPressed: busy ? null : _openFollowUps,
+                    child: const Text('查看本机待办'),
+                  ),
                 if (data.plan case final plan? when plan.existingId == null)
                   TextButton.icon(
                     icon: const Icon(Icons.refresh_rounded, size: 19),
@@ -184,6 +239,8 @@ class _TaskOutputActionsState extends State<TaskOutputActions> {
                   ),
               ],
             ),
+            for (final action in data.actions)
+              Text('${action.title} · ${journalActionStatus(action.status)}'),
             if (error != null)
               Text(
                 error!,
@@ -197,8 +254,9 @@ class _TaskOutputActionsState extends State<TaskOutputActions> {
 }
 
 class _ExcerptPicker extends StatefulWidget {
-  const _ExcerptPicker({required this.parts});
+  const _ExcerptPicker({required this.parts, required this.label});
   final Map<JournalExcerpt, String> parts;
+  final String label;
   @override
   State<_ExcerptPicker> createState() => _ExcerptPickerState();
 }
@@ -274,7 +332,9 @@ class _ExcerptPickerState extends State<_ExcerptPicker> {
                               if (selected.contains(index)) ...group,
                           ]),
                     child: Text(
-                      selected.isEmpty ? '生成草稿' : '生成草稿（${selected.length}）',
+                      selected.isEmpty
+                          ? widget.label
+                          : '${widget.label}（${selected.length}）',
                     ),
                   ),
                 ],

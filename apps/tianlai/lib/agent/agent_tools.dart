@@ -89,12 +89,27 @@ class AgentToolRegistry {
     if (tool is! String || !readOnlyToolNames.contains(tool)) {
       throw const AgentToolFailure('当前任务只允许本地只读工具。');
     }
+    if (input.containsKey('dayOffset')) {
+      final shift = input['dayOffset'];
+      if (shift is! int ||
+          shift < -90 ||
+          shift > 90 ||
+          !input.containsKey('fromStep') ||
+          !const {
+            'query_life_metrics',
+            'search_album_photos',
+            'search_music_notes',
+          }.contains(tool)) {
+        throw const AgentToolFailure('请核对手札日期和前后天数。');
+      }
+    }
     if (input.containsKey('fromStep')) {
       final ref = input['fromStep'];
       if (ref is! int ||
           ref < 1 ||
           !const {
             'get_record',
+            'list_active_memories',
             'query_life_metrics',
             'search_album_photos',
             'search_music_notes',
@@ -111,7 +126,11 @@ class AgentToolRegistry {
       _requiredString(input, key as String);
     }
     for (final entry in input.entries) {
-      if (entry.key == 'tool' || entry.key == 'fromStep') continue;
+      if (entry.key == 'tool' ||
+          entry.key == 'fromStep' ||
+          entry.key == 'dayOffset') {
+        continue;
+      }
       final field = fields[entry.key];
       final value = entry.value;
       if (field is! Map ||
@@ -313,6 +332,22 @@ class AgentToolRegistry {
     },
   });
 
+  static final planFields = <String, Object?>{
+    ..._taskProperties,
+    'dayOffset': {
+      'type': 'integer',
+      'minimum': -90,
+      'maximum': 90,
+      'description': '仅配合 fromStep 查照片、音乐或生活指标。相对手札日期，前一天 -1，后一天 1。',
+    },
+    'fromStep': {
+      'type': 'integer',
+      'minimum': 1,
+      'description':
+          '引用之前 search_records 的序号，从 1 开始。读取所选手札，或查该手札当天的照片、音乐、生活指标。不可同时传 id 或 days。一般的记忆查询独立使用 query，不加 fromStep。仅明确限定来自这一篇手札的记忆时例外。',
+    },
+  };
+
   static final definitions = List<AgentToolDefinition>.unmodifiable([
     ..._connectors,
     ..._localReads,
@@ -349,15 +384,7 @@ class AgentToolRegistry {
             'type': 'array',
             'items': {
               'type': 'object',
-              'properties': {
-                ..._taskProperties,
-                'fromStep': {
-                  'type': 'integer',
-                  'minimum': 1,
-                  'description':
-                      '引用前面 search_records 的步骤序号，从 1 开始。get_record 读取所选手札，照片、音乐随感、生活指标查该手札当天。不可同时传 id 或 days。',
-                },
-              },
+              'properties': planFields,
               'required': ['tool'],
               'additionalProperties': false,
             },

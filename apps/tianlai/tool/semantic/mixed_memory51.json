@@ -1,0 +1,88 @@
+{
+  "docs": [
+    {
+      "id": "club-copy-a",
+      "text": "夜航读书会的讨论材料统一装在青色文件夹。"
+    },
+    {
+      "id": "club-copy-b",
+      "text": "夜航读书会的讨论材料统一装在青色文件夹。"
+    },
+    {
+      "id": "wood-old",
+      "text": "星河木工小组的集合点在科技馆北门。"
+    },
+    {
+      "id": "wood-current",
+      "text": "星河木工小组的集合点在科技馆南门。",
+      "replaces": "wood-old"
+    },
+    {
+      "id": "wood-private",
+      "text": "星河木工小组的集合点在科技馆地下入口。",
+      "revoked": true
+    },
+    {
+      "id": "clay-east",
+      "text": "海潮陶艺工坊的周末练习使用东边的灰色工具箱。"
+    },
+    {
+      "id": "clay-west",
+      "text": "海潮陶艺工坊的周末练习使用西边的白色工具箱。"
+    },
+    {
+      "id": "clay-other",
+      "text": "海潮陶艺工坊的学员自己带一块抹布擦工作台。"
+    },
+    {
+      "id": "library",
+      "text": "城南图书馆的还书箱在西侧楼梯底下。"
+    },
+    {
+      "id": "club-other",
+      "text": "远山读书会用铁盒存放签到名单。"
+    },
+    {
+      "id": "workshop",
+      "text": "修补灯架需要长螺丝和一把内六角扳手。"
+    },
+    {
+      "id": "wood-other",
+      "text": "星河木工小组要求第一次参加的学员带上护目镜。"
+    },
+    {
+      "id": "party",
+      "text": "年末剧团聚会有一个互换徽章的环节。"
+    }
+  ],
+  "questions": [
+    {
+      "kind": "copy",
+      "text": "夜航读书会的讨论材料放在哪种文件夹？",
+      "ids": [
+        "club-copy-a",
+        "club-copy-b"
+      ]
+    },
+    {
+      "kind": "timeline",
+      "text": "星河木工小组的集合点在科技馆哪个门？",
+      "ids": [
+        "wood-current"
+      ]
+    },
+    {
+      "kind": "conflict",
+      "text": "海潮陶艺工坊周末练习用的是灰色工具箱吗？",
+      "ids": [
+        "clay-east",
+        "clay-west"
+      ]
+    },
+    {
+      "kind": "unrelated",
+      "text": "我家的冰箱温控旋钮设在多少档？",
+      "ids": []
+    }
+  ]
+}

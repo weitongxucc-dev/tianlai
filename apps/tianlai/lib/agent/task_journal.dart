@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
@@ -20,6 +21,12 @@ typedef JournalExcerpt = ({
 });
 
 typedef TaskJournalReceipt = ({String? entryId, RecordDraft? draft});
+typedef JournalAction = ({String original, String title});
+typedef SavedJournalAction = ({
+  String id,
+  String title,
+  AgentTaskStatus status,
+});
 
 /// A completed lookup can have one user-owned journal copy. Its operation
 /// survives draft recovery, editing the saved entry and restarting the app.
@@ -31,6 +38,114 @@ class TaskJournal {
   String get _scope => 'task-journal:$taskId';
   String get _operation =>
       const Uuid().v5(Namespace.url.value, 'tianlai:$_scope');
+  static String _digest(String text) =>
+      sha256.convert(utf8.encode(text)).toString().substring(0, 32);
+  String get _actionPrefix =>
+      'follow-up:${_digest('journal:$threadId:$taskId')}';
+  String actionId(String original) =>
+      '$_actionPrefix${_digest(original.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase())}';
+
+  static final _actionLine = RegExp(
+    r'^\s*(?:(?:[-•]\s*)?(?:待办|下一步|行动项)[：:]\s*|[-*]\s+\[\s\]\s+)(.+)$',
+  );
+
+  static List<JournalAction> suggestedActions(Iterable<JournalExcerpt> parts) {
+    final values = <String>{};
+    for (final part in parts) {
+      for (final line in const LineSplitter().convert(part.text)) {
+        final text = _actionLine.firstMatch(line)?[1]?.trim();
+        if (text != null &&
+            text.isNotEmpty &&
+            text.length <= 80 &&
+            !RegExp(r'^(?:已完成|取消|不用|无需|不要|如果|是否)|[？?]$').hasMatch(text)) {
+          values.add(text);
+        }
+      }
+    }
+    return [for (final title in values) (original: title, title: title)];
+  }
+
+  static String extractSummary(Iterable<JournalExcerpt> parts) {
+    final excerpts = <String>{};
+    for (final group in TaskJournal.group(parts)) {
+      for (final line in const LineSplitter().convert(group.first.text)) {
+        final text = line.trim();
+        if (text.isEmpty || _actionLine.hasMatch(text)) continue;
+        final end = text.indexOf(RegExp(r'[。！？]'));
+        excerpts.add(end < 0 ? text : text.substring(0, end + 1));
+        break;
+      }
+      if (excerpts.length == 4) break;
+    }
+    return [for (final text in excerpts) '• $text'].join('\n');
+  }
+
+  Future<List<SavedJournalAction>> savedActions() async {
+    final rows = await _runtime.database.query(
+      'agent_tasks',
+      columns: ['id', 'title', 'status'],
+      where: 'thread_id = ? AND id LIKE ?',
+      whereArgs: [threadId, '$_actionPrefix%'],
+      orderBy: 'created_at, id',
+    );
+    return [
+      for (final row in rows)
+        (
+          id: row['id'] as String,
+          title: row['title'] as String,
+          status: AgentTaskStatus.parse(row['status'] as String),
+        ),
+    ];
+  }
+
+  Future<int> saveActions(
+    List<JournalExcerpt> selection,
+    List<JournalAction> actions,
+  ) async {
+    if (selection.isEmpty ||
+        actions.isEmpty ||
+        actions.any(
+          (a) => a.title.trim().isEmpty || a.title.trim().length > 80,
+        )) {
+      throw const RecordConflict('请核对所选事项的标题。');
+    }
+    final current = excerpts(await runner.review(threadId, taskId)).toSet();
+    if (!current.containsAll(selection)) throw _changed;
+    final existing = {for (final action in await savedActions()) action.id};
+    var added = 0;
+    try {
+      for (final action in actions) {
+        final id = actionId(action.original);
+        if (existing.contains(id)) continue;
+        try {
+          await _runtime.createTask(
+            title: action.title.trim(),
+            steps: const ['本人跟进'],
+            input: const {'kind': 'personal_follow_up', 'source': '对话草稿'},
+            threadId: threadId,
+            waitingForUser: true,
+            stableTaskId: id,
+            beforeInsert: (txn) async {
+              await _checkTask(txn);
+              for (final part in selection) {
+                await _sourceLabel(txn, part);
+              }
+            },
+          );
+          added++;
+        } on DatabaseException catch (error) {
+          if (!error.isUniqueConstraintError() ||
+              !(await savedActions()).any((item) => item.id == id)) {
+            rethrow;
+          }
+        }
+        existing.add(id);
+      }
+      return added;
+    } finally {
+      if (added > 0) _runtime.repository.notifyChanged();
+    }
+  }
 
   static List<JournalExcerpt> excerpts(List<LookupSection> sections) {
     final values = <(bool, String, int, int?), JournalExcerpt>{};
@@ -210,8 +325,10 @@ class TaskJournal {
       });
 
   Future<TaskJournalReceipt> createDraft(
-    Iterable<JournalExcerpt> selection,
-  ) async {
+    Iterable<JournalExcerpt> selection, {
+    String? summary,
+    List<String> actions = const [],
+  }) async {
     final chosen = selection.toSet();
     if (chosen.isEmpty) throw const RecordConflict('请先选一段文字。');
     final existing = await receipt();
@@ -234,7 +351,13 @@ class TaskJournal {
         baseRevision: null,
         occurredAt: DateTime.now(),
         title: title,
-        body: _body(sources),
+        body: [
+          if (summary != null && summary.trim().isNotEmpty)
+            '摘要\n\n${summary.trim()}',
+          if (actions.isNotEmpty)
+            '行动清单\n\n${actions.map((line) => '□ ${line.trim()}').join('\n')}',
+          _body(sources),
+        ].join('\n\n'),
         forXiaotong: false,
         allowAi: false,
       );

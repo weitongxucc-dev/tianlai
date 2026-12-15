@@ -207,9 +207,16 @@ class AgentTaskRunner {
     final links = TaskRecordLink(runtime);
     final from = input['fromStep'];
     final selected = from is int ? await links.resolve(step, from) : null;
-    final day = selected == null
+    final date = selected == null
         ? null
         : DateTime.fromMillisecondsSinceEpoch(selected.occurredAt);
+    final day = date == null
+        ? null
+        : DateTime(
+            date.year,
+            date.month,
+            date.day + ((input['dayOffset'] as int?) ?? 0),
+          );
     final scope = <String, Object?>{
       'tool': input['tool'],
       'step': step.title,
@@ -222,7 +229,11 @@ class AgentTaskRunner {
         if (query is! String || query.trim().isEmpty) {
           throw const FormatException('search_records 缺少 query。');
         }
-        final linked = await links.referenced(step);
+        // Removing a dependent step must never reopen the rest of the search results.
+        final linked =
+            (step.status == AgentTaskStepStatus.succeeded &&
+                _isSelection(step.resultJson)) ||
+            await links.referenced(step);
         final records = linked && step.status == AgentTaskStepStatus.succeeded
             ? [await links.selected(step)]
             : await runtime.searchRecords(query);
@@ -289,11 +300,46 @@ class AgentTaskRunner {
         return {...scope, 'notes': result.items};
       case 'list_active_memories':
         final query = input['query'] is String ? input['query'] as String : '';
-        final memories = await runtime.listActiveMemories(query: query);
+        final memories = await runtime.listActiveMemories(
+          query: query,
+          sourceEntryId: selected?.id,
+        );
+        // Only the local task runner may suggest paraphrases. Model tool
+        // calls keep their original scope and never receive these leads.
+        if (memories.isEmpty && query.trim().isNotEmpty) {
+          final hits = await runtime.memorySearch.find(
+            query,
+            entryId: selected?.id,
+            chat: true,
+            showCompeting: true,
+          );
+          if (hits.isNotEmpty) {
+            return {
+              'tool': tool,
+              'step': step.title,
+              'possibleMatches': true,
+              'memories': <Map<String, Object?>>[
+                for (final hit in hits)
+                  {
+                    'id': hit.memory.id,
+                    'sourceId': hit.memory.source.id,
+                    'revision': hit.memory.revision,
+                    'text': hit.memory.text,
+                  },
+              ],
+            };
+          }
+        }
         return {'tool': tool, 'step': step.title, 'memories': memories};
       default:
         throw const FormatException('当前任务只允许本地只读工具。');
     }
+  }
+
+  static bool _isSelection(String? raw) {
+    if (raw == null) return false;
+    final value = jsonDecode(raw);
+    return value is Map && value['selectedRecord'] is Map;
   }
 
   static int _intParam(

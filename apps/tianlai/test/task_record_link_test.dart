@@ -18,6 +18,9 @@ import 'package:tianlai/ui/app_theme.dart';
 import 'package:tianlai/agent/agent_tools.dart';
 import 'package:tianlai/agent/task_record_link.dart';
 import 'package:tianlai/agent/task_repeat.dart';
+import 'package:tianlai/agent/task_revision.dart';
+import 'package:tianlai/agent/agent_provider.dart';
+import 'package:tianlai/agent/agent_runtime.dart';
 import 'package:tianlai/life/life_store.dart';
 import 'package:tianlai/media/attachment_store.dart';
 
@@ -114,7 +117,7 @@ void main() {
       {'tool': 'get_record', 'fromStep': 0},
       {'tool': 'get_record', 'fromStep': 1, 'id': 'x'},
       {'tool': 'query_life_metrics', 'days': 7, 'fromStep': 1},
-      {'tool': 'list_active_memories', 'fromStep': 1},
+      {'tool': 'list_active_memories', 'fromStep': 1, 'dayOffset': 1},
     ]) {
       expect(
         () => AgentToolRegistry.validatePlan([
@@ -231,6 +234,99 @@ void main() {
     );
     expect((await repo.agent.task(id)).status, AgentTaskStatus.cancelled);
   });
+  test('删掉引用步骤后仍只展示选定手札，旧计划和手动操作不能覆盖新步骤', () async {
+    await entry(4);
+    await entry(5);
+    final runner = AgentTaskRunner(repo.agent);
+    await runner.run(id);
+    final link = TaskRecordLink(repo.agent);
+    await link.choose(thread, (await link.choices(id, thread)).last);
+    final receipt = (await repo.agent.taskSteps(id)).first;
+    final old = (await runner.progress(thread, id))!.next!;
+    final edit = await TaskRevision.load(repo.agent, thread, id);
+    final initial = await edit.initial();
+    final change = await edit.revise(initial, [
+      {'tool': 'query_life_metrics', 'days': 3},
+    ]);
+    expect(await repo.agent.taskSteps(id), hasLength(5));
+    await edit.save(change);
+    await expectLater(edit.save(change), throwsA(isA<RecordConflict>()));
+    expect(
+      (await runner.run(id, onlyStep: old)).status,
+      AgentTaskStatus.pending,
+    );
+    expect((await repo.agent.taskSteps(id)).first, receipt);
+    await repo.close();
+    await open();
+    final reopened = AgentTaskRunner(repo.agent);
+    await reopened.run(id);
+    final out = await reopened.review(thread, id);
+    expect(out.first.sources.single.id, 'diary4');
+    expect((out.last.data!['metrics'] as Map)['days'], 3);
+  });
+
+  test('调整中的来源被撤权或任务被取消，保留原步骤与用户选择', () async {
+    await entry(4);
+    final runner = AgentTaskRunner(repo.agent);
+    await runner.run(id, onlyStep: (await runner.progress(thread, id))!.next);
+    final edit = await TaskRevision.load(repo.agent, thread, id);
+    final changed = await (await edit.initial()).remove(0);
+    final before = await repo.agent.taskSteps(id);
+    await repo.database.update(
+      'entries',
+      {'allow_ai': 0},
+      where: 'id=?',
+      whereArgs: ['diary4'],
+    );
+    await expectLater(edit.save(changed), throwsA(isA<RecordConflict>()));
+    expect(await repo.agent.taskSteps(id), before);
+    await repo.agent.cancelTask(id);
+    await expectLater(edit.save(changed), throwsA(isA<RecordConflict>()));
+    expect((await repo.agent.task(id)).status, AgentTaskStatus.cancelled);
+  });
+
+  test('重排保留的步骤会修正关联，省略来源、猜编号与外部动作不会执行', () async {
+    final edit = await TaskRevision.load(repo.agent, thread, id);
+    final draft = await edit.initial();
+    final revised = await edit.revise(draft, [
+      {'tool': 'query_life_metrics', 'days': 5},
+      {'keepStep': 1},
+      {'keepStep': 2},
+    ]);
+    expect(revised.inputs.last['fromStep'], 2);
+    for (final action in [
+      {'keepStep': 2},
+      {'tool': 'get_record', 'id': 'diary4'},
+      {'tool': 'send_mail'},
+    ]) {
+      await expectLater(
+        edit.revise(draft, [action]),
+        throwsA(anyOf(isA<RecordConflict>(), isA<AgentToolFailure>())),
+      );
+    }
+    expect(await repo.agent.taskSteps(id), hasLength(5));
+  });
+
+  test('在线改计划不外发原查询词、标题及查找结果', () async {
+    await entry(4);
+    final runner = AgentTaskRunner(repo.agent);
+    await runner.run(id, onlyStep: (await runner.progress(thread, id))!.next);
+    final provider = _RevisionProvider();
+    final runtime = AgentRuntime(repo, provider: provider);
+    final edit = await TaskRevision.load(runtime, thread, id);
+    final change = await edit.propose(
+      await edit.initial(),
+      '只留原来最后一项',
+      AgentCancellationToken(),
+    );
+    expect(change.inputs.single['fromStep'], 1);
+    expect(change.inputs.single['tool'], 'query_life_metrics');
+    expect(provider.seen, contains('只留原来最后一项'));
+    for (final word in ['盐湖', '沿岸', '夜曲', '沿途回忆', 'diary4']) {
+      expect(provider.seen, isNot(contains(word)));
+    }
+  });
+
   Future<void> waitFor(
     WidgetTester tester,
     Finder ready, {
@@ -287,7 +383,7 @@ void main() {
     await waitFor(tester, find.byKey(const Key('agent-offline-status')));
   }
 
-  testWidgets('先收起选择，重进后点手札继续到结果页', (tester) async {
+  Future<void> prepare(WidgetTester tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     if (Platform.environment.containsKey('TL027_CAPTURES')) {
@@ -307,6 +403,36 @@ void main() {
         )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
       });
     }
+  }
+
+  testWidgets('途中改计划，移除一步并修改日期，保存后手动继续', (tester) async {
+    await prepare(tester);
+    await entry(4);
+    final runner = AgentTaskRunner(repo.agent);
+    await runner.run(id, onlyStep: (await runner.progress(thread, id))!.next);
+    await reopen(tester);
+    await tester.tap(find.text('调整计划').hitTestable());
+    await waitFor(tester, find.text('接下来'));
+    await tester.tap(find.byTooltip('移除第 2 步'));
+    await waitFor(tester, find.text('恢复原计划'));
+    await tester.tap(find.textContaining('当天的生活指标'));
+    await waitFor(tester, find.text('放入计划'));
+    await tester.tap(find.byTooltip('减少查找日期'));
+    await tester.pump();
+    await tester.tap(find.text('放入计划'));
+    await waitFor(tester, find.textContaining('前一天的生活指标'));
+    await capture(tester, 'preview51-revise');
+    await tester.tap(find.text('保存'));
+    await waitFor(tester, find.text('继续').hitTestable());
+    expect((await repo.agent.task(id)).status, AgentTaskStatus.pending);
+    expect(await repo.agent.taskSteps(id), hasLength(4));
+    await tester.tap(find.text('继续').hitTestable());
+    await waitFor(tester, find.text('选入手札'));
+    expect(find.text('2026-06-03 · 身体记录'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets('先收起选择，重进后点手札继续到结果页', (tester) async {
+    await prepare(tester);
     await entry(4);
     await entry(5);
     await entry(4, song: true);
@@ -340,4 +466,32 @@ void main() {
     await capture(tester, 'preview50-result');
     await tester.pumpWidget(const SizedBox());
   });
+}
+
+class _RevisionProvider extends FakeAgentProvider {
+  _RevisionProvider() : super([]);
+  String seen = '';
+  @override
+  Future<AgentProviderResponse> complete({
+    required List<Map<String, Object?>> messages,
+    required List<Map<String, Object?>> tools,
+    AgentCancellationToken? cancellation,
+    void Function()? onRetry,
+  }) async {
+    seen = messages.toString();
+    return (
+      content: null,
+      toolCalls: [
+        (
+          id: 'revise',
+          name: 'revise_remaining',
+          arguments: <String, Object?>{
+            'remaining': [
+              <String, Object?>{'keepStep': 5},
+            ],
+          },
+        ),
+      ],
+    );
+  }
 }

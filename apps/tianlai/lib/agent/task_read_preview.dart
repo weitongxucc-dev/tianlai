@@ -19,10 +19,20 @@ Future<String> describeTaskRead(
   if (input['fromStep'] case final int from) {
     final origin = '第 $from 步选定的手札';
     if (tool == 'get_record') return '读取$origin';
-    if (tool == 'query_life_metrics') return '查看$origin当天的生活指标';
+    if (tool == 'list_active_memories') {
+      return '只查来自$origin的记忆${query.isEmpty ? "" : "「$query」"}';
+    }
+    final delta = (input['dayOffset'] as int?) ?? 0;
+    final when = switch (delta) {
+      0 => '当天',
+      -1 => '前一天',
+      1 => '后一天',
+      _ => delta < 0 ? '往前第 ${-delta} 天' : '往后第 $delta 天',
+    };
+    if (tool == 'query_life_metrics') return '查看$origin$when的生活指标';
     final photos = tool == 'search_album_photos';
     final limit = input['limit'] ?? (photos ? 6 : 8);
-    return '查找$origin当天的${photos ? "照片备注" : "音乐随感"}${query.isEmpty ? "" : "「$query」"}，最多 $limit 条';
+    return '查找$origin$when的${photos ? "照片备注" : "音乐随感"}${query.isEmpty ? "" : "「$query」"}，最多 $limit 条';
   }
   if (tool == 'get_record') {
     final id = input['id'] as String;

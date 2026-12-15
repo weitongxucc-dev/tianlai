@@ -236,6 +236,8 @@ class TaskResultsSheet extends StatelessWidget {
         final memories = data!['memories'] as List<Map<String, Object?>>;
         return [
           if (memories.isEmpty) const Text('没有找到已确认的相关记忆。'),
+          if (data['possibleMatches'] == true)
+            const Text('这些记忆的意思可能相近，请先核对原文。'),
           for (final memory in memories)
             ListTile(
               contentPadding: EdgeInsets.zero,

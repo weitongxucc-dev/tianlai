@@ -17,6 +17,7 @@ import 'agent_contract.dart';
 import 'agent_provider.dart';
 import 'agent_runtime.dart';
 import 'agent_task_runner.dart';
+import 'agent_tools.dart' show AgentToolFailure;
 import 'agent_task_results.dart';
 import 'agent_voice_playback.dart';
 import 'follow_up_screen.dart';
@@ -25,6 +26,8 @@ import 'local_follow_up.dart';
 import 'phone_sources_screen.dart';
 import 'task_read_preview.dart';
 import 'task_record_link.dart';
+import 'task_revision.dart';
+import 'task_revision_screen.dart';
 import 'task_planning.dart';
 
 class _AddressReview extends StatefulWidget {
@@ -1455,6 +1458,29 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
     );
   }
 
+  Future<void> _adjustPlan(AgentTask task, String threadId) async {
+    _interrupt();
+    _inputFocus.unfocus();
+    try {
+      final plan = await TaskRevision.load(widget.runtime, threadId, task.id);
+      final initial = await plan.initial();
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      final saved = await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          builder: (_) => TaskRevisionScreen(initial: initial, plan: plan),
+        ),
+      );
+      if (mounted && saved == true) _refresh(showLatest: true);
+    } catch (e) {
+      if (mounted) {
+        showFailure(
+          context,
+          e is AgentToolFailure ? const FormatException('请重新核对计划的读取范围。') : e,
+        );
+      }
+    }
+  }
+
   Future<void> _viewProgress(AgentTask task, String threadId) async {
     _interrupt();
     _inputFocus.unfocus();
@@ -1549,6 +1575,20 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
                     ? () => _viewProgress(task, threadId)
                     : null,
                 child: const Text('查看进度'),
+              ),
+            if (plan != null &&
+                threadId != null &&
+                task.threadId == threadId &&
+                (paused ||
+                    failed ||
+                    choosing ||
+                    task.status == AgentTaskStatus.pending))
+              TextButton(
+                onPressed:
+                    _runningTaskId == null && !_handling.contains(task.id)
+                    ? () => _handle(task.id, () => _adjustPlan(task, threadId))
+                    : null,
+                child: const Text('调整计划'),
               ),
             if (paused && !started)
               TextButton(
