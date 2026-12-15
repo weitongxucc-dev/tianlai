@@ -24,6 +24,7 @@ import 'follow_ups.dart';
 import 'local_follow_up.dart';
 import 'phone_sources_screen.dart';
 import 'task_read_preview.dart';
+import 'task_planning.dart';
 
 class _AddressReview extends StatefulWidget {
   const _AddressReview({required this.current, required this.suggested});
@@ -208,6 +209,7 @@ class _AgentWorkbenchState {
     required this.proposalSources,
     required this.audits,
     required this.providerStatus,
+    required this.online,
   });
 
   final AgentThread thread;
@@ -225,6 +227,7 @@ class _AgentWorkbenchState {
   final Map<String, AgentRecordResult> proposalSources;
   final Map<String, List<AgentRunAudit>> audits;
   final String providerStatus;
+  final bool online;
 }
 
 // 键盘或草稿占用更多空间时，正在读最后一条的人仍能看到结尾。
@@ -259,6 +262,7 @@ class _ConversationPhysics extends ScrollPhysics {
 class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
     with WidgetsBindingObserver {
   bool _readReplies = false;
+  String? _dismissedPlan;
   int _speechEpoch = 0;
   late Future<_AgentWorkbenchState> _state;
   // Invalidate immediately on edits, before the rest of the thread reloads.
@@ -406,6 +410,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
       },
       audits: auditsByMessage,
       providerStatus: providerStatus,
+      online: provider.configured,
     );
   }
 
@@ -637,7 +642,12 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
       !_scroll.position.hasContentDimensions ||
       _scroll.position.extentAfter < 100;
 
-  Future<void> _reply({String? messageId, String? clueFor}) async {
+  Future<void> _reply({
+    String? messageId,
+    String? clueFor,
+    bool planOnly = false,
+    String? planFor,
+  }) async {
     final draft = _input.text;
     if (_busy || (messageId == null && draft.trim().isEmpty)) return;
     _interrupt();
@@ -659,6 +669,8 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
           draft,
           inputType: _inputType,
           clueFor: clueFor,
+          planOnly: planOnly,
+          planFor: planFor,
         );
         if (!mounted) return;
         _input.clear();
@@ -806,6 +818,12 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
         }
         final state = snapshot.requireData;
         final last = state.messages.lastOrNull;
+        final planFor =
+            last != null &&
+                last.id != _dismissedPlan &&
+                TaskPlanning.needsDetail(last)
+            ? last.id
+            : null;
         final clueFor =
             last != null &&
                 last.id != _dismissedClue &&
@@ -872,11 +890,17 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
                       value.text.characters.length >= 24 ||
                       value.text.contains('\n');
                   final lookup =
+                      planFor == null &&
                       clueFor == null &&
                       value.text.trim().isNotEmpty &&
                       state.memories.values.any((m) => m.isCurrent);
+                  final canPlan =
+                      state.online &&
+                      planFor == null &&
+                      clueFor == null &&
+                      value.text.trim().isNotEmpty;
                   return TianlaiReveal(
-                    child: long || lookup
+                    child: long || lookup || canPlan
                         ? Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 20),
                             child: SizedBox(
@@ -906,7 +930,16 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
                                         );
                                       },
                                     ),
-                                  if (long && !lookup)
+                                  if (canPlan)
+                                    TextButton.icon(
+                                      icon: const Icon(
+                                        Icons.playlist_add_check_rounded,
+                                        size: 18,
+                                      ),
+                                      label: const Text('先列计划'),
+                                      onPressed: () => _reply(planOnly: true),
+                                    ),
+                                  if (long && !lookup && !canPlan)
                                     Text(
                                       '${value.text.characters.length} 字',
                                       style: Theme.of(
@@ -930,6 +963,24 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
                   );
                 },
               ),
+            if (planFor != null && !_busy)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '补充这份计划，确认后再查资料',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => setState(() => _dismissedPlan = planFor),
+                      child: const Text('换个话题'),
+                    ),
+                  ],
+                ),
+              ),
             if (clueFor != null && !_busy)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -952,7 +1003,11 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
                 ),
               ),
             AgentComposer(
-              hint: clueFor == null ? '想说些什么？' : '补充线索',
+              hint: planFor != null
+                  ? '补充计划'
+                  : clueFor == null
+                  ? '想说些什么？'
+                  : '补充线索',
               controller: _input,
               focusNode: _inputFocus,
               onChanged: (_) {
@@ -960,7 +1015,11 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
                 _inputType = AgentInputType.text;
                 _draftChanged();
               },
-              onSend: () => _reply(clueFor: clueFor),
+              onSend: () => _reply(
+                clueFor: clueFor,
+                planOnly: planFor != null,
+                planFor: planFor,
+              ),
               onVoice: _dictate,
               onCapture: () =>
                   openAgentCapture(context, widget.runtime.repository),

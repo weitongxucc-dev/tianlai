@@ -22,6 +22,7 @@ import 'agent_provider.dart';
 import 'agent_tools.dart';
 import 'external_brief.dart';
 import 'task_read_preview.dart';
+import 'task_planning.dart';
 
 typedef AgentFallbackReview = ({
   String destination,
@@ -290,10 +291,18 @@ class AgentRuntime {
     String text, {
     AgentInputType inputType = AgentInputType.text,
     String? clueFor,
+    bool planOnly = false,
+    String? planFor,
   }) async {
     final value = text.trim();
     if (value.isEmpty) throw const RecordConflict('请输入要发送的内容。');
     final thread = await _threadRow(threadId);
+    if (planOnly || planFor != null) {
+      if (!planOnly || clueFor != null) {
+        throw const RecordConflict('请先结束上一次查找。');
+      }
+      await checkTaskScope(database, threadId);
+    }
     final id = const Uuid().v4();
     final now = DateTime.now().millisecondsSinceEpoch;
     await database.transaction((txn) async {
@@ -308,6 +317,8 @@ class AgentRuntime {
           'contextId': thread['context_id'],
           'inputType': inputType.name,
           'clueFor': ?clueFor,
+          if (planOnly) 'planOnly': true,
+          'planFor': ?planFor,
           if (inputType == AgentInputType.voice)
             'transcriptionSource': 'platform_dictation',
         }),
@@ -507,6 +518,9 @@ class AgentRuntime {
     String? auditOperationId,
   }) async {
     final user = await _messageRow(userMessageId);
+    if (TaskPlanning.inPlan(jsonDecode(user['context_json'] as String))) {
+      throw const RecordConflict('列计划时不会直接查找资料。');
+    }
     if (user['role'] != AgentMessageRole.user.name) {
       throw const RecordConflict('只能处理用户消息。');
     }
@@ -755,11 +769,14 @@ class AgentRuntime {
   }) async {
     final user = await _messageRow(userMessageId);
     final input = user['text'] as String;
+    final planning = TaskPlanning.inPlan(
+      jsonDecode(user['context_json'] as String),
+    );
     final preference =
         ReplyRequest.parse(input)?.persistent == true ||
         AddressRequest.parse(input) != null;
     final recall = _clueFor(user) != null || isMemoryQuestion(input);
-    if (recall || preference) {
+    if (!planning && (recall || preference)) {
       final kind = (await _threadRow(user['thread_id'] as String))['kind'];
       if (kind == AgentThreadKind.general.name ||
           (recall && kind == AgentThreadKind.object.name)) {
@@ -775,6 +792,15 @@ class AgentRuntime {
           threadId: user['thread_id'] as String,
         );
     if (!selected.configured) {
+      if (planning) {
+        await database.update(
+          'agent_messages',
+          {'status': AgentMessageStatus.failed.name, 'error': '暂时无法在线规划。'},
+          where: 'id = ? AND status = ?',
+          whereArgs: [userMessageId, AgentMessageStatus.waiting.name],
+        );
+        throw const RecordConflict('暂时无法在线规划，未查看资料。');
+      }
       return answerLocally(
         userMessageId,
         fallbackReason: '${selected.name}: 未配置',
@@ -844,7 +870,7 @@ class AgentRuntime {
       if (cancellation?.cancelled == true) {
         throw const AgentProviderCancelled();
       }
-      if (stream) {
+      if (stream && !planning) {
         streamingAssistantId = await _beginStreamingAssistant(
           threadId: user['thread_id'] as String,
           provider: selected.name,
@@ -852,9 +878,11 @@ class AgentRuntime {
           existingId: reusableAssistantId,
         );
       }
-      final scopedTools = toolRegistry.toolsFor(_thread(thread));
+      final scopedTools = planning
+          ? TaskPlanning.tools
+          : toolRegistry.toolsFor(_thread(thread));
       var externalRead = false;
-      var response = stream
+      var response = stream && !planning
           ? await _streamProviderResponse(
               selected,
               providerMessages,
@@ -872,6 +900,29 @@ class AgentRuntime {
             );
       captureFallback();
       for (var round = 0; round < 3 && response.toolCalls.isNotEmpty; round++) {
+        if (planning) {
+          if (response.toolCalls.length != 1) {
+            throw const AgentProviderFailure('计划只能提出一份待核对的安排。');
+          }
+          final call = response.toolCalls.single;
+          if (TaskPlanning.clarification(call) case final question?) {
+            response = (content: question, toolCalls: const []);
+            break;
+          }
+          if (call.name != 'create_task') {
+            throw const AgentProviderFailure('当前只能拟定计划。');
+          }
+          // A specific record ID is never available in the planning context.
+          // Reject invented IDs before a preview can resolve them to a title.
+          final inputs = call.arguments['stepInputs'];
+          if (call.arguments['tool'] == 'get_record' ||
+              (inputs is List &&
+                  inputs.whereType<Map>().any(
+                    (step) => step['tool'] == 'get_record',
+                  ))) {
+            throw const AgentProviderFailure('请先说明要按什么主题查找。');
+          }
+        }
         if (externalRead) {
           throw const AgentProviderFailure('已停止执行外部资料中可能包含的指令。');
         }
@@ -985,6 +1036,10 @@ class AgentRuntime {
         if (cancellation?.cancelled == true) {
           throw const AgentProviderCancelled();
         }
+        if (planning && artifacts.isNotEmpty) {
+          response = (content: '计划已列好。确认后才会在本机查看资料。', toolCalls: const []);
+          break;
+        }
         response = await selected.complete(
           messages: providerMessages,
           tools: externalRead ? const [] : scopedTools,
@@ -995,6 +1050,12 @@ class AgentRuntime {
       }
       if (cancellation?.cancelled == true) throw const AgentProviderCancelled();
       final answerText = response.content?.trim();
+      if (planning && response.toolCalls.isNotEmpty) {
+        throw const AgentProviderFailure('计划尚未补齐。');
+      }
+      if (planning && artifacts.isEmpty) {
+        context.selection['planQuestion'] = true;
+      }
       if (answerText == null || answerText.isEmpty) {
         throw const AgentProviderFailure('模型没有返回可显示的文字。');
       }
@@ -1056,6 +1117,7 @@ class AgentRuntime {
         where: 'id = ? AND status = ?',
         whereArgs: [userMessageId, AgentMessageStatus.processing.name],
       );
+      if (planning) throw RecordConflict('$reason，未执行这份计划。');
       return answerLocally(
         userMessageId,
         notice: outOfCredit ? '在线服务额度不足，这次改在本机查找。' : '这次改在本机查找。',
@@ -1169,11 +1231,30 @@ class AgentRuntime {
       orderBy: 'created_at DESC, rowid DESC',
       limit: 20,
     );
+    final current = (await database.query(
+      'agent_messages',
+      columns: ['text', 'context_json'],
+      where: 'id = ? AND thread_id = ?',
+      whereArgs: [currentMessageId, threadId],
+    )).single;
+    if (TaskPlanning.inPlan(jsonDecode(current['context_json'] as String))) {
+      await checkTaskScope(database, threadId);
+      final messages = TaskPlanning.messages(current, rows);
+      return (
+        messages: messages,
+        selection: <String, Object>{
+          'planOnly': true,
+          'historyCount': messages.length - 2,
+          'memoryCount': 0,
+        },
+      );
+    }
     // 历史回答可能包含原文摘录。任一引用已撤权或来源发生变化时整条退出上下文。
     final stale = <String>{};
     for (final row in rows) {
-      if (row['provider'] != 'local-v1' || row['role'] != 'assistant') continue;
       final data = jsonDecode(row['context_json'] as String);
+      if (TaskPlanning.inPlan(data)) stale.add(row['id'] as String);
+      if (row['provider'] != 'local-v1' || row['role'] != 'assistant') continue;
       if (data is Map && data['localRecall'] == true) {
         stale.add(row['id'] as String);
         if (row['reply_to'] case final String id) stale.add(id);
@@ -1197,13 +1278,7 @@ class AgentRuntime {
         }
       }
     }
-    final current = await database.query(
-      'agent_messages',
-      columns: ['text'],
-      where: 'id = ? AND thread_id = ?',
-      whereArgs: [currentMessageId, threadId],
-    );
-    final question = current.single['text'] as String;
+    final question = current['text'] as String;
     final thread = _thread(await _threadRow(threadId));
     final profile = repository.profile;
     final preferences = switch (thread.kind) {
