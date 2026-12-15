@@ -370,7 +370,10 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
         }
       }
     }
-    final tasks = await widget.runtime.tasks(includeFinished: false);
+    final tasks = [
+      for (final task in await widget.runtime.tasks(includeFinished: false))
+        if (task.threadId == null || task.threadId == thread.id) task,
+    ];
     return _AgentWorkbenchState(
       thread: thread,
       messages: messages,
@@ -1009,7 +1012,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
     final runtime = widget.runtime;
     final id = await runtime.confirmLocalPlan(plan);
     if (!mounted || widget.runtime != runtime) return;
-    await _runTask(id, retryFailed: false, showResult: true);
+    await _runTask(id, retryFailed: false);
   }
 
   Widget _content(BuildContext context, _AgentWorkbenchState state) {
@@ -1514,7 +1517,6 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
     String taskId, {
     required bool retryFailed,
     bool resume = false,
-    bool showResult = false,
     ReviewedTaskStep? onlyStep,
   }) async {
     if (_runningTaskId != null) return;
@@ -1525,12 +1527,15 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
         widget.runtime,
       ).run(taskId, retryFailed: retryFailed, onlyStep: onlyStep);
       if (!mounted || task.status != AgentTaskStatus.succeeded) return;
-      if (showResult && task.threadId != null) {
-        setState(() => _runningTaskId = null);
+      if (task.threadId case final threadId?) {
+        // Resume, retry and repeat should open the exact result just produced.
+        // Leave the next run independent of the lifetime of this sheet.
         if (ModalRoute.of(context)?.isCurrent == true) {
-          await _showResults(task.threadId!, [
-            (id: task.id, title: task.title, finished: task.updatedAt),
-          ]);
+          unawaited(
+            _showResults(threadId, [
+              (id: task.id, title: task.title, finished: task.updatedAt),
+            ]),
+          );
         }
         return;
       }
@@ -1538,7 +1543,6 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('“${task.title}”的所有步骤都已完成。')));
-        if (task.threadId != null) return;
       }
       final raw = task.resultJson;
       if (raw == null) return;

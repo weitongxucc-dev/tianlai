@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import 'package:tianlai_music/tianlai_music.dart';
 import 'music_archive.dart';
 
+import '../agent/agent_contract.dart';
 import '../records/record.dart';
 import '../records/record_repository.dart';
 import '../sync/archive_identity.dart';
@@ -873,6 +874,12 @@ class LocalBackupStore {
     for (final row in tables['companion_memories']!) {
       await transaction.insert('companion_memories', row);
     }
+    // An imported run has no worker in this app. Release only its unfinished
+    // claim, preserving older successful receipts and any runs already here.
+    final interruptedTasks = {
+      for (final row in tables['agent_tasks']!)
+        if (row['status'] == AgentTaskStatus.running.storageName) row['id'],
+    };
     for (final table in [
       'agent_threads',
       'agent_messages',
@@ -881,7 +888,19 @@ class LocalBackupStore {
       'agent_task_steps',
     ]) {
       for (final row in tables[table]!) {
-        await transaction.insert(table, row);
+        final status = switch (table) {
+          'agent_tasks' when interruptedTasks.contains(row['id']) =>
+            AgentTaskStatus.pending.storageName,
+          'agent_task_steps'
+              when interruptedTasks.contains(row['task_id']) &&
+                  row['status'] == AgentTaskStepStatus.running.name =>
+            AgentTaskStepStatus.pending.name,
+          _ => null,
+        };
+        await transaction.insert(
+          table,
+          status == null ? row : {...row, 'status': status},
+        );
       }
     }
     for (final row in tables['agent_memory_proposals']!) {

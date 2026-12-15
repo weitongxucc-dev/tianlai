@@ -2,16 +2,17 @@
 
 ## 12 月 16 日至 22 日 · 首个日用版本冲刺
 
-12 月 15 日 Preview 47 起将主线集中到 #60、#55 的实际任务交付，另外两线负责 #72 与 #33。手机使用期间暂停设备测试和安装。主动陪伴、画像、性能和视觉扩展暂缓，保留已有能力。
+12 月 15 日 Preview 47 起将主线集中到 #60、#55 的实际任务交付，另外两线负责 #72 与 #33。手机验证只使用独立测试包和合成资料，保留日常版与个人资料。主动陪伴、画像、性能和视觉扩展暂缓，保留已有能力。
 
 | 工单 | 当前进度 | 余项 |
 |---|---|---|
-| [#72](https://github.com/weitongxucc-dev/tianlai/issues/72) 判断原文能否回答 | 已区分原文与确认记忆，未启用固定问法筛选 | 验证原文对所问细节的支持 |
+| [#72](https://github.com/weitongxucc-dev/tianlai/issues/72) 判断原文能否回答 | 结构化引用实验中无答案仍判相关 5/20，未启用 | 用同一段原文核对不同问题的答案与拒答 |
 | [#73](https://github.com/weitongxucc-dev/tianlai/issues/73) 记忆索引复用 | 已验证分批撤权、纠正与跨天到期 | 降低冷查开销，待测真机 |
 | [#74](https://github.com/weitongxucc-dev/tianlai/issues/74) 补线索与多条来源 | 补充线索后可继续改期与完成，已做两轮改写回放 | 减少无答案问题的误推 |
 | [#75](https://github.com/weitongxucc-dev/tianlai/issues/75) 日程建议与长期记忆 | 支持跨天、单项延后、提前恢复与停止建议 | 实际日常使用频率待观察 |
-| [#55](https://github.com/weitongxucc-dev/tianlai/issues/55) [#60](https://github.com/weitongxucc-dev/tianlai/issues/60) 连续整理 | 核对后直接执行，整份保存，重开可找回任务和手札 | 实际模型规划和设备中断待验，外部写入未开放 |
-| [#33](https://github.com/weitongxucc-dev/tianlai/issues/33) 日常集成 | 两种包共享本机语义模型，已测重开后找回交付物 | 对照恢复前后原件与结果，待真机 |
+| [#55](https://github.com/weitongxucc-dev/tianlai/issues/55) [#60](https://github.com/weitongxucc-dev/tianlai/issues/60) 连续整理 | 续办、重试及再整理后可直接看本次成果，重开后保留已完成步骤 | 实际模型规划和设备中断待验，外部写入未开放 |
+| [#33](https://github.com/weitongxucc-dev/tianlai/issues/33) 日常集成 | 两种包共享本机语义模型，新增隔离包续办体验验证入口 | 设备及跨安装恢复另验 |
+| [#11](https://github.com/weitongxucc-dev/tianlai/issues/11) 恢复与交付 | 实测从 ZIP 恢复后可立即续办，保留草稿和已交付手札 | 跨安装对照原件、权限和结果 |
 
 12 月 15 日已提前开始。以 12 月 22 日可交付安装包为目标。沿用三条线和现有工单，外部条件卡住的部分分开记，不因等待服务暂停本地开发。保留 PRD §17 首个日常可用版原验收范围，未实证的能力明确列出。
 

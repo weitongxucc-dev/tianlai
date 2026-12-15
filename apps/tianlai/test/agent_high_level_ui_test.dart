@@ -562,6 +562,11 @@ void main() {
       expect(steps[1].status, AgentTaskStepStatus.succeeded);
       expect(steps.last.status, AgentTaskStepStatus.pending);
       await tap(tester, find.text('继续'));
+      await waitForLocal(tester, find.text('在桥边听见鸟叫。'));
+      expect(find.byKey(PageStorageKey('lookup:$id')), findsOneWidget);
+      expect((await repo.agent.taskSteps(id)).take(2), steps.take(2));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
       await waitForLocal(tester, find.text('查看整理结果'));
       expect((await repo.agent.task(id)).status, AgentTaskStatus.succeeded);
     });
@@ -652,10 +657,15 @@ void main() {
       expect(await agent.tasks(), hasLength(1));
       await tap(tester, find.text('再整理一次'));
       await tap(tester, find.text('开始整理'));
-      await waitForLocal(tester, find.textContaining('所有步骤都已完成'));
+      await waitForLocal(tester, find.text('整理结果'));
       final tasks = await agent.tasks();
       expect(tasks, hasLength(2));
       final next = tasks.singleWhere((t) => t.id != id);
+      await waitForLocal(
+        tester,
+        find.byKey(PageStorageKey('lookup:${next.id}')),
+      );
+      expect(find.byKey(PageStorageKey('lookup:$id')), findsNothing);
       expect(next.status, AgentTaskStatus.succeeded);
       expect(await agent.taskSteps(next.id), hasLength(2));
       await tester.pumpWidget(const SizedBox());
