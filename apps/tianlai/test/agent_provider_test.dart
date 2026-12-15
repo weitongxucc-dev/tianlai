@@ -5,11 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tianlai/agent/agent_provider.dart';
 
 class _StubProvider implements AgentProvider {
-  _StubProvider({
-    required this.name,
-    this.onComplete,
-    this.onStream,
-  });
+  _StubProvider({required this.name, this.onComplete, this.onStream});
 
   @override
   final String name;
@@ -45,6 +41,62 @@ class _StubProvider implements AgentProvider {
 }
 
 void main() {
+  for (final streaming in [false, true]) {
+    test('请求中途撤销模型设置，拦截迟到工具调用、重试与备用服务 streaming=$streaming', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      var active = true;
+      var requests = 0;
+      server.listen((request) async {
+        requests++;
+        await request.drain();
+        active = false;
+        final message = {
+          'tool_calls': [
+            {
+              'index': 0,
+              'id': 'one',
+              'function': {'name': 'read', 'arguments': '{}'},
+            },
+          ],
+        };
+        final body = jsonEncode({
+          'choices': [
+            {
+              if (streaming) 'delta': message else 'message': message,
+              'finish_reason': 'tool_calls',
+            },
+          ],
+        });
+        request.response.write(
+          streaming ? 'data: $body\n\ndata: [DONE]\n\n' : body,
+        );
+        await request.response.close();
+      });
+      final url = 'http://${server.address.host}:${server.port}';
+      final provider = FallbackAgentProvider(
+        approveFallback: (_) async => true,
+        primary: MiniMaxAgentProvider(
+          apiKey: 'fixture',
+          baseUrl: url,
+          isCurrent: () => active,
+        ),
+        secondary: DeepSeekAgentProvider(
+          apiKey: 'fixture',
+          baseUrl: url,
+          model: 'fixture',
+          isCurrent: () => active,
+        ),
+      );
+      final result = streaming
+          ? provider.stream(messages: [], tools: []).toList()
+          : provider.complete(messages: [], tools: []);
+      await expectLater(result, throwsA(isA<AgentProviderCancelled>()));
+      expect(requests, 1);
+      expect(provider.lastFallbackReason, isNull);
+    });
+  }
+
   group('OpenAiCompatibleAgentProvider.endpoint', () {
     test('自动补齐 /v1/chat/completions 并兼容末尾斜杠与覆盖地址', () {
       expect(
@@ -94,7 +146,10 @@ void main() {
             {
               'id': 'c1',
               'type': 'function',
-              'function': {'name': 'search_records', 'arguments': '{"query":"a"}'},
+              'function': {
+                'name': 'search_records',
+                'arguments': '{"query":"a"}',
+              },
             },
           ],
         },
@@ -199,6 +254,7 @@ void main() {
     test('正文开始前断流可切换备用模型', () async {
       serve('data: {"choices":[{"delta":{"role":"assistant"}}]}\n\n');
       final fallback = FallbackAgentProvider(
+        approveFallback: (_) async => true,
         primary: provider(),
         secondary: FakeAgentProvider(const [(content: '备用', toolCalls: [])]),
       );
@@ -296,7 +352,12 @@ void main() {
       );
 
       final events = await provider
-          .stream(messages: const [{'role': 'user', 'content': '查血压'}], tools: const [])
+          .stream(
+            messages: const [
+              {'role': 'user', 'content': '查血压'},
+            ],
+            tools: const [],
+          )
           .toList();
       expect(events.last.response?.toolCalls, hasLength(1));
       expect(events.last.response?.toolCalls.single.arguments, isEmpty);
@@ -304,7 +365,12 @@ void main() {
       mode = 'bad-args';
       await expectLater(
         provider
-            .stream(messages: const [{'role': 'user', 'content': '查记录'}], tools: const [])
+            .stream(
+              messages: const [
+                {'role': 'user', 'content': '查记录'},
+              ],
+              tools: const [],
+            )
             .toList(),
         throwsA(isA<AgentProviderFailure>()),
       );
@@ -312,8 +378,74 @@ void main() {
   });
 
   group('FallbackAgentProvider', () {
-    test('主用失败时自动切换至备用并记录切换原因，取消不回退', () async {
+    for (final streaming in [false, true]) {
+      for (final mode in ['missing', 'deny', 'cancel', 'tool', 'injected']) {
+        test('备用请求边界 $mode streaming=$streaming', () async {
+          final token = AgentCancellationToken();
+          var reviews = 0, sends = 0;
+          AgentProviderResponse unsolicited() {
+            sends++;
+            return (
+              content: null,
+              toolCalls: [
+                (id: 'x', name: 'search_records', arguments: {'query': '扩大范围'}),
+              ],
+            );
+          }
+
+          final chain = FallbackAgentProvider(
+            primary: _StubProvider(
+              name: '主服务',
+              onComplete: () async =>
+                  throw const AgentProviderFailure('private'),
+              onStream: () async* {
+                throw const AgentProviderFailure('private');
+              },
+            ),
+            secondary: _StubProvider(
+              name: '备用服务',
+              onComplete: () async => unsolicited(),
+              onStream: () async* {
+                yield (delta: null, response: unsolicited());
+              },
+            ),
+            approveFallback: mode == 'missing'
+                ? null
+                : (_) async {
+                    reviews++;
+                    if (mode == 'cancel') token.cancelled = true;
+                    return mode != 'deny';
+                  },
+          );
+          final messages = [
+            {'role': mode == 'tool' ? 'tool' : 'user', 'content': 'fixture'},
+          ];
+          await expectLater(
+            streaming
+                ? chain
+                      .stream(
+                        messages: messages,
+                        tools: const [],
+                        cancellation: token,
+                      )
+                      .toList()
+                : chain.complete(
+                    messages: messages,
+                    tools: const [],
+                    cancellation: token,
+                  ),
+            throwsA(isA<AgentProviderFailure>()),
+          );
+          expect(reviews, mode == 'tool' || mode == 'missing' ? 0 : 1);
+          expect(sends, mode == 'injected' ? 1 : 0);
+          expect(chain.lastFallbackReason ?? '', isNot(contains('private')));
+        });
+      }
+    }
+
+    test('主用失败时经确认切换至备用并记录切换原因，取消不回退', () async {
       final fallback = FallbackAgentProvider(
+        approveFallback: (_) async => true,
         primary: _StubProvider(
           name: 'MiniMax',
           onComplete: () async =>
@@ -326,7 +458,10 @@ void main() {
         ),
       );
 
-      final result = await fallback.complete(messages: const [], tools: const []);
+      final result = await fallback.complete(
+        messages: const [],
+        tools: const [],
+      );
       expect(result.content, '备用回答');
       expect(fallback.lastActiveProviderName, 'DeepSeek');
       expect(fallback.lastFallbackReason, contains('MiniMax'));
@@ -334,6 +469,7 @@ void main() {
 
       var secondaryCalled = false;
       final cancelledFallback = FallbackAgentProvider(
+        approveFallback: (_) async => true,
         primary: _StubProvider(
           name: 'MiniMax',
           onComplete: () async => throw const AgentProviderCancelled(),
@@ -359,6 +495,7 @@ void main() {
     test('流式主用已输出正文增量后发生中断，不静默混拼备用模型内容', () async {
       var secondaryStreamed = false;
       final fallback = FallbackAgentProvider(
+        approveFallback: (_) async => true,
         primary: _StubProvider(
           name: 'MiniMax',
           onStream: () async* {

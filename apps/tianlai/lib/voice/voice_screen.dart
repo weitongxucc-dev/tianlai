@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:tianlai_music/tianlai_music.dart';
 
-import '../ai/ai_config_device.dart';
 import '../media/original_audio_player.dart';
 import '../companion/memory_screen.dart';
 import '../media/original_audio_device.dart';
@@ -79,7 +78,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
   String _displayName(String selection) =>
       standardVoices.firstWhere((v) => v.selection == selection).name;
   Future<VoiceService> _service() async {
-    final config = await AiConfigDevice.read();
+    final config = await widget.repository.aiConfig.read();
     return VoiceService(
       apiKey: config.minimaxApiKey,
       baseUrl: config.minimaxBaseUrl,

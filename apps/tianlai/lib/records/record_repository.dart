@@ -16,6 +16,7 @@ import '../companion/companion_memory.dart';
 import '../companion/conversation.dart';
 import '../connectors/connector_credential_store.dart';
 import '../connectors/connector_registry.dart';
+import '../ai/ai_config_device.dart';
 import '../ai/ai_services.dart';
 import '../life/life_store.dart';
 import '../sync/local_sync.dart';
@@ -40,6 +41,7 @@ class RecordRepository extends ChangeNotifier {
       ) {
     album = AlbumStore(_database, attachments);
     ai = AiStore(_database);
+    aiConfig = AiConfigDevice(archiveScope: credentialScope);
     sync = LocalSyncStore(_database);
     syncQueue = LocalSyncQueue(sync);
     voices = VoiceStore(
@@ -70,9 +72,14 @@ class RecordRepository extends ChangeNotifier {
   PersonalProfile _profile;
   PersonalProfile get profile => _profile;
 
-  Future<void> saveProfile(PersonalProfile profile) async {
-    await profile.save(_database);
-    _profile = profile;
+  Future<void> saveProfile(
+    PersonalProfile profile, {
+    int? expectedRevision,
+  }) async {
+    _profile = await profile.save(
+      _database,
+      expectedRevision: expectedRevision ?? _profile.revision,
+    );
     notifyListeners();
   }
 
@@ -80,6 +87,7 @@ class RecordRepository extends ChangeNotifier {
   final AttachmentStore attachments;
   late final AlbumStore album;
   late final AiStore ai;
+  late final AiConfigDevice aiConfig;
   late final LocalSyncStore sync;
   late final LocalSyncQueue syncQueue;
   late final VoiceStore voices;
@@ -126,7 +134,7 @@ class RecordRepository extends ChangeNotifier {
   }
 
   /// 当前数据库结构版本；迁移入口与升级测试都以这一处为准。
-  static const schemaVersion = 20;
+  static const schemaVersion = 23;
 
   static Future<RecordRepository> openLocal(
     Directory root, {
@@ -243,6 +251,10 @@ class RecordRepository extends ChangeNotifier {
           }
         },
         onUpgrade: (database, oldVersion, newVersion) async {
+          if (oldVersion >= 13 && oldVersion < 22) {
+            await CompanionMemoryStore.upgradeTimeline(database);
+          }
+          if (oldVersion < 23) await PersonalProfile.createSchema(database);
           if (oldVersion < 2) {
             await RecordingStore.createSchema(database);
             await database.execute(
@@ -370,7 +382,6 @@ class RecordRepository extends ChangeNotifier {
             await AgentScheduler.createSchema(database);
             await ConnectorRegistry.createSchema(database);
           }
-          if (oldVersion < 20) await PersonalProfile.createSchema(database);
         },
       ),
     );
@@ -902,5 +913,8 @@ class RecordRepository extends ChangeNotifier {
     );
   }
 
-  Future<void> close() => _database.close();
+  Future<void> close() {
+    aiConfig.close();
+    return _database.close();
+  }
 }

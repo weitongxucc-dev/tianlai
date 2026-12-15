@@ -101,6 +101,8 @@ class CloudSync {
 
   /// The stored session without any network activity, for display only.
   Future<SupabaseAuthSession?> storedSession() async {
+    // Offline archives have no project to match. Do not touch device credentials.
+    if (project == null) return null;
     final ticket = _session.version;
     final value = await _session.write(_sessionStore.read);
     if (ticket != _session.version || value == null || !_belongsHere(value)) {

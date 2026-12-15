@@ -9,6 +9,7 @@ import 'package:tianlai/agent/agent_provider.dart';
 import 'package:tianlai/agent/agent_runtime.dart';
 import 'package:tianlai/agent/agent_task_runner.dart';
 import 'package:tianlai/agent/agent_tools.dart';
+import 'package:tianlai/agent/task_read_preview.dart';
 import 'package:tianlai/companion/companion_memory.dart';
 import 'package:tianlai/export/local_backup.dart';
 import 'package:tianlai/life/life_models.dart';
@@ -403,6 +404,201 @@ void main() {
     expect(prompt, isNot(contains('海边听风')));
   });
 
+  test('任务回执中断后整份计划回滚，再次确认仍只创建一次', () async {
+    final thread = await agent.generalThread();
+    final id = await agent.createToolConfirmation(
+      threadId: thread.id,
+      operationId: 'fault-commit',
+      toolName: 'create_task',
+      arguments: {
+        'title': '准备展览',
+        'steps': ['整理手札', '核对记忆'],
+        'stepInputs': [
+          {'tool': 'search_records', 'query': '瓷器'},
+          {'tool': 'list_active_memories'},
+        ],
+      },
+    );
+    await repository.database.execute("""CREATE TEMP TRIGGER stop_receipt
+      BEFORE UPDATE OF status ON agent_tool_confirmations
+      WHEN NEW.status = 'confirmed'
+      BEGIN SELECT RAISE(ABORT, 'stop before commit'); END""");
+    await expectLater(agent.confirmTool(id), throwsA(anything));
+    await repository.database.execute('DROP TRIGGER stop_receipt');
+    await agent.recoverInterruptedTasks();
+    expect(await agent.tasks(), isEmpty);
+    expect((await agent.toolConfirmations()).single.status, 'pending');
+    await agent.confirmTool(id);
+    final task = (await agent.tasks()).single;
+    expect((await agent.toolConfirmations()).single.resultId, task.id);
+    expect(await agent.taskSteps(task.id), hasLength(2));
+  });
+
+  test('续答断开后任务仍可执行，确认与原对话指向同一任务', () async {
+    final runtime = AgentRuntime(
+      repository,
+      provider: FakeAgentProvider([
+        (
+          content: null,
+          toolCalls: [
+            (
+              id: 'offline',
+              name: 'create_task',
+              arguments: {
+                'title': '回顾练习',
+                'steps': ['查看练习记录'],
+                'tool': 'search_records',
+                'query': '练习',
+              },
+            ),
+          ],
+        ),
+        (content: '等你确认。', toolCalls: const []),
+      ]),
+    );
+    final thread = await runtime.generalThread();
+    await runtime.answer(await runtime.send(thread.id, '找练习记录并整理'));
+    final item = (await runtime.toolConfirmations()).single;
+    await runtime.confirmTool(item.id);
+    final saved = (await runtime.tasks()).single;
+    final row = (await repository.database.query(
+      'agent_tool_calls',
+      where: 'operation_id = ?',
+      whereArgs: [item.operationId],
+    )).single;
+    expect(row['status'], 'confirmed');
+    expect(jsonDecode(row['result_json'] as String)['id'], saved.id);
+    expect((await runtime.toolConfirmations()).single.resultId, saved.id);
+    await runtime.recoverInterruptedTasks();
+    expect(
+      (await AgentTaskRunner(runtime).run(saved.id)).status,
+      AgentTaskStatus.succeeded,
+    );
+  });
+
+  test('计划只执行本人看过的版本，第二步写入中断或重复点击不会生成半份任务', () async {
+    final thread = await agent.generalThread();
+    final id = await agent.createToolConfirmation(
+      threadId: thread.id,
+      toolName: 'create_task',
+      operationId: 'claim',
+      arguments: {
+        'title': '整理资料',
+        'steps': ['查手札', '查看记忆'],
+        'stepInputs': [
+          {'tool': 'search_records', 'query': '花园'},
+          {'tool': 'list_active_memories'},
+        ],
+      },
+    );
+    final old = (await agent.toolConfirmations()).single;
+    final snapshot = (await TaskReadPreview.load(repository.database, old))!;
+    await repository.database.update(
+      'agent_tool_confirmations',
+      {'arguments_json': old.argumentsJson.replaceAll('花园', '露台')},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    await expectLater(
+      agent.confirmLocalPlan(snapshot),
+      throwsA(isA<RecordConflict>()),
+    );
+    final current = (await TaskReadPreview.load(
+      repository.database,
+      (await agent.toolConfirmations()).single,
+    ))!;
+    await repository.database.execute("""CREATE TEMP TRIGGER stop_step
+      BEFORE INSERT ON agent_task_steps WHEN NEW.position=1
+      BEGIN SELECT RAISE(ABORT, 'stop second step'); END""");
+    await expectLater(agent.confirmLocalPlan(current), throwsA(anything));
+    await repository.database.execute('DROP TRIGGER stop_step');
+    expect(await agent.tasks(), isEmpty);
+    expect(await repository.database.query('agent_task_steps'), isEmpty);
+    expect((await agent.toolConfirmations()).single.status, 'pending');
+    Future<String?> accept() async {
+      try {
+        return await agent.confirmLocalPlan(current);
+      } on RecordConflict {
+        return null;
+      }
+    }
+
+    final ids = await Future.wait([accept(), accept()]);
+    final task = (await agent.tasks()).single;
+    expect(ids.whereType<String>(), [task.id]);
+    expect((await agent.toolConfirmations()).single.resultId, task.id);
+    expect((await agent.taskSteps(task.id)).first.inputJson, contains('露台'));
+  });
+
+  test('只有标题的计划退回补充，补齐每步读取范围后才向本人确认', () async {
+    final thread = await agent.generalThread();
+    final runtime = AgentRuntime(
+      repository,
+      provider: FakeAgentProvider([
+        (
+          content: null,
+          toolCalls: [
+            (
+              id: 'incomplete',
+              name: 'create_task',
+              arguments: {
+                'title': '整理手札',
+                'steps': ['查手札', '查记忆'],
+              },
+            ),
+          ],
+        ),
+        (
+          content: null,
+          toolCalls: [
+            (
+              id: 'replanned',
+              name: 'create_task',
+              arguments: {
+                'title': '整理手札',
+                'steps': ['查手札', '查记忆'],
+                'stepInputs': [
+                  {'tool': 'search_records', 'query': '周末'},
+                  {'tool': 'list_active_memories'},
+                ],
+              },
+            ),
+          ],
+        ),
+        (content: '请核对范围。', toolCalls: const []),
+      ]),
+    );
+    await runtime.answer(await runtime.send(thread.id, '整理周末的手札和记忆'));
+    expect(await runtime.tasks(), isEmpty);
+    final item = (await runtime.toolConfirmations()).single;
+    expect(item.operationId, endsWith(':replanned'));
+    final preview = (await TaskReadPreview.load(repository.database, item))!;
+    expect(preview.labels, hasLength(2));
+    await runtime.rejectTool(item.id);
+    await expectLater(
+      runtime.confirmLocalPlan(preview),
+      throwsA(isA<RecordConflict>()),
+    );
+    expect(await runtime.tasks(), isEmpty);
+  });
+
+  test('直接回忆把逐字原文与本人确认过的转述分开', () async {
+    final thread = await agent.generalThread();
+    final store = CompanionMemoryStore(repository.database);
+    for (final (name, original) in [('相机', true), ('耳机', false)]) {
+      final fact = '$name放在蓝色抽屉';
+      await save(name, original ? '今天$fact。' : '今天收拾了$name。');
+      await store.confirm(
+        await CompanionMemoryStore.sourceOn(repository.database, name),
+        fact,
+      );
+      await agent.answerLocally(await agent.send(thread.id, '还记得$name放在哪里吗？'));
+      final reply = (await agent.messages(thread.id)).last;
+      expect(reply.text, contains(original ? '记录原文' : '你确认过的记忆'));
+      expect(reply.citations.single.sourceId, name);
+    }
+  });
+
   test('D1 确认逐步计划后实际读取记忆与生活指标，回执分开保存', () async {
     final runtime = AgentRuntime(
       repository,
@@ -608,6 +804,316 @@ void main() {
     }
     expect(missed, hasLength(lessThanOrEqualTo(3)), reason: missed.join('、'));
     expect(cases, hasLength(30));
+  });
+
+  test('称呼和恢复自动在本机核对，不向后续对话带出未经确认的名字', () async {
+    final thread = await agent.generalThread();
+    await repository.saveProfile(
+      PersonalProfile(
+        address: '青禾',
+        chatStyle: ReplyStyle.concise,
+        recordStyle: ReplyStyle.detailed,
+      ),
+    );
+    final model = _HistoryProvider([(content: '聊天继续', toolCalls: [])]);
+    Future<void> ask(String input) async {
+      await agent.answer(
+        await agent.send(thread.id, input),
+        overrideProvider: model,
+      );
+    }
+
+    await ask('以后叫我小满吧');
+    expect((await agent.messages(thread.id)).last.provider, 'local-v1');
+    expect(repository.profile.address, '青禾');
+    await ask('以后回复恢复自动');
+    expect(
+      jsonDecode(
+        (await agent.messages(thread.id)).last.contextJson,
+      )['styleRequest'],
+      'automatic',
+    );
+    expect(repository.profile.chatStyle, ReplyStyle.concise);
+    await ask('今天好');
+    expect(jsonEncode(model.history), contains('青禾'));
+    expect(jsonEncode(model.history), isNot(contains('小满')));
+    expect(jsonEncode(model.history), isNot(contains('恢复自动')));
+    expect(AddressRequest.parse('以后叫我小满吧')?.value, '小满');
+    expect(AddressRequest.parse('以后不用称呼我了')?.value, '');
+    for (final s in [
+      '她说以后叫我小满',
+      '以后叫我谁？',
+      '“以后叫我小满”',
+      '以后叫我小满吗',
+      '这次叫我小满',
+      '以后叫我安安，然后给我发短信',
+      '以后叫我小满还是小雨',
+      '以后叫我小满\n新要求',
+    ]) {
+      expect(AddressRequest.parse(s), isNull, reason: s);
+    }
+  });
+
+  test('明确回忆先核对依据，同名物品只问一次，停用后不再显示或外发', () async {
+    final db = repository.database;
+    final store = CompanionMemoryStore(db);
+    final thread = await agent.generalThread();
+    final model = _HistoryProvider([(content: '继续聊天', toolCalls: [])]);
+    for (final word in ['蓝色', '红色']) {
+      await save(word, '不应外发的原文$word');
+      await store.confirm(
+        await CompanionMemoryStore.sourceOn(db, word),
+        '相机放在$word抽屉',
+      );
+    }
+    Future<AgentMessage> ask(
+      String input, {
+      String? scope,
+      String? clueFor,
+    }) async {
+      final id = scope ?? thread.id;
+      await agent.answer(
+        await agent.send(id, input, clueFor: clueFor),
+        overrideProvider: model,
+      );
+      return (await agent.messages(id)).last;
+    }
+
+    final first = await ask('还记得相机放在哪里吗？');
+    expect(first.text, contains('相近的记录'));
+    expect(first.text, isNot(contains('抽屉')));
+    expect(first.citations, isEmpty);
+    final second = await ask('好像是蓝色的那个。', clueFor: first.id);
+    expect(second.text, contains('蓝色抽屉'));
+    expect(second.citations.single.sourceId, '蓝色');
+    expect(second.citations.single.title, '标题蓝色');
+    expect(
+      (await db.query(
+        'agent_messages',
+        where: 'id = ?',
+        whereArgs: [second.id],
+      )).single['text'],
+      isNot(contains('蓝色抽屉')),
+    );
+    final bound = await agent.createThread(
+      kind: AgentThreadKind.object,
+      contextId: '红色',
+    );
+    expect(
+      (await ask('还记得相机放在哪里吗？', scope: bound.id)).citations.single.sourceId,
+      '红色',
+    );
+    await store.stop(
+      (await store.list()).singleWhere((m) => m.source.id == '蓝色'),
+    );
+    final stale = (await agent.messages(thread.id)).last;
+    expect(stale.text, isNot(contains('蓝色抽屉')));
+    expect(stale.citations, isEmpty);
+    await ask('还记得耳机放在哪里吗？');
+    expect((await ask('线索是：冬天')).text, isNot(contains('？')));
+    await ask('还记得耳机放在哪里吗？');
+    expect((await ask('不找了')).text, contains('先不找了'));
+    expect((await ask('算了')).text, '好，先停在这里。');
+    expect((await ask('线索是：红色')).citations, isEmpty);
+    await ask('你好');
+    expect(jsonEncode(model.history), isNot(contains('线索是')));
+    expect(jsonEncode(model.history), isNot(contains('好像是蓝色的那个')));
+    expect(jsonEncode(model.history), isNot(contains('相机放在')));
+  });
+
+  test('当次指示只作用于本轮，长期要求仅在本机生成待确认选择', () async {
+    await repository.saveProfile(
+      PersonalProfile(chatStyle: ReplyStyle.detailed),
+    );
+    final revision = repository.profile.revision;
+    final thread = await agent.generalThread();
+    final model = _HistoryProvider([
+      (content: '这次的回答', toolCalls: []),
+      (content: '下次的回答', toolCalls: []),
+    ]);
+    Future<String> ask(String input) async => agent.answer(
+      await agent.send(thread.id, input),
+      overrideProvider: model,
+    );
+    await ask('这次简单说，为什么会下雨？');
+    expect(model.history.first['content'], contains('仅本次简短回答'));
+    expect(model.history.first['content'], isNot(contains('默认详细')));
+    final id = await ask('以后都简单说一点。');
+    final proposal = (await agent.messages(
+      thread.id,
+    )).singleWhere((m) => m.id == id);
+    expect(proposal.provider, 'local-v1');
+    expect(jsonDecode(proposal.contextJson)['styleRequest'], 'concise');
+    expect(repository.profile.revision, revision);
+    await ask('还会有雷声吗？');
+    expect(model.history.first['content'], contains('默认详细'));
+    final prompt = jsonEncode(model.history);
+    expect(prompt, contains('为什么会下雨'));
+    for (final text in ['这次简单说', '以后都简单说', '核对偏好']) {
+      expect(prompt, isNot(contains(text)));
+    }
+    expect(repository.profile.revision, revision);
+    for (final text in [
+      '他说以后都简单说',
+      '以后不要简单说',
+      '“以后都简单说”',
+      '以后都简单说，还是详细说？',
+      '这次简单说，以后都详细说',
+      '以后都简单说吗？',
+    ]) {
+      expect(ReplyRequest.parse(text)?.persistent, isNot(true), reason: text);
+    }
+  });
+
+  test('本人确认变化后区分历史和现状，撤权后不复述旧事实', () async {
+    final store = CompanionMemoryStore(repository.database);
+    for (final key in ['旧', '新']) {
+      await save(key, '手札$key');
+      await store.confirm(
+        await CompanionMemoryStore.sourceOn(repository.database, key),
+        '住址在$key港区',
+      );
+    }
+    final pair = await store.list();
+    await store.supersede(
+      previous: pair.singleWhere((m) => m.source.id == '旧'),
+      current: pair.singleWhere((m) => m.source.id == '新'),
+    );
+    final thread = await agent.generalThread();
+    Future<String> ask(String text) async {
+      final model = _HistoryProvider([(content: '仅用于历史的回复', toolCalls: [])]);
+      await agent.answer(
+        await agent.send(thread.id, text),
+        overrideProvider: model,
+      );
+      return jsonEncode(model.history);
+    }
+
+    final history = await ask('我以前的住址在哪里？');
+    expect(history, contains('[历史] 住址在旧港区'));
+    expect(history, contains('[当前] 住址在新港区'));
+    final current = await ask('现在住址在哪里？');
+    expect(current, contains('住址在新港区'));
+    expect(current, isNot(contains('住址在旧港区')));
+    expect(current, isNot(contains('仅用于历史的回复')));
+    expect(await ask('不要讲我以前的住址，只说现在。'), isNot(contains('住址在旧港区')));
+    final scoped = await agent.createThread(
+      kind: AgentThreadKind.object,
+      contextId: '旧',
+    );
+    expect(await agent.listActiveMemories(threadId: scoped.id), isEmpty);
+    await repository.database.update(
+      'entries',
+      {'allow_ai': 0},
+      where: 'id = ?',
+      whereArgs: ['旧'],
+    );
+    expect(await ask('我以前的住址呢？'), isNot(contains('住址在旧港区')));
+  });
+
+  test('对话只携带当前场景的偏好和关联记忆，无关问题不回填私人事实', () async {
+    await repository.saveProfile(
+      PersonalProfile(
+        address: '南星',
+        albumName: '仅在相册显示',
+        readerName: '仅在预览显示',
+        chatStyle: ReplyStyle.concise,
+        recordStyle: ReplyStyle.detailed,
+      ),
+    );
+    for (final id in ['甲', '乙']) {
+      await save(id, '$id 号花园的盆栽');
+      await agent.confirmMemory(
+        await agent.proposeMemory(sourceId: id, text: '花园里种了$id号盆栽'),
+      );
+    }
+    Future<String> prompt(AgentThreadKind kind, String text) async {
+      final thread = await agent.createThread(
+        kind: kind,
+        contextId: kind == AgentThreadKind.general ? null : '甲',
+      );
+      final provider = _HistoryProvider([(content: '已收到', toolCalls: [])]);
+      await agent.answer(
+        await agent.send(thread.id, text),
+        overrideProvider: provider,
+      );
+      expect(provider.history.last['content'], text);
+      return provider.history.first['content'] as String;
+    }
+
+    final chat = await prompt(AgentThreadKind.general, '这次请详细说明如何修理自行车');
+    expect(
+      chat,
+      allOf(contains('南星'), contains('仅本次详细回答'), isNot(contains('默认简短'))),
+    );
+    final regular = await prompt(AgentThreadKind.general, '为什么会下雨？');
+    expect(regular, allOf(contains('默认简短'), contains('本次明确要求优先')));
+    for (final value in ['花园里种了', '仅在相册显示', '仅在预览显示', '默认详细']) {
+      expect(chat, isNot(contains(value)));
+    }
+    final record = await prompt(AgentThreadKind.object, '花园里种了什么？');
+    expect(record, allOf(contains('默认详细'), contains('甲号盆栽')));
+    expect(record, isNot(contains('乙号盆栽')));
+    for (final kind in [AgentThreadKind.source, AgentThreadKind.task]) {
+      final scoped = await prompt(kind, '花园里种了什么？');
+      expect(scoped, isNot(contains('花园里种了')));
+      expect(scoped, isNot(contains('南星')));
+      expect(scoped, isNot(contains('表达偏好')));
+    }
+    await repository.saveProfile(
+      repository.profile.copyWith(chatStyle: ReplyStyle.automatic),
+    );
+    expect(
+      await prompt(AgentThreadKind.general, '再聊聊'),
+      isNot(contains('默认简短')),
+    );
+    expect(repository.profile.recordStyle, ReplyStyle.detailed);
+  });
+
+  test('v20 原库保留旧称呼，更新后跨重启持久化，过期修改拒绝写回', () async {
+    final db = repository.database;
+    await db.execute('DROP TABLE local_personal_profile');
+    await db.execute(
+      'CREATE TABLE local_personal_profile(id INTEGER PRIMARY KEY, address TEXT, album_name TEXT, reader_name TEXT)',
+    );
+    await db.insert('local_personal_profile', {
+      'id': 1,
+      'address': '风铃',
+      'album_name': '林间',
+      'reader_name': '旧友',
+    });
+    await db.setVersion(20);
+    Future<void> reopen() async {
+      await repository.close();
+      repository = await RecordRepository.open(
+        path.join(directory.path, 'records.sqlite'),
+        factory: databaseFactoryFfiNoIsolate,
+      );
+    }
+
+    await reopen();
+    final old = repository.profile;
+    expect(old.address, '风铃');
+    expect(old.albumName, '林间');
+    expect(old.readerName, '旧友');
+    expect(old.chatStyle, ReplyStyle.automatic);
+    expect(old.recordStyle, ReplyStyle.automatic);
+    await repository.saveProfile(
+      old.copyWith(
+        chatStyle: ReplyStyle.detailed,
+        recordStyle: ReplyStyle.concise,
+      ),
+      expectedRevision: old.revision,
+    );
+    await expectLater(
+      repository.saveProfile(old, expectedRevision: old.revision),
+      throwsA(isA<ProfileChanged>()),
+    );
+    await reopen();
+    expect(repository.profile.chatStyle, ReplyStyle.detailed);
+    expect(repository.profile.recordStyle, ReplyStyle.concise);
+    expect(repository.profile.address, '风铃');
+    expect(repository.profile.revision, 1);
   });
 
   test('两个资料库的称呼、记忆与任务各自隔离，工具声明没有家庭预设', () async {
@@ -958,7 +1464,11 @@ void main() {
               name: 'create_task',
               arguments: {
                 'title': '整理周末资料',
-                'steps': ['查找记录', '生成草稿'],
+                'steps': ['查找记录', '查看记忆'],
+                'stepInputs': [
+                  {'tool': 'search_records', 'query': '周末'},
+                  {'tool': 'list_active_memories', 'query': '周末'},
+                ],
               },
             ),
           ],
@@ -973,6 +1483,42 @@ void main() {
     await agent.confirmTool(confirmation.id);
     expect((await agent.tasks()).single.title, '整理周末资料');
   });
+
+  for (final streaming in [false, true]) {
+    test('在线额度不足时只请求一次并说明改用本机的原因 streaming=$streaming', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      var requests = 0;
+      server.listen((request) async {
+        requests++;
+        await request.drain<void>();
+        request.response.statusCode = 402;
+        request.response.write('private-service-diagnostic');
+        await request.response.close();
+      });
+      await save('budget-source', '周末去看海。');
+      final thread = await agent.generalThread();
+      final id = await agent.send(thread.id, '看海');
+      await agent.answer(
+        id,
+        stream: streaming,
+        overrideProvider: DeepSeekAgentProvider(
+          model: 'test-model',
+          apiKey: 'test-key',
+          baseUrl: 'http://${server.address.host}:${server.port}',
+          maxRetries: 1,
+        ),
+      );
+      expect(requests, 1);
+      final result = (await agent.messages(thread.id)).last;
+      expect(result.provider, 'local-v1');
+      expect(result.citations.single.sourceId, 'budget-source');
+      expect(result.error, '在线服务额度不足，这次改在本机查找。');
+      final audits = await agent.audits(messageId: id);
+      expect(audits.first.failureReason, '在线服务额度不足');
+      expect(audits.last.fallbackReason, '在线服务额度不足');
+    });
+  }
 
   test('断流后不执行已拼好的工具调用，撤掉半截正文并保留本地回答', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -1029,14 +1575,14 @@ void main() {
     final messages = await agent.messages(thread.id);
     expect(messages.last.id, assistantId);
     expect(messages.last.provider, 'local-v1');
-    expect(messages.last.error, contains('fake-agent 暂时不可用'));
+    expect(messages.last.error, '这次改在本机查找。');
     expect(messages.last.citations.single.sourceId, 'fallback-source');
     final audits = await agent.audits(messageId: messageId);
     expect(audits, hasLength(2));
     expect(audits.first.status, 'failed');
-    expect(audits.first.failureReason, contains('Fake Agent Provider'));
+    expect(audits.first.failureReason, '在线回复未完成');
     expect(audits.last.provider, 'local-v1');
-    expect(audits.last.fallbackReason, contains('fake-agent'));
+    expect(audits.last.fallbackReason, '在线回复未完成');
     expect(audits.last.status, 'succeeded');
   });
 
@@ -1102,6 +1648,7 @@ void main() {
             name: 'create_task',
             arguments: {
               'title': '续跑任务',
+              'tool': 'list_active_memories',
               'steps': ['第一步'],
             },
           ),
@@ -1508,6 +2055,42 @@ void main() {
     expect(assistant.artifacts.single['count'], 1);
   });
 
+  test('模型的记忆查询遗漏关键词时按本轮检索，列表有界，任务读取独立', () async {
+    final thread = await agent.generalThread();
+    final other = await agent.createThread(kind: AgentThreadKind.general);
+    final store = CompanionMemoryStore(repository.database);
+    await save('basis', '合成样本');
+    final source = await CompanionMemoryStore.sourceOn(
+      repository.database,
+      'basis',
+    );
+    for (final fact in ['散步喜欢湖边', for (var i = 0; i < 7; i++) '种植花卉编号 $i']) {
+      await store.confirm(source, fact);
+    }
+    Future<List> lookup(
+      String question, {
+      String? term,
+      bool wrongThread = false,
+    }) async {
+      final id = await agent.send(wrongThread ? other.id : thread.id, question);
+      final result = await agent.toolRegistry.execute(
+        name: 'list_active_memories',
+        arguments: {'query': ?term},
+        threadId: thread.id,
+        messageId: id,
+        operationId: 'read-$id',
+      );
+      return jsonDecode(result.text) as List;
+    }
+
+    expect(await lookup('你好吗？'), isEmpty);
+    expect((await lookup('在哪里散步？')).single['text'], '散步喜欢湖边');
+    expect(await lookup('列出已确认的记忆。'), hasLength(5));
+    expect(await lookup('列出已确认的记忆。', wrongThread: true), isEmpty);
+    expect(await lookup('种植', term: '种植'), hasLength(5));
+    expect(await agent.listActiveMemories(), hasLength(8));
+  });
+
   test('已确认长期记忆自动注入系统提示并支持 list_active_memories 查询', () async {
     await save('mem-src', '我习惯每天晚饭后散步二十分钟。');
     final proposalId = await agent.proposeMemory(
@@ -1622,6 +2205,7 @@ void main() {
     expect(finished.resultJson, contains('63.8'));
 
     final fallback = FallbackAgentProvider(
+      approveFallback: (_) async => true,
       primary: _FailingProvider('MiniMax'),
       secondary: FakeAgentProvider([
         (content: '由 DeepSeek 接管回答', toolCalls: const []),

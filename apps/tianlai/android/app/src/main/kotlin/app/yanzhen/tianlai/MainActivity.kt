@@ -26,6 +26,7 @@ class MainActivity : AudioServiceActivity() {
     private val supabaseSessionBridge by lazy { SupabaseSessionBridge(this) }
     private val healthBridge by lazy { HealthBridge(this) }
     private val localSpeech by lazy { LocalSpeechBridge(this) }
+    private var semanticMemory: SemanticMemoryBridge? = null
     private val phoneSources by lazy { PhoneSources(this) }
     private val albumShareBridge = AlbumShareBridge()
     private var permissionResult: MethodChannel.Result? = null
@@ -38,6 +39,11 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        semanticMemory?.close()
+        semanticMemory = SemanticMemoryBridge(
+            applicationContext.assets,
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/semantic_memory")
+        )
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/phone_sources")
             .setMethodCallHandler(phoneSources::handle)
         reviews = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yanzhen.tianlai/review")
@@ -254,6 +260,12 @@ class MainActivity : AudioServiceActivity() {
         healthBridge.onRationaleIntent(intent, deliverNow = true)
         // 热启动：应用在前台或后台时继续接收分享。
         shareBridge.onNewIntent(intent)
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        semanticMemory?.close()
+        semanticMemory = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     override fun onDestroy() {

@@ -51,6 +51,52 @@ void main() {
         quietEndHour: quietEnd,
       );
 
+  test('单条记录对话不能创建全库计划，旧计划和已排队任务执行前复查', () async {
+    final record = await repo.agent.createThread(
+      kind: AgentThreadKind.object,
+      contextId: 'sample',
+    );
+    await expectLater(
+      scheduler.createSchedule(
+        threadId: record.id,
+        title: '范围核对',
+        cadence: AgentScheduleCadence.daily,
+        hour: 11,
+        minute: 0,
+        toolName: 'list_active_memories',
+      ),
+      throwsA(isA<RecordConflict>()),
+    );
+    expect(await scheduler.listSchedules(), isEmpty);
+    final schedule = await daily(11);
+    await repo.database.update(
+      'agent_schedules',
+      {'thread_id': record.id},
+      where: 'id = ?',
+      whereArgs: [schedule],
+    );
+    final run = (await scheduler.runDueSchedules(at: day(7, 11))).single;
+    expect(run.status, AgentScheduleRunStatus.failed);
+    expect(await repo.agent.tasks(), isEmpty);
+    final original = await repo.agent.generalThread();
+    final id = await repo.agent.createTask(
+      title: '历史任务',
+      threadId: original.id,
+      steps: ['读取手札'],
+      input: {'tool': 'search_records', 'query': '私人'},
+    );
+    await repo.database.update(
+      'agent_tasks',
+      {'thread_id': record.id},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    final blocked = await AgentTaskRunner(repo.agent).run(id);
+    expect(blocked.status, AgentTaskStatus.failed);
+    expect(blocked.error, contains('重新核对'));
+    expect(blocked.resultJson, isNull);
+  });
+
   test('跨午夜静默保留原计划窗口，重启后在 09:00 只触发一次', () async {
     await AgentScheduler.createSchema(repo.database);
     final id = await daily(23);

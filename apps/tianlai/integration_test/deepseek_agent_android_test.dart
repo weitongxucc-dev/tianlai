@@ -46,6 +46,7 @@ void main() {
       maxRetries: 0,
     );
     final fallback = FallbackAgentProvider(
+      approveFallback: (_) async => true,
       primary: MiniMaxAgentProvider(
         apiKey: 'fixture',
         endpointOverride: 'http://127.0.0.1:${server.port}/v1/chat/completions',

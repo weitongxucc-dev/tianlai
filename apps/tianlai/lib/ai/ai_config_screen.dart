@@ -5,19 +5,26 @@ import '../ui/app_theme.dart';
 import '../ui/tool_intro.dart';
 import '../ui/dialog_actions.dart';
 import '../ui/editor_scaffold.dart';
-import 'ai_config_device.dart';
 import 'ai_services.dart';
 
-class AiConfigScreen extends StatefulWidget {
+class AiConfigScreen extends StatelessWidget {
   const AiConfigScreen({super.key, required this.repository});
 
   final RecordRepository repository;
 
   @override
-  State<AiConfigScreen> createState() => _AiConfigScreenState();
+  Widget build(BuildContext context) =>
+      _ConfigForm(key: ObjectKey(repository), repository: repository);
 }
 
-class _AiConfigScreenState extends State<AiConfigScreen> {
+class _ConfigForm extends StatefulWidget {
+  const _ConfigForm({required super.key, required this.repository});
+  final RecordRepository repository;
+  @override
+  State<_ConfigForm> createState() => _AiConfigScreenState();
+}
+
+class _AiConfigScreenState extends State<_ConfigForm> {
   late Future<AiProviderConfig> _config;
   late final TextEditingController _minimax;
   late final TextEditingController _deepseek;
@@ -50,7 +57,7 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
   }
 
   void _load() {
-    _config = AiConfigDevice.read().then((config) {
+    _config = widget.repository.aiConfig.read().then((config) {
       if (!mounted) return config;
       _minimaxBaseUrl.text = config.minimaxBaseUrl;
       _deepseekBaseUrl.text = config.deepseekBaseUrl;
@@ -108,7 +115,7 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      await AiConfigDevice.save(
+      await widget.repository.aiConfig.save(
         minimaxApiKey: _minimax.text,
         deepseekApiKey: _deepseek.text,
         minimaxBaseUrl: _minimaxBaseUrl.text,
@@ -143,14 +150,14 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
         icon: Icons.key_off_outlined,
         destructive: true,
         title: '清除服务设置？',
-        body: Text('这会清除本机保存的服务密钥、接口和模型设置。原音和文字会保留。输入框中尚未保存的内容也会清空。'),
+        body: Text('这会移除手机里保存的服务密钥和自定义设置。原音和文字会保留。输入框中尚未保存的内容也会清空。'),
         confirm: '清除',
       ),
     );
     if (!mounted || confirmed != true || _busy) return;
     setState(() => _busy = true);
     try {
-      await AiConfigDevice.clear();
+      await widget.repository.aiConfig.clear();
       if (!mounted) return;
       _deepseek.clear();
       _minimax.clear();
@@ -187,7 +194,7 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
       leading: Icon(icon, color: context.tianlai.accentText),
       title: Text(title, style: text.titleMedium),
       subtitle: Text(
-        '$provider · ${configured ? '已填密钥' : '待设置'}',
+        '$provider · ${configured ? '已设置' : '待设置'}',
         style: text.bodySmall,
       ),
       expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
@@ -203,9 +210,9 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
           enableIMEPersonalizedLearning: false,
           decoration: InputDecoration(
             labelText: '$provider 密钥',
-            hintText: 'API key',
+            hintText: '粘贴服务商提供的密钥',
             helperMaxLines: 3,
-            helperText: configured ? '留空会保留原来的密钥。' : '请填写服务商提供的 API key。',
+            helperText: configured ? '留空会保留原来的密钥。' : '没有密钥也可以在本机查找记录。',
           ),
         ),
       ],
@@ -247,7 +254,7 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
             ToolIntro(
               '谁来处理',
               config.minimaxConfigured
-                  ? '对话优先使用 MiniMax。${config.deepseekConfigured ? '遇到部分错误时会尝试 DeepSeek。' : ''}'
+                  ? '对话优先使用 MiniMax。${config.deepseekConfigured ? '如果没能回复，会先问你是否愿意换用其他服务。' : ''}'
                   : config.deepseekConfigured
                   ? '对话使用 DeepSeek。'
                   : '还没设置在线服务。写手札、录原音都能在本机完成。',
@@ -292,20 +299,20 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
               shape: const Border(),
               collapsedShape: const Border(),
               title: Text('高级设置', style: text.titleMedium),
-              subtitle: const Text('接口地址与模型名称'),
+              subtitle: const Text('更改服务地址和其他选项'),
               expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (!custom) Text(destinations, style: text.bodySmall),
-                const Text('自定义地址会接收请求和密钥，请先核对服务商。'),
+                const Text('你填写的地址会收到相关资料和密钥，请先核对接收方。'),
                 TextField(
                   enabled: !_busy,
                   controller: _minimaxBaseUrl,
                   keyboardType: TextInputType.url,
                   autocorrect: false,
                   decoration: const InputDecoration(
-                    labelText: 'MiniMax 接口地址',
+                    labelText: 'MiniMax 服务地址',
                     helperMaxLines: 4,
-                    helperText: '留空用默认；文本请求发往 <地址>/chat/completions',
+                    helperText: '留空使用 MiniMax 的默认地址。',
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -313,7 +320,9 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
                   enabled: !_busy,
                   controller: _minimaxPolishModel,
                   autocorrect: false,
-                  decoration: const InputDecoration(labelText: 'MiniMax 润色模型'),
+                  decoration: const InputDecoration(
+                    labelText: 'MiniMax 对话与润色模型',
+                  ),
                 ),
                 const SizedBox(height: 20),
                 TextField(
@@ -321,14 +330,16 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
                   controller: _deepseekBaseUrl,
                   keyboardType: TextInputType.url,
                   autocorrect: false,
-                  decoration: const InputDecoration(labelText: 'DeepSeek 接口地址'),
+                  decoration: const InputDecoration(labelText: 'DeepSeek 服务地址'),
                 ),
                 const SizedBox(height: 12),
                 TextField(
                   enabled: !_busy,
                   controller: _deepseekPolishModel,
                   autocorrect: false,
-                  decoration: const InputDecoration(labelText: 'DeepSeek 润色模型'),
+                  decoration: const InputDecoration(
+                    labelText: 'DeepSeek 对话与润色模型',
+                  ),
                 ),
                 const SizedBox(height: 20),
                 TextField(

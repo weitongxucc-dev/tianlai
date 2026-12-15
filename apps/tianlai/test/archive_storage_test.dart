@@ -268,6 +268,56 @@ void main() {
     expect((await bStore.read())!.ownerId, 'B');
   });
 
+  test('Agent 只选当前资料库的模型，重新打开、清除、修改均互不影响', () async {
+    const channel = MethodChannel('app.yanzhen.tianlai/ai_config');
+    final saved = <String, Map<String, String>>{};
+    final bus =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    bus.setMockMethodCallHandler(channel, (call) async {
+      final args = Map<String, String>.from(call.arguments as Map);
+      final scope = args.remove('scope')!;
+      switch (call.method) {
+        case 'readAccount':
+          return saved[scope] ?? <String, String>{};
+        case 'saveAccount':
+          saved.putIfAbsent(scope, () => {}).addAll(args);
+        case 'clearAccount':
+          saved.remove(scope);
+        default:
+          fail(call.method);
+      }
+      return null;
+    });
+    addTearDown(() => bus.setMockMethodCallHandler(channel, null));
+    final a = await enter(await login('person-A'));
+    final b = await enter(await login('person-B'));
+    await a.aiConfig.save(
+      minimaxApiKey: 'fixture-a',
+      minimaxCloneApiKey: 'fixture-a-clone',
+      minimaxTtsModel: 'voice-a',
+      minimaxBaseUrl: 'https://a.test',
+    );
+    expect((await b.agent.availability()).configured, isFalse);
+    await b.aiConfig.save(
+      deepseekApiKey: 'fixture-b',
+      deepseekBaseUrl: 'https://b.test',
+    );
+    expect((await a.agent.availability()).name, 'MiniMax');
+    expect((await b.agent.availability()).name, 'DeepSeek');
+    expect((await b.aiConfig.read()).minimaxCloneApiKey, isNull);
+    expect((await a.aiConfig.read()).deepseekApiKey, isNull);
+    await a.close();
+    await b.aiConfig.clear();
+    expect((await b.agent.availability()).configured, isFalse);
+    final reopened = await enter(await login('person-A'));
+    final config = await reopened.aiConfig.read();
+    expect(config.minimaxApiKey, 'fixture-a');
+    expect(config.minimaxCloneApiKey, 'fixture-a-clone');
+    expect(config.minimaxBaseUrl, 'https://a.test');
+    expect(config.minimaxTtsModel, 'voice-a');
+    expect(saved.keys, [reopened.credentialScope]);
+  });
+
   test('连接器同名凭据按目录分区，旧库继续使用原键', () async {
     const channel = MethodChannel('fixture/credentials');
     final saved = <String, Map>{};

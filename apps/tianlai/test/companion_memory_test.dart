@@ -6,6 +6,7 @@ import 'package:path/path.dart' as path;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tianlai/companion/companion_memory.dart';
 import 'package:tianlai/companion/conversation.dart';
+import 'package:tianlai/records/personal_profile.dart';
 import 'package:tianlai/records/record.dart';
 import 'package:tianlai/records/record_repository.dart';
 
@@ -178,6 +179,30 @@ void main() {
       expect(await chat.answerForSpeech(noMatch), contains('没有找到这段文字'));
       final fresh = await lookup('chosen', '重新检索');
       expect(await chat.answerForSpeech(fresh), contains('当前来源'));
+    });
+
+    test('指定记录聊天只使用该场景的偏好，恢复自动后不再使用', () async {
+      await save('chosen', '周末准备去看展');
+      await repo.saveProfile(
+        PersonalProfile(
+          chatStyle: ReplyStyle.concise,
+          recordStyle: ReplyStyle.detailed,
+        ),
+      );
+      for (final detailed in [true, false]) {
+        if (!detailed) {
+          await repo.saveProfile(
+            repo.profile.copyWith(recordStyle: ReplyStyle.automatic),
+          );
+        }
+        final id = await chat.enqueue('chosen', '周末有什么安排？');
+        await chat.reply(id, 'isolated-test', (messages) async {
+          final prompt = messages.map((m) => m['content']).join();
+          expect(prompt, isNot(contains('默认简短回答')));
+          expect(prompt.contains('默认详细回答'), detailed);
+          return '周末看展';
+        });
+      }
     });
 
     test('限定来源的后续回调排除旧快照，并拒绝提交等待期间已失效的回复', () async {

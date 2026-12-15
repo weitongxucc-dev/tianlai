@@ -1,13 +1,75 @@
 # 天籁之声开发 Issue Backlog
 
+## 12 月 16 日至 22 日 · 首个日用版本冲刺
+
+12 月 15 日 Preview 47 起将主线集中到 #60、#55 的实际任务交付，另外两线负责 #72 与 #33。手机使用期间暂停设备测试和安装。主动陪伴、画像、性能和视觉扩展暂缓，保留已有能力。
+
+| 工单 | 当前进度 | 余项 |
+|---|---|---|
+| [#72](https://github.com/weitongxucc-dev/tianlai/issues/72) 判断原文能否回答 | 已区分原文与确认记忆，未启用固定问法筛选 | 验证原文对所问细节的支持 |
+| [#73](https://github.com/weitongxucc-dev/tianlai/issues/73) 记忆索引复用 | 已验证分批撤权、纠正与跨天到期 | 降低冷查开销，待测真机 |
+| [#74](https://github.com/weitongxucc-dev/tianlai/issues/74) 补线索与多条来源 | 补充线索后可继续改期与完成，已做两轮改写回放 | 减少无答案问题的误推 |
+| [#75](https://github.com/weitongxucc-dev/tianlai/issues/75) 日程建议与长期记忆 | 支持跨天、单项延后、提前恢复与停止建议 | 实际日常使用频率待观察 |
+| [#55](https://github.com/weitongxucc-dev/tianlai/issues/55) [#60](https://github.com/weitongxucc-dev/tianlai/issues/60) 连续整理 | 核对后直接执行，整份保存，重开可找回任务和手札 | 实际模型规划和设备中断待验，外部写入未开放 |
+| [#33](https://github.com/weitongxucc-dev/tianlai/issues/33) 日常集成 | 两种包共享本机语义模型，已测重开后找回交付物 | 对照恢复前后原件与结果，待真机 |
+
+12 月 15 日已提前开始。以 12 月 22 日可交付安装包为目标。沿用三条线和现有工单，外部条件卡住的部分分开记，不因等待服务暂停本地开发。保留 PRD §17 首个日常可用版原验收范围，未实证的能力明确列出。
+
+| 时间 | 任务执行（主线） | 记忆理解 | 日常集成 |
+|---|---|---|---|
+| 16–17 日 | #60 #55 确认后执行、逐步读取和中断回执 | #72 核对原文和本人确认的记忆 | #33 #59 日常包本机能力与授权 |
+| 18–19 日 | #60 #62 复杂请求的可执行计划、缺失条件与继续办理 | #61 #74 核对补充线索后的来源 | #11 恢复资料与已交付成果 |
+| 20–21 日 | #55 #60 故障后续办、结果找回及数据权限变化 | #72 独立无答案题回放 | #33 检查日常包和隔离包，汇总设备及外部服务未验项 |
+| 22 日 | 核对已执行内容及能找回的成果 | 结论保留来源与不确定性 | #33 汇总已验证项、缺口、安装包和试用说明 |
+
+首次交付优先保住本人在一台手机上的日常连续使用。切换资料库、同步及外部写入仍各自按真实可用情况开放。只做针对本次变化、数据保护和已发现故障的验证，集成时集中验一次核心流程。
+
+## 2026-12-15 · 全量排期与首批复核
+
+[里程碑](https://github.com/weitongxucc-dev/tianlai/milestones)按交付目标划分，[当前工单](https://github.com/weitongxucc-dev/tianlai/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22排期%3A当前%22)按可执行顺序推进。每项保留原编号和标题优先级，另标一个排期、一个状态。9 个统筹项跟踪子项验收，不重复计入开发工作量。产品内 GitHub 连接 #42 继续暂停。
+
+| 里程碑 | 开放 | 关闭 | 验收重点 |
+|---|---:|---:|---|
+| M1 Agent 基础能力 | 17 | 2 | 授权、隔离、记忆和行动可验证 |
+| M2 长期个性化陪伴 | 17 | 1 | 跨天跟进、用户纠正与偏好撤回 |
+| M3 日常可用版 | 25 | 0 | 同步、真机、原件恢复和资料分区 |
+| M4 扩展能力 | 9 | 0 | 外部依赖、授权与产品时机 |
+
+本次复核按本地 main 合入记录及原验收范围关闭 #25、#47、#58。#6 需要两端重放已删除记录的证据，#21 保留当前版全页与五态真机验收。首批各项可以并行做隔离验证，集成仍按依赖顺序进行。
+
+- 主线 #57、#59 维护跨用户评测和逐次授权。新增资料范围、外部结果诱导、模型切换回环测试。仍需验证真实服务、费用控制及完整原件恢复。
+- 记忆 #61 的明确回忆问法已接入本机核对、单次追问与来源复查。中文向量实验改写题前五 96/100，无答案题误召 20/20。严格核对在这批改写题上未答对任何一道，继续保持实验关闭。
+- 个性化 #69、#70、#71 进入当前开发。日常称呼、长期与本次详略能在原对话处理，保留双库隔离、过期修改保护和撤销。待验收反馈历史、更多自然表达与真实服务表现。
+- 任务 #60、#62 已验证同分钟同文通知分开处理、改期关联、已结束状态保护和从聊天中分享建待办。缺少稳定通知来源时由本人选择。仍需验证真实设备权限变化、系统强杀与外写状态未知时的对账。
+
+## 2026-12-15 · Personal Agent 的五项核心能力
+
+总入口 [#8](https://github.com/weitongxucc-dev/tianlai/issues/8)，跨场景评测 [#57](https://github.com/weitongxucc-dev/tianlai/issues/57)。首批按同一用户“明确选择 → 下一轮使用 → 更正 → 撤回”的路径验收，另用独立资料库复核隔离。
+
+| 能力 | 主单 | 首批交付 | 后续验收 |
+|---|---|---|---|
+| 用户画像 | [#69](https://github.com/weitongxucc-dev/tianlai/issues/69) TL-073 | 明确设置与本机展示分开，旧库升级 | 关联有来源的事实、关系、目标和有效时间 |
+| 沟通偏好 | [#70](https://github.com/weitongxucc-dev/tianlai/issues/70) TL-074 | 两种对话分别设置详略，识别单次明确要求 | 真实模型在临时覆盖、倾诉和分析中的遵循率 |
+| 记忆引擎 | [#61](https://github.com/weitongxucc-dev/tianlai/issues/61) TL-065 | 30 题与干扰集、本人更新近况、历史与过期过滤 | 跨来源冲突与更复杂的时间表达 |
+| 上下文组织 | [#27](https://github.com/weitongxucc-dev/tianlai/issues/27) TL-031 | 按场景和来源加载，追踪模型回答使用的记忆版本 | 多轮撤权、预算与选择依据审计 |
+| 反馈学习 | [#71](https://github.com/weitongxucc-dev/tianlai/issues/71) TL-075 | 明确的长期详略提案经核对保存，可取消或撤销 | 复杂表达与反馈历史管理 |
+
+第二批已加入 [#57](https://github.com/weitongxucc-dev/tianlai/issues/57) 双库长期重放。以合成记录日期和待办时间覆盖第 1、7、30、90 天，验证更正、改期、撤权和重开。真实模型遵循率、系统通知送达和同机账号切换继续独立验收。
+
+第三批进展见[记忆写入与召回](development.md)。[#61](https://github.com/weitongxucc-dev/tianlai/issues/61) 已修复确认前改写与并发确认冲突，模型查询补充数量上限。[#51](https://github.com/weitongxucc-dev/tianlai/issues/51) 首页使用已确认短记忆并跳过歧义，[#35](https://github.com/weitongxucc-dev/tianlai/issues/35) 反复改期后拒绝过时操作。下一步比较词项索引与端侧语义补召回，按 [#57](https://github.com/weitongxucc-dev/tianlai/issues/57) 分开验收检索质量、模型回答与真机表现。
+
+两条长期场景分别接续 [#62 通知转待办](https://github.com/weitongxucc-dev/tianlai/issues/62) 和 [#48 从模糊回忆找回资料](https://github.com/weitongxucc-dev/tianlai/issues/48)。[开发说明](development.md) 记录数据库升级、对话边界与测试入口。
+
 ## 2026-12-14 · 多用户使用前的资料隔离
 
 | GitHub | 目标 | 进展 |
 |---|---|---|
 | [#67](https://github.com/weitongxucc-dev/tianlai/issues/67) TL-071 · P0 | 首次归属确认、退出时中止后续同步 | 已实现本机确认与会话失效。登录、重试、启动同步和挑选原件均不能自动认领资料库。等待真实服务与设备验收 |
-| [#68](https://github.com/weitongxucc-dev/tianlai/issues/68) TL-072 · P1 | 同机账号切换 | 已实现项目和主体校验、独立库与附件根目录、同步会话与连接器凭据分区。旧库原地保留。尚未开放切换，待隔离原生媒体、模型凭据、缓存、后台任务与通知并做真机验收 |
+| [#68](https://github.com/weitongxucc-dev/tianlai/issues/68) TL-072 · P1 | 同机账号切换 | 已实现项目和主体校验、独立库与附件根目录、同步会话、连接器与模型配置分区。旧库原地保留。尚未开放切换，待隔离原生媒体、其他缓存、后台任务与通知并验证设备端凭据读写 |
 
 修复前已用临时 SQLite 和回环 HTTP 服务复现三个问题。首次登录后自动上传，刷新响应晚于退出时恢复旧会话，退出后仍继续发送下一项。复现与预期见 [同步测试](../apps/tianlai/test/cloud_sync_test.dart)、[原件传输测试](../apps/tianlai/test/media_cloud_sync_test.dart)、[账号界面测试](../apps/tianlai/test/sync_account_screen_test.dart) 与 [开发说明](development.md)。同一进程的模拟结果不证明真实云端已撤销令牌或多账号切换已可用。
+
+2026-12-15 更新　[#68](https://github.com/weitongxucc-dev/tianlai/issues/68) 已接入按库读取服务设置。关联 [#59](https://github.com/weitongxucc-dev/tianlai/issues/59) 的模型请求在配置失效时停止继续发送，模型切换所需的资料范围授权和费用审核仍待实现。见[开发说明](development.md)。
 
 ## 2026-12-14 · Agent 能力迭代开工
 

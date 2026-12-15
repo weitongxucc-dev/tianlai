@@ -123,74 +123,136 @@ class AgentMemoryGovernance {
     AgentMemoryCategory category = AgentMemoryCategory.general,
     String? topicKey,
   }) async {
-    final active = await CompanionMemoryStore(_db).list(forModel: true);
-    final topic = _topic(topicKey);
-    var changed = false;
     final conflicts = await _db.transaction((txn) async {
       final proposal = await _pendingProposal(txn, proposalId);
       if (proposal['text'] != text.trim()) {
         throw const RecordConflict('记忆提议内容已变更，请重新核对。');
       }
-      await _checkProposalSource(txn, proposal);
-      final time = DateTime.now().millisecondsSinceEpoch;
-      final result = <AgentMemoryConflict>[];
-      for (final memory in active) {
-        final meta = await _metadataOn(txn, memory.id);
-        final reason = _reason(
-          memory.text,
-          text,
-          topic != null && meta?.topicKey == topic,
-        );
-        if (reason == null ||
-            !await _stillActive(txn, memory.id, memory.revision)) {
-          continue;
-        }
-        final op = 'memory-conflict:$proposalId:${memory.id}';
-        final rows = await txn.query(
-          'agent_memory_conflicts',
-          where: 'operation_id = ?',
-          whereArgs: [op],
-        );
-        final details = jsonEncode({
-          'label': reason,
-          'category': category.name,
-          'topic_key': topic,
-          'existing_revision': memory.revision,
-        });
-        final previous = rows.singleOrNull;
-        if (previous?['status'] == 'open' && previous?['reason'] == details) {
-          result.add(_conflict(previous!));
-          continue;
-        }
-        final row = <String, Object?>{
-          'id': previous?['id'] ?? const Uuid().v4(),
-          'existing_memory_id': memory.id,
-          'proposal_id': proposalId,
-          'reason': details,
-          'status': 'open',
-          'resolution': null,
-          'resolved_text': null,
-          'operation_id': op,
-          'created_at': previous?['created_at'] ?? time,
-          'updated_at': time,
-        };
-        if (previous == null) {
-          await txn.insert('agent_memory_conflicts', row);
-        } else {
-          await txn.update(
-            'agent_memory_conflicts',
-            row,
-            where: 'id = ?',
-            whereArgs: [row['id']],
-          );
-        }
-        changed = true;
-        result.add(_conflict(row));
-      }
-      return result;
+      return _detectOn(txn, proposal, category, _topic(topicKey));
     });
-    if (changed) runtime.repository.notifyChanged();
+    if (conflicts.isNotEmpty) runtime.repository.notifyChanged();
     return conflicts;
+  }
+
+  /// Compare the final wording and commit it in the same transaction. A
+  /// concurrent confirmation must see this write or precede the check.
+  Future<bool> confirmIfConsistent(
+    String proposalId, {
+    String? editedText,
+  }) async {
+    final saved = await _db.transaction((txn) async {
+      final proposal = await _pendingProposal(txn, proposalId);
+      final text = (editedText ?? proposal['text'] as String).trim();
+      if (text.isEmpty) throw const RecordConflict('请填写要记住的内容。');
+      final open = await txn.rawQuery(
+        """
+        SELECT 1 FROM agent_memory_conflicts c
+        JOIN companion_memories m ON m.id = c.existing_memory_id
+        WHERE c.proposal_id = ? AND c.status = 'open' AND m.enabled = 1
+          AND ${CompanionMemoryStore.currentCondition} LIMIT 1""",
+        [proposalId],
+      );
+      if (open.isNotEmpty) return false;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (text != proposal['text']) {
+        await txn.update(
+          'agent_memory_proposals',
+          {'text': text, 'updated_at': now},
+          where: 'id = ?',
+          whereArgs: [proposalId],
+        );
+      }
+      final category =
+          AgentMemoryCategory.values.asNameMap()[proposal['type']] ??
+          AgentMemoryCategory.general;
+      final conflicts = await _detectOn(
+        txn,
+        {...proposal, 'text': text},
+        category,
+        null,
+      );
+      if (conflicts.isNotEmpty) return false;
+      await CompanionMemoryStore.confirmOn(
+        database: txn,
+        source: _proposalSource(proposal),
+        text: text,
+        newId: proposalId,
+      );
+      final count = await txn.update(
+        'agent_memory_proposals',
+        {'status': AgentMemoryProposalStatus.confirmed.name, 'updated_at': now},
+        where: "id = ? AND status = 'pending'",
+        whereArgs: [proposalId],
+      );
+      if (count != 1) throw const RecordConflict('记忆提议已被其他操作处理。');
+      return true;
+    });
+    runtime.repository.notifyChanged();
+    return saved;
+  }
+
+  static Future<List<AgentMemoryConflict>> _detectOn(
+    DatabaseExecutor txn,
+    Map<String, Object?> proposal,
+    AgentMemoryCategory category,
+    String? topic,
+  ) async {
+    final proposalId = proposal['id'] as String;
+    final text = proposal['text'] as String;
+    await _checkProposalSource(txn, proposal);
+    final active = await CompanionMemoryStore.listOn(txn, forModel: true);
+    final time = DateTime.now().millisecondsSinceEpoch;
+    final result = <AgentMemoryConflict>[];
+    for (final memory in active) {
+      final meta = await _metadataOn(txn, memory.id);
+      final reason = _reason(
+        memory.text,
+        text,
+        topic != null && meta?.topicKey == topic,
+      );
+      if (reason == null) continue;
+      final op = 'memory-conflict:$proposalId:${memory.id}';
+      final rows = await txn.query(
+        'agent_memory_conflicts',
+        where: 'operation_id = ?',
+        whereArgs: [op],
+      );
+      final details = jsonEncode({
+        'label': reason,
+        'category': category.name,
+        'topic_key': topic,
+        'existing_revision': memory.revision,
+      });
+      final previous = rows.singleOrNull;
+      if (previous?['status'] == 'open' && previous?['reason'] == details) {
+        result.add(_conflict(previous!));
+        continue;
+      }
+      final row = <String, Object?>{
+        'id': previous?['id'] ?? const Uuid().v4(),
+        'existing_memory_id': memory.id,
+        'proposal_id': proposalId,
+        'reason': details,
+        'status': 'open',
+        'resolution': null,
+        'resolved_text': null,
+        'operation_id': op,
+        'created_at': previous?['created_at'] ?? time,
+        'updated_at': time,
+      };
+      if (previous == null) {
+        await txn.insert('agent_memory_conflicts', row);
+      } else {
+        await txn.update(
+          'agent_memory_conflicts',
+          row,
+          where: 'id = ?',
+          whereArgs: [row['id']],
+        );
+      }
+      result.add(_conflict(row));
+    }
+    return result;
   }
 
   Future<void> resolveConflict(
@@ -284,6 +346,7 @@ class AgentMemoryGovernance {
       JOIN agent_memory_proposals p ON p.id = c.proposal_id
       JOIN companion_memories m ON m.id = c.existing_memory_id
       WHERE c.status = 'open' AND p.status = 'pending' AND m.enabled = 1
+      AND ${CompanionMemoryStore.currentCondition}
       ORDER BY c.created_at DESC, c.id''');
     return rows.map(_conflict).toList();
   }
@@ -348,7 +411,8 @@ class AgentMemoryGovernance {
   ) async {
     final rows = await db.query(
       'companion_memories',
-      where: 'id = ? AND revision = ? AND enabled = 1',
+      where:
+          'id = ? AND revision = ? AND enabled = 1 AND ${CompanionMemoryStore.currentCondition}',
       whereArgs: [id, revision],
     );
     if (rows.isEmpty) return false;

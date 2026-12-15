@@ -252,7 +252,7 @@ class _MyScreenState extends State<MyScreen> {
                       _ToolRow(
                         icon: Icons.person_outline_rounded,
                         title: '称呼与相册',
-                        subtitle: '设置自己的称呼、相册名称和未来读者',
+                        subtitle: '设置称呼、相册名称、未来读者和回复详略',
                         onTap: () => _open(
                           PersonalProfileScreen(repository: widget.repository),
                         ),

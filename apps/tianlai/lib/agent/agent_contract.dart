@@ -180,6 +180,10 @@ typedef AgentTask = ({
   DateTime updatedAt,
 });
 
+/// The specific next step a person reviewed, never a request for whatever
+/// step happens to be next by the time a button press arrives.
+typedef ReviewedTaskStep = ({String id, int version, AgentTaskStatus status});
+
 typedef AgentTaskStep = ({
   String id,
   String taskId,

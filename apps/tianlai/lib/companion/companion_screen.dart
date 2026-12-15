@@ -13,6 +13,8 @@ import '../agent/follow_ups.dart';
 import '../agent/weekly_steps.dart';
 import '../album/album_screen.dart';
 import '../album/album_store.dart';
+import '../media/attachment_device.dart';
+import '../media/original_audio_player.dart';
 import '../records/record.dart';
 import '../records/record_detail.dart';
 import '../records/growth_fragment_editor.dart';
@@ -36,7 +38,10 @@ class CompanionScreen extends StatefulWidget {
     this.now,
     this.onMemory,
     this.lookupOnly = false,
-  });
+    this.memoryQuery,
+  }) : assert(memoryQuery == null || lookupOnly);
+
+  final String? memoryQuery;
 
   final VoidCallback? onMemory;
   final bool lookupOnly;
@@ -66,16 +71,24 @@ class _CompanionScreenState extends State<CompanionScreen>
   AgentInputType _inputType = AgentInputType.text;
   late Future<CompanionResults> _content;
   String _category = '全部';
+  CompanionRecordRange _audioRange = CompanionRecordRange.all;
+  bool get _audioOnly => _category == '有原声';
   bool _returnToSearch = false;
   ({CompanionRecordRange records, CompanionPhotoRange photos, String category})?
   _browseFilters;
-  final Set<String> _deferredLeadIds = <String>{};
   final Set<String> _closedLeadIds = <String>{};
 
   @override
   void initState() {
     super.initState();
     _controller = CompanionController(widget.repository, now: widget.now);
+    if (widget.memoryQuery case final query?) {
+      _search.text = query;
+      _controller.query = query;
+      _controller.recordRange = CompanionRecordRange.all;
+      _controller.photoRange = CompanionPhotoRange.all;
+      _category = '记忆';
+    }
     if (!widget.lookupOnly) {
       _detachShare = ShareDraftTargets.of(widget.repository).register((
         excerpt,
@@ -119,10 +132,19 @@ class _CompanionScreenState extends State<CompanionScreen>
     _ => 'evening',
   };
 
-  void _checkTime() {
+  void _checkTime({bool resumed = false}) {
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle == AppLifecycleState.hidden ||
+        lifecycle == AppLifecycleState.paused) {
+      return;
+    }
     final current = (widget.now ?? DateTime.now)();
     if (_weather?.fresh(current) == false) setState(() => _weather = null);
-    if (!DateUtils.isSameDay(current, _last) ||
+    if ((resumed &&
+            !widget.lookupOnly &&
+            !_controller.hasQuery &&
+            !_audioOnly) ||
+        !DateUtils.isSameDay(current, _last) ||
         _landscape(current) != _landscape(_last) ||
         timeOfDayGreeting(current) != timeOfDayGreeting(_last)) {
       _reload();
@@ -135,7 +157,7 @@ class _CompanionScreenState extends State<CompanionScreen>
     if (state == AppLifecycleState.paused && _weather != null) {
       setState(() => _weather = null);
     }
-    if (state == AppLifecycleState.resumed) _checkTime();
+    if (state == AppLifecycleState.resumed) _checkTime(resumed: true);
   }
 
   void _openWeather() {
@@ -152,7 +174,10 @@ class _CompanionScreenState extends State<CompanionScreen>
   }
 
   void _reload() {
-    _content = _controller.load(lookupOnly: widget.lookupOnly);
+    _content = _controller.load(
+      lookupOnly: widget.lookupOnly,
+      audioRange: _audioOnly ? _audioRange : null,
+    );
     if (mounted) setState(() {});
   }
 
@@ -168,12 +193,14 @@ class _CompanionScreenState extends State<CompanionScreen>
       );
       _controller.recordRange = CompanionRecordRange.all;
       _controller.photoRange = CompanionPhotoRange.all;
-      _category = '全部';
+      if (!_audioOnly) _category = '全部';
     } else if (value.trim().isEmpty && filters != null) {
       _returnToSearch = true;
       _controller.recordRange = filters.records;
       _controller.photoRange = filters.photos;
-      _category = filters.category;
+      if (!_audioOnly) {
+        _category = filters.category == '有原声' ? '全部' : filters.category;
+      }
       _browseFilters = null;
     }
     _controller.query = value;
@@ -186,7 +213,11 @@ class _CompanionScreenState extends State<CompanionScreen>
   }
 
   void _setRecordRange(CompanionRecordRange value) {
-    _controller.recordRange = value;
+    if (_audioOnly) {
+      _audioRange = value;
+    } else {
+      _controller.recordRange = value;
+    }
     _reload();
   }
 
@@ -197,6 +228,60 @@ class _CompanionScreenState extends State<CompanionScreen>
 
   Future<void> _openRecord(RecordEntry entry) async {
     await _openEntry(entry.id);
+  }
+
+  Future<void> _openAudio(CompanionAudio item, String title) async {
+    _searchFocus.unfocus();
+    Future<bool> available(String path, int bytes) async {
+      final stat = await FileStat.stat(path);
+      return stat.type == FileSystemEntityType.file &&
+          stat.size == bytes &&
+          bytes > 0;
+    }
+
+    const missing = RecordConflict('本机找不到完整的原声文件，仍可点标题查看原记录。');
+    try {
+      if (item.attachmentId case final id?) {
+        final attachment = await widget.repository.attachments.get(id);
+        if (!await available(attachment.path, attachment.bytes)) throw missing;
+        if (mounted) await AttachmentDevice.open(attachment);
+        return;
+      }
+      final recording = await widget.repository.recordings.get(
+        item.recordingId!,
+      );
+      if (recording.segments.isEmpty) throw missing;
+      for (final part in recording.segments) {
+        if (!await available(part.path, part.bytes)) throw missing;
+      }
+      if (!mounted) return;
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        builder: (context) => SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(title, style: Theme.of(context).textTheme.titleMedium),
+                OriginalAudioPlayer(recording: recording),
+              ],
+            ),
+          ),
+        ),
+      );
+    } on Exception catch (error) {
+      if (!mounted) return;
+      final message = error is RecordConflict || error is FileSystemException
+          ? missing.message
+          : '暂时打不开这段原声，仍可点标题查看原记录。';
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+    }
   }
 
   Future<void> _openMemory(CompanionMemory memory) async {
@@ -408,7 +493,12 @@ class _CompanionScreenState extends State<CompanionScreen>
                 final searching =
                     snapshot.connectionState != ConnectionState.done &&
                     (_controller.hasQuery || data.hasQuery);
-                return _contentView(context, data, searching: searching);
+                return _contentView(
+                  context,
+                  data,
+                  searching: searching,
+                  refreshing: snapshot.connectionState != ConnectionState.done,
+                );
               },
             ),
           ),
@@ -430,9 +520,15 @@ class _CompanionScreenState extends State<CompanionScreen>
     BuildContext context,
     CompanionResults data, {
     required bool searching,
+    required bool refreshing,
   }) {
     final hasQuery = _controller.hasQuery;
-    final recordTitle = hasQuery ? '记录结果' : '最近记录';
+    searching = searching || _audioOnly != (data.audioByRecord != null);
+    final recordTitle = _audioOnly
+        ? '原声记录'
+        : hasQuery
+        ? '记录结果'
+        : '最近记录';
     final photoTitle = hasQuery ? '照片结果' : '最近照片';
     return CustomScrollView(
       slivers: [
@@ -442,10 +538,17 @@ class _CompanionScreenState extends State<CompanionScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (!hasQuery && data is CompanionData) ...[
-                  _welcome(data),
-                  const SizedBox(height: 4),
-                  _todayLeads(data.agent, data.deferredLeadIds),
+                if (!hasQuery && !_audioOnly && data is CompanionData) ...[
+                  if (DateUtils.isSameDay(
+                    data.agendaDate,
+                    (widget.now ?? DateTime.now)(),
+                  )) ...[
+                    _welcome(data, showSuggestion: !refreshing),
+                    const SizedBox(height: 4),
+                    if (!refreshing)
+                      _todayLeads(data.agent, data.deferredLeadIds),
+                  ] else
+                    const Text('正在更新今天的安排…'),
                   const SizedBox(height: 8),
                 ],
                 ConstrainedBox(
@@ -453,13 +556,13 @@ class _CompanionScreenState extends State<CompanionScreen>
                   constraints: const BoxConstraints(minHeight: 50),
                   child: TextField(
                     key: const Key('companion-search'),
-                    autofocus: widget.lookupOnly,
+                    autofocus: widget.lookupOnly && widget.memoryQuery == null,
                     controller: _search,
                     focusNode: _searchFocus,
                     textInputAction: TextInputAction.search,
                     onChanged: _setQuery,
                     decoration: InputDecoration(
-                      hintText: '查记忆、待办、记录、照片',
+                      hintText: _audioOnly ? '查原记录或补充里的文字' : '查记忆、待办、记录、照片',
                       enabledBorder: UnderlineInputBorder(
                         borderSide: BorderSide(color: context.tianlai.line),
                       ),
@@ -490,8 +593,8 @@ class _CompanionScreenState extends State<CompanionScreen>
           sliver: SliverToBoxAdapter(
             child: _categoryIndex(
               hasQuery
-                  ? const ['全部', '记忆', '待办', '记录', '照片']
-                  : const ['全部', '记录', '照片', '进行中'],
+                  ? const ['全部', '记忆', '待办', '记录', '有原声', '照片']
+                  : const ['全部', '记录', '有原声', '照片', '进行中'],
               hasQuery,
             ),
           ),
@@ -506,16 +609,20 @@ class _CompanionScreenState extends State<CompanionScreen>
         if (!searching && hasQuery) ...[
           if (_category == '记忆' ||
               (_category == '全部' && data.memories.isNotEmpty))
-            ..._searchGroup('记忆', data.memories.length, (index) {
-              final memory = data.memories[index];
-              return ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(memory.text),
-                subtitle: const Text('已确认 · 查看来源'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _openMemory(memory),
-              );
-            }),
+            ..._searchGroup(
+              data.related ? '可能相关的记忆' : '记忆',
+              data.memories.length,
+              (index) {
+                final memory = data.memories[index];
+                return ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(memory.text),
+                  subtitle: const Text('已确认 · 查看来源'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _openMemory(memory),
+                );
+              },
+            ),
           if (_category == '待办' ||
               (_category == '全部' && data.followUps.isNotEmpty))
             ..._searchGroup('待办', data.followUps.length, (index) {
@@ -526,7 +633,8 @@ class _CompanionScreenState extends State<CompanionScreen>
               );
             }),
         ],
-        if (!searching && (_category == '全部' || _category == '最近记录')) ...[
+        if (!searching &&
+            (_category == '全部' || _category == '最近记录' || _audioOnly)) ...[
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(20, 22, 20, 0),
             sliver: SliverToBoxAdapter(
@@ -536,7 +644,7 @@ class _CompanionScreenState extends State<CompanionScreen>
                 '条',
                 trailing: _rangeMenu<CompanionRecordRange>(
                   values: CompanionRecordRange.values,
-                  selected: _controller.recordRange,
+                  selected: _audioOnly ? _audioRange : _controller.recordRange,
                   label: (value) => value.label,
                   keyPrefix: 'companion-record-range',
                   onSelected: _setRecordRange,
@@ -554,8 +662,14 @@ class _CompanionScreenState extends State<CompanionScreen>
               padding: const EdgeInsets.symmetric(horizontal: 20),
               sliver: SliverList.separated(
                 itemCount: data.records.length,
-                itemBuilder: (context, index) =>
-                    _recordCard(data.records[index], data.query),
+                itemBuilder: (context, index) {
+                  final entry = data.records[index];
+                  return _recordCard(
+                    entry,
+                    data.query,
+                    data.audioByRecord?[entry.id] ?? const [],
+                  );
+                },
                 separatorBuilder: (_, _) => const SizedBox(height: 10),
               ),
             ),
@@ -648,7 +762,6 @@ class _CompanionScreenState extends State<CompanionScreen>
     final leads = agent.leads
         .where(
           (lead) =>
-              !_deferredLeadIds.contains(lead.id) &&
               !deferredLeadIds.contains(lead.id) &&
               !_closedLeadIds.contains(lead.id),
         )
@@ -734,7 +847,7 @@ class _CompanionScreenState extends State<CompanionScreen>
 
   String _leadActionLabel(CompanionLeadAction action) => switch (action) {
     CompanionLeadAction.viewEvidence => '查看依据',
-    CompanionLeadAction.continueWork => '打开工作台',
+    CompanionLeadAction.continueWork => '回到对话',
     CompanionLeadAction.capture => '留下片段',
     CompanionLeadAction.confirm => '确认',
     CompanionLeadAction.defer => '稍后',
@@ -767,17 +880,13 @@ class _CompanionScreenState extends State<CompanionScreen>
         case CompanionLeadAction.defer:
           if (lead.taskId != null) {
             await widget.repository.agent.pauseTask(lead.taskId!);
-            if (mounted) {
-              setState(() => _deferredLeadIds.add(lead.id));
-              _reload();
-            }
           } else {
             await widget.repository.deferCompanionLead(
               lead.id,
               (widget.now ?? DateTime.now)(),
             );
-            if (mounted) setState(() => _deferredLeadIds.add(lead.id));
           }
+          if (mounted) _reload();
         case CompanionLeadAction.close:
           if (lead.taskId != null) {
             await widget.repository.agent.cancelTask(lead.taskId!);
@@ -864,7 +973,68 @@ class _CompanionScreenState extends State<CompanionScreen>
     if (mounted) _reload();
   }
 
-  Widget _welcome(CompanionData data) {
+  Future<void> _pauseSuggestion(AgendaKind kind) async {
+    try {
+      final started = await _controller.pauseSuggestion(kind);
+      if (!mounted) return;
+      _reload();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${kind.label}建议已暂停 7 天，已设提醒不变'),
+          action: SnackBarAction(
+            label: '撤销',
+            onPressed: () async {
+              if (!mounted) return;
+              try {
+                await _controller.undoSuggestionPause(kind, started);
+                if (mounted) _reload();
+              } catch (e) {
+                if (mounted) showFailure(context, e);
+              }
+            },
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) showFailure(context, e);
+    }
+  }
+
+  Future<void> _snoozeOverdue(FollowUp item) async {
+    final until = await pickOverdueSuggestionTime(
+      context,
+      clock: widget.now ?? DateTime.now,
+      title: item.task.title,
+    );
+    if (until == null || !mounted) return;
+    try {
+      await _controller.snoozeOverdueSuggestion(item, until);
+      if (!mounted) return;
+      _reload();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('首页建议延后至 ${followUpTime(until)}'),
+          action: SnackBarAction(
+            label: '撤销',
+            onPressed: () => _resumeOverdue(item, until),
+          ),
+        ),
+      );
+    } catch (error) {
+      if (mounted) showFailure(context, error);
+    }
+  }
+
+  Future<void> _resumeOverdue(FollowUp item, DateTime until) async {
+    try {
+      await _controller.resumeOverdueSuggestion(item, until);
+      if (mounted) _reload();
+    } catch (error) {
+      if (mounted) showFailure(context, error);
+    }
+  }
+
+  Widget _welcome(CompanionData data, {required bool showSuggestion}) {
     final text = Theme.of(context).textTheme;
     final colors = context.tianlai;
     final greeting = data.greeting.text;
@@ -879,12 +1049,34 @@ class _CompanionScreenState extends State<CompanionScreen>
         .toList();
     final agenda = DailyAgenda(
       items: tasks,
+      agendaDate: data.agendaDate,
       open: _openBrief,
       edit: (item) =>
           editFollowUp(context, FollowUpStore(widget.repository.agent), item),
       externalHint: data.externalHint,
+      pausedUntil: data.agendaPausedUntil,
+      onPauseSuggestion: _pauseSuggestion,
+      currentMemories: data.agendaMemories,
+      onOpenMemory: _openMemory,
+      stoppedOverdue: data.stoppedOverdue,
+      snoozedOverdue: data.snoozedOverdue,
+      onSnoozeOverdue: _snoozeOverdue,
+      onResumeOverdue: _resumeOverdue,
+      onStopOverdue: (id) async {
+        try {
+          await _controller.stopOverdueSuggestion(id);
+          if (!mounted) return;
+          _reload();
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('已停止这项建议，待办仍保留。')));
+        } catch (error) {
+          if (mounted) showFailure(context, error);
+        }
+      },
       now: widget.now,
-      suggestion: data.deferredLeadIds.contains(agendaDismissId)
+      suggestion:
+          !showSuggestion || data.deferredLeadIds.contains(agendaDismissId)
           ? null
           : (
               memories: data.recentMemories,
@@ -901,10 +1093,15 @@ class _CompanionScreenState extends State<CompanionScreen>
                 _createRecord();
               },
               dismiss: () async {
+                final dismissedAt = (widget.now ?? DateTime.now)();
+                if (!DateUtils.isSameDay(data.agendaDate, dismissedAt)) {
+                  _reload();
+                  return;
+                }
                 try {
                   await widget.repository.deferCompanionLead(
                     agendaDismissId,
-                    (widget.now ?? DateTime.now)(),
+                    dismissedAt,
                   );
                   if (mounted) _reload();
                 } catch (e) {
@@ -1220,11 +1417,18 @@ class _CompanionScreenState extends State<CompanionScreen>
         for (var i = 0; i < labels.length; i++) ...[
           InkWell(
             onTap: () {
+              final wasAudio = _audioOnly;
               _category = switch (labels[i]) {
                 '记录' => '最近记录',
                 '照片' => '最近照片',
                 _ => labels[i],
               };
+              if (wasAudio != _audioOnly) {
+                _searchFocus.unfocus();
+                _returnToSearch = true;
+                _reload();
+                return;
+              }
               setState(() {});
             },
             child: Padding(
@@ -1255,7 +1459,11 @@ class _CompanionScreenState extends State<CompanionScreen>
     SliverPadding(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
       sliver: SliverToBoxAdapter(
-        child: _sectionHeader('$title结果', count, title == '待办' ? '项' : '条'),
+        child: _sectionHeader(
+          title == '可能相关的记忆' ? title : '$title结果',
+          count,
+          title == '待办' ? '项' : '条',
+        ),
       ),
     ),
     SliverPadding(
@@ -1310,7 +1518,11 @@ class _CompanionScreenState extends State<CompanionScreen>
     );
   }
 
-  Widget _recordCard(RecordEntry entry, String query) {
+  Widget _recordCard(
+    RecordEntry entry,
+    String query,
+    List<CompanionAudio> audio,
+  ) {
     final term = query.trim().toLowerCase();
     final ownText = '${entry.title}\n${entry.body}'.toLowerCase();
     final matchedInAddition =
@@ -1376,11 +1588,31 @@ class _CompanionScreenState extends State<CompanionScreen>
                   ),
                 ),
               ),
+            for (final item in audio) _audioLink(entry, item),
             const SizedBox(height: 14),
             TianlaiRule(),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _audioLink(RecordEntry entry, CompanionAudio item) {
+    final addition = entry.id != item.entryId;
+    final action = item.attachmentId != null
+        ? (addition ? '打开补充音频' : '打开音频')
+        : (addition ? '听补充原声' : '听原声');
+    final caption = _oneLine(item.caption);
+    final label = [
+      action,
+      if (addition || item.attachmentId != null)
+        caption ?? dateLabel(item.createdAt, time: true),
+    ].join(' · ');
+    return TextButton.icon(
+      key: ValueKey('companion-audio:${item.recordingId ?? item.attachmentId}'),
+      onPressed: () => _openAudio(item, caption ?? entry.displayTitle),
+      icon: const Icon(Icons.play_circle_outline, size: 22),
+      label: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis),
     );
   }
 
@@ -1450,6 +1682,30 @@ class _CompanionScreenState extends State<CompanionScreen>
   }
 
   Widget _recordEmpty(CompanionResults data) {
+    if (_audioOnly) {
+      final all = _audioRange == CompanionRecordRange.all;
+      return _emptySection(
+        icon: Icons.mic_none,
+        title: !all
+            ? '这段时间没有匹配的原声记录'
+            : data.hasQuery
+            ? '没有找到相关原声'
+            : '还没有带原声的记录',
+        actionLabel: !all
+            ? '查看全部时间'
+            : data.hasQuery
+            ? '清除关键词'
+            : '查看所有记录',
+        onAction: !all
+            ? () => _setRecordRange(CompanionRecordRange.all)
+            : data.hasQuery
+            ? _clearQuery
+            : () {
+                _category = '最近记录';
+                _setRecordRange(CompanionRecordRange.all);
+              },
+      );
+    }
     if (data.hasQuery) {
       final all = _controller.recordRange == CompanionRecordRange.all;
       return _emptySection(

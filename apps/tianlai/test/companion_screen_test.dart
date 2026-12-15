@@ -10,11 +10,14 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tianlai/agent/agent_companion_controls.dart';
 import 'package:tianlai/agent/agent_workbench_screen.dart';
 import 'package:tianlai/companion/companion_screen.dart';
+import 'package:tianlai/media/attachment_store.dart';
+import 'package:tianlai/records/record.dart';
 import 'package:tianlai/records/record_detail.dart';
 import 'package:tianlai/records/record_repository.dart';
 import 'package:tianlai/ui/app_theme.dart';
 
 import 'companion_test_support.dart';
+import 'recording_store_test.dart' show writeTestWav;
 
 Widget wrap(
   RecordRepository repository, {
@@ -203,7 +206,7 @@ void main() {
     expect(find.textContaining('Agent 任务'), findsOneWidget);
     expect(find.text('待执行'), findsOneWidget);
     expect(find.text('第 1 步 · 待执行'), findsOneWidget);
-    expect(find.text('打开工作台'), findsOneWidget);
+    expect(find.text('回到对话'), findsOneWidget);
     expect(find.text('稍后'), findsOneWidget);
     expect(
       find.byKey(ValueKey('companion-lead:task:$taskId:close')),
@@ -331,6 +334,169 @@ void main() {
     expect(find.textContaining('相册有 1 张照片'), findsOneWidget);
     // 没有补充时不再写一行空说明。
     expect(find.text('没有文字补充'), findsNothing);
+  });
+
+  Future<void> saveVoice(String id, String title, {String? parent}) async {
+    final draft = RecordDraft(
+      id: 'draft-$id',
+      scope: 'audio:$id',
+      entryId: 'entry-$id',
+      kind: parent == null ? DraftKind.create : DraftKind.append,
+      targetId: parent,
+      baseRevision: null,
+      occurredAt: DateTime(2026, 11, 15),
+      title: title,
+      allowAi: false,
+      recordingIds: [id],
+    );
+    await repository.recordings.create(id, draft);
+    final dir = repository.recordings.sessionPath(id);
+    await writeTestWav(dir);
+    await writeTestWav(dir, ordinal: 1);
+    await repository.recordings.setStatus(id, 'ready');
+    await repository.recordings.reconcile(id);
+    await repository.save(draft);
+  }
+
+  testWidgets('有原声按原记录归组，补充关键词优先定位对应的播放器', (tester) async {
+    useTallViewport(tester);
+    await seed(tester, () async {
+      await saveVoice('river', '河畔清晨');
+      await saveVoice('bird', '芦苇里的鸟鸣', parent: 'entry-river');
+      await insertRecord(
+        repository,
+        id: 'text',
+        createdAt: DateTime.now(),
+        title: '河畔文字',
+      );
+    });
+    await tester.pumpWidget(wrap(repository));
+    await waitFor(tester, find.text('河畔文字'));
+    await tester.tap(find.byTooltip('本机查找'));
+    await tester.pump();
+    await tester.tap(find.text('有原声'));
+    final original = find.byKey(const ValueKey('companion-audio:river'));
+    final addition = find.byKey(const ValueKey('companion-audio:bird'));
+    await waitFor(tester, original);
+    expect(find.text('河畔文字'), findsNothing);
+    expect(find.text('河畔清晨'), findsOneWidget);
+    expect(addition, findsOneWidget);
+    expect(find.text('听补充原声 · 芦苇里的鸟鸣'), findsOneWidget);
+    final search = find.byKey(const Key('companion-search'));
+    await tester.enterText(search, '鸟鸣');
+    await waitFor(tester, find.text('补充中提到「鸟鸣」'));
+    expect(
+      tester.getTopLeft(addition).dy,
+      lessThan(tester.getTopLeft(original).dy),
+    );
+    await tester.tap(addition);
+    final player = find.byKey(const ValueKey('play-original-bird'));
+    await waitFor(tester, player);
+    expect(find.byKey(const ValueKey('play-original-river')), findsNothing);
+    await pumpUi(tester);
+    Navigator.of(tester.element(player)).pop();
+    await pumpUi(tester);
+    await tester.enterText(search, '河畔');
+    await waitFor(tester, addition);
+    expect(find.text('河畔文字'), findsNothing);
+    await tester.tap(find.text('河畔清晨'));
+    await pumpUi(tester);
+    expect(
+      tester.widget<RecordDetail>(find.byType(RecordDetail)).entryId,
+      'entry-river',
+    );
+  });
+
+  testWidgets('仅补充有原声也能找回，缺一段时说明情况并保留原记录', (tester) async {
+    useTallViewport(tester);
+    await seed(tester, () async {
+      await insertRecord(
+        repository,
+        id: 'parent',
+        createdAt: DateTime(2025, 1, 1),
+        title: '山里听雨',
+        allowAi: false,
+      );
+      await saveVoice('rain', '屋檐滴水', parent: 'parent');
+      await File(
+        path.join(
+          repository.recordings.sessionPath('rain'),
+          'segment-000001.wav',
+        ),
+      ).delete();
+    });
+    await tester.pumpWidget(wrap(repository));
+    await waitFor(tester, find.text('有原声'));
+    await tester.enterText(find.byKey(const Key('companion-search')), '听雨');
+    await waitFor(tester, find.text('山里听雨'));
+    await tester.tap(find.text('有原声'));
+    final link = find.byKey(const ValueKey('companion-audio:rain'));
+    await waitFor(tester, link);
+    await tester.tap(find.byKey(const Key('companion-clear-search')));
+    await waitFor(tester, link);
+    await tester.tap(link);
+    await waitFor(tester, find.textContaining('本机找不到完整的原声文件'));
+    expect(find.byKey(const ValueKey('play-original-rain')), findsNothing);
+    await tester.tap(find.text('山里听雨'));
+    await pumpUi(tester);
+    expect(
+      tester.widget<RecordDetail>(find.byType(RecordDetail)).entryId,
+      'parent',
+    );
+  });
+
+  testWidgets('本机查找的有原声也可打开导入的音频附件', (tester) async {
+    const channel = MethodChannel('app.yanzhen.tianlai/attachments');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final opened = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'open') opened.add(call.arguments['path'] as String);
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    late MediaAttachment audio;
+    await seed(tester, () async {
+      final dir = repository.attachments.originalsDirectory.path;
+      await writeTestWav(dir);
+      audio = await repository.attachments.registerCopied(
+        id: 'music',
+        filePath: path.join(dir, 'segment-000000.wav'),
+        kind: AttachmentKind.audio,
+        mime: 'audio/wav',
+        displayName: '练琴.wav',
+        width: 0,
+        height: 0,
+        durationMs: 1000,
+      );
+      await repository.save(
+        RecordDraft(
+          id: 'import',
+          scope: 'create',
+          kind: DraftKind.create,
+          entryId: 'piano',
+          targetId: null,
+          baseRevision: null,
+          occurredAt: DateTime(2026, 10, 1),
+          title: '周末练习',
+          attachmentIds: [audio.id],
+        ),
+      );
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: CompanionScreen(repository: repository, lookupOnly: true),
+      ),
+    );
+    await waitFor(tester, find.text('有原声'));
+    await tester.tap(find.text('有原声'));
+    final link = find.text('打开音频 · 练琴.wav');
+    await waitFor(tester, link);
+    expect(opened, isEmpty);
+    await tester.tap(link);
+    await pumpUi(tester);
+    expect(opened, [audio.path]);
   });
 
   testWidgets('关键词可以搜到记录补充并进入现有详情', (tester) async {

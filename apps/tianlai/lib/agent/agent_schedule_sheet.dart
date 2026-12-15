@@ -231,7 +231,7 @@ class _ScheduleSheetState extends State<_ScheduleSheet>
                   const TianlaiRule(),
                 ],
               const SizedBox(height: 10),
-              Text('回顾会出现在工作台。错过的回顾会在下次打开时补查。', style: text.bodySmall),
+              Text('回顾会出现在对话里。错过的回顾会在下次打开时补查。', style: text.bodySmall),
               const SizedBox(height: 12),
               const TianlaiRule(),
               if (reminder != null)
@@ -536,7 +536,7 @@ class _NewScheduleState extends State<_NewSchedule> {
               Text('只读取本机生活指标。', style: text.bodySmall),
               if (error != null)
                 Text(
-                  '计划未保存。$error',
+                  '计划没能保存，已保留填写的内容。请核对时间后再试。',
                   style: text.bodyMedium?.copyWith(color: colors.error),
                 ),
             ],

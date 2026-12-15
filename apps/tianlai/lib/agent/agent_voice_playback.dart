@@ -5,10 +5,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:tianlai_music/tianlai_music.dart';
 
-import '../ai/ai_config_device.dart';
 import '../media/original_audio_device.dart';
 import '../voice/voice_service.dart';
-import '../voice/voice_store.dart';
+import '../records/record_repository.dart';
 
 typedef AgentVoiceSynthesizer = Future<Uint8List> Function(String text);
 typedef AgentVoicePlayerFactory = AgentVoicePlayer Function();
@@ -21,8 +20,20 @@ abstract interface class AgentVoicePlayer {
   Future<void> stop();
 }
 
+abstract interface class AgentLocalReader {
+  Future<void> read(String text);
+  Future<void> stop();
+}
+
 class AgentVoicePlayback extends ChangeNotifier {
-  AgentVoicePlayback({required this.synthesize, required this.createPlayer});
+  AgentVoicePlayback({
+    required this.synthesize,
+    required this.createPlayer,
+    this.createReader,
+  });
+
+  final AgentLocalReader Function()? createReader;
+  bool offerLocalReading = false;
 
   final AgentVoiceSynthesizer synthesize;
   final AgentVoicePlayerFactory createPlayer;
@@ -34,7 +45,11 @@ class AgentVoicePlayback extends ChangeNotifier {
   Future<void> _releasing = Future.value();
   int _request = 0;
 
-  Future<void> toggle(String messageId, String text) async {
+  Future<void> toggle(
+    String messageId,
+    String text, {
+    bool localOnly = false,
+  }) async {
     final wasActive = activeMessageId == messageId;
     final previous = stop();
     if (wasActive) {
@@ -45,18 +60,27 @@ class AgentVoicePlayback extends ChangeNotifier {
     activeMessageId = messageId;
     failedMessageId = null;
     failure = null;
+    offerLocalReading = false;
     notifyListeners();
+    var onDevice = localOnly;
     try {
       await previous;
       for (final chunk in _chunks(text.trim())) {
         if (request != _request) return;
-        final Uint8List bytes;
-        try {
-          bytes = await synthesize(chunk);
-        } on VoiceNotConfigured {
-          if (request != _request) return;
-          if (!Platform.isAndroid) rethrow;
-          final reader = _OfflineReader();
+        Uint8List? bytes;
+        if (!onDevice) {
+          try {
+            bytes = await synthesize(chunk);
+          } on VoiceNotConfigured {
+            onDevice = true;
+          }
+        }
+        if (request != _request) return;
+        if (bytes == null) {
+          if (createReader == null && !Platform.isAndroid) {
+            throw const VoiceNotConfigured();
+          }
+          final reader = createReader?.call() ?? _OfflineReader();
           _stopActive = reader.stop;
           await reader.read(chunk);
           if (request != _request) return;
@@ -73,11 +97,9 @@ class AgentVoicePlayback extends ChangeNotifier {
     } catch (error) {
       if (request == _request) {
         failedMessageId = messageId;
-        failure = error is PlatformException && error.code == 'unavailable'
-            ? '本机没有离线中文音色，可安装音色或配置 MiniMax。'
-            : error is VoiceNotConfigured
-            ? '配置 MiniMax 后就可以朗读。'
-            : '这次没能朗读，稍后可以再试。';
+        offerLocalReading =
+            !onDevice && (createReader != null || Platform.isAndroid);
+        failure = onDevice ? '手机暂时无法离线朗读，可以先看文字。' : '这次没能朗读，稍后可以再试。';
       }
     } finally {
       if (request == _request) await stop();
@@ -137,8 +159,12 @@ class AgentVoicePlayback extends ChangeNotifier {
   }
 }
 
-Future<Uint8List> synthesizeAgentReply(VoiceStore voices, String text) async {
-  final config = await AiConfigDevice.read();
+Future<Uint8List> synthesizeAgentReply(
+  RecordRepository repository,
+  String text,
+) async {
+  final voices = repository.voices;
+  final config = await repository.aiConfig.read();
   final service = VoiceService(
     apiKey: config.minimaxApiKey,
     baseUrl: config.minimaxBaseUrl,
@@ -160,11 +186,12 @@ Future<Uint8List> synthesizeAgentReply(VoiceStore voices, String text) async {
   );
 }
 
-class _OfflineReader {
+class _OfflineReader implements AgentLocalReader {
   static const _speech = MethodChannel('app.yanzhen.tianlai/local_speech');
   MusicRecordingPause? _music;
   bool _stopped = false;
 
+  @override
   Future<void> read(String text) async {
     final pause = await pauseMusicForRecording();
     if (_stopped) {
@@ -177,6 +204,7 @@ class _OfflineReader {
         .timeout(const Duration(minutes: 5));
   }
 
+  @override
   Future<void> stop() async {
     _stopped = true;
     try {

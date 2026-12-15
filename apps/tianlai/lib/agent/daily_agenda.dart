@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../companion/companion_memory.dart';
 import '../ui/app_theme.dart';
 import 'agenda_suggestion.dart';
 import 'daylight_scale.dart';
@@ -30,13 +31,33 @@ class DailyAgenda extends StatefulWidget {
     this.edit,
     this.summary,
     this.suggestion,
+    this.pausedUntil = const {},
+    this.onPauseSuggestion,
+    this.onOpenMemory,
+    this.currentMemories = const [],
+    this.stoppedOverdue = const {},
+    this.snoozedOverdue = const {},
+    this.onStopOverdue,
+    this.onSnoozeOverdue,
+    this.onResumeOverdue,
     this.externalHint,
+    this.agendaDate,
     this.now,
   });
   final List<FollowUp> items;
   final Widget? summary;
   final AgendaContext? suggestion;
+  final Map<AgendaKind, DateTime> pausedUntil;
+  final ValueChanged<AgendaKind>? onPauseSuggestion;
+  final ValueChanged<CompanionMemory>? onOpenMemory;
+  final Iterable<CompanionMemory> currentMemories;
+  final Set<String> stoppedOverdue;
+  final Map<String, DateTime> snoozedOverdue;
+  final ValueChanged<String>? onStopOverdue;
+  final ValueChanged<FollowUp>? onSnoozeOverdue;
+  final void Function(FollowUp, DateTime)? onResumeOverdue;
   final AgendaHint? externalHint;
+  final DateTime? agendaDate;
   final Future<void> Function()? open;
   final Widget Function(FollowUp item)? controls;
   final ValueChanged<FollowUp>? edit;
@@ -71,6 +92,7 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
 
   List<CalendarEntry> events = [];
   DateTime? calendarDay;
+  DateTime? _requestedDay;
   int epoch = 0;
   late final Timer clock;
   DateTime get now => (widget.now ?? DateTime.now)();
@@ -84,14 +106,14 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     agendaChanges.addListener(_read);
     _read();
-    var day = now;
     clock = Timer.periodic(const Duration(minutes: 1), (_) {
+      final lifecycle = WidgetsBinding.instance.lifecycleState;
       if (!mounted ||
-          WidgetsBinding.instance.lifecycleState == AppLifecycleState.paused) {
+          lifecycle == AppLifecycleState.hidden ||
+          lifecycle == AppLifecycleState.paused) {
         return;
       }
-      if (!DateUtils.isSameDay(day, now)) {
-        day = now;
+      if (!DateUtils.isSameDay(_requestedDay, now) && !busy) {
         _read();
       }
       setState(() {});
@@ -121,9 +143,16 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
   }
 
   Future<void> _read() async {
+    // During a home day change the old agenda is replaced by the new day's
+    // snapshot. Let the new agenda read the calendar when it mounts.
+    if (widget.agendaDate != null &&
+        !DateUtils.isSameDay(widget.agendaDate, now)) {
+      return;
+    }
     _checkAccess();
     final ticket = ++epoch;
     final day = now;
+    _requestedDay = day;
     try {
       final on = await agendaEnabled();
       if (!mounted || ticket != epoch) return;
@@ -286,15 +315,39 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
     final shown = compact
         ? all.where((line) => line.group != '已结束').take(3).toList()
         : [...all];
-    final hint = scope == null || !compact
+    final choice = scope == null || !compact
         ? null
-        : suggestNext(
+        : chooseAgendaSuggestion(
             time,
             plans,
             scope,
             external: widget.externalHint,
+            pausedUntil: widget.pausedUntil,
             visibleTitles: {for (final line in shown) line.title},
+            linkedMemories: {
+              for (final (index, line) in timed.indexed)
+                index: ?line.task?.memory,
+            },
+            currentMemories: widget.currentMemories,
+            overdueIds: {
+              for (final (index, line) in timed.indexed)
+                if (line.task case final task?)
+                  index: agendaOverdueId(task.task.id, line.at!),
+            },
+            stoppedOverdue: widget.stoppedOverdue,
+            snoozedOverdue: widget.snoozedOverdue,
           );
+    final snoozeTask = choice?.overdueId == null
+        ? null
+        : timed
+              .map((line) => line.task)
+              .whereType<FollowUp>()
+              .where(
+                (task) =>
+                    agendaOverdueId(task.task.id, task.at!) ==
+                    choice!.overdueId,
+              )
+              .firstOrNull;
     if (clash != null) {
       shown.remove(timed[clash.first]);
       shown.remove(timed[clash.second]);
@@ -339,12 +392,31 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (compact) DaylightScale(now: time, moments: plans, open: _open),
-        if (hint != null && scope != null)
+        if (choice != null && scope != null)
           AgendaSuggestion(
-            key: ValueKey(hint.reason.hashCode),
-            hint: hint,
+            key: ValueKey((
+              choice.kind,
+              choice.hint.reason,
+              choice.overdueId,
+              choice.memoryRecord?.id,
+              choice.memoryRecord?.revision,
+            )),
+            hint: choice.hint,
+            kind: choice.kind,
+            pause: widget.onPauseSuggestion,
+            openMemory:
+                choice.memoryRecord != null && widget.onOpenMemory != null
+                ? () => widget.onOpenMemory!(choice.memoryRecord!)
+                : null,
+            stopOverdue:
+                choice.overdueId != null && widget.onStopOverdue != null
+                ? () => widget.onStopOverdue!(choice.overdueId!)
+                : null,
+            snoozeOverdue: snoozeTask != null && widget.onSnoozeOverdue != null
+                ? () => widget.onSnoozeOverdue!(snoozeTask)
+                : null,
             dismiss: scope.dismiss,
-            open: hint.action == '写今天' ? scope.write : _open,
+            open: choice.kind == AgendaKind.review ? scope.write : _open,
           ),
         if (large)
           Wrap(
@@ -624,9 +696,23 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
     final colors = context.tianlai;
     final at = line.at;
     final task = line.task;
+    final overdueId = task == null || at == null
+        ? null
+        : agendaOverdueId(task.task.id, at);
+    final snooze = widget.snoozedOverdue[overdueId];
+    final deferred =
+        compact &&
+        snooze?.isAfter(time) == true &&
+        !widget.stoppedOverdue.contains(overdueId);
     final today = DateUtils.isSameDay(at, time);
+    final yesterday = DateTime(time.year, time.month, time.day - 1);
+    final yesterdayOnly = task?.day == yesterday.toString().substring(0, 10);
+    final fromYesterday =
+        task != null && (yesterdayOnly || DateUtils.isSameDay(at, yesterday));
     final clock = at?.toString().substring(11, 16);
-    final stamp = task?.day != null
+    final stamp = compact && fromYesterday
+        ? '昨天'
+        : task?.day != null
         ? task!.day!.substring(5).replaceFirst('-', '/')
         : line.group == '全天'
         ? '全天'
@@ -640,6 +726,7 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
       if (task?.day != null) '仅日期',
       if (!today && at != null && line.group != '全天') clock!,
       if (compact && (line.group == '已到时间' || line.group == '进行中')) line.group,
+      if (deferred) '已延后建议',
       if (task?.remind == true) _reminderLabel(task!, time),
     ].where((label) => label.isNotEmpty).join(' · ');
     final label = Text(
@@ -773,8 +860,15 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
                     task == null ? '只读日历 · $details' : details,
                     style: t.bodyMedium,
                   ),
+                  if (deferred) Text('首页建议延后至 ${followUpTime(snooze)}'),
                   Wrap(
                     children: [
+                      if (deferred && widget.onResumeOverdue != null)
+                        TextButton(
+                          onPressed: () =>
+                              widget.onResumeOverdue!(task!, snooze!),
+                          child: const Text('恢复首页建议'),
+                        ),
                       if (task != null && widget.edit != null)
                         TextButton(
                           onPressed: () => widget.edit!(task),

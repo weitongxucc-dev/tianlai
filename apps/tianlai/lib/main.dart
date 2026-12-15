@@ -164,11 +164,12 @@ class _TianlaiBootstrapState extends State<TianlaiBootstrap> {
 }
 
 class ReminderRoutes extends NavigatorObserver {
-  String? current;
+  Route<dynamic>? top;
+  String? get current => top?.settings.name;
 
   @override
   void didChangeTop(Route<dynamic> topRoute, Route<dynamic>? previousTopRoute) {
-    current = topRoute.settings.name;
+    top = topRoute;
   }
 }
 
@@ -332,9 +333,11 @@ class _TianlaiHomeState extends State<TianlaiHome>
     super.dispose();
   }
 
-  Future<String?> _reviewShare(String text) async {
+  Future<String?> _reviewShare(String text, String batchId) async {
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return null;
+    // The share inbox belongs to the shell, even when a detail page is on top.
+    final origin = widget.routes?.top;
     final result = await Navigator.push<ShareSelection>(
       context,
       MaterialPageRoute(
@@ -349,10 +352,13 @@ class _TianlaiHomeState extends State<TianlaiHome>
       case ShareChoice.note:
         return result.text;
       case ShareChoice.task:
+        if (origin != null && !origin.isCurrent) return null;
+        final page = origin is ModalRoute ? origin.subtreeContext : null;
         await reviewSharedTask(
-          context,
+          page ?? context,
           FollowUpStore(widget.repository.agent),
           result.text,
+          batchId: batchId,
         );
       case ShareChoice.chat:
         _select(0);

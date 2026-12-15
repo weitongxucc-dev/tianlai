@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
-import '../ai/ai_config_device.dart';
 import '../ai/ai_services.dart';
 import '../ui/app_theme.dart';
 import 'record.dart';
@@ -135,7 +134,9 @@ class _GrowthFragmentEditorState extends State<GrowthFragmentEditor> {
       _aiError = null;
     });
     try {
-      final services = AiServices.fromConfig(await AiConfigDevice.read());
+      final services = AiServices.fromConfig(
+        await widget.repository.aiConfig.read(),
+      );
       final suggestion =
           await AiCoordinator(
             widget.repository,

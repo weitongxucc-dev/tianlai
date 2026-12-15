@@ -98,14 +98,20 @@ Future<void> restoreArchive(
     final selected = await BackupDevice.pickImport();
     if (selected == null || !context.mounted) return;
     final backup = LocalBackupStore(repository);
-    final summary = await backup.previewImport(File(selected));
+    final review = await backup.reviewImport(File(selected));
     if (!context.mounted) return;
+    if (review.alreadyRestored) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(review.summary)));
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (_) => ToolConfirmation(
         title: '并入这台手机？',
         icon: Icons.file_download_outlined,
-        body: Text(summary),
+        body: Text(review.summary),
         confirm: '确认恢复',
       ),
     );
@@ -114,7 +120,7 @@ Future<void> restoreArchive(
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(result.skipped ? '这份导出包已经恢复过，未重复建卡。' : '本机资料已恢复。'),
+        content: Text(result.skipped ? '这份备份已经恢复过了，手机里的内容没有变化。' : '本机资料已恢复。'),
         duration: const Duration(seconds: 6),
       ),
     );

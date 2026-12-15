@@ -41,6 +41,77 @@ void main() {
     await directory.delete(recursive: true);
   });
 
+  testWidgets('更新近况只在二次确认后生效，历史不能当成暂停记忆恢复', (tester) async {
+    final store = CompanionMemoryStore(repository.database);
+    await tester.runAsync(() async {
+      for (final id in ['旧', '新']) {
+        await insertRecord(
+          repository,
+          id: id,
+          createdAt: DateTime(2026, 12, id == '旧' ? 1 : 2),
+          title: '手札$id',
+        );
+        await store.confirm(
+          await CompanionMemoryStore.sourceOn(repository.database, id),
+          '住在$id城区',
+        );
+      }
+    });
+    await tester.pumpWidget(
+      MaterialApp(home: MemoryScreen(repository: repository)),
+    );
+    Future<void> tap(String label) async {
+      final f = find.text(label);
+      await waitFor(tester, f);
+      await tester.ensureVisible(f);
+      await tester.pumpAndSettle();
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    await tap('管理已保存的记忆');
+    await waitFor(tester, find.text('住在旧城区'));
+    final old = (await tester.runAsync(
+      () => store.list(),
+    ))!.singleWhere((m) => m.source.id == '旧');
+    final row = find.byKey(ValueKey('manage-note-${old.id}'));
+    if (find
+        .descendant(
+          of: find.byKey(ValueKey(old.id)),
+          matching: find.text('更新近况'),
+        )
+        .hitTestable()
+        .evaluate()
+        .isEmpty) {
+      await tester.ensureVisible(row);
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+    }
+    for (final action in ['取消', '确认更新']) {
+      await tap('更新近况');
+      final item = find.descendant(
+        of: find.byType(SimpleDialog),
+        matching: find.text('住在新城区'),
+      );
+      await waitFor(tester, item);
+      await tester.tap(item);
+      await tester.pumpAndSettle();
+      await tap(action);
+      if (action == '取消') {
+        expect(
+          (await tester.runAsync(() => store.list(forModel: true)))!.length,
+          2,
+        );
+      }
+    }
+    await waitFor(tester, find.text('过去的情况'));
+    expect(
+      (await tester.runAsync(() => store.list(forModel: true)))!.single.text,
+      '住在新城区',
+    );
+    expect(find.text('核对并恢复'), findsNothing);
+  });
+
   testWidgets('待确认记忆可忽略、恢复、确认、纠正并撤回，撤回后不再注入', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;

@@ -209,6 +209,7 @@ void main() {
         await request.response.close();
       });
       final provider = FallbackAgentProvider(
+        approveFallback: (_) async => true,
         primary: MiniMaxAgentProvider(
           apiKey: 'loopback-fixture',
           endpointOverride:

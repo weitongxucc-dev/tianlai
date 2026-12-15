@@ -138,19 +138,31 @@ class CompanionAgentData {
   bool get isEmpty => leads.isEmpty;
 }
 
+typedef CompanionAudio = ({
+  String entryId,
+  String? recordingId,
+  String? attachmentId,
+  String caption,
+  DateTime createdAt,
+});
+
 class CompanionResults {
   const CompanionResults({
     required this.records,
     required this.photos,
     required this.query,
     this.memories = const [],
+    this.related = false,
     this.followUps = const [],
+    this.audioByRecord,
   });
   final List<RecordEntry> records;
   final List<AlbumPhotoHit> photos;
   final String query;
   final List<CompanionMemory> memories;
+  final bool related;
   final List<FollowUp> followUps;
+  final Map<String, List<CompanionAudio>>? audioByRecord;
   bool get hasQuery => query.isNotEmpty;
 }
 
@@ -161,6 +173,9 @@ class CompanionData extends CompanionResults {
   final AgendaHint? externalHint;
   const CompanionData({
     this.externalHint,
+    this.agendaPausedUntil = const {},
+    this.stoppedOverdue = const {},
+    this.snoozedOverdue = const {},
     required this.greeting,
     required super.records,
     required super.photos,
@@ -170,24 +185,30 @@ class CompanionData extends CompanionResults {
     required this.weekRecordings,
     required this.healthDays,
     required this.todayRecords,
+    required this.agendaDate,
     required this.reviewDate,
     required this.reviewCount,
     required this.completedCount,
-    required this.recentMemories,
+    required this.agendaMemories,
     this.steps = const {},
     required this.albumPhotoCount,
   });
 
   final CompanionGreeting greeting;
+  final Map<AgendaKind, DateTime> agendaPausedUntil;
+  final Set<String> stoppedOverdue;
+  final Map<String, DateTime> snoozedOverdue;
   final CompanionAgentData agent;
   final Set<String> deferredLeadIds;
   final int weekRecordings;
   final int healthDays;
   final int todayRecords;
+  final DateTime agendaDate;
   final DateTime reviewDate;
   final int reviewCount;
   final int completedCount;
-  final List<String> recentMemories;
+  final Iterable<CompanionMemory> agendaMemories;
+  Iterable<String> get recentMemories => agendaMemories.map((m) => m.text);
   final Map<DateTime, int> steps;
   final int albumPhotoCount;
 }
@@ -259,20 +280,35 @@ class CompanionController {
 
   // Capture all filters before the first await. Typing never loads the chat
   // thread, model provider, calendar or the rest of the home screen.
-  Future<CompanionResults> load({bool lookupOnly = false}) =>
-      hasQuery || lookupOnly ? _search() : loadHome();
+  Future<CompanionResults> load({
+    bool lookupOnly = false,
+    CompanionRecordRange? audioRange,
+  }) => hasQuery || lookupOnly || audioRange != null
+      ? _search(audioRange)
+      : loadHome();
 
-  Future<CompanionResults> _search() async {
+  Future<CompanionResults> _search(CompanionRecordRange? audioRange) async {
     final now = _now();
     final keyword = query.trim();
     final term = keyword.toLowerCase();
-    final recordsRange = recordRange;
+    final recordsRange = audioRange ?? recordRange;
     final photosRange = photoRange;
     final records = await repository.recordsInRange(
       search: keyword,
       from: recordsRange.start(now),
       until: recordsRange.end(now),
     );
+    if (audioRange != null) {
+      final audio = await _audioFor(records, keyword);
+      return CompanionResults(
+        query: keyword,
+        records: records
+            .where((record) => audio.containsKey(record.id))
+            .toList(),
+        audioByRecord: audio,
+        photos: const [],
+      );
+    }
     final photos = await repository.album.searchPhotos(
       search: keyword,
       from: photosRange.start(now),
@@ -285,17 +321,156 @@ class CompanionController {
     final memories = await CompanionMemoryStore(
       repository.database,
     ).list(forModel: true);
+    final exact = memories
+        .where((m) => m.text.toLowerCase().contains(term))
+        .toList();
+    final related = exact.isEmpty && query.trim() == keyword
+        ? await repository.agent.memorySearch.find(
+            keyword,
+            cancelled: () => query.trim() != keyword,
+          )
+        : const [];
     return CompanionResults(
       query: keyword,
       records: records,
       photos: photos,
-      memories: memories
-          .where((m) => m.text.toLowerCase().contains(term))
-          .toList(),
+      related: related.isNotEmpty,
+      memories: exact.isNotEmpty
+          ? exact
+          : [for (final hit in related) hit.memory],
       followUps: tasks
           .where((item) => item.task.title.toLowerCase().contains(term))
           .toList(),
     );
+  }
+
+  // Keep the existing text, addition and date filters. Read only links for
+  // matching records. A recording with several segments is one playback item.
+  Future<Map<String, List<CompanionAudio>>> _audioFor(
+    List<RecordEntry> records,
+    String keyword,
+  ) async {
+    final result = <String, List<CompanionAudio>>{};
+    for (var start = 0; start < records.length; start += 400) {
+      final ids = records.skip(start).take(400).map((e) => e.id).toList();
+      final marks = List.filled(ids.length, '?').join(',');
+      final rows = await repository.database.rawQuery(
+        '''
+        SELECT coalesce(e.parent_id, e.id) AS root, e.id, e.created_at,
+          em.recording_id, em.media_id,
+          coalesce(nullif(m.display_name, ''), nullif(e.title, ''), substr(e.body, 1, 64)) AS caption
+        FROM entries e JOIN entry_media em ON em.entry_id = e.id
+        LEFT JOIN media_originals m ON m.id = em.media_id
+        WHERE (e.id IN ($marks) OR e.parent_id IN ($marks))
+          AND (em.recording_id IS NOT NULL OR m.kind = 'audio')
+        ORDER BY instr(lower(e.title || char(10) || e.body), lower(?)) > 0 DESC,
+          e.created_at, e.id, em.ordinal
+      ''',
+        [...ids, ...ids, keyword],
+      );
+      for (final row in rows) {
+        (result[row['root'] as String] ??= []).add((
+          entryId: row['id'] as String,
+          recordingId: row['recording_id'] as String?,
+          attachmentId: row['media_id'] as String?,
+          caption: row['caption'] as String,
+          createdAt: DateTime.fromMillisecondsSinceEpoch(
+            row['created_at'] as int,
+          ),
+        ));
+      }
+    }
+    return result;
+  }
+
+  static const _pauseLength = Duration(days: 7);
+  static const _snoozePrefix = 'agenda-snooze:';
+
+  Future<void> snoozeOverdueSuggestion(FollowUp item, DateTime until) async {
+    final current = FollowUp.fromTask(
+      await repository.agent.task(item.task.id),
+    );
+    final at = current?.at;
+    if (at == null || at != item.at || at.isAfter(_now())) {
+      throw const RecordConflict('这项待办的安排已变更，请重新查看。');
+    }
+    if (!until.isAfter(_now())) {
+      throw const RecordConflict('请选择一个还没到的时间。');
+    }
+    await repository.deferCompanionLead(
+      '$_snoozePrefix${agendaOverdueId(item.task.id, at)}',
+      until,
+    );
+  }
+
+  Future<void> resumeOverdueSuggestion(FollowUp item, DateTime until) async {
+    final at = item.at;
+    if (at == null) return;
+    await repository.database.delete(
+      'companion_deferred_leads',
+      where: 'lead_id = ? AND deferred_at = ?',
+      whereArgs: [
+        '$_snoozePrefix${agendaOverdueId(item.task.id, at)}',
+        until.millisecondsSinceEpoch,
+      ],
+    );
+  }
+
+  Future<Map<String, DateTime>> _snoozedOverdue(DateTime now) async {
+    final rows = await repository.database.query(
+      'companion_deferred_leads',
+      columns: ['lead_id', 'deferred_at'],
+      where: 'lead_id LIKE ? AND deferred_at > ?',
+      whereArgs: ['$_snoozePrefix%', now.millisecondsSinceEpoch],
+    );
+    return {
+      for (final row in rows)
+        (row['lead_id'] as String).substring(_snoozePrefix.length):
+            DateTime.fromMillisecondsSinceEpoch(row['deferred_at'] as int),
+    };
+  }
+
+  Future<void> stopOverdueSuggestion(String id) =>
+      repository.deferCompanionLead(id, _now());
+
+  Future<Set<String>> _stoppedOverdue() async {
+    final rows = await repository.database.query(
+      'companion_deferred_leads',
+      columns: ['lead_id'],
+      where: 'lead_id LIKE ?',
+      whereArgs: ['$agendaOverduePrefix%'],
+    );
+    return {for (final row in rows) row['lead_id'] as String};
+  }
+
+  Future<DateTime> pauseSuggestion(AgendaKind kind) async {
+    final started = _now();
+    await repository.deferCompanionLead(kind.pauseId, started);
+    return started;
+  }
+
+  Future<void> undoSuggestionPause(AgendaKind kind, DateTime started) async {
+    await repository.database.delete(
+      'companion_deferred_leads',
+      where: 'lead_id = ? AND deferred_at = ?',
+      whereArgs: [kind.pauseId, started.millisecondsSinceEpoch],
+    );
+  }
+
+  Future<Map<AgendaKind, DateTime>> _agendaPauses(DateTime now) async {
+    final rows = await repository.database.query(
+      'companion_deferred_leads',
+      where: "lead_id LIKE 'agenda-pause-%' AND deferred_at > ?",
+      whereArgs: [now.subtract(_pauseLength).millisecondsSinceEpoch],
+    );
+    return {
+      for (final row in rows)
+        for (final kind in AgendaKind.values)
+          if (row['lead_id'] == kind.pauseId)
+            kind: DateTime.fromMillisecondsSinceEpoch(
+              row['deferred_at'] as int,
+            ).add(_pauseLength),
+    };
   }
 
   Future<CompanionData> loadHome() async {
@@ -330,10 +505,13 @@ class CompanionController {
         .where((entry) => !entry.createdAt.isBefore(today))
         .length;
     return CompanionData(
+      agendaPausedUntil: await _agendaPauses(now),
+      stoppedOverdue: await _stoppedOverdue(),
+      snoozedOverdue: await _snoozedOverdue(now),
       externalHint: await repository.agent.externalBrief.hint(),
-      recentMemories: (await CompanionMemoryStore(
-        repository.agent.database,
-      ).list(forModel: true)).take(10).map((m) => m.text).toList(),
+      agendaMemories: deferredLeadIds.contains(agendaDismissId)
+          ? const []
+          : await _agendaMemories(),
       greeting: buildCompanionGreeting(
         now: now,
         weekRecords: weekRecords,
@@ -354,6 +532,7 @@ class CompanionController {
           .length,
       healthDays: history.where((day) => day.metrics.hasNumbers).length,
       todayRecords: todayCount,
+      agendaDate: today,
       reviewDate: day,
       reviewCount: day == today
           ? todayCount
@@ -373,6 +552,19 @@ class CompanionController {
       },
       albumPhotoCount: photoCount,
     );
+  }
+
+  Future<Iterable<CompanionMemory>> _agendaMemories() async {
+    final active = await CompanionMemoryStore(
+      repository.database,
+    ).list(forModel: true);
+    final candidates = [
+      for (final m in active)
+        if (isBriefAgendaMemory(m.text)) m,
+    ];
+    // The agenda rebuilds every minute, even when the home snapshot hasn't
+    // changed. Recheck expiry each time it reads the local candidates.
+    return candidates.where((m) => m.expiresAt?.isAfter(_now()) ?? true);
   }
 
   Future<CompanionAgentData> _loadAgent({
@@ -436,7 +628,7 @@ class CompanionController {
           title: '有一项操作等你确认',
           summary: _confirmationSummary(confirmation),
           sourceLabel: '任务操作 · ${_toolLabel(confirmation.toolName)}',
-          evidenceLabel: '打开工作台查看对象和影响',
+          evidenceLabel: '回到对话，看看确认后会做什么',
           updatedAt: confirmation.updatedAt,
           statusLabel: '等待你确认',
           actions: const [
@@ -515,7 +707,7 @@ class CompanionController {
           summary: latestPending.text,
           sourceLabel: '当前会话',
           evidenceLabel: switch (latestPending.status) {
-            AgentMessageStatus.failed => '可以回到工作台重试',
+            AgentMessageStatus.failed => '可以回到对话重试',
             AgentMessageStatus.processing => '正在查找本地资料',
             _ => '消息仍在等待本地处理',
           },

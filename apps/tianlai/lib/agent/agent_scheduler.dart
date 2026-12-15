@@ -103,6 +103,7 @@ class AgentScheduler {
     bool enabled = true,
   }) async {
     _checkTool(toolName);
+    await AgentRuntime.checkTaskScope(_db, threadId);
     final cleanTitle = title.trim();
     if (cleanTitle.isEmpty) throw const RecordConflict('计划需要标题。');
     if (!_validHour(hour) ||

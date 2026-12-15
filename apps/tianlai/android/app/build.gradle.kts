@@ -1,8 +1,35 @@
+import javax.inject.Inject
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+abstract class StageDailySemanticAssets : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val semanticFiles: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @get:Inject
+    abstract val fileSystem: FileSystemOperations
+
+    @TaskAction
+    fun stage() {
+        val inputs = semanticFiles.files
+        val ready = inputs.all { it.isFile }
+        if (!ready) {
+            logger.warn("Offline semantic assets are incomplete. This daily build uses local text search.")
+        }
+        fileSystem.sync {
+            into(outputDirectory.get().asFile)
+            if (ready) into("semantic") { from(inputs) }
+        }
+    }
 }
 
 // 真机集成测试只能构建 uitest 包。`flutter drive` 安装前会卸载目标包；若 integration_test
@@ -23,6 +50,17 @@ if (targetsIntegrationTest) {
 }
 
 android {
+    androidResources { noCompress += "onnx" }
+    // Ship ONNX only for ABIs the Flutter build can run.
+    val flutterAbis = mapOf(
+        "android-arm" to "armeabi-v7a", "android-arm64" to "arm64-v8a", "android-x64" to "x86_64",
+    )
+    val requestedAbis = providers.gradleProperty("target-platform").orNull
+        ?.split(',')?.mapNotNull { flutterAbis[it] }?.toSet()
+        ?: flutterAbis.values.toSet()
+    packaging.jniLibs.excludes += (flutterAbis.values + "x86")
+        .filterNot { it in requestedAbis }
+        .map { "**/$it/libonnxruntime*.so" }
     namespace = "app.yanzhen.tianlai"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
@@ -71,8 +109,24 @@ android {
 }
 
 dependencies {
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
     // 官方 Health Connect 客户端：只读步数、体重、血压。
     implementation("androidx.health.connect:connect-client:1.1.0")
+}
+
+androidComponents.onVariants(androidComponents.selector().withFlavor("channel" to "daily")) { variant ->
+    // Keep one model source at the existing offline export location. The
+    // daily variant takes only runtime assets and their distribution notices.
+    val semanticSource = layout.projectDirectory.dir("src/uitest/assets/semantic")
+    val semanticAssets = listOf(
+        "bge.onnx", "vocab.txt", "LICENSE-BGE.txt", "ORT-LICENSE.txt", "ORT-ThirdPartyNotices.txt",
+    )
+    val stage = tasks.register<StageDailySemanticAssets>(
+        "stage" + variant.name.replaceFirstChar { it.uppercaseChar() } + "SemanticAssets"
+    ) {
+        semanticFiles.from(semanticAssets.map(semanticSource::file))
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(stage, StageDailySemanticAssets::outputDirectory)
 }
 
 flutter {

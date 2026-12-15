@@ -61,7 +61,9 @@ abstract interface class AgentProvider {
 }
 
 class AgentProviderFailure implements Exception {
-  const AgentProviderFailure(this.message, {this.cause});
+  const AgentProviderFailure(this.message, {this.cause, this.statusCode});
+
+  final int? statusCode;
 
   final String message;
   final Object? cause;
@@ -143,6 +145,7 @@ class OpenAiCompatibleAgentProvider implements AgentProvider {
     required this.model,
     required this.baseUrl,
     this.endpointOverride,
+    this.isCurrent,
     HttpClient? client,
     this.timeout = const Duration(seconds: 30),
     this.maxInputCharacters = 24000,
@@ -157,6 +160,18 @@ class OpenAiCompatibleAgentProvider implements AgentProvider {
   final String model;
   final String baseUrl;
   final String? endpointOverride;
+  final bool Function()? isCurrent;
+
+  void _checkActive(
+    AgentCancellationToken? cancellation, [
+    HttpClientRequest? request,
+  ]) {
+    if (cancellation?.cancelled == true || isCurrent?.call() == false) {
+      request?.abort();
+      throw const AgentProviderCancelled();
+    }
+  }
+
   final HttpClient? _client;
   final Duration timeout;
   final int maxInputCharacters;
@@ -197,7 +212,7 @@ class OpenAiCompatibleAgentProvider implements AgentProvider {
     void Function()? onRetry,
   }) async {
     for (var attempt = 0; attempt <= maxRetries; attempt++) {
-      if (cancellation?.cancelled == true) throw const AgentProviderCancelled();
+      _checkActive(cancellation);
       try {
         return await _completeOnce(
           messages: messages,
@@ -206,8 +221,12 @@ class OpenAiCompatibleAgentProvider implements AgentProvider {
         );
       } on AgentProviderCancelled {
         rethrow;
-      } on AgentProviderFailure {
-        if (attempt == maxRetries) rethrow;
+      } on AgentProviderFailure catch (failure) {
+        _checkActive(cancellation);
+        if (attempt == maxRetries ||
+            const {401, 402, 403}.contains(failure.statusCode)) {
+          rethrow;
+        }
         onRetry?.call();
         await Future<void>.delayed(const Duration(milliseconds: 150));
       }
@@ -229,12 +248,12 @@ class OpenAiCompatibleAgentProvider implements AgentProvider {
     final ownClient = _client == null;
     final client = _client ?? HttpClient();
     try {
-      if (cancellation?.cancelled == true) {
-        throw const AgentProviderCancelled();
-      }
+      _checkActive(cancellation);
       final request = await client
           .postUrl(Uri.parse(endpoint))
           .timeout(timeout);
+      _checkActive(cancellation, request);
+      request.followRedirects = false;
       request.headers
         ..contentType = ContentType.json
         ..set(HttpHeaders.authorizationHeader, 'Bearer $key');
@@ -250,8 +269,12 @@ class OpenAiCompatibleAgentProvider implements AgentProvider {
         }),
       );
       final response = await request.close().timeout(timeout);
+      _checkActive(cancellation);
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw AgentProviderFailure('$name 请求失败（${response.statusCode}）。');
+        throw AgentProviderFailure(
+          '$name 请求失败（${response.statusCode}）。',
+          statusCode: response.statusCode,
+        );
       }
       final content = StringBuffer();
       final calls = <int, ({String id, String name, String arguments})>{};
@@ -261,9 +284,7 @@ class OpenAiCompatibleAgentProvider implements AgentProvider {
               .transform(utf8.decoder)
               .transform(const LineSplitter())
               .timeout(timeout)) {
-        if (cancellation?.cancelled == true) {
-          throw const AgentProviderCancelled();
-        }
+        _checkActive(cancellation);
         if (line.startsWith('event:') && line.substring(6).trim() == 'error') {
           throw AgentProviderFailure('$name 流式请求失败。');
         }
@@ -309,9 +330,7 @@ class OpenAiCompatibleAgentProvider implements AgentProvider {
           }
         }
       }
-      if (cancellation?.cancelled == true) {
-        throw const AgentProviderCancelled();
-      }
+      _checkActive(cancellation);
       // 可解析的参数也可能只是中途断开的前缀，收到结束标志后才能交给运行时。
       if (!done) throw AgentProviderFailure('$name 流式响应提前结束。');
       final orderedIndexes = calls.keys.toList()..sort();
@@ -361,9 +380,7 @@ class OpenAiCompatibleAgentProvider implements AgentProvider {
     final ownClient = _client == null;
     final client = _client ?? HttpClient();
     try {
-      if (cancellation?.cancelled == true) {
-        throw const AgentProviderCancelled();
-      }
+      _checkActive(cancellation);
       final boundedMessages = limitProviderMessages(
         messages,
         maxInputCharacters,
@@ -371,6 +388,8 @@ class OpenAiCompatibleAgentProvider implements AgentProvider {
       final request = await client
           .postUrl(Uri.parse(endpoint))
           .timeout(timeout);
+      _checkActive(cancellation, request);
+      request.followRedirects = false;
       request.headers
         ..contentType = ContentType.json
         ..set(HttpHeaders.authorizationHeader, 'Bearer $key');
@@ -386,12 +405,17 @@ class OpenAiCompatibleAgentProvider implements AgentProvider {
         }),
       );
       final response = await request.close().timeout(timeout);
-      if (cancellation?.cancelled == true) {
-        throw const AgentProviderCancelled();
-      }
-      final raw = await response.transform(utf8.decoder).join().timeout(timeout);
+      _checkActive(cancellation);
+      final raw = await response
+          .transform(utf8.decoder)
+          .join()
+          .timeout(timeout);
+      _checkActive(cancellation);
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw AgentProviderFailure('$name 请求失败（${response.statusCode}）。');
+        throw AgentProviderFailure(
+          '$name 请求失败（${response.statusCode}）。',
+          statusCode: response.statusCode,
+        );
       }
       final choice = _firstChoice(jsonDecode(raw), streaming: false);
       final message = choice?['message'];
@@ -495,6 +519,7 @@ class MiniMaxAgentProvider extends OpenAiCompatibleAgentProvider {
     super.model = defaultMinimaxPolishModel,
     super.baseUrl = defaultMinimaxBaseUrl,
     super.endpointOverride,
+    super.isCurrent,
     super.client,
     super.timeout,
     super.maxInputCharacters,
@@ -510,6 +535,7 @@ class DeepSeekAgentProvider extends OpenAiCompatibleAgentProvider {
     required super.model,
     super.baseUrl = defaultDeepseekBaseUrl,
     super.endpointOverride,
+    super.isCurrent,
     super.client,
     super.timeout,
     super.maxInputCharacters,
@@ -517,17 +543,61 @@ class DeepSeekAgentProvider extends OpenAiCompatibleAgentProvider {
     super.maxRetries,
   }) : super(
          name: 'DeepSeek',
-         extraPayload: const {'thinking': {'type': 'disabled'}},
+         extraPayload: const {
+           'thinking': {'type': 'disabled'},
+         },
        );
 }
 
-/// 受控主备切换 Provider：主用（如 MiniMax）失败时仅在非取消错误下回退至备用（如 DeepSeek），
-/// 并记录可读的切换原因供审计追踪。
+/// Only a newly reviewed request can go to the secondary service.
 class FallbackAgentProvider implements AgentProvider {
   FallbackAgentProvider({
     required this.primary,
     required this.secondary,
+    this.approveFallback,
   });
+
+  final Future<bool> Function(List<Map<String, Object?>> messages)?
+  approveFallback;
+
+  Future<void> _review(
+    List<Map<String, Object?>> messages,
+    AgentCancellationToken? cancellation,
+    Object? failure,
+  ) async {
+    void checkActive() {
+      if (cancellation?.cancelled == true) throw const AgentProviderCancelled();
+      for (final service in [primary, secondary]) {
+        if (service is OpenAiCompatibleAgentProvider) {
+          service._checkActive(cancellation);
+        }
+      }
+    }
+
+    checkActive();
+    if (!secondary.configured ||
+        approveFallback == null ||
+        messages.any(
+          (m) => m['role'] == 'tool' || m.containsKey('tool_calls'),
+        )) {
+      throw const AgentProviderFailure('未授权将本轮内容发送到备用服务。');
+    }
+    final approved = await approveFallback!(messages);
+    checkActive();
+    if (!approved) throw const AgentProviderFailure('已选择在本机处理。');
+    final reason =
+        failure is AgentProviderFailure && failure.message.contains('提前结束')
+        ? '响应提前结束'
+        : '不可用';
+    lastFallbackReason = '${primary.name} $reason，经本次确认切换至 ${secondary.name}';
+    lastActiveProviderName = secondary.name;
+  }
+
+  void _checkReply(AgentProviderResponse? reply) {
+    if (reply != null && reply.toolCalls.isNotEmpty) {
+      throw const AgentProviderFailure('本次仅授权备用服务回复文字。');
+    }
+  }
 
   final AgentProvider primary;
   final AgentProvider secondary;
@@ -547,8 +617,9 @@ class FallbackAgentProvider implements AgentProvider {
       : secondary.inputCharacterLimit;
 
   @override
-  int get outputTokenLimit =>
-      primary.configured ? primary.outputTokenLimit : secondary.outputTokenLimit;
+  int get outputTokenLimit => primary.configured
+      ? primary.outputTokenLimit
+      : secondary.outputTokenLimit;
 
   @override
   int get toolResultCharacterLimit => primary.configured
@@ -563,6 +634,8 @@ class FallbackAgentProvider implements AgentProvider {
     void Function()? onRetry,
   }) async {
     lastFallbackReason = null;
+    lastActiveProviderName = null;
+    Object? failure;
     if (primary.configured) {
       try {
         lastActiveProviderName = primary.name;
@@ -576,19 +649,18 @@ class FallbackAgentProvider implements AgentProvider {
         rethrow;
       } catch (error) {
         if (!secondary.configured) rethrow;
-        lastFallbackReason = '${primary.name} 失败，已切换至 ${secondary.name}：$error';
+        failure = error;
       }
     }
-    if (!secondary.configured) {
-      throw const AgentProviderFailure('尚未配置可用模型。');
-    }
-    lastActiveProviderName = secondary.name;
-    return secondary.complete(
+    await _review(messages, cancellation, failure);
+    final reply = await secondary.complete(
       messages: messages,
-      tools: tools,
+      tools: const [],
       cancellation: cancellation,
       onRetry: onRetry,
     );
+    _checkReply(reply);
+    return reply;
   }
 
   @override
@@ -599,6 +671,8 @@ class FallbackAgentProvider implements AgentProvider {
     void Function()? onRetry,
   }) async* {
     lastFallbackReason = null;
+    lastActiveProviderName = null;
+    Object? failure;
     if (primary.configured) {
       var emittedDelta = false;
       try {
@@ -609,7 +683,9 @@ class FallbackAgentProvider implements AgentProvider {
           cancellation: cancellation,
           onRetry: onRetry,
         )) {
-          if (event.delta != null) emittedDelta = true;
+          if (event.delta != null || event.response != null) {
+            emittedDelta = true;
+          }
           yield event;
         }
         return;
@@ -618,19 +694,19 @@ class FallbackAgentProvider implements AgentProvider {
       } catch (error) {
         // 已经开始输出正文增量后不静默拼接第二个模型的内容，防止混杂回复。
         if (emittedDelta || !secondary.configured) rethrow;
-        lastFallbackReason = '${primary.name} 失败，已切换至 ${secondary.name}：$error';
+        failure = error;
       }
     }
-    if (!secondary.configured) {
-      throw const AgentProviderFailure('尚未配置可用模型。');
-    }
-    lastActiveProviderName = secondary.name;
-    yield* secondary.stream(
+    await _review(messages, cancellation, failure);
+    await for (final event in secondary.stream(
       messages: messages,
-      tools: tools,
+      tools: const [],
       cancellation: cancellation,
       onRetry: onRetry,
-    );
+    )) {
+      _checkReply(event.response);
+      yield event;
+    }
   }
 }
 
@@ -730,8 +806,5 @@ List<Map<String, Object?>> limitProviderMessages(
     break;
   }
 
-  return [
-    ...keptSystem,
-    for (final group in keptGroups.reversed) ...group,
-  ];
+  return [...keptSystem, for (final group in keptGroups.reversed) ...group];
 }

@@ -268,6 +268,10 @@ void main() {
       final exported = await LocalBackupStore(
         repository,
       ).exportTo(package, includeVoices: true);
+      final own = await LocalBackupStore(repository).reviewImport(package);
+      expect(own.summary, contains('预计新增记录及补充 0 条，相册照片 0 张'));
+      expect(own.summary, contains('不会重复添加'));
+      expect(own.summary, isNot(contains('行相同资料')));
       expect(exported.bytes, greaterThan(0));
       expect(await package.exists(), isTrue);
 
@@ -282,6 +286,9 @@ void main() {
       );
       final importResult = await LocalBackupStore(restored).importFrom(package);
       expect(importResult.skipped, isFalse);
+      final repeated = await LocalBackupStore(restored).reviewImport(package);
+      expect(repeated.alreadyRestored, isTrue);
+      expect(repeated.summary, contains('手机里的内容没有变化'));
       for (final table in [
         'life_daily_metrics',
         'life_metric_revisions',
@@ -623,6 +630,7 @@ void main() {
       expect(manifest['formatVersion'], 1);
       expect(data['formatVersion'], 1);
       expect(data['tables'], isNot(contains('local_personal_profile')));
+      expect(data['tables'], isNot(contains('local_profile_changes')));
       expect(jsonEncode(data), isNot(contains('本机专属称呼')));
       expect(jsonEncode(data), isNot(contains('仅本机读者')));
       expect(manifest['schemaVersion'], await repository.database.getVersion());
@@ -639,11 +647,13 @@ void main() {
       final legacyPackage = File(
         path.join(temporary.path, 'legacy-backup.zip'),
       );
-      await rewriteBackupSchema(package, legacyPackage, 19);
-      expect(
-        await LocalBackupStore(repository).previewImport(legacyPackage),
-        isNotEmpty,
-      );
+      for (final schema in [19, 20, 21, 22]) {
+        await rewriteBackupSchema(package, legacyPackage, schema);
+        expect(
+          await LocalBackupStore(repository).previewImport(legacyPackage),
+          isNotEmpty,
+        );
+      }
       await rewriteBackupSchema(package, legacyPackage, 8);
       final restored = await RecordRepository.open(
         path.join(temporary.path, 'legacy-restored', 'records.sqlite'),

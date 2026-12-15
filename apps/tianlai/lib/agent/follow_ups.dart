@@ -1,14 +1,23 @@
 import 'dart:convert';
 
+import 'package:sqflite/sqflite.dart';
+
 import '../records/record.dart';
+import '../companion/companion_memory.dart';
 import '../connectors/connector_contract.dart';
 import 'agent_contract.dart';
 import 'agent_provider.dart';
 import 'agent_runtime.dart';
 import 'linked_issue.dart';
+import 'local_follow_up.dart';
 
 typedef FollowUpDraft = ({String title, DateTime? at});
-typedef CompletedFollowUp = ({String title, String source, DateTime finished});
+typedef CompletedFollowUp = ({
+  String taskId,
+  String title,
+  String source,
+  DateTime finished,
+});
 
 String followUpTime(DateTime? value) =>
     value == null ? '未定时间' : value.toLocal().toString().substring(0, 16);
@@ -73,7 +82,11 @@ class FollowUp {
     this.remind = false,
     this.issue,
     this.day,
+    this.revision = 0,
+    this.memory,
   });
+  final int revision;
+  final FollowUpMemory? memory;
   final String? day;
   final LinkedIssue? issue;
   final bool remind;
@@ -90,13 +103,29 @@ class FollowUp {
       task,
       input['source'] as String,
       due is int ? DateTime.fromMillisecondsSinceEpoch(due) : null,
+      memory: switch (input['memory']) {
+        {'id': String id, 'revision': int revision} => (
+          id: id,
+          revision: revision,
+        ),
+        _ => null,
+      },
       remind: input['remind'] == true,
+      revision: input['revision'] as int? ?? 0,
       day: input['day'] as String?,
       issue: const ['GitHub', 'Microsoft To Do'].contains(input['source'])
           ? LinkedIssue.parse(input['linkedIssue'])
           : null,
     );
   }
+
+  // The update compares the entire saved input. A revision distinguishes two
+  // identical schedules after A → B → A, even within the same millisecond.
+  String _editedInput(Map<String, Object?> input) => jsonEncode({
+    ...input,
+    'creationFingerprint': ?jsonDecode(task.inputJson)['creationFingerprint'],
+    'revision': revision + 1,
+  });
 
   String? get dueDay => day ?? at?.toLocal().toString().substring(0, 10);
   String get scheduleLabel => day ?? followUpTime(at);
@@ -122,10 +151,20 @@ class FollowUpStore {
   const FollowUpStore(this.runtime);
   final AgentRuntime runtime;
 
+  // Two editors can confirm together before a new archive has a general
+  // thread. Share only the in-flight lookup, never a previously opened thread.
+  static final _opening = Expando<Future<AgentThread>>();
+  Future<AgentThread> _generalThread() {
+    final db = runtime.database;
+    return _opening[db] ??= runtime.generalThread().whenComplete(() {
+      _opening[db] = null;
+    });
+  }
+
   Future<List<CompletedFollowUp>> completedOn(DateTime day) async {
     final rows = await runtime.database.query(
       'agent_tasks',
-      columns: ['title', 'input_json', 'updated_at'],
+      columns: ['id', 'title', 'input_json', 'updated_at'],
       orderBy: 'updated_at DESC, id',
       where: 'status = ? AND updated_at >= ? AND updated_at < ?',
       whereArgs: [
@@ -139,6 +178,7 @@ class FollowUpStore {
       final input = jsonDecode(row['input_json'] as String);
       if (input is Map && input['kind'] == 'personal_follow_up') {
         completed.add((
+          taskId: row['id'] as String,
           title: row['title'] as String,
           source: input['source'] as String,
           finished: DateTime.fromMillisecondsSinceEpoch(
@@ -161,6 +201,76 @@ class FollowUpStore {
     return rows;
   }
 
+  /// An earlier task is a candidate for review, never proof that the new
+  /// title or schedule has already been saved.
+  Future<AgentTask?> previousFor(LocalFollowUpDraft draft) async {
+    final rows = await runtime.database.query(
+      'agent_tasks',
+      columns: ['id'],
+      where: 'id = ?',
+      whereArgs: [draft.operationId],
+    );
+    if (rows.isEmpty) return null;
+    final task = await runtime.task(draft.operationId);
+    final input = jsonDecode(task.inputJson);
+    if (input is! Map ||
+        input['kind'] != 'personal_follow_up' ||
+        input['source'] != draft.source ||
+        input['creationFingerprint'] is! String) {
+      throw const RecordConflict('暂时无法核对原待办，请稍后再试。');
+    }
+    return task;
+  }
+
+  /// The original task is the durable write receipt, including after edits
+  /// and completion. No second commit can be lost between creation and ack.
+  Future<FollowUpReceipt?> receiptFor(LocalFollowUpConfirmation draft) async {
+    final rows = await runtime.database.query(
+      'agent_tasks',
+      columns: ['input_json', 'status'],
+      where: 'id = ?',
+      whereArgs: [draft.operationId],
+    );
+    if (rows.isEmpty) return null;
+    final row = rows.single;
+    final input = jsonDecode(row['input_json'] as String);
+    if (input is! Map ||
+        input['kind'] != 'personal_follow_up' ||
+        input['creationFingerprint'] != draft.fingerprint) {
+      throw const RecordConflict('这份草稿已建过待办。请回到每日简报，打开原来的待办修改。');
+    }
+    return (
+      taskId: draft.operationId,
+      status: AgentTaskStatus.parse(row['status'] as String),
+      replayed: true,
+    );
+  }
+
+  Future<FollowUpReceipt> confirm(LocalFollowUpConfirmation draft) async {
+    final previous = await receiptFor(draft);
+    if (previous != null) return previous;
+    try {
+      await _save(
+        (title: draft.title, at: draft.at),
+        source: draft.source,
+        selectedDay: draft.day,
+        confirmation: draft,
+      );
+    } on DatabaseException catch (error) {
+      // A concurrent insert can win after the initial read. The primary key
+      // is authoritative, and only an exact match can acknowledge this write.
+      if (!error.isUniqueConstraintError()) rethrow;
+      final receipt = await receiptFor(draft);
+      if (receipt == null) rethrow;
+      return receipt;
+    }
+    return (
+      taskId: draft.operationId,
+      status: AgentTaskStatus.waitingForUser,
+      replayed: false,
+    );
+  }
+
   Future<void> save(
     FollowUpDraft draft, {
     required String source,
@@ -170,6 +280,27 @@ class FollowUpStore {
     String? confirmedPrevious,
     bool clearDay = false,
     String? selectedDay,
+  }) => _save(
+    draft,
+    source: source,
+    original: original,
+    remind: remind,
+    issue: issue,
+    confirmedPrevious: confirmedPrevious,
+    clearDay: clearDay,
+    selectedDay: selectedDay,
+  );
+
+  Future<void> _save(
+    FollowUpDraft draft, {
+    required String source,
+    FollowUp? original,
+    bool? remind,
+    LinkedIssue? issue,
+    String? confirmedPrevious,
+    bool clearDay = false,
+    String? selectedDay,
+    LocalFollowUpConfirmation? confirmation,
   }) async {
     if (selectedDay != null) {
       final parsed = DateTime.tryParse(selectedDay);
@@ -185,6 +316,10 @@ class FollowUpStore {
     if (linked != null && source != linked.source) {
       throw const RecordConflict('请核对事项来源。');
     }
+    final memory = original?.memory ?? confirmation?.memory;
+    if ((source == '记忆') != (memory != null)) {
+      throw const RecordConflict('请重新核对这条记忆。');
+    }
     final title = draft.title.trim();
     if (title.isEmpty ||
         title.length > 80 ||
@@ -197,14 +332,18 @@ class FollowUpStore {
           'GitHub',
           'Microsoft To Do',
           '对话草稿',
+          '记忆',
           '手动填写',
         }.contains(source)) {
       throw const RecordConflict('请核对待办标题和来源。');
     }
     final input = {
       'kind': 'personal_follow_up',
+      'creationFingerprint': ?confirmation?.fingerprint,
       'source': source,
       if (linked != null) 'linkedIssue': linked.toJson(),
+      if (memory != null)
+        'memory': {'id': memory.id, 'revision': memory.revision},
       'at': draft.at?.millisecondsSinceEpoch,
       if (draft.at == null && !clearDay)
         'day':
@@ -214,14 +353,25 @@ class FollowUpStore {
         'remind': true,
     };
     if (original == null) {
-      final thread = await runtime.generalThread();
+      final thread = await _generalThread();
       await runtime.createTask(
         title: title,
         steps: const ['本人跟进'],
         input: input,
         threadId: thread.id,
         waitingForUser: true,
-        beforeInsert: linked == null
+        stableTaskId: confirmation?.operationId,
+        beforeInsert: memory != null
+            ? (txn) async {
+                if (!await CompanionMemoryStore.isCurrentOn(
+                  txn,
+                  memory.id,
+                  memory.revision,
+                )) {
+                  throw const RecordConflict('这条记忆已更改或不再可用。请返回对话重新核对。');
+                }
+              }
+            : linked == null
             ? null
             : (txn) async {
                 final existing = await linked.previous(txn);
@@ -237,7 +387,7 @@ class FollowUpStore {
     } else {
       await _update(original, {
         'title': title,
-        'input_json': jsonEncode(input),
+        'input_json': original._editedInput(input),
       });
     }
     runtime.repository.notifyChanged();
@@ -271,7 +421,7 @@ class FollowUpStore {
     }
     await _update(item, {
       'title': title,
-      'input_json': jsonEncode(data),
+      'input_json': item._editedInput(data),
     }, checkSource: true);
     runtime.repository.notifyChanged();
   }
@@ -326,7 +476,7 @@ class FollowUpStore {
           where: 'task_id = ? AND status = ?',
           whereArgs: [task.id, AgentTaskStepStatus.pending.name],
         );
-        if (updated != 1) throw const RecordConflict('待办步骤已变化，请重新查看。');
+        if (updated != 1) throw const RecordConflict('待办已变化，请重新查看。');
       }
     });
   }

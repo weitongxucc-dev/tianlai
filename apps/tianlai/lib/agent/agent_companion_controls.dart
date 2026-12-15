@@ -709,6 +709,7 @@ class AgentComposer extends StatelessWidget {
     this.onCancel,
     this.focusNode,
     this.onChanged,
+    this.hint = '想说些什么？',
   });
 
   final TextEditingController controller;
@@ -718,6 +719,7 @@ class AgentComposer extends StatelessWidget {
   final VoidCallback onVoice;
   final VoidCallback onSend;
   final VoidCallback? onCancel;
+  final String hint;
 
   @override
   Widget build(BuildContext context) {
@@ -754,13 +756,13 @@ class AgentComposer extends StatelessWidget {
                     onSend();
                   }
                 },
-                decoration: const InputDecoration(
-                  hintText: '想说些什么？',
+                decoration: InputDecoration(
+                  hintText: hint,
                   filled: false,
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
-                  contentPadding: EdgeInsets.symmetric(vertical: 12),
+                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
                 ),
               ),
             ),

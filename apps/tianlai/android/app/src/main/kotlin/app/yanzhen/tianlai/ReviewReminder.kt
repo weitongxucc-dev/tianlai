@@ -99,12 +99,30 @@ class ReviewReminder : BroadcastReceiver() {
                 clear(c)
                 return
             }
-            val now = System.currentTimeMillis()
+            val batch = reminderBatch(windows, System.currentTimeMillis(), deliver, status(c) == "on")
+            prefs(c).edit().putString("windows", batch.remaining.toString()).apply()
+            if (batch.remaining.length() == 0) {
+                alarms(c).cancel(trigger(c))
+            } else {
+                alarms(c).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, batch.next, trigger(c))
+            }
+            if (batch.reviewDue) post(c, false)
+            if (batch.taskDue) post(c, true)
+        }
+
+        internal data class ReminderBatch(
+            val remaining: JSONArray, val next: Long, val reviewDue: Boolean, val taskDue: Boolean
+        )
+
+        // Consume a simultaneous group once. Later groups reuse the notification
+        // slot but must still be audible if the earlier notification is unread.
+        internal fun reminderBatch(
+            windows: JSONArray, now: Long, deliver: Boolean, reviewsEnabled: Boolean
+        ): ReminderBatch {
             val remaining = JSONArray()
             var next = Long.MAX_VALUE
             var reviewDue = false
             var taskDue = false
-            val reviewsEnabled = status(c) == "on"
             for (i in 0 until windows.length()) {
                 val plan = windows.getJSONObject(i)
                 val task = plan.optBoolean("task")
@@ -129,14 +147,7 @@ class ReviewReminder : BroadcastReceiver() {
                     next = minOf(next, at.timeInMillis)
                 }
             }
-            prefs(c).edit().putString("windows", remaining.toString()).apply()
-            if (remaining.length() == 0) {
-                alarms(c).cancel(trigger(c))
-            } else {
-                alarms(c).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, trigger(c))
-            }
-            if (reviewDue) post(c, false)
-            if (taskDue) post(c, true)
+            return ReminderBatch(remaining, next, reviewDue, taskDue)
         }
 
         private fun post(c: Context, task: Boolean) {
@@ -153,7 +164,6 @@ class ReviewReminder : BroadcastReceiver() {
                     .setContentText(if (task) "有待办已到时间" else "有一份回顾等你查看")
                     .setVisibility(Notification.VISIBILITY_PRIVATE)
                     .setContentIntent(open)
-                    .setOnlyAlertOnce(true)
                     .setAutoCancel(true)
                     .build())
             } catch (_: SecurityException) {

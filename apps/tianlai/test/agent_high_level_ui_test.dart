@@ -19,10 +19,12 @@ import 'package:tianlai/agent/agenda_suggestion.dart';
 import 'package:tianlai/agent/agent_contract.dart';
 import 'package:tianlai/agent/agent_provider.dart';
 import 'package:tianlai/agent/agent_runtime.dart';
+import 'package:tianlai/agent/agent_task_runner.dart';
 import 'package:tianlai/agent/agent_scheduler.dart';
 import 'package:tianlai/agent/agent_workbench_screen.dart';
 import 'package:tianlai/agent/follow_up_screen.dart';
 import 'package:tianlai/agent/follow_ups.dart';
+import 'package:tianlai/agent/local_follow_up.dart';
 import 'package:tianlai/agent/linked_issue.dart';
 import 'package:tianlai/agent/phone_sources_screen.dart';
 import 'package:tianlai/life/health_connect.dart' show healthConnectChannelName;
@@ -49,6 +51,8 @@ import 'package:tianlai/connectors/connector_manage_screen.dart';
 import 'package:tianlai/records/record_editor.dart';
 import 'package:tianlai/records/record_repository.dart';
 import 'package:tianlai/settings/my_screen.dart';
+import 'package:tianlai/settings/personal_profile_screen.dart';
+import 'package:tianlai/records/personal_profile.dart';
 import 'package:tianlai/share/shared_text.dart';
 import 'package:tianlai/ui/app_theme.dart';
 
@@ -189,6 +193,9 @@ void main() {
         key: boundary,
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
+          navigatorObservers: [
+            if (screen is TianlaiHome && screen.routes != null) screen.routes!,
+          ],
           theme: buildTheme(),
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(
@@ -339,6 +346,364 @@ void main() {
   }
 
   for (final scale in [1.0, 2.0]) {
+    testWidgets('对话手动补线索只查一次，展开两个来源 $scale', (tester) async {
+      for (final key in ['蓝色', '绿色']) {
+        await insertRecord(
+          repo,
+          id: key,
+          title: '去$key展厅',
+          createdAt: DateTime.now(),
+        );
+        await CompanionMemoryStore(repo.database).confirm(
+          await CompanionMemoryStore.sourceOn(repo.database, key),
+          '周末在$key展厅看画。',
+        );
+      }
+      final agent = AgentRuntime(
+        repo,
+        memoryEncoder: (texts) async => [
+          for (final _ in texts) Float32List.fromList([1, 0]),
+        ],
+      );
+      final thread = await agent.generalThread();
+      await agent.answerLocally(await agent.send(thread.id, '上次去哪个馆看油画来着？'));
+      await open(
+        tester,
+        AgentWorkbenchScreen(runtime: agent),
+        scale: scale,
+        width: scale > 1 ? 340 : 390,
+      );
+      await waitForLocal(tester, find.text('再给个线索'));
+      await tap(tester, find.text('再给个线索'));
+      expect(find.text('只在本机查找'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).last, '周末');
+      await tester.pump();
+      await tester.tap(find.byTooltip('发送'));
+      await waitForLocal(tester, find.text('线索 2 · 展开核对'));
+      expect(find.text('再给个线索'), findsNothing);
+      expect(find.text('补充线索'), findsNothing);
+      await tap(tester, find.text('线索 1 · 展开核对'));
+      await waitForLocal(tester, find.textContaining('展厅看画'));
+      await capture(tester, 'refine-$scale');
+      final action = find.text('记为待办');
+      await tap(tester, action);
+      await waitForLocal(tester, find.text('来自对话中的记忆'));
+      expect(find.text('用 DeepSeek 提取'), findsNothing);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(await FollowUpStore(agent).active(), isEmpty);
+      await tap(tester, action);
+      await waitForLocal(tester, find.text('新建待办'));
+      final title = find.byKey(const Key('follow-up-title'));
+      await tester.enterText(title, '预约周末看展');
+      await tester.pumpAndSettle();
+      await capture(tester, 'memory-task-$scale');
+      await tap(tester, find.text('确认保存'));
+      final adjust = find.text('调整待办');
+      await waitForLocal(tester, adjust);
+      final task = (await FollowUpStore(agent).active()).single;
+      expect(task.task.title, '预约周末看展');
+      expect(task.task.inputJson, isNot(contains('展厅看画')));
+      expect(task.memory, isNotNull);
+      expect(task.remind, isFalse);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      await tap(tester, adjust);
+      await waitForLocal(tester, find.text('修改待办'));
+      expect(tester.widget<TextField>(title).controller!.text, '预约周末看展');
+      final tomorrow = DateUtils.addDaysToDate(
+        DateTime.now(),
+        1,
+      ).toString().substring(0, 10);
+      await tap(tester, find.byKey(ValueKey('due-date-$tomorrow')));
+      await tap(tester, find.text('确认保存'));
+      await waitForLocal(
+        tester,
+        find.descendant(
+          of: find.byType(ExpansionTile),
+          matching: find.text('待办 · $tomorrow'),
+        ),
+      );
+      final updated = (await FollowUpStore(agent).active()).single;
+      expect(updated.task.id, task.task.id);
+      expect(updated.day, tomorrow);
+      final complete = find.text('完成待办');
+      await tester.ensureVisible(complete);
+      await tester.pumpAndSettle();
+      await capture(tester, 'task-actions-$scale');
+      await tap(tester, complete);
+      await tap(tester, find.widgetWithText(TextButton, '返回'));
+      expect(
+        (await FollowUpStore(agent).active()).single.task.id,
+        task.task.id,
+      );
+      await tap(tester, complete);
+      await tap(tester, find.text('确认完成'));
+      await waitForLocal(tester, find.text('已完成 · 预约周末看展'));
+      expect(await FollowUpStore(agent).active(), isEmpty);
+      expect(action, findsNothing);
+      expect(complete, findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('话题接近时先由本人展开核对，不在回答中补猜 $scale', (tester) async {
+      const fact = '上周去看展时，我把门票夹进了蓝色画册。';
+      await insertRecord(
+        repo,
+        id: 'museum',
+        title: '周末的展览',
+        body: fact,
+        createdAt: DateTime.now(),
+      );
+      await CompanionMemoryStore(repo.database).confirm(
+        await CompanionMemoryStore.sourceOn(repo.database, 'museum'),
+        fact,
+      );
+      final agent = AgentRuntime(
+        repo,
+        memoryEncoder: (texts) async => [
+          for (final _ in texts) Float32List.fromList([1, 0]),
+        ],
+      );
+      final thread = await agent.generalThread();
+      await agent.answerLocally(await agent.send(thread.id, '看展那天门票花了多少钱？'));
+      await open(
+        tester,
+        AgentWorkbenchScreen(runtime: agent),
+        scale: scale,
+        width: scale > 1 ? 340 : 390,
+      );
+      await waitForLocal(tester, find.text('展开核对'));
+      expect(find.text(fact), findsNothing);
+      await tester.ensureVisible(find.text('展开核对'));
+      await tester.tap(find.text('展开核对'));
+      await waitForLocal(tester, find.text(fact));
+      await tester.ensureVisible(find.text('查看原文 · 周末的展览'));
+      await tester.pumpAndSettle();
+      await capture(tester, 'semantic-review-$scale');
+      await tester.tap(find.text('查看原文 · 周末的展览'));
+      await waitForLocal(tester, find.byType(RecordDetail));
+    });
+
+    testWidgets('未发送草稿在记忆里找，返回不发消息 $scale', (tester) async {
+      await insertRecord(
+        repo,
+        id: 'lookup',
+        title: '回家路上',
+        createdAt: DateTime.now(),
+      );
+      await CompanionMemoryStore(repo.database).confirm(
+        await CompanionMemoryStore.sourceOn(repo.database, 'lookup'),
+        '周末我会沿着河堤骑车。',
+      );
+      final thread = await repo.agent.generalThread();
+      await open(
+        tester,
+        AgentWorkbenchScreen(runtime: repo.agent, initialDraft: '沿着河堤'),
+        scale: scale,
+        width: scale > 1 ? 340 : 390,
+      );
+      await waitForLocal(tester, find.text('在记忆里找'));
+      await tester.tap(find.text('在记忆里找'));
+      await waitForLocal(tester, find.text('周末我会沿着河堤骑车。'));
+      expect(find.text('本机查找'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(find.byType(TextField).last).controller!.text,
+        '沿着河堤',
+      );
+      expect(await repo.agent.messages(thread.id), isEmpty);
+    });
+
+    testWidgets('对话先看进度再做一步，退出后保留后续步骤 $scale', (tester) async {
+      final thread = await repo.agent.generalThread();
+      await insertRecord(
+        repo,
+        id: 'weekend',
+        title: '沿河散步',
+        body: '在桥边听见鸟叫。',
+        createdAt: DateTime.now(),
+      );
+      final id = await repo.agent.createTask(
+        title: '整理周末的回忆',
+        threadId: thread.id,
+        steps: ['翻看周末手札', '找相关照片', '看看记下的事情'],
+        stepInputs: [
+          {'tool': 'get_record', 'id': 'weekend'},
+          {'tool': 'search_album_photos'},
+          {'tool': 'list_active_memories'},
+        ],
+      );
+      final runner = AgentTaskRunner(repo.agent);
+      await runner.run(
+        id,
+        onlyStep: (await runner.progress(thread.id, id))!.next!,
+      );
+      final before = await repo.agent.taskSteps(id);
+      await open(
+        tester,
+        AgentWorkbenchScreen(runtime: repo.agent),
+        scale: scale,
+        width: scale > 1 ? 340 : 390,
+      );
+      await tap(tester, find.text('查看进度'));
+      await waitForLocal(tester, find.text('在桥边听见鸟叫。'));
+      await capture(tester, 'task-progress-$scale');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(await repo.agent.taskSteps(id), before);
+      await tap(tester, find.text('查看进度'));
+      await waitForLocal(tester, find.text('只做这一步'));
+      await tap(tester, find.text('只做这一步'));
+      await waitForLocal(tester, find.textContaining('已完成 2/3'));
+      final steps = await repo.agent.taskSteps(id);
+      expect(steps.first, before.first);
+      expect(steps[1].status, AgentTaskStepStatus.succeeded);
+      expect(steps.last.status, AgentTaskStepStatus.pending);
+      await tap(tester, find.text('继续'));
+      await waitForLocal(tester, find.text('查看整理结果'));
+      expect((await repo.agent.task(id)).status, AgentTaskStatus.succeeded);
+    });
+
+    testWidgets('整理成果选入手札，取消不写入，续写保存后回到同一原件 $scale', (tester) async {
+      final agent = repo.agent;
+      final thread = await agent.generalThread();
+      await insertRecord(
+        repo,
+        id: 'coast',
+        title: '去看海',
+        body: '潮水漫过了脚背。',
+        createdAt: DateTime.now(),
+      );
+      final id = await agent.createTask(
+        title: '周末的片段',
+        threadId: thread.id,
+        steps: ['回看海边手札', '找相关记忆'],
+        stepInputs: [
+          {'tool': 'get_record', 'id': 'coast'},
+          {'tool': 'list_active_memories'},
+        ],
+      );
+      await AgentTaskRunner(agent).run(id);
+      await open(
+        tester,
+        AgentWorkbenchScreen(runtime: agent),
+        scale: scale,
+        width: scale > 1 ? 340 : 390,
+      );
+      await tap(tester, find.text('查看整理结果'));
+      await waitForLocal(tester, find.text('选入手札'));
+      await capture(tester, 'result-$scale');
+      await tap(tester, find.text('选入手札'));
+      await tap(tester, find.text('取消').last);
+      expect(await repo.listDrafts(), isEmpty);
+      await tap(tester, find.text('选入手札'));
+      await tap(tester, find.byType(CheckboxListTile).last);
+      await capture(tester, 'select-$scale');
+      await tap(tester, find.text('生成草稿（1）'));
+      final body = find.byKey(const Key('record-body'));
+      await waitForLocal(tester, body);
+      expect((await repo.listDrafts()).single.body, contains('潮水漫过了脚背'));
+      await tester.enterText(body, '在海边度过一个安静的下午。');
+      await tester.pumpAndSettle();
+      await tap(tester, find.byTooltip('返回并保留草稿'));
+      await waitForLocal(tester, find.text('继续写手札'));
+      await tap(tester, find.text('继续写手札'));
+      await waitForLocal(tester, body);
+      expect(tester.widget<TextField>(body).controller!.text, '在海边度过一个安静的下午。');
+      await tap(tester, find.text('保存').last);
+      await waitForLocal(tester, find.text('打开手札'));
+      expect(await repo.listDrafts(), isEmpty);
+      await tap(tester, find.text('打开手札'));
+      await waitForLocal(tester, find.byType(RecordDetail));
+      await waitForLocal(tester, find.textContaining('安静的下午'));
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('打开手札'), findsOneWidget);
+      expect((await repo.get('coast')).body, '潮水漫过了脚背。');
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('结果复用先核对步骤，取消无任务，确认后按原范围重新执行 $scale', (tester) async {
+      final agent = repo.agent;
+      final thread = await agent.generalThread();
+      final id = await agent.createTask(
+        title: '周末的片段',
+        threadId: thread.id,
+        steps: ['找手札', '找记忆'],
+        stepInputs: [
+          {'tool': 'search_records', 'query': '周末'},
+          {'tool': 'list_active_memories'},
+        ],
+      );
+      await AgentTaskRunner(agent).run(id);
+      await open(
+        tester,
+        AgentWorkbenchScreen(runtime: agent),
+        scale: scale,
+        width: scale > 1 ? 340 : 390,
+      );
+      await tap(tester, find.text('查看整理结果'));
+      await waitForLocal(tester, find.text('再整理一次'));
+      await tap(tester, find.text('再整理一次'));
+      await capture(tester, 'repeat-$scale');
+      await tap(tester, find.text('取消').last);
+      expect(await agent.tasks(), hasLength(1));
+      await tap(tester, find.text('再整理一次'));
+      await tap(tester, find.text('开始整理'));
+      await waitForLocal(tester, find.textContaining('所有步骤都已完成'));
+      final tasks = await agent.tasks();
+      expect(tasks, hasLength(2));
+      final next = tasks.singleWhere((t) => t.id != id);
+      expect(next.status, AgentTaskStatus.succeeded);
+      expect(await agent.taskSteps(next.id), hasLength(2));
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('日常对话复查整理结果，系统返回后保留对话入口 $scale', (tester) async {
+      final thread = await repo.agent.generalThread();
+      await insertRecord(
+        repo,
+        id: 'river',
+        title: '沿河散步',
+        body: '傍晚从小桥出发，绕到芦苇荡，刚好赶上日落。',
+        createdAt: DateTime.now(),
+      );
+      await CompanionMemoryStore(repo.database).confirm(
+        await CompanionMemoryStore.sourceOn(repo.database, 'river'),
+        '我喜欢在晚饭后沿河散步。',
+      );
+      await LifeStore.of(repo).saveSteps(DateTime.now(), 5276);
+      final id = await repo.agent.createTask(
+        threadId: thread.id,
+        title: '这一周的散步',
+        steps: ['找出散步时写的手札', '我喜欢的散步方式', '看看这一周走了多少步'],
+        stepInputs: [
+          {'tool': 'search_records', 'query': '芦苇荡'},
+          {'tool': 'list_active_memories', 'query': '散步'},
+          {'tool': 'query_life_metrics', 'days': 7},
+        ],
+      );
+      final runner = AgentTaskRunner(repo.agent);
+      await runner.run(id);
+      await open(
+        tester,
+        AgentWorkbenchScreen(runtime: repo.agent),
+        scale: scale,
+        width: scale > 1 ? 340 : 390,
+      );
+      await waitForLocal(tester, find.text('查看整理结果'));
+      await tester.tap(find.text('查看整理结果'));
+      await waitForLocal(tester, find.text('我喜欢在晚饭后沿河散步。'));
+      expect(find.text('沿河散步'), findsOneWidget);
+      expect(find.textContaining('5276 步'), findsOneWidget);
+      await capture(tester, 'review-results-$scale');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('查看整理结果'), findsOneWidget);
+    });
+
     testWidgets('场景改版 手札书写、日期、切页与自动草稿 $scale', (tester) async {
       await open(
         tester,
@@ -466,6 +831,199 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('每日简报'), findsOneWidget);
   });
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('聊天调整记录回到称呼编辑，旧名字不会带回来 $scale', (tester) async {
+      await repo.saveProfile(
+        PersonalProfile(
+          address: '小满',
+          chatStyle: ReplyStyle.concise,
+          recordStyle: ReplyStyle.detailed,
+        ),
+      );
+      await repo.saveProfile(
+        repo.profile.copyWith(address: '小夏', chatStyle: ReplyStyle.automatic),
+      );
+      await open(
+        tester,
+        PersonalProfileScreen(repository: repo),
+        scale: scale,
+        width: scale == 1 ? 390 : 340,
+      );
+      await tap(tester, find.text('调整记录'));
+      await waitForLocal(tester, find.text('已更改称呼'));
+      expect(find.text('小满'), findsNothing);
+      await capture(tester, 'preference-history-$scale');
+      await tap(tester, find.text('已更改称呼').first);
+      await tester.pumpAndSettle();
+      expect(find.text('小夏'), findsOneWidget);
+      expect(
+        tester
+            .widget<TextField>(find.byType(TextField).first)
+            .focusNode!
+            .hasFocus,
+        isTrue,
+      );
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('相同通知可查看原待办或另建，返回不改动 $scale', (tester) async {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(phoneChannel, (call) async {
+        if (call.method == 'agendaStatus') return false;
+        return {'notices': true};
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(phoneChannel, null));
+      final store = FollowUpStore(repo.agent);
+      const draft = '【当前通知摘录】2026-12-15 12:00  图书即将到期，请及时归还';
+      final original = await store.confirm(
+        LocalFollowUpDraft.fromText(
+          draft,
+        ).review(excerpt: draft, title: '去图书馆还书', at: null, day: '2026-12-16'),
+      );
+      await open(
+        tester,
+        FollowUpScreen(store: store, draft: draft),
+        scale: scale,
+        width: scale == 1 ? 390 : 340,
+      );
+      await waitForLocal(tester, find.text('用当前草稿建待办'));
+      await tap(tester, find.text('用当前草稿建待办'));
+      await waitForLocal(tester, find.text('是同一件事吗？'));
+      expect(find.text('查看或修改'), findsOneWidget);
+      expect(find.text('是另一件事'), findsOneWidget);
+      await capture(tester, 'notice-review-$scale');
+      await tap(tester, find.widgetWithText(TextButton, '返回'));
+      expect((await store.active()).single.task.id, original.taskId);
+      expect((await store.active()).single.revision, 0);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('称呼与回忆在对话中核对 $scale', (tester) async {
+      final thread = await repo.agent.generalThread();
+      await repo.agent.answer(await repo.agent.send(thread.id, '以后叫我小满吧'));
+      await open(
+        tester,
+        AgentWorkbenchScreen(runtime: repo.agent),
+        scale: scale,
+        width: scale == 1 ? 390 : 340,
+      );
+      await waitForLocal(tester, find.text('核对称呼'));
+      await tap(tester, find.text('核对称呼'));
+      await capture(tester, 'address-review-$scale');
+      await tap(tester, find.text('取消'));
+      expect(repo.profile.address, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+      final store = CompanionMemoryStore(repo.database);
+      for (final name in ['蓝色', '红色']) {
+        await insertRecord(
+          repo,
+          id: name,
+          title: '$name收纳盒',
+          createdAt: DateTime(2026, 10, 3),
+        );
+        await store.confirm(
+          await CompanionMemoryStore.sourceOn(repo.database, name),
+          '相机放在$name收纳盒',
+        );
+      }
+      await repo.agent.answer(await repo.agent.send(thread.id, '还记得相机放在哪里吗？'));
+      await open(
+        tester,
+        AgentWorkbenchScreen(runtime: repo.agent),
+        scale: scale,
+        width: scale == 1 ? 390 : 340,
+      );
+      await waitForLocal(tester, find.text('补充线索'));
+      await capture(tester, 'memory-ask-$scale');
+      expect(find.textContaining('红色收纳盒'), findsNothing);
+      final input = find.byType(TextField).last;
+      expect(tester.widget<TextField>(input).controller!.text, isEmpty);
+      expect(find.text('换个话题'), findsOneWidget);
+      await tester.enterText(input, '蓝色的那个');
+      await tester.pump();
+      await tester.tap(find.byTooltip('发送'));
+      await waitForLocal(tester, find.textContaining('蓝色收纳盒'));
+      expect(find.text('补充线索'), findsNothing);
+      expect(find.textContaining('红色收纳盒'), findsNothing);
+      await capture(tester, 'memory-answer-$scale');
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('逐次确认的资料和费用说明 $scale', (tester) async {
+      final thread = await repo.agent.generalThread();
+      await repo.agent.answerLocally(
+        await repo.agent.send(thread.id, '上次看海是什么时候？'),
+      );
+      await open(
+        tester,
+        AgentWorkbenchScreen(runtime: repo.agent),
+        scale: scale,
+        width: scale == 1 ? 390 : 340,
+      );
+      await waitForLocal(tester, find.text('在本机处理'));
+      await tap(tester, find.text('在本机处理'));
+      await waitForLocal(tester, find.textContaining('没有把问题发给在线对话服务'));
+      await capture(tester, 'reply-origin-$scale');
+      const settings = MethodChannel('app.yanzhen.tianlai/ai_config');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        settings,
+        (call) async => {
+          'minimaxApiKey': 'fixture',
+          'deepseekApiKey': 'fixture',
+          'useBuildDefaults': false,
+        },
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(settings, null));
+      await tap(tester, find.text('在本机处理'));
+      await tester.tap(find.byTooltip('刷新对话'));
+      await waitForLocal(tester, find.text('在线对话 · MiniMax'));
+      final context = tester.element(find.byType(AgentWorkbenchScreen));
+      for (final custom in [false, true]) {
+        final decision = showDialog<bool>(
+          context: context,
+          builder: (_) => ReplyServiceReview(
+            review: (
+              destination: custom
+                  ? 'https://dialog.example.test'
+                  : 'https://api.deepseek.com',
+              customDestination: custom,
+              historyCount: custom ? 0 : 3,
+              memoryCount: custom ? 0 : 1,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.textContaining('可能另外收费'), findsOneWidget);
+        expect(find.textContaining('0 条'), findsNothing);
+        expect(find.textContaining('系统提示'), findsNothing);
+        expect(
+          find.textContaining('https://dialog.example.test'),
+          custom ? findsOneWidget : findsNothing,
+        );
+        if (!custom) expect(find.textContaining('3 条以往消息'), findsOneWidget);
+        await capture(
+          tester,
+          custom ? 'review-custom-$scale' : 'review-once-$scale',
+        );
+        if (custom) {
+          await tester.binding.handlePopRoute();
+        } else {
+          await tester.tap(
+            find.widgetWithText(TextButton, '在本机处理').hitTestable(),
+          );
+        }
+        await tester.pumpAndSettle();
+        expect(await decision, isNot(true));
+        expect(find.text('在本机处理'), findsOneWidget);
+      }
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 
   testWidgets('MiSans 主题、应用内署名与协议入口', (tester) async {
     for (final space in TianlaiVisualSpace.values) {
@@ -2038,6 +2596,52 @@ void main() {
     );
   });
 
+  testWidgets('首页建议可回记忆原文，撤权后返回只保留安排', (tester) async {
+    final now = DateTime(2026, 12, 12, 10);
+    await insertRecord(
+      repo,
+      id: 'lesson',
+      title: '第一节课',
+      body: '我想试试木刻。',
+      createdAt: now,
+    );
+    await CompanionMemoryStore(repo.database).confirm(
+      await CompanionMemoryStore.sourceOn(repo.database, 'lesson'),
+      '木版画课记得带宣纸',
+    );
+    await FollowUpStore(repo.agent).save((
+      title: '木版画课',
+      at: now.add(const Duration(minutes: 25)),
+    ), source: '手动填写');
+    await open(tester, CompanionScreen(repository: repo, now: () => now));
+    expect(find.text('查看记忆原文'), findsNothing);
+    await tap(tester, find.textContaining('有一条相关记忆'));
+    await tester.ensureVisible(find.text('查看记忆原文'));
+    await tester.pumpAndSettle();
+    await capture(tester, 'agenda-origin');
+    await tap(tester, find.text('查看记忆原文'));
+    await waitForLocal(tester, find.byType(RecordDetail));
+    expect(
+      tester.widget<RecordDetail>(find.byType(RecordDetail)).entryId,
+      'lesson',
+    );
+    await repo.database.update(
+      'entries',
+      {'allow_ai': 0},
+      where: 'id=?',
+      whereArgs: ['lesson'],
+    );
+    await tester.binding.handlePopRoute();
+    await waitForLocal(tester, find.textContaining('25 分钟后'));
+    expect(find.textContaining('宣纸'), findsNothing);
+    expect(find.text('查看记忆原文'), findsNothing);
+    expect(
+      (await FollowUpStore(repo.agent).active()).single.task.title,
+      '木版画课',
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('首页建议显示依据，今天收起不影响待办，次日恢复', (tester) async {
     var now = DateTime(2026, 12, 12, 10);
     final store = FollowUpStore(repo.agent);
@@ -2197,6 +2801,7 @@ void main() {
     await open(
       tester,
       TianlaiHome(
+        routes: ReminderRoutes(),
         repository: repo,
         storageDirectory: Directory.systemTemp,
         initializePlayback: () async {},
@@ -2235,7 +2840,10 @@ void main() {
     await tap(tester, find.text('取消'));
     await deliver('task', '2027-01-20 14:00 讨论会，补充信息');
     await tap(tester, find.text('核对并建待办'));
-    await tester.enterText(find.byKey(const Key('follow-up-title')), '参加讨论会');
+    // Review checks for an existing task on disk before opening the editor.
+    final title = find.byKey(const Key('follow-up-title'));
+    await waitForLocal(tester, title);
+    await tester.enterText(title, '参加讨论会');
     await tap(tester, find.text('确认保存'));
     final task = (await FollowUpStore(repo.agent).active()).single;
     expect(task.source, '系统分享');
@@ -2523,7 +3131,11 @@ void main() {
       await tap(tester, find.text('记忆').first);
       await waitForLocal(tester, find.text('没有找到可用的已确认记忆'));
       expect(find.text('喜欢清晨沿湖边散步'), findsNothing);
-      await tap(tester, find.byKey(const Key('companion-clear-search')));
+      // The home view reloads local data. Give real I/O a turn before settling.
+      final clear = find.byKey(const Key('companion-clear-search'));
+      await tester.ensureVisible(clear);
+      await tester.pump();
+      await tester.tap(clear.hitTestable());
       await waitForLocal(tester, find.text('今日晨报'));
       await tester.pumpWidget(const SizedBox());
     });
@@ -2920,6 +3532,51 @@ void main() {
     expect(find.textContaining('周五开会'), findsNothing);
     expect(find.text('权限已变更，请重新搜索。'), findsOneWidget);
     expect(requests.where((m) => m == 'notices'), hasLength(1));
+  });
+
+  testWidgets('已核对记忆在下一轮仍可接着办，点列表中的待办直达对应事项', (tester) async {
+    final runtime = repo.agent;
+    final store = FollowUpStore(runtime);
+    await insertRecord(
+      repo,
+      id: 'camera',
+      title: '收好相机',
+      createdAt: DateTime.now(),
+    );
+    await CompanionMemoryStore(repo.database).confirm(
+      await CompanionMemoryStore.sourceOn(repo.database, 'camera'),
+      '相机放在蓝色抽屉',
+    );
+    final thread = await runtime.generalThread();
+    await runtime.answerLocally(await runtime.send(thread.id, '还记得相机放在哪里吗？'));
+    await runtime.answerLocally(await runtime.send(thread.id, '谢谢'));
+    await store.save((title: '整理书架', at: null), source: '手动填写');
+    await open(
+      tester,
+      AgentWorkbenchScreen(runtime: runtime, initialDraft: '给朋友的草稿'),
+    );
+    await waitForLocal(tester, find.text('记为待办'));
+    await tap(tester, find.text('记为待办'));
+    await waitForLocal(tester, find.text('来自对话中的记忆'));
+    await tester.enterText(find.byKey(const Key('follow-up-title')), '给相机充电');
+    await tap(tester, find.text('确认保存'));
+    await waitForLocal(tester, find.text('调整待办'));
+    await tap(tester, find.text('整理书架'));
+    await waitForLocal(tester, find.text('修改待办'));
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('follow-up-title')))
+          .controller!
+          .text,
+      '整理书架',
+    );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('给朋友的草稿'), findsOneWidget);
+    await tap(tester, find.text('完成待办'));
+    await tap(tester, find.text('确认完成'));
+    await waitForLocal(tester, find.text('已完成 · 给相机充电'));
+    expect((await store.active()).single.task.title, '整理书架');
   });
 
   testWidgets('从草稿建待办，取消不写入，保存后不发送原文，可修改与完成', (tester) async {

@@ -9,7 +9,6 @@ import '../ui/entry_composer.dart';
 import '../media/attachment_device.dart';
 import '../media/attachment_store.dart';
 import '../ai/ai_services.dart';
-import '../ai/ai_config_device.dart';
 import '../ai/ai_config_screen.dart';
 import '../media/original_audio_player.dart';
 import '../recording/recording_screen.dart';
@@ -443,7 +442,7 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
     super.initState();
     _corrected = TextEditingController();
     _state = widget.repository.ai.get(widget.entryId);
-    _config = AiConfigDevice.read();
+    _config = widget.repository.aiConfig.read();
     _loadAudio();
     widget.repository.addListener(_reload);
   }
@@ -462,7 +461,7 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
       setState(() {
         _state = widget.repository.ai.get(widget.entryId);
       });
-      _config = AiConfigDevice.read();
+      _config = widget.repository.aiConfig.read();
       _loadAudio();
     }
   }
@@ -490,7 +489,7 @@ class _EntryAiPanelState extends State<EntryAiPanel> {
 
   Future<AiCoordinator> _coordinator() async => AiCoordinator(
     widget.repository,
-    services: AiServices.fromConfig(await AiConfigDevice.read()),
+    services: AiServices.fromConfig(await widget.repository.aiConfig.read()),
   );
 
   /// 只保留用户需要知道的状态；没有任务时不占一行说明。

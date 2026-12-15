@@ -40,7 +40,19 @@ class LocalBackupStore {
 
   static const _backupFormatVersion = 1;
   // 这些 schema 是旧版备份已经发布的数据库版本，必须继续允许导入。
-  static const _legacyDatabaseSchemaVersions = {4, 5, 6, 7, 8, 12, 18, 19};
+  static const _legacyDatabaseSchemaVersions = {
+    4,
+    5,
+    6,
+    7,
+    8,
+    12,
+    18,
+    19,
+    20,
+    21,
+    22,
+  };
   // 当前备份实现尚未覆盖这些独立的数据范围，写入清单供恢复前检查。
 
   static const _lifeTables = [
@@ -433,22 +445,28 @@ class LocalBackupStore {
     );
   }
 
-  Future<String> previewImport(File file) async {
+  Future<String> previewImport(File file) async =>
+      (await reviewImport(file)).summary;
+
+  Future<({bool alreadyRestored, String summary})> reviewImport(
+    File file,
+  ) async {
     final staging = await Directory(
       paths.join(supportDirectory.path, '.backup-check-${const Uuid().v4()}'),
     ).create(recursive: true);
     try {
       final snapshot = await _inspect(file, staging);
-      if (snapshot.imported) return '这份备份已经恢复过。';
+      if (snapshot.imported) {
+        return (alreadyRestored: true, summary: '这份备份已经恢复过了，手机里的内容没有变化。');
+      }
       final tables = snapshot.tables;
-      var duplicates = 0;
+      late final int newRecords, newPhotos, newStories;
       try {
         await repository.database.transaction((txn) async {
           final missing = await _missingRows(txn, tables);
-          duplicates = tables.keys.fold(
-            0,
-            (sum, k) => sum + tables[k]!.length - missing[k]!.length,
-          );
+          newRecords = missing['entries']!.length;
+          newPhotos = missing['album_photos']!.length;
+          newStories = missing['album_stories']!.length;
           await _insertData(txn, missing);
           throw const _PreviewComplete();
         });
@@ -467,7 +485,21 @@ class LocalBackupStore {
       final life = snapshot.hasLife
           ? '生活指标 ${tables['life_daily_metrics']!.length} 天，饮食 ${tables['life_diet_entries']!.length} 条。'
           : '此包未收录生活资料。';
-      return '校验通过。记录及补充 ${tables['entries']!.length} 条，相册照片 ${tables['album_photos']!.length} 张，成长故事 ${tables['album_stories']!.length} 个。$life 曲库 ${snapshot.music?.songs.length ?? 0} 首。已有 $duplicates 行相同资料。确认后并入本机。';
+      final alreadyHere = [
+        if (tables['entries']!.length > newRecords)
+          '记录及补充 ${tables['entries']!.length - newRecords} 条',
+        if (tables['album_photos']!.length > newPhotos)
+          '相册照片 ${tables['album_photos']!.length - newPhotos} 张',
+        if (tables['album_stories']!.length > newStories)
+          '成长故事 ${tables['album_stories']!.length - newStories} 个',
+      ];
+      final summary = [
+        '预计新增记录及补充 $newRecords 条，相册照片 $newPhotos 张，成长故事 $newStories 个。',
+        if (alreadyHere.isNotEmpty) '手机上已有${alreadyHere.join('、')}，不会重复添加。',
+        '备份里的生活和音乐\n$life 曲库 ${snapshot.music?.songs.length ?? 0} 首。',
+        '这台手机上的原有记录会保留。',
+      ];
+      return (alreadyRestored: false, summary: summary.join('\n\n'));
     } finally {
       await staging.delete(recursive: true);
     }
@@ -706,7 +738,10 @@ class LocalBackupStore {
     for (final row in tables['media_originals']!) {
       if (row['kind'] == 'link') continue;
       final relative = _safeSupportRelative(row['path'] as String);
-      row['path'] = paths.join(supportDirectory.path, relative);
+      row['path'] = paths.joinAll([
+        supportDirectory.path,
+        ...paths.posix.split(relative),
+      ]);
     }
     return tables;
   }
@@ -745,7 +780,7 @@ class LocalBackupStore {
           await file.length() != row['bytes'] ||
           (await sha256.bind(file.openRead()).first).toString() !=
               row['sha256']) {
-        throw const RecordConflict('导出包中的媒体原件与数据库不一致。');
+        throw const RecordConflict('备份中的照片、音频或视频不完整，无法恢复。');
       }
     }
   }
@@ -780,7 +815,7 @@ class LocalBackupStore {
         if (matches.isEmpty) {
           additions.add(row);
         } else if (row.entries.any((e) => matches.single[e.key] != e.value)) {
-          throw RecordConflict('备份中的 $table 与本机同一标识内容不同。资料已保留，请在独立安装中核对。');
+          throw const RecordConflict('有一份资料在手机和备份中内容不同。已停止恢复，手机上的内容没有改变。');
         }
       }
     }

@@ -426,7 +426,7 @@ void main() {
       await tester.tap(restore);
       await _find(tester, find.text('并入这台手机？'));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.textContaining('校验通过。记录及补充 1 条，相册照片 1 张'), findsOneWidget);
+      expect(find.textContaining('预计新增记录及补充 1 条，相册照片 1 张'), findsOneWidget);
       expect(find.text('确认恢复'), findsOneWidget);
       expect(await tester.runAsync(other.list), isEmpty);
       expect(await tester.runAsync(other.album.count), 0);

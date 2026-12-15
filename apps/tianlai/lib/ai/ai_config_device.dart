@@ -2,24 +2,62 @@ import 'package:flutter/services.dart';
 
 import 'ai_services.dart';
 
-/// Reads and writes provider credentials through the Android Keystore bridge.
-/// The Dart side only holds the values in memory while a request is running.
-class AiConfigDevice {
-  static const _channel = MethodChannel('app.yanzhen.tianlai/ai_config');
-  static AiProviderConfig? _cached;
+class AiConfigUnavailable implements Exception {
+  const AiConfigUnavailable();
+  @override
+  String toString() => '当前资料库的在线服务设置不可用，请重新打开后再试。';
+}
 
-  static Future<AiProviderConfig> read() async {
-    final cached = _cached;
-    if (cached != null) return cached;
-    Map<Object?, Object?>? value;
+/// One adapter per open repository. No process-wide copy of decrypted keys.
+class AiConfigDevice {
+  AiConfigDevice({required this.archiveScope});
+
+  final String? archiveScope;
+  static const _channel = MethodChannel('app.yanzhen.tianlai/ai_config');
+  int _version = 0;
+  bool _closed = false;
+  bool _updating = false;
+
+  void close() {
+    _closed = true;
+    _version++;
+  }
+
+  void _check(int version) {
+    if (_closed || _updating || version != _version) {
+      throw const AiConfigUnavailable();
+    }
+  }
+
+  Future<T?> _invoke<T>(String method, [Map<String, String>? fields]) async {
+    final scope = archiveScope;
     try {
-      value = await _channel.invokeMethod<Map<Object?, Object?>>('read');
-    } on Object {
-      // Host-side tests, non-Android previews, and startup before the Flutter
-      // binding exists have no secure store. Environment fallbacks still apply.
-      value = null;
+      if (scope == null) return await _channel.invokeMethod<T>(method, fields);
+      return await _channel.invokeMethod<T>('${method}Account', {
+        'scope': scope,
+        ...?fields,
+      });
+    } on PlatformException {
+      // Native details can include inputs. Never fall back to another slot.
+      throw const AiConfigUnavailable();
+    } on MissingPluginException {
+      if (method == 'read' && scope == null) return null;
+      throw const AiConfigUnavailable();
+    }
+  }
+
+  Future<AiProviderConfig> read() async {
+    final version = _version;
+    _check(version);
+    final value = await _invoke<Map<Object?, Object?>>('read');
+    _check(version);
+    if (value == null && archiveScope != null) {
+      throw const AiConfigUnavailable();
     }
     final map = value ?? const <Object?, Object?>{};
+    // Existing local developer installs may use build defaults. Account
+    // archives never inherit provider keys, endpoints or models from the APK.
+    final defaults = archiveScope == null && map['useBuildDefaults'] == true;
     const envMinimaxApiKey = String.fromEnvironment('MINIMAX_API_KEY');
     const envMinimaxBaseUrl = String.fromEnvironment('MINIMAX_BASE_URL');
     const envMinimaxModel = String.fromEnvironment('MINIMAX_MODEL');
@@ -41,36 +79,41 @@ class AiConfigDevice {
 
     final minimaxApiKey =
         key('minimaxApiKey') ??
-        (envMinimaxApiKey.trim().isEmpty ? null : envMinimaxApiKey.trim());
+        (!defaults || envMinimaxApiKey.trim().isEmpty
+            ? null
+            : envMinimaxApiKey.trim());
     final minimaxBaseUrl = setting(
       'minimaxBaseUrl',
-      envMinimaxBaseUrl.trim().isEmpty
+      !defaults || envMinimaxBaseUrl.trim().isEmpty
           ? defaultMinimaxBaseUrl
           : envMinimaxBaseUrl.trim(),
     );
     final minimaxModel = setting(
       'minimaxPolishModel',
-      envMinimaxModel.trim().isEmpty
+      !defaults || envMinimaxModel.trim().isEmpty
           ? defaultMinimaxPolishModel
           : envMinimaxModel.trim(),
     );
     final deepseekApiKey =
         key('deepseekApiKey') ??
-        (envDeepseekApiKey.trim().isEmpty ? null : envDeepseekApiKey.trim());
+        (!defaults || envDeepseekApiKey.trim().isEmpty
+            ? null
+            : envDeepseekApiKey.trim());
     final deepseekBaseUrl = setting(
       'deepseekBaseUrl',
-      envDeepseekBaseUrl.trim().isEmpty
+      !defaults || envDeepseekBaseUrl.trim().isEmpty
           ? defaultDeepseekBaseUrl
           : envDeepseekBaseUrl.trim(),
     );
     final deepseekModel = setting(
       'deepseekPolishModel',
-      envDeepseekModel.trim().isEmpty
+      !defaults || envDeepseekModel.trim().isEmpty
           ? defaultDeepseekPolishModel
           : envDeepseekModel.trim(),
     );
 
-    final config = AiProviderConfig(
+    return AiProviderConfig(
+      isCurrent: () => !_closed && version == _version,
       minimaxApiKey: minimaxApiKey,
       minimaxCloneApiKey: key('minimaxCloneApiKey'),
       deepseekApiKey: deepseekApiKey,
@@ -85,13 +128,11 @@ class AiConfigDevice {
       deepseekPolishModel: deepseekModel,
       minimaxTtsModel: setting('ttsModel', defaultTtsModel),
     );
-    _cached = config;
-    return config;
   }
 
   /// Null leaves a value unchanged. For settings (not credentials) an empty
   /// string clears the value, falling back to the built-in default.
-  static Future<void> save({
+  Future<void> save({
     String? minimaxApiKey,
     String? minimaxCloneApiKey,
     String? deepseekApiKey,
@@ -125,13 +166,20 @@ class AiConfigDevice {
     putSetting('deepseekPolishModel', deepseekPolishModel);
     putSetting('ttsModel', minimaxTtsModel);
     if (arguments.isEmpty) return;
-    await _channel.invokeMethod<void>('save', arguments);
-    _cached = null;
-    await read();
+    await _update('save', arguments);
   }
 
-  static Future<void> clear() async {
-    await _channel.invokeMethod<void>('clear');
-    _cached = const AiProviderConfig();
+  Future<void> clear() => _update('clear');
+
+  Future<void> _update(String method, [Map<String, String>? values]) async {
+    _check(_version);
+    _version++;
+    _updating = true;
+    try {
+      await _invoke<void>(method, values);
+    } finally {
+      _updating = false;
+    }
+    _check(_version);
   }
 }

@@ -45,6 +45,7 @@ String _withoutTrailingSlash(String value) =>
 
 class AiProviderConfig {
   const AiProviderConfig({
+    this.isCurrent,
     this.minimaxApiKey,
     this.minimaxCloneApiKey,
     this.deepseekApiKey,
@@ -59,6 +60,9 @@ class AiProviderConfig {
     this.minimaxTtsModel = defaultTtsModel,
   });
 
+  /// A provider built from this snapshot must stop when its archive closes
+  /// or its settings change. Explicitly injected configurations are static.
+  final bool Function()? isCurrent;
   final String? minimaxApiKey;
 
   /// 仅用于语音克隆的第二把 key：部分套餐含语音合成但不含 voice_clone。

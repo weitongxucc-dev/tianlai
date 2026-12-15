@@ -249,6 +249,51 @@ class _MemoryScreenState extends State<MemoryScreen> {
     }
   }
 
+  Future<void> _updateFact(CompanionMemory old) async {
+    final candidates = (await store.list(
+      forModel: true,
+    )).where((m) => m.source.id != old.source.id).toList();
+    if (!mounted) return;
+    if (candidates.isEmpty) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('先从另一份记录保存一条新记忆，再来更新近况。')));
+      return;
+    }
+    final current = await showDialog<CompanionMemory>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('哪一条是现在的情况？'),
+        children: [
+          for (final m in candidates)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, m),
+              child: Text(m.text),
+            ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || current == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => ToolConfirmation(
+        title: '更新这条近况？',
+        body: Text(
+          '过去 · ${old.text}\n现在 · ${current.text}\n\n以后只在你问起过去时参考旧记忆。两份原文都保留。',
+        ),
+        confirm: '确认更新',
+        icon: Icons.history_rounded,
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    await store.supersede(previous: old, current: current);
+    if (mounted) widget.repository.notifyChanged();
+  }
+
   Future<void> remove(CompanionMemory m) async {
     final yes = await showDialog<bool>(
       context: context,
@@ -337,9 +382,7 @@ class _MemoryScreenState extends State<MemoryScreen> {
       final view = snapshot.data;
       final refreshing = snapshot.connectionState != ConnectionState.done;
       final active =
-          view?.memories
-              .where((memory) => memory.enabled && memory.usable)
-              .toList() ??
+          view?.memories.where((memory) => memory.isCurrent).toList() ??
           const <CompanionMemory>[];
       return TianlaiSpaceScaffold(
         appBar: tianlaiSectionBar(
@@ -802,7 +845,7 @@ class _MemoryScreenState extends State<MemoryScreen> {
   ) {
     final id = item.proposal.id;
     final busy = _handling.contains(id);
-    final canReplace = item.source != null && memory?.usable == true;
+    final canReplace = item.source != null && memory?.isCurrent == true;
     final category = switch (conflict.category) {
       AgentMemoryCategory.preference => '偏好',
       AgentMemoryCategory.habit => '习惯',
@@ -987,11 +1030,17 @@ class _MemoryScreenState extends State<MemoryScreen> {
                       when remembered && memory?.usable == false =>
                     '来源已变化',
                   AgentMemoryProposalStatus.confirmed =>
-                    remembered ? '已记住' : '已停止使用',
+                    !remembered
+                        ? '已停止使用'
+                        : memory?.isCurrent == true
+                        ? '已记住'
+                        : memory?.supersededBy != null
+                        ? '已是过去'
+                        : '已过期',
                   AgentMemoryProposalStatus.rejected => '已忽略',
                   _ => '已撤回',
                 },
-                success: remembered && memory?.usable == true,
+                success: remembered && memory?.isCurrent == true,
                 actionLabel: status == AgentMemoryProposalStatus.rejected
                     ? '恢复'
                     : '撤回',
@@ -1040,7 +1089,10 @@ class _MemoryScreenState extends State<MemoryScreen> {
             final t = Theme.of(context).textTheme;
             final colors = context.tianlai;
             final all = view.memories;
-            final paused = all.where((m) => !m.enabled || !m.usable).toList();
+            final paused = all.where((m) => !m.isCurrent).toList();
+            final hasHistory = paused.any(
+              (m) => m.supersededBy != null && m.enabled,
+            );
             final visible = _onlyPaused ? paused : all;
             final selected = _selected == ''
                 ? ''
@@ -1095,7 +1147,9 @@ class _MemoryScreenState extends State<MemoryScreen> {
                 else ...[
                   ToolChoices(
                     first: '全部 ${all.length}',
-                    second: '暂停中 ${paused.length}',
+                    second: hasHistory
+                        ? '历史与暂停 ${paused.length}'
+                        : '暂停中 ${paused.length}',
                     secondSelected: _onlyPaused,
                     onSelect: (v) => setState(() {
                       _onlyPaused = v;
@@ -1131,11 +1185,15 @@ class _MemoryScreenState extends State<MemoryScreen> {
   ) {
     final t = Theme.of(context).textTheme;
     final colors = context.tianlai;
-    final active = m.enabled && m.usable;
+    final active = m.isCurrent;
     final label = !m.usable
         ? '来源已修订或撤回'
         : !m.enabled
         ? '已停止使用'
+        : m.supersededBy != null
+        ? '过去的情况'
+        : !active
+        ? '已过期'
         : '本人确认';
     final busy = refreshing || _handling.contains(m.id);
     final tint = active ? colors.accentText : colors.muted;
@@ -1170,7 +1228,7 @@ class _MemoryScreenState extends State<MemoryScreen> {
                         Text(
                           refreshing
                               ? '正在核对来源…'
-                              : m.usable && (!m.enabled || source != null)
+                              : m.usable && (!active || source != null)
                               ? m.text
                               : '这条记忆需要重新核对',
                           style: t.titleMedium,
@@ -1237,10 +1295,20 @@ class _MemoryScreenState extends State<MemoryScreen> {
                                 : () => _openSource(m.source.id),
                             child: const Text('查看来源'),
                           ),
-                          TextButton(
-                            onPressed: busy ? null : () => edit(m),
-                            child: Text(active ? '修正' : '核对并恢复'),
-                          ),
+                          if (active)
+                            TextButton(
+                              onPressed: busy
+                                  ? null
+                                  : () => _change(m.id, () => _updateFact(m)),
+                              child: const Text('更新近况'),
+                            ),
+                          if (m.supersededBy == null &&
+                              (m.expiresAt == null ||
+                                  m.expiresAt!.isAfter(DateTime.now())))
+                            TextButton(
+                              onPressed: busy ? null : () => edit(m),
+                              child: Text(active ? '修正' : '核对并恢复'),
+                            ),
                           if (m.enabled)
                             TextButton(
                               onPressed: busy

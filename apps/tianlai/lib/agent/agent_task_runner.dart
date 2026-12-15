@@ -4,6 +4,26 @@ import 'agent_contract.dart';
 import 'agent_runtime.dart';
 import 'agent_tools.dart';
 
+typedef CompletedLookup = ({String id, String title, DateTime finished});
+typedef TaskProgress = ({
+  List<
+    ({
+      String id,
+      String title,
+      AgentTaskStepStatus status,
+      LookupSection? result,
+    })
+  >
+  steps,
+  ReviewedTaskStep? next,
+});
+
+typedef LookupSection = ({
+  String title,
+  Map<String, Object?>? data,
+  List<AgentRecordResult> sources,
+});
+
 /// 应用内生命周期任务执行器。
 ///
 /// 仅执行本地只读工具步骤（`search_records`、`get_record`、`query_life_metrics`、
@@ -14,35 +34,158 @@ class AgentTaskRunner {
 
   final AgentRuntime runtime;
 
-  Future<AgentTask> run(String taskId, {bool retryFailed = false}) async {
-    while (true) {
-      final step = await runtime.claimNextStep(
-        taskId,
-        retryFailed: retryFailed,
-      );
-      retryFailed = false;
-      if (step == null) return runtime.task(taskId);
-      final String result;
-      try {
-        result = await _execute(taskId, step);
-      } catch (error) {
-        final failure = jsonEncode({'error': '$error'});
-        await runtime.completeStep(step, resultJson: failure, success: false);
-        return runtime.task(taskId);
+  Future<AgentTask> run(
+    String taskId, {
+    bool retryFailed = false,
+    ReviewedTaskStep? onlyStep,
+  }) async {
+    var changed = false;
+    try {
+      while (true) {
+        final step = await runtime.claimNextStep(
+          taskId,
+          retryFailed: retryFailed,
+          onlyStep: onlyStep,
+        );
+        retryFailed = false;
+        if (step == null) return runtime.task(taskId);
+        final String result;
+        try {
+          result = jsonEncode(await _read(await runtime.task(taskId), step));
+        } catch (error) {
+          final failure = jsonEncode({'error': '$error'});
+          if (await runtime.completeStep(
+            step,
+            resultJson: failure,
+            success: false,
+          )) {
+            changed = true;
+          }
+          return runtime.task(taskId);
+        }
+        if (!await runtime.completeStep(step, resultJson: result)) {
+          return runtime.task(taskId);
+        }
+        changed = true;
+        if (onlyStep != null) return runtime.task(taskId);
       }
-      if (!await runtime.completeStep(step, resultJson: result)) {
-        return runtime.task(taskId);
+    } finally {
+      // The original screen can be gone by the time this run ends. Refresh
+      // any new listeners once, without reloading all messages per step.
+      if (changed && runtime.database.isOpen) {
+        runtime.repository.notifyChanged();
       }
     }
   }
 
-  Future<String> _execute(String taskId, AgentTaskStep step) async {
+  // Only read the index here. A saved result may contain text the person
+  // has since edited or withdrawn. Completed personal reminders have no result.
+  Future<List<CompletedLookup>> completedLookups(String threadId) async {
+    final rows = await runtime.database.query(
+      'agent_tasks',
+      columns: ['id', 'title', 'updated_at'],
+      where: 'thread_id = ? AND status = ? AND result_json IS NOT NULL',
+      whereArgs: [threadId, AgentTaskStatus.succeeded.storageName],
+      orderBy: 'updated_at DESC, rowid DESC',
+    );
+    return [
+      for (final row in rows)
+        (
+          id: row['id'] as String,
+          title: row['title'] as String,
+          finished: DateTime.fromMillisecondsSinceEpoch(
+            row['updated_at'] as int,
+          ),
+        ),
+    ];
+  }
+
+  // Read the same local inputs under today's permissions. Never claim steps,
+  // post messages or use a stored result as a fallback.
+  Future<List<LookupSection>> review(String threadId, String taskId) async {
+    final task = await runtime.task(taskId);
+    if (task.threadId != threadId ||
+        task.status != AgentTaskStatus.succeeded ||
+        task.resultJson == null) {
+      return [];
+    }
+    await AgentRuntime.checkTaskScope(runtime.database, threadId);
+    final sections = <LookupSection>[];
+    for (final step in await runtime.taskSteps(taskId)) {
+      if (step.status != AgentTaskStepStatus.succeeded) continue;
+      sections.add(await _reviewSection(task, step));
+    }
+    return sections;
+  }
+
+  // A partial review never executes pending work or replays persisted JSON.
+  Future<TaskProgress?> progress(String threadId, String taskId) async {
+    final task = await runtime.task(taskId);
+    if (task.threadId != threadId || task.status == AgentTaskStatus.cancelled) {
+      return null;
+    }
+    await AgentRuntime.checkTaskScope(runtime.database, threadId);
+    final steps = await runtime.taskSteps(taskId);
+    if (steps.length < 2) return null;
+    final first = steps
+        .where((s) => s.status != AgentTaskStepStatus.succeeded)
+        .firstOrNull;
+    final ready = switch (task.status) {
+      AgentTaskStatus.pending ||
+      AgentTaskStatus.paused => AgentTaskStepStatus.pending,
+      AgentTaskStatus.failed => AgentTaskStepStatus.failed,
+      _ => null,
+    };
+    return (
+      steps: [
+        for (final step in steps)
+          (
+            id: step.id,
+            title: step.title,
+            status: step.status,
+            result: step.status == AgentTaskStepStatus.succeeded
+                ? await _reviewSection(task, step)
+                : null,
+          ),
+      ],
+      next: first != null && first.status == ready && first.inputJson != null
+          ? (
+              id: first.id,
+              version: first.updatedAt.millisecondsSinceEpoch,
+              status: task.status,
+            )
+          : null,
+    );
+  }
+
+  Future<LookupSection> _reviewSection(
+    AgentTask task,
+    AgentTaskStep step,
+  ) async {
+    final sources = <AgentRecordResult>[];
+    Map<String, Object?>? data;
+    try {
+      data = await _read(task, step, sources: sources);
+    } on FormatException {
+      // A source is no longer available, or a legacy step has no input.
+    } on AgentToolFailure {
+      // A retired tool or argument is no longer eligible for a local read.
+    }
+    return (title: step.title, data: data, sources: sources);
+  }
+
+  Future<Map<String, Object?>> _read(
+    AgentTask task,
+    AgentTaskStep step, {
+    List<AgentRecordResult>? sources,
+  }) async {
+    await AgentRuntime.checkTaskScope(runtime.database, task.threadId);
     var rawSnapshot = step.inputJson;
     if (rawSnapshot == null) {
-      if ((await runtime.taskSteps(taskId)).length != 1) {
+      if ((await runtime.taskSteps(task.id)).length != 1) {
         throw const FormatException('请重新核对每一步要读取的资料，再创建任务。');
       }
-      rawSnapshot = (await runtime.task(taskId)).inputJson;
+      rawSnapshot = task.inputJson;
     }
     final input = jsonDecode(rawSnapshot);
     if (input is! Map<String, Object?>) {
@@ -57,14 +200,15 @@ class AgentTaskRunner {
           throw const FormatException('search_records 缺少 query。');
         }
         final records = await runtime.searchRecords(query);
-        return jsonEncode({
+        sources?.addAll(records);
+        return {
           'tool': tool,
           'step': step.title,
           'records': [
             for (final record in records)
               {'id': record.id, 'title': record.title, 'body': record.body},
           ],
-        });
+        };
       case 'get_record':
         final id = input['id'];
         if (id is! String || id.trim().isEmpty) {
@@ -72,7 +216,8 @@ class AgentTaskRunner {
         }
         final record = await runtime.getRecord(id);
         if (record == null) throw const FormatException('记录不存在或已撤回权限。');
-        return jsonEncode({
+        sources?.add(record);
+        return {
           'tool': tool,
           'step': step.title,
           'record': {
@@ -80,15 +225,11 @@ class AgentTaskRunner {
             'title': record.title,
             'body': record.body,
           },
-        });
+        };
       case 'query_life_metrics':
         final days = _intParam(input['days'], fallback: 7, min: 1, max: 90);
         final payload = await runtime.queryLifeMetrics(days: days);
-        return jsonEncode({
-          'tool': tool,
-          'step': step.title,
-          'metrics': payload,
-        });
+        return {'tool': tool, 'step': step.title, 'metrics': payload};
       case 'search_album_photos':
         final query = input['query'] is String ? input['query'] as String : '';
         final limit = _intParam(input['limit'], fallback: 6, min: 1, max: 12);
@@ -96,11 +237,7 @@ class AgentTaskRunner {
           query: query,
           limit: limit,
         );
-        return jsonEncode({
-          'tool': tool,
-          'step': step.title,
-          'photos': result.items,
-        });
+        return {'tool': tool, 'step': step.title, 'photos': result.items};
       case 'search_music_notes':
         final query = input['query'] is String ? input['query'] as String : '';
         final limit = _intParam(input['limit'], fallback: 8, min: 1, max: 12);
@@ -108,19 +245,12 @@ class AgentTaskRunner {
           query: query,
           limit: limit,
         );
-        return jsonEncode({
-          'tool': tool,
-          'step': step.title,
-          'notes': result.items,
-        });
+        sources?.addAll(result.sources);
+        return {'tool': tool, 'step': step.title, 'notes': result.items};
       case 'list_active_memories':
         final query = input['query'] is String ? input['query'] as String : '';
         final memories = await runtime.listActiveMemories(query: query);
-        return jsonEncode({
-          'tool': tool,
-          'step': step.title,
-          'memories': memories,
-        });
+        return {'tool': tool, 'step': step.title, 'memories': memories};
       default:
         throw const FormatException('当前任务只允许本地只读工具。');
     }

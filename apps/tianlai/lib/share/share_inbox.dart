@@ -192,7 +192,7 @@ class ShareInboxController {
   final ShareInboxSource source;
   final void Function(RecordDraft draft) onDraft;
   final void Function(String message) onFailure;
-  final Future<String?> Function(String text)? onReviewText;
+  final Future<String?> Function(String text, String batchId)? onReviewText;
   final _reviewed = <String>{};
 
   Future<void> _queue = Future.value();
@@ -209,8 +209,8 @@ class ShareInboxController {
   Future<void> processPending() {
     if (_disposed) return Future.value();
     final next = _queue.then((_) => _drainPending());
-    _queue = next.catchError((Object error) {
-      _report('分享内容未能保存：$error。可重新从来源 App 分享一次。');
+    _queue = next.catchError((Object _) {
+      _report('暂时无法读取分享内容，请回到原来的应用重新分享。');
     });
     return _queue;
   }
@@ -221,10 +221,10 @@ class ShareInboxController {
       if (_disposed) return;
       try {
         await _handle(raw);
-      } on FormatException catch (error) {
-        _report('分享内容无法识别：${error.message}');
-      } catch (error) {
-        _report('分享内容未能保存：$error。可重新从来源 App 分享一次。');
+      } on FormatException {
+        _report('分享内容无法识别，请回到原来的应用重新选择。');
+      } catch (_) {
+        _report('未能确认是否保存成功。请先查看待办或手札草稿，找不到再重新分享。');
       }
     }
   }
@@ -241,10 +241,10 @@ class ShareInboxController {
           batch.media.isNotEmpty ||
           body.trim().isEmpty ||
           body.length > 65536) {
-        _report(batch.errors.firstOrNull ?? '请选择一段有效的纯文字。');
+        _report('这次没能读到文字。请回到原来的应用，选一段文字单独分享。');
         return;
       }
-      final reviewed = await onReviewText?.call(body);
+      final reviewed = await onReviewText?.call(body, batch.id);
       if (_disposed || reviewed == null || reviewed.trim().isEmpty) return;
       body = reviewed;
     }
@@ -254,7 +254,7 @@ class ShareInboxController {
       return;
     }
 
-    final errors = <String>[...batch.errors];
+    var missing = batch.errors.length;
     final attachmentIds = <String>[];
     for (final item in batch.media) {
       try {
@@ -272,20 +272,14 @@ class ShareInboxController {
               durationMs: item.durationMs,
             );
         attachmentIds.add(saved.id);
-      } catch (error) {
-        errors.add(
-          '${item.displayName.isEmpty ? '一份附件' : item.displayName}：$error',
-        );
+      } catch (_) {
+        missing++;
       }
     }
 
     if (batch.text.trim().isEmpty && attachmentIds.isEmpty) {
       await source.acknowledge(batch.id);
-      _report(
-        errors.isEmpty
-            ? '这次分享没有可保存的文字或文件。'
-            : '分享内容未能保存：${errors.join('；')}。可重新从来源 App 分享一次。',
-      );
+      _report(missing == 0 ? '这次分享没有可保存的文字或文件。' : '分享内容未能保存，可重新从来源 App 分享一次。');
       return;
     }
 
@@ -306,8 +300,8 @@ class ShareInboxController {
     await repository.saveDraft(draft);
     if (!reviewing) await source.acknowledge(batch.id);
     onDraft(draft);
-    if (errors.isNotEmpty) {
-      _report('部分分享内容未能保存：${errors.join('；')}。可重新分享这些内容。');
+    if (missing > 0) {
+      _report('草稿已保存，部分附件没有加进来。请核对草稿后单独分享缺少的附件。');
     }
   }
 

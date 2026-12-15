@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../ai/ai_config_device.dart';
 import '../companion/companion_memory.dart';
 import '../companion/memory_screen.dart';
 import '../connectors/connector_contract.dart';
@@ -17,8 +16,10 @@ import 'external_brief_view.dart';
 import 'review_reminders.dart';
 import 'weekly_steps.dart';
 import 'agent_provider.dart';
+import 'agent_contract.dart';
 import 'follow_ups.dart';
 import 'follow_up_schedule.dart';
+import 'local_follow_up.dart';
 import 'linked_issue.dart';
 import 'phone_sources_screen.dart';
 
@@ -48,11 +49,63 @@ Future<bool> _confirm(
     ) ??
     false;
 
+Future<void> confirmFollowUpEnd(
+  BuildContext context,
+  FollowUpStore store,
+  FollowUp item, {
+  required bool done,
+}) async {
+  final accepted = await _confirm(
+    context,
+    done ? '标记为已完成？' : '取消这条待办？',
+    '${item.task.title}\n${item.scheduleLabel}\n将从待办列表移除，系统日历不受影响。',
+    done ? '确认完成' : '确认取消',
+  );
+  if (accepted && context.mounted) await store.finish(item, done: done);
+}
+
+Future<void> reviewMemoryTask(
+  BuildContext context,
+  FollowUpStore store,
+  String messageId,
+  FollowUpMemory memory,
+) async {
+  final draft = LocalFollowUpDraft.fromMemory(messageId, memory);
+  try {
+    final previous = await store.previousFor(draft);
+    final current = await CompanionMemoryStore(
+      store.runtime.database,
+    ).isCurrent(memory.id, memory.revision);
+    if (!context.mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    if (!current) throw const RecordConflict('这条记忆已更改或不再可用。');
+    if (previous != null) {
+      final item = FollowUp.fromTask(previous);
+      if (item == null) throw const RecordConflict('从这里记下的待办已结束。');
+      return editFollowUp(context, store, item);
+    }
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _Editor(store: store, draft: '', localDraft: draft),
+      ),
+    );
+  } catch (e) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(e is RecordConflict ? e.message : '暂时打不开待办，请稍后再试。'),
+      ),
+    );
+  }
+}
+
 Future<void> editFollowUp(
   BuildContext context,
   FollowUpStore store,
-  FollowUp item,
-) async {
+  FollowUp item, {
+  String? originalText,
+  bool reschedule = false,
+}) async {
   try {
     final current = FollowUp.fromTask(await store.runtime.task(item.task.id));
     if (current == null) throw const RecordConflict('这项待办已结束。');
@@ -60,11 +113,21 @@ Future<void> editFollowUp(
     await Navigator.push<void>(
       context,
       MaterialPageRoute(
-        builder: (_) => _Editor(store: store, draft: '', item: current),
+        builder: (_) => _Editor(
+          store: store,
+          draft: '',
+          item: current,
+          originalText: originalText,
+          reschedule: reschedule,
+        ),
       ),
     );
   } catch (error) {
-    if (context.mounted) showFailure(context, error);
+    if (!context.mounted) return;
+    final text = error is RecordConflict
+        ? '这条待办已不在列表里，请返回查看其他待办。'
+        : '暂时打不开这条待办，请稍后再试。';
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 }
 
@@ -120,13 +183,45 @@ class _FollowUpScreenState extends State<FollowUpScreen> {
         _busy.contains(item?.task.id)) {
       return;
     }
-    if (item != null) return editFollowUp(context, widget.store, item);
-    await Navigator.push<void>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => _Editor(store: widget.store, draft: widget.draft),
-      ),
-    );
+    if (item != null) {
+      final matches =
+          item.source == '当前通知' &&
+          LocalFollowUpDraft.fromText(widget.draft).operationId == item.task.id;
+      return editFollowUp(
+        context,
+        widget.store,
+        item,
+        originalText: matches ? widget.draft : null,
+      );
+    }
+    if (!_busy.add('new')) return;
+    try {
+      await _reviewDraft(context, widget.store, widget.draft);
+    } catch (_) {
+      if (mounted) _notice('暂时无法核对原待办，请稍后再试。');
+    } finally {
+      _busy.remove('new');
+    }
+  }
+
+  bool _isFuture(FollowUp item) =>
+      item.at?.isAfter((widget.now ?? DateTime.now)()) == true;
+
+  Future<bool> _canSchedule(FollowUp item) async {
+    final current = await widget.store.runtime.task(item.task.id);
+    if (!mounted) return false;
+    if (current.status != item.task.status ||
+        current.title != item.task.title ||
+        current.inputJson != item.task.inputJson) {
+      _notice('待办已变化，请重新核对。');
+      _reload();
+      return false;
+    }
+    if (!_isFuture(item)) {
+      _notice('请先把待办改到未来时间。');
+      return false;
+    }
+    return true;
   }
 
   Future<void> _act(FollowUp item, String action) async {
@@ -145,36 +240,19 @@ class _FollowUpScreenState extends State<FollowUpScreen> {
             !mounted) {
           return;
         }
-        if (!at.isAfter(DateTime.now())) {
-          _notice('请先把待办改到未来时间。');
-          return;
-        }
-        final current = await widget.store.runtime.task(id);
-        if (!mounted) return;
-        if (current.status != item.task.status ||
-            current.title != item.task.title ||
-            current.inputJson != item.task.inputJson) {
-          _notice('待办已变化，请重新核对。');
-          _reload();
-          return;
-        }
+        if (!await _canSchedule(item)) return;
         await phoneChannel.invokeMethod<void>('calendarDraft', {
-          'title': current.title,
+          'title': item.task.title,
           'start': at.millisecondsSinceEpoch,
         });
         if (mounted) _notice('是否保存请在系统日历中核对。');
       } else {
-        final done = action == 'done';
-        if (!await _confirm(
-              context,
-              done ? '标记为已完成？' : '取消这条待办？',
-              '${item.task.title}\n将从待办列表移除，系统日历不受影响。',
-              done ? '确认完成' : '确认取消',
-            ) ||
-            !mounted) {
-          return;
-        }
-        await widget.store.finish(item, done: done);
+        await confirmFollowUpEnd(
+          context,
+          widget.store,
+          item,
+          done: action == 'done',
+        );
       }
     } on PlatformException {
       if (mounted) _notice('无法打开日历，请检查设备是否提供日历编辑器。');
@@ -207,18 +285,28 @@ class _FollowUpScreenState extends State<FollowUpScreen> {
             !mounted) {
           return;
         }
+        if (!await _canSchedule(item)) return;
         if (!await ReviewReminders.allowTask()) {
           if (mounted) _notice('未获通知权限，待办仍保留。');
           return;
         }
+        if (!mounted) return;
+        if (!_isFuture(item)) {
+          _notice('请先把待办改到未来时间。');
+          return;
+        }
       }
-      if (!mounted) return;
       await widget.store.save(
         (title: item.task.title, at: item.at),
         source: item.source,
         original: item,
         remind: !item.remind,
       );
+    } on RecordConflict catch (error) {
+      if (mounted) {
+        _notice(error.message);
+        _reload();
+      }
     } catch (_) {
       if (mounted) _notice('未能更改提醒，请检查系统通知权限。');
     } finally {
@@ -227,7 +315,7 @@ class _FollowUpScreenState extends State<FollowUpScreen> {
   }
 
   Widget _controls(FollowUp item) {
-    final future = item.at?.isAfter((widget.now ?? DateTime.now)()) == true;
+    final future = _isFuture(item);
     return PopupMenuButton<String>(
       tooltip: '管理待办',
       enabled: !_busy.contains(item.task.id),
@@ -469,23 +557,149 @@ Future<void> reviewExternalTask(
         ),
       ),
     );
-  } on ConnectorFailure catch (e) {
-    if (context.mounted) showFailure(context, e);
-  } on RecordConflict catch (e) {
-    if (context.mounted) showFailure(context, e);
+  } catch (_) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('暂时无法核对这条事项，请刷新列表后再试。')));
+    }
   }
 }
 
 Future<void> reviewSharedTask(
   BuildContext context,
   FollowUpStore store,
-  String text,
-) => Navigator.push<void>(
-  context,
-  MaterialPageRoute(
-    builder: (_) => _Editor(store: store, draft: text, shared: true),
-  ),
-);
+  String text, {
+  required String batchId,
+}) => _reviewDraft(context, store, text, batchId: batchId);
+
+String _reviewSchedule(FollowUp item) {
+  final day = item.day;
+  final date = day == null ? item.at?.toLocal() : DateTime.tryParse(day);
+  if (date == null) return '未定时间';
+  return _scheduleLabel(date, timed: day == null);
+}
+
+String _scheduleLabel(DateTime date, {required bool timed}) {
+  final label = '${date.year}年${date.month}月${date.day}日';
+  if (!timed) return label;
+  final hour = date.hour.toString().padLeft(2, '0');
+  final minute = date.minute.toString().padLeft(2, '0');
+  return '$label $hour:$minute';
+}
+
+Future<void> _reviewDraft(
+  BuildContext context,
+  FollowUpStore store,
+  String text, {
+  String? batchId,
+}) async {
+  final original = LocalFollowUpDraft.fromText(text, batchId: batchId);
+  var draft = original;
+  while (draft.source == '当前通知' || batchId != null) {
+    final previous = await store.previousFor(draft);
+    if (!context.mounted || ModalRoute.of(context)?.isCurrent == false) return;
+    if (previous == null) break;
+    final item = FollowUp.fromTask(previous);
+    final status = switch (previous.status) {
+      AgentTaskStatus.succeeded => '已完成',
+      AgentTaskStatus.cancelled => '已取消',
+      _ => item == null ? '已结束' : _reviewSchedule(item),
+    };
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        scrollable: true,
+        title: Text(batchId == null ? '是同一件事吗？' : '这次分享已建过待办'),
+        content: Text(
+          '${previous.title}\n$status\n\n'
+          '${batchId == null ? "这条通知和上次的内容一样。" : ""}'
+          '${item == null ? "原待办已结束，不会重新添加。" : "你可以先看看，保存后才会修改。"}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('返回'),
+          ),
+          if (batchId == null)
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, 'next'),
+              child: const Text('是另一件事'),
+            ),
+          if (item != null)
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, 'edit'),
+              child: const Text('查看或修改'),
+            ),
+        ],
+      ),
+    );
+    if (!context.mounted) return;
+    if (choice == 'next') {
+      draft = draft.nextNotification();
+      continue;
+    }
+    if (choice == 'edit' && item != null) {
+      await editFollowUp(context, store, item, originalText: text);
+    }
+    return;
+  }
+  // A reschedule often changes both the wording and the notification time.
+  // Only the user can link that new excerpt to a previous task.
+  if (draft == original && draft.source == '当前通知') {
+    final candidates = (await store.active())
+        .where((item) => item.source == '当前通知')
+        .toList();
+    if (!context.mounted || ModalRoute.of(context)?.isCurrent == false) return;
+    if (candidates.isNotEmpty) {
+      final choice = await showDialog<String>(
+        context: context,
+        builder: (dialog) => SimpleDialog(
+          title: const Text('是改期通知吗？'),
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(24, 0, 24, 12),
+              child: Text('如果是，请选原来的待办核对时间。确认保存前不会修改。'),
+            ),
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialog, 'new'),
+              child: const Text('这是新待办'),
+            ),
+            for (final item in candidates)
+              ListTile(
+                title: Text(item.task.title),
+                subtitle: Text(_reviewSchedule(item)),
+                onTap: () => Navigator.pop(dialog, item.task.id),
+              ),
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('返回'),
+            ),
+          ],
+        ),
+      );
+      if (!context.mounted || choice == null) return;
+      if (choice != 'new') {
+        final item = candidates.singleWhere((item) => item.task.id == choice);
+        await editFollowUp(
+          context,
+          store,
+          item,
+          originalText: text,
+          reschedule: true,
+        );
+        return;
+      }
+    }
+  }
+  if (!context.mounted) return;
+  await Navigator.push<void>(
+    context,
+    MaterialPageRoute(
+      builder: (_) => _Editor(store: store, draft: text, localDraft: draft),
+    ),
+  );
+}
 
 class _IssueSource extends StatefulWidget {
   const _IssueSource(this.issue, this.store);
@@ -586,11 +800,15 @@ class _Editor extends StatefulWidget {
     this.issueTitle,
     this.issue,
     this.confirmedPrevious,
-    this.shared = false,
+    this.localDraft,
+    this.originalText,
+    this.reschedule = false,
   });
+  final bool reschedule;
+  final String? originalText;
   final LinkedIssue? issue;
   final String? confirmedPrevious;
-  final bool shared;
+  final LocalFollowUpDraft? localDraft;
   final String? issueTitle;
   final FollowUpStore store;
   final String draft;
@@ -604,6 +822,11 @@ class _EditorState extends State<_Editor> {
     text: widget.item?.task.title ?? widget.issueTitle,
   );
   late final excerpt = TextEditingController(text: widget.draft.trim());
+  late final local =
+      widget.localDraft?.memory != null || widget.draft.trim().isNotEmpty
+      ? widget.localDraft
+      : null;
+  FollowUpMemory? get _memory => widget.item?.memory ?? local?.memory;
   late DateTime? at = widget.item == null
       ? widget.issue?.dueAt
       : widget.item!.at;
@@ -615,7 +838,68 @@ class _EditorState extends State<_Editor> {
   bool busy = false;
   bool saving = false;
   bool _checking = false;
+  bool _extracted = false;
+  bool _excerptChanged = false;
+  bool _sourceBlocked = false;
   String? _error;
+  NotificationSchedule? _suggestion;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.reschedule) _readNewTime();
+  }
+
+  Future<void> _readNewTime() async {
+    if (!await _canReadExcerpt() || !mounted) return;
+    final suggestion = notificationSchedule(widget.originalText!);
+    final now = DateTime.now();
+    final earliest = suggestion?.timed == true ? now : DateUtils.dateOnly(now);
+    setState(() {
+      if (suggestion == null || suggestion.date.isBefore(earliest)) {
+        notice = '没找到明确的新时间，请核对通知后手动选择。';
+      } else {
+        _suggestion = suggestion;
+      }
+    });
+  }
+
+  Widget _newTime(NotificationSchedule suggestion) {
+    final (:date, :timed) = suggestion;
+    final original = widget.item!;
+    final selected = timed
+        ? at == date
+        : day == date.toString().substring(0, 10);
+    final label = _scheduleLabel(date, timed: timed);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('原安排：${_reviewSchedule(original)}。确认保存后才会更改。'),
+        if (selected)
+          TextButton(
+            onPressed: saving
+                ? null
+                : () => _schedule(
+                    original.at ?? DateTime.tryParse(original.day ?? ''),
+                    original.at == null
+                        ? null
+                        : TimeOfDay.fromDateTime(original.at!),
+                  ),
+            child: const Text('恢复原安排'),
+          )
+        else
+          FilledButton.tonal(
+            onPressed: saving
+                ? null
+                : () => _schedule(
+                    date,
+                    timed ? TimeOfDay.fromDateTime(date) : null,
+                  ),
+            child: Text('按通知改到$label${timed ? "" : "（仅日期）"}'),
+          ),
+      ],
+    );
+  }
 
   bool get _changed =>
       title.text != (widget.item?.task.title ?? widget.issueTitle ?? '') ||
@@ -629,13 +913,75 @@ class _EditorState extends State<_Editor> {
   });
 
   String get source {
-    if (widget.shared) return '系统分享';
     if (widget.issueTitle != null) return widget.issue!.source;
     if (widget.item != null) return widget.item!.source;
-    final text = excerpt.text.trim();
-    if (text.isEmpty) return '手动填写';
-    return RegExp(r'【(短信|当前通知|联系人|文件|系统分享)摘录】').firstMatch(text)?.group(1) ??
-        '对话草稿';
+    return local?.source ?? '手动填写';
+  }
+
+  String get _origin => switch (source) {
+    '记忆' => '来自对话中的记忆',
+    '当前通知' => '来自手机通知',
+    '系统分享' => '来自你分享的文字',
+    '手动填写' => '手动填写',
+    '短信' || '联系人' || '文件' || '对话草稿' => '来自$source',
+    _ => '本机待办',
+  };
+
+  String get _originHelp => switch (source) {
+    '当前通知' => '待办里没有保存通知原文。通知还在时，可以去手机通知栏核对。',
+    '短信' => '待办里没有保存短信原文。请到短信应用核对。',
+    '系统分享' => '待办里没有保存分享原文。请回到分享文字的应用核对。',
+    '对话草稿' => '待办里没有保存草稿原文。草稿还在时，可以回到对话核对。',
+    '文件' => '待办里没有保存文件内容。请打开原文件核对。',
+    '联系人' => '需要核对姓名时，请查看手机通讯录。',
+    _ => '',
+  };
+
+  Future<bool> _canReadExcerpt() async {
+    final key = switch (source) {
+      '当前通知' => 'notices',
+      '短信' => 'sms',
+      _ => null,
+    };
+    if (key == null) return true;
+    try {
+      final status = await phoneChannel.invokeMapMethod<String, bool>('status');
+      if (status?[key] == true) {
+        if (mounted && _sourceBlocked) setState(() => _sourceBlocked = false);
+        return true;
+      }
+    } on MissingPluginException {
+      // No phone source on this device.
+    } on PlatformException {
+      // A failed permission check cannot grant access.
+    }
+    if (mounted) {
+      setState(() => _sourceBlocked = true);
+    }
+    return false;
+  }
+
+  Future<void> _showOriginal() async {
+    FocusScope.of(context).unfocus();
+    if (!await _canReadExcerpt() ||
+        !mounted ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(_origin),
+        scrollable: true,
+        content: Text(widget.originalText ?? widget.draft),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('返回待办'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -660,7 +1006,7 @@ class _EditorState extends State<_Editor> {
 
   Future<void> _extract() async {
     final text = excerpt.text.trim();
-    if (widget.shared && sharedTextProblem(text) != null) {
+    if (source == '系统分享' && sharedTextProblem(text) != null) {
       setState(() => notice = sharedTextProblem(text));
       return;
     }
@@ -671,6 +1017,7 @@ class _EditorState extends State<_Editor> {
     if (busy || saving || _checking) return;
     _checking = true;
     try {
+      if (!await _canReadExcerpt() || !mounted) return;
       await _confirmExtraction(text);
     } catch (_) {
       if (mounted) setState(() => notice = '暂时无法使用在线服务，可直接填写标题与时间。');
@@ -680,7 +1027,7 @@ class _EditorState extends State<_Editor> {
   }
 
   Future<void> _confirmExtraction(String text) async {
-    final config = await AiConfigDevice.read();
+    final config = await widget.store.runtime.repository.aiConfig.read();
     if (!mounted ||
         busy ||
         saving ||
@@ -689,10 +1036,11 @@ class _EditorState extends State<_Editor> {
       return;
     }
     if (!config.deepseekConfigured) {
-      setState(() => notice = '未配置 DeepSeek，可直接填写标题与时间。');
+      setState(() => notice = '还没连接 DeepSeek，可以直接填写标题和时间。');
       return;
     }
     final model = DeepSeekAgentProvider(
+      isCurrent: config.isCurrent,
       apiKey: config.deepseekApiKey,
       model: config.deepseekPolishModel,
       baseUrl: config.deepseekBaseUrl,
@@ -701,7 +1049,7 @@ class _EditorState extends State<_Editor> {
     );
     final uri = Uri.tryParse(model.endpoint);
     if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
-      setState(() => notice = '请先检查 DeepSeek 的 HTTPS 地址。');
+      setState(() => notice = '暂时无法安全连接 DeepSeek，请直接填写标题和时间。');
       return;
     }
     if (!await _confirm(
@@ -711,6 +1059,9 @@ class _EditorState extends State<_Editor> {
           '确认提取',
         ) ||
         !mounted) {
+      return;
+    }
+    if (!await _canReadExcerpt() || !mounted || excerpt.text.trim() != text) {
       return;
     }
     setState(() {
@@ -733,6 +1084,7 @@ class _EditorState extends State<_Editor> {
           title.text = result.title;
           at = result.at;
           day = null;
+          _extracted = true;
           notice = at == null ? '未找到明确时间，可手动选择。' : '请核对识别出的标题和时间。';
         }
       });
@@ -743,32 +1095,85 @@ class _EditorState extends State<_Editor> {
     }
   }
 
+  LocalFollowUpConfirmation _snapshot(LocalFollowUpDraft draft) =>
+      draft.review(excerpt: excerpt.text, title: title.text, at: at, day: day);
+
+  Future<LocalFollowUpConfirmation?> _reviewLocal(
+    LocalFollowUpDraft draft,
+  ) async {
+    final request = _snapshot(draft);
+    final unscheduled = request.day == null && request.at == null;
+    if (draft.source == '当前通知' ||
+        (unscheduled && draft.source == '对话草稿') ||
+        _extracted ||
+        _excerptChanged) {
+      final when = request.day ?? followUpTime(request.at);
+      if (!await _confirm(
+            context,
+            unscheduled ? '时间未定，先保存待办？' : '核对本机待办',
+            '${request.title}\n$when · ${request.source}\n\n只保存这一条，不会设置提醒或写入系统日历。',
+            unscheduled ? '按未定时间保存' : '保存这条待办',
+          ) ||
+          !mounted) {
+        return null;
+      }
+      if (request.fingerprint != _snapshot(draft).fingerprint) {
+        throw const RecordConflict('草稿已变化，请重新核对。');
+      }
+    }
+    return request;
+  }
+
   Future<void> _save() async {
-    if (busy || saving) return;
+    if (busy || saving || _checking) return;
     FocusScope.of(context).unfocus();
     notice = null;
     if (title.text.trim().isEmpty || title.text.length > 80) {
       setState(() => _error = '请填写 1 到 80 个字的标题。');
       return;
     }
-    if (at != null && !at!.isAfter(DateTime.now())) {
-      setState(() => _error = '时间已过，请修改或清除时间。');
-      return;
-    }
-    setState(() {
-      _error = null;
-      saving = true;
-    });
+    _checking = true;
     try {
-      await widget.store.save(
-        (title: title.text, at: at),
-        source: source,
-        original: widget.item,
-        issue: widget.issue,
-        clearDay: day == null,
-        selectedDay: day,
-        confirmedPrevious: widget.confirmedPrevious,
-      );
+      LocalFollowUpConfirmation? request;
+      if (local case final draft?) {
+        request = await _reviewLocal(draft);
+        if (request == null || !mounted) return;
+      }
+      if (at != null && !at!.isAfter(DateTime.now())) {
+        throw const RecordConflict('时间已过，请修改或清除时间。');
+      }
+      setState(() {
+        _error = null;
+        saving = true;
+      });
+      if (request != null) {
+        final receipt = await widget.store.confirm(request);
+        if (mounted && !receipt.replayed && _memory != null) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('已记在「每日简报」的待办里。')));
+        }
+        if (mounted && receipt.replayed) {
+          final message = switch (receipt.status) {
+            AgentTaskStatus.succeeded => '这条待办已完成。',
+            AgentTaskStatus.cancelled => '这条待办已取消。',
+            _ => '这条待办已保存，请在每日简报查看。',
+          };
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(message)));
+        }
+      } else {
+        await widget.store.save(
+          (title: title.text, at: at),
+          source: source,
+          original: widget.item,
+          issue: widget.issue,
+          clearDay: day == null,
+          selectedDay: day,
+          confirmedPrevious: widget.confirmedPrevious,
+        );
+      }
       if (mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) {
@@ -777,6 +1182,8 @@ class _EditorState extends State<_Editor> {
           _error = e is RecordConflict ? e.message : '待办未能保存，输入已保留，请重试。';
         });
       }
+    } finally {
+      _checking = false;
     }
   }
 
@@ -829,6 +1236,56 @@ class _EditorState extends State<_Editor> {
               ],
             ),
             const SizedBox(height: 16),
+            if ((widget.item?.issue ?? widget.issue) == null) ...[
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(_origin, style: Theme.of(context).textTheme.bodyMedium),
+                  if ((local != null && _memory == null) ||
+                      widget.originalText != null)
+                    TextButton(
+                      onPressed: busy || saving ? null : _showOriginal,
+                      child: const Text('查看原文'),
+                    ),
+                ],
+              ),
+              if (_memory case final memory?)
+                ListenableBuilder(
+                  listenable: widget.store.runtime.repository,
+                  builder: (context, _) => FutureBuilder(
+                    future: CompanionMemoryStore(
+                      widget.store.runtime.database,
+                    ).verifiedOrigin(memory.id, memory.revision),
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState != ConnectionState.done) {
+                        return const SizedBox.shrink();
+                      }
+                      return Text(
+                        snapshot.data?.text ?? '这条记忆已更改或不再可用。',
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      );
+                    },
+                  ),
+                ),
+              if (_sourceBlocked)
+                Text(
+                  '暂时无法查看原文。请到${source == "短信" ? "短信应用" : "手机通知栏"}核对，也可以直接填写标题和时间。',
+                  style: Theme.of(context).textTheme.bodySmall,
+                )
+              else if (local == null &&
+                  widget.originalText == null &&
+                  _originHelp.isNotEmpty)
+                Text(_originHelp, style: Theme.of(context).textTheme.bodySmall),
+            ],
+            if (!_sourceBlocked && _suggestion != null) _newTime(_suggestion!),
+            if (local != null)
+              Text(
+                day == null && at == null
+                    ? '请选择时间，也可以先保存为「未定时间」。'
+                    : '${day ?? followUpTime(at)} · 请核对待办时间',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
             const Divider(),
             const SizedBox(height: 12),
             IgnorePointer(
@@ -842,18 +1299,21 @@ class _EditorState extends State<_Editor> {
               const Text('已关联这条事项，正在查看已有待办。'),
             if (widget.item?.issue ?? widget.issue case final issue?)
               _IssueSource(issue, widget.store),
-            if (widget.draft.trim().isNotEmpty) ...[
+            if (widget.draft.trim().isNotEmpty && !_sourceBlocked) ...[
               TextField(
                 controller: excerpt,
                 enabled: !busy && !saving,
-                onChanged: _changedText,
+                onChanged: (value) {
+                  _excerptChanged = true;
+                  _changedText(value);
+                },
                 minLines: 2,
                 maxLines: 5,
                 autocorrect: false,
                 enableSuggestions: false,
                 decoration: const InputDecoration(
-                  labelText: '要提取的文字',
-                  helperText: '可删去隐私内容，原草稿不变',
+                  labelText: '带入的文字',
+                  helperText: '可以删去隐私内容。待办不会保存这段文字。',
                   helperMaxLines: 3,
                 ),
               ),
@@ -869,20 +1329,6 @@ class _EditorState extends State<_Editor> {
               if (busy) const LinearProgressIndicator(),
               const SizedBox(height: 20),
             ],
-            if (widget.draft.trim().isEmpty &&
-                (widget.item?.issue ?? widget.issue) == null)
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 6,
-                children: [
-                  Icon(
-                    Icons.edit_calendar_outlined,
-                    size: 17,
-                    color: context.tianlai.muted,
-                  ),
-                  Text(source, style: Theme.of(context).textTheme.bodyMedium),
-                ],
-              ),
             if (notice != null)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
@@ -890,9 +1336,11 @@ class _EditorState extends State<_Editor> {
               ),
             const SizedBox(height: 12),
             Text(
-              (widget.item?.issue ?? widget.issue) != null
+              _memory != null
+                  ? '只保存你填写的标题、时间和记忆出处。不会设置提醒或写入日历。'
+                  : (widget.item?.issue ?? widget.issue) != null
                   ? '会保存标题、时间和事项出处，不修改 $source。'
-                  : '仅保存标题、时间和来源类型。不会发送对话，也不会自动写入日历。',
+                  : '只把标题、时间和来源存为待办。不会发送消息或写入日历。',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ],

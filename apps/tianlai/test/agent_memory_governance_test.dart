@@ -69,6 +69,44 @@ void main() {
   Future<AgentMemoryProposalStatus> status(String id) async =>
       (await runtime.memoryProposals()).singleWhere((p) => p.id == id).status;
 
+  test('确认前改写按最终内容核对，冲突先留待本人处理', () async {
+    await save('a');
+    await save('b');
+    final original = await confirm('a', '我喜欢喝咖啡');
+    final change = await propose('b', '准备整理书架');
+    expect(
+      await runtime.confirmMemoryIfConsistent(change, editedText: ' 我不喜欢喝咖啡。 '),
+      isFalse,
+    );
+    expect((await active()).single.id, original);
+    expect(await status(change), AgentMemoryProposalStatus.pending);
+    final conflict = (await governance.openConflicts()).single;
+    expect(conflict.existingMemoryId, original);
+    expect(
+      (await runtime.memoryProposals()).singleWhere((p) => p.id == change).text,
+      '我不喜欢喝咖啡。',
+    );
+    await governance.resolveConflict(
+      conflict.id,
+      resolution: MemoryConflictResolution.replaceWithNew,
+    );
+    expect((await active()).single.text, '我不喜欢喝咖啡。');
+  });
+
+  test('并发确认相互矛盾的提议只允许一条直接生效', () async {
+    await save('a');
+    await save('b');
+    final yes = await propose('a', '我喜欢骑自行车');
+    final no = await propose('b', '我不喜欢骑自行车');
+    final results = await Future.wait([
+      runtime.confirmMemoryIfConsistent(yes),
+      runtime.confirmMemoryIfConsistent(no),
+    ]);
+    expect(results, unorderedEquals([true, false]));
+    expect(await active(), hasLength(1));
+    expect(await governance.openConflicts(), hasLength(1));
+  });
+
   test('幂等建表及检测；保留旧记忆不触碰原件，拒绝的提议可重新检测', () async {
     await AgentMemoryGovernance.createSchema(repo.database);
     await save('old');

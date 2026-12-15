@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
-import '../ai/ai_config_device.dart';
 import '../ai/ai_services.dart';
 
 import '../media/original_audio_player.dart';
@@ -82,7 +81,7 @@ class _RecordingDraftReviewState extends State<RecordingDraftReview> {
     super.initState();
     _draft = widget.draft;
     _text = _loadText();
-    _config = AiConfigDevice.read();
+    _config = widget.repository.aiConfig.read();
     widget.repository.addListener(_reload);
   }
 
@@ -96,7 +95,7 @@ class _RecordingDraftReviewState extends State<RecordingDraftReview> {
     if (!mounted) return;
     setState(() {
       _text = _loadText();
-      _config = AiConfigDevice.read();
+      _config = widget.repository.aiConfig.read();
     });
   }
 
