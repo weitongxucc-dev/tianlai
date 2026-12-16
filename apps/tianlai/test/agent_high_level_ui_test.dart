@@ -747,6 +747,15 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 250)),
       );
       await tester.pumpAndSettle();
+      for (final label in ['添加照片', '添加视频', '添加链接']) {
+        final button = find.byTooltip(label);
+        expect(button, findsOneWidget);
+        expect(tester.getSize(button).shortestSide, greaterThanOrEqualTo(48));
+      }
+      expect(
+        tester.getCenter(find.byTooltip('添加照片')).dy,
+        tester.getCenter(find.byTooltip('添加链接')).dy,
+      );
       await capture(tester, 'paper-$scale');
       final controller = tester.widget<TextField>(body).controller!;
       controller.selection = const TextSelection.collapsed(offset: 4);
@@ -1813,8 +1822,8 @@ void main() {
       tester.view.viewInsets = const FakeViewPadding(bottom: 300);
       await tester.pumpAndSettle();
       expect(controller.position.extentAfter, lessThan(1));
-      expect(find.text('展开书写').hitTestable(), findsOneWidget);
-      await tester.tap(find.text('展开书写'));
+      expect(find.byTooltip('展开书写').hitTestable(), findsOneWidget);
+      await tester.tap(find.byTooltip('展开书写'));
       await tester.pumpAndSettle();
       final sheet = find.byKey(const Key('agent-long-draft'));
       await tester.enterText(sheet, '$words\n还有消失在河湾的船。');
@@ -2839,7 +2848,7 @@ void main() {
     await waitForLocal(tester, find.text('每日简报'));
     expect(find.text('【系统分享摘录】下周二开会，带设计稿'), findsOneWidget);
     expect(await repo.readDraft('share:cold'), isNull);
-    await tester.tap(find.text('继续对话'));
+    await tester.tap(find.byTooltip('继续对话'));
     await waitForLocal(
       tester,
       find.descendant(

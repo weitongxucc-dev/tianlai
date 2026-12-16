@@ -1285,7 +1285,11 @@ class _EditorState extends State<_Editor> {
                 alignment: WrapAlignment.spaceBetween,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Text(_origin, style: Theme.of(context).textTheme.bodyMedium),
+                  if (source != '手动填写')
+                    Text(
+                      _origin,
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
                   if ((local != null && _memory == null) ||
                       widget.originalText != null)
                     TextButton(
@@ -1391,15 +1395,19 @@ class _EditorState extends State<_Editor> {
                 padding: const EdgeInsets.only(top: 12),
                 child: Semantics(liveRegion: true, child: Text(notice!)),
               ),
-            const SizedBox(height: 12),
-            Text(
-              _memory != null
-                  ? '只保存你填写的标题、时间和记忆出处。不会设置提醒或写入日历。'
-                  : (widget.item?.issue ?? widget.issue) != null
-                  ? '会保存标题、时间和事项出处，不修改 $source。'
-                  : '只把标题、时间和来源存为待办。不会发送消息或写入日历。',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
+            if (source != '手动填写' ||
+                _memory != null ||
+                (widget.item?.issue ?? widget.issue) != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                _memory != null
+                    ? '只保存你填写的标题、时间和记忆出处。不会设置提醒或写入日历。'
+                    : (widget.item?.issue ?? widget.issue) != null
+                    ? '会保存标题、时间和事项出处，不修改 $source。'
+                    : '只把标题、时间和来源存为待办。不会发送消息或写入日历。',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
           ],
         ),
       ),

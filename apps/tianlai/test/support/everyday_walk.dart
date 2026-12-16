@@ -144,9 +144,6 @@ void everydayWalk({
             matching: find.byWidgetPredicate((w) => w is CheckedPopupMenuItem),
           );
         }
-        if (label == '继续对话' && find.byTooltip(label).evaluate().isNotEmpty) {
-          return find.byTooltip(label);
-        }
         if (label.startsWith('@')) return find.byTooltip(label.substring(1));
         if (label.startsWith('#')) {
           return find.byKey(ValueKey(label.substring(1)));
@@ -307,7 +304,7 @@ void everydayWalk({
     '桥边散步',
     '<',
     '新记录',
-    '链接',
+    '@添加链接',
     '取消',
     '#future-policy',
     '#ai-policy',
@@ -375,7 +372,7 @@ void everydayWalk({
     '?每日简报',
   ]);
   route('conversation', [
-    '继续对话',
+    '@继续对话',
     '@连续朗读',
     '取消',
     '@引用手机资料',

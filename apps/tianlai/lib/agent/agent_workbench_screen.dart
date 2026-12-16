@@ -916,12 +916,8 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
                                 crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
                                   if (lookup)
-                                    TextButton.icon(
-                                      icon: const Icon(
-                                        Icons.search_rounded,
-                                        size: 17,
-                                      ),
-                                      label: const Text('在记忆里找'),
+                                    TextButton(
+                                      child: const Text('在记忆里找'),
                                       onPressed: () {
                                         _inputFocus.unfocus();
                                         Navigator.of(context).push<void>(
@@ -937,13 +933,9 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
                                       },
                                     ),
                                   if (canPlan)
-                                    TextButton.icon(
-                                      icon: const Icon(
-                                        Icons.playlist_add_check_rounded,
-                                        size: 18,
-                                      ),
-                                      label: const Text('先列计划'),
+                                    TextButton(
                                       onPressed: () => _reply(planOnly: true),
+                                      child: const Text('先列计划'),
                                     ),
                                   if (long && !lookup && !canPlan)
                                     Text(
@@ -953,13 +945,14 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
                                       ).textTheme.bodySmall,
                                     ),
                                   if (long)
-                                    TextButton.icon(
+                                    IconButton(
+                                      tooltip: '展开书写',
                                       onPressed: _writeLong,
+                                      color: context.tianlai.signal,
                                       icon: const Icon(
                                         Icons.open_in_full_rounded,
-                                        size: 17,
+                                        size: 20,
                                       ),
-                                      label: const Text('展开书写'),
                                     ),
                                 ],
                               ),
@@ -2722,7 +2715,6 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
           ),
           if (readable)
             Wrap(
-              spacing: 16,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 _voiceAction(message),
@@ -2733,16 +2725,12 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
                   icon: const Icon(Icons.tune_rounded, size: 19),
                   color: context.tianlai.signal,
                 ),
-                TextButton.icon(
+                IconButton(
                   key: ValueKey('agent-quote:${message.id}'),
-                  style: TextButton.styleFrom(
-                    padding: EdgeInsets.zero,
-                    minimumSize: const Size(48, 48),
-                    foregroundColor: context.tianlai.signal,
-                  ),
+                  tooltip: '引用这条回复',
+                  color: context.tianlai.signal,
                   onPressed: _busy ? null : () => _quote(message),
-                  icon: const Icon(Icons.format_quote_rounded, size: 19),
-                  label: const Text('引用'),
+                  icon: const Icon(Icons.format_quote_rounded, size: 22),
                 ),
               ],
             ),
@@ -2776,24 +2764,14 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TextButton(
+          IconButton(
             key: ValueKey('agent-read:${message.id}'),
-            style: TextButton.styleFrom(
-              minimumSize: const Size(48, 48),
-              padding: EdgeInsets.zero,
-              foregroundColor: context.tianlai.signal,
-            ),
+            tooltip: active ? '停止朗读' : '朗读这条回复',
+            color: context.tianlai.signal,
             onPressed: () => _read(message),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  active ? Icons.stop_rounded : Icons.volume_up_outlined,
-                  size: 18,
-                ),
-                const SizedBox(width: 6),
-                Flexible(child: Text(active ? '停止' : '朗读')),
-              ],
+            icon: Icon(
+              active ? Icons.stop_rounded : Icons.volume_up_outlined,
+              size: 20,
             ),
           ),
           if (_voice.failedMessageId == message.id) ...[
@@ -2851,6 +2829,8 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
         ? (triedOnline
               ? (outOfCredit ? '在线服务额度不足 · 已改用本机' : '在线回复未完成 · 已改用本机')
               : '在本机处理')
+        : service == '在线服务'
+        ? '在线回复'
         : '由 $service 回复';
     final selection = local
         ? null

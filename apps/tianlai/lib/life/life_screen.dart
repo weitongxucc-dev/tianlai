@@ -420,10 +420,9 @@ class _LifeScreenState extends State<LifeScreen> with WidgetsBindingObserver {
                       child: const Text('显示全部'),
                     )
                   else
-                    TextButton.icon(
+                    TextButton(
                       onPressed: () => _addDiet(context, day),
-                      icon: const Icon(Icons.restaurant_outlined, size: 18),
-                      label: const Text('记录一餐'),
+                      child: const Text('记录一餐'),
                     ),
                 ],
               ),

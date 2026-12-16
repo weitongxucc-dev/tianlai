@@ -475,7 +475,7 @@ class _MemoryScreenState extends State<MemoryScreen> {
                       style: text.bodySmall,
                     ),
                   if (_editing == null)
-                    TextButton.icon(
+                    TextButton(
                       style: TextButton.styleFrom(
                         padding: EdgeInsets.zero,
                         alignment: Alignment.centerLeft,
@@ -487,8 +487,7 @@ class _MemoryScreenState extends State<MemoryScreen> {
                           ),
                         ),
                       ),
-                      icon: const Icon(Icons.bookmarks_outlined, size: 17),
-                      label: const Text('管理已保存的记忆'),
+                      child: const Text('管理已保存的记忆'),
                     ),
                 ],
               ),
@@ -564,26 +563,7 @@ class _MemoryScreenState extends State<MemoryScreen> {
             onTap: () =>
                 showAgentScheduleSheet(context, widget.repository.scheduler),
           )
-        else if (proposals.isEmpty)
-          Row(
-            children: [
-              Icon(
-                Icons.check_circle_outline_rounded,
-                size: 20,
-                color: context.tianlai.muted,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  '目前没有待确认的提议。',
-                  style: text.bodyMedium?.copyWith(
-                    color: context.tianlai.muted,
-                  ),
-                ),
-              ),
-            ],
-          )
-        else ...[
+        else if (proposals.isNotEmpty) ...[
           Text(
             proposals.any(
                   (p) => p.proposal.status == AgentMemoryProposalStatus.pending,

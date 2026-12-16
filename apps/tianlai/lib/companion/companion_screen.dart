@@ -412,18 +412,11 @@ class _CompanionScreenState extends State<CompanionScreen>
             context,
             '陪伴',
             actions: [
-              if (MediaQuery.textScalerOf(context).scale(14) > 18 ||
-                  MediaQuery.sizeOf(context).width < 360)
-                IconButton(
-                  tooltip: '继续对话',
-                  onPressed: _openAgentWorkbench,
-                  icon: const Icon(Icons.forum_outlined),
-                )
-              else
-                TextButton(
-                  onPressed: _openAgentWorkbench,
-                  child: const Text('继续对话'),
-                ),
+              IconButton(
+                tooltip: '继续对话',
+                onPressed: _openAgentWorkbench,
+                icon: const Icon(Icons.forum_outlined),
+              ),
               IconButton(
                 tooltip: '本机查找',
                 icon: const Icon(Icons.search_rounded),

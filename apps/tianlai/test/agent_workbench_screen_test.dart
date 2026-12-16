@@ -339,7 +339,7 @@ void main() {
     await tester.enterText(find.byType(TextField), '相机');
     await pumpUntil(tester, find.byTooltip('发送'));
     await tester.tap(find.byTooltip('发送'));
-    await pumpUntil(tester, find.text('停止'));
+    await pumpUntil(tester, find.byTooltip('停止朗读'));
     expect(player.text, contains('相机'));
     expect(sent, 0);
     await tester.enterText(find.byType(TextField), '新的内容');
@@ -854,14 +854,14 @@ void main() {
     await tapVisible(tester, firstButton);
     expect(tester.getSize(firstButton).height, greaterThanOrEqualTo(48));
     expect(
-      find.descendant(of: firstButton, matching: find.text('停止')),
+      find.descendant(of: firstButton, matching: find.byTooltip('停止朗读')),
       findsOneWidget,
     );
     expect(players.single.bytes, [42]);
     await tapVisible(tester, firstButton);
     expect(players.single.stopped, isTrue);
     expect(
-      find.descendant(of: firstButton, matching: find.text('朗读')),
+      find.descendant(of: firstButton, matching: find.byTooltip('朗读这条回复')),
       findsOneWidget,
     );
     await tapVisible(tester, firstButton);
@@ -873,7 +873,7 @@ void main() {
     await tester.enterText(find.byType(TextField), '新的发言');
     await tester.pump();
     expect(players.last.stopped, isTrue);
-    expect(find.text('停止'), findsNothing);
+    expect(find.byTooltip('停止朗读'), findsNothing);
     expect(find.text('第二条完整回复。'), findsOneWidget);
   });
 
@@ -893,10 +893,10 @@ void main() {
     );
     await tapVisible(tester, find.byKey(ValueKey('agent-read:$id')));
     await tapVisible(tester, find.text('用手机重读'));
-    await pumpUntil(tester, find.text('停止'));
+    await pumpUntil(tester, find.byTooltip('停止朗读'));
     expect(reader.text, '保留完整的回复。');
     expect(sent, 1);
-    await tapVisible(tester, find.text('停止'));
+    await tapVisible(tester, find.byTooltip('停止朗读'));
     expect(reader.stopped, isTrue);
     expect(find.text('示例错误'), findsNothing);
   });
@@ -937,7 +937,7 @@ void main() {
     await tapVisible(tester, button);
     expect(find.text('这次没能朗读，稍后可以再试。'), findsOneWidget);
     expect(find.text(reply), findsOneWidget);
-    expect(find.text('朗读'), findsOneWidget);
+    expect(find.byTooltip('朗读这条回复'), findsOneWidget);
     expect(players, 0);
   });
 }

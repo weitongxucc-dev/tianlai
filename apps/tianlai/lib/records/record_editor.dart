@@ -794,31 +794,34 @@ class _RecordEditorState extends State<RecordEditor> {
                             child: Wrap(
                               spacing: 4,
                               children: [
-                                TextButton.icon(
+                                IconButton(
                                   key: const Key('add-image-attachment'),
-                                  onPressed: _attachmentBusy
+                                  tooltip: '添加照片',
+                                  onPressed: busy
                                       ? null
                                       : () => _addAttachment(
                                           AttachmentKind.image,
                                         ),
                                   icon: const Icon(Icons.photo_outlined),
-                                  label: const Text('照片'),
+                                  color: context.tianlai.signal,
                                 ),
-                                TextButton.icon(
+                                IconButton(
                                   key: const Key('add-video-attachment'),
-                                  onPressed: _attachmentBusy
+                                  tooltip: '添加视频',
+                                  onPressed: busy
                                       ? null
                                       : () => _addAttachment(
                                           AttachmentKind.video,
                                         ),
                                   icon: const Icon(Icons.videocam_outlined),
-                                  label: const Text('视频'),
+                                  color: context.tianlai.signal,
                                 ),
-                                TextButton.icon(
+                                IconButton(
                                   key: const Key('add-link-attachment'),
-                                  onPressed: _attachmentBusy ? null : _addLink,
-                                  icon: const Icon(Icons.link),
-                                  label: const Text('链接'),
+                                  tooltip: '添加链接',
+                                  onPressed: busy ? null : _addLink,
+                                  icon: const Icon(Icons.link_rounded),
+                                  color: context.tianlai.signal,
                                 ),
                               ],
                             ),

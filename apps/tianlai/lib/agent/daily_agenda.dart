@@ -829,7 +829,11 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
                         padding: const EdgeInsets.symmetric(vertical: 5),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [if (large) label, content, source],
+                          children: [
+                            if (large) label,
+                            content,
+                            if (expanded || line.hint != '手动填写') source,
+                          ],
                         ),
                       ),
                     ),
