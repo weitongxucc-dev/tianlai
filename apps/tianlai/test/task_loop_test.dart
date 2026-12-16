@@ -8,6 +8,7 @@ import 'package:tianlai/ai/ai_services.dart';
 import 'package:tianlai/agent/agent_provider.dart';
 import 'package:tianlai/agent/agent_runtime.dart';
 import 'package:tianlai/agent/task_loop.dart';
+import 'package:tianlai/agent/agent_task_runner.dart';
 import 'package:tianlai/agent/task_record_link.dart';
 import 'package:tianlai/life/life_store.dart';
 import 'package:tianlai/records/record.dart';
@@ -311,11 +312,140 @@ void main() {
     expect(provider.requests, hasLength(1));
   });
 
+  test('核对发现缺项，补查获准后新建一份结果，保留已有记录和预算', () async {
+    await LifeStore.of(repo).saveSteps(DateTime(2026, 6, 5), 4965);
+    final provider = _Script([
+      _next,
+      _finish,
+      _check('missing', '还缺后一天的步数。'),
+      _change([_tomorrow]),
+      _reply('finish', '当天 8132 步，次日 4965 步。', [
+        _metric,
+        {'step': 3, 'item': 1},
+      ]),
+      _verified,
+    ]);
+    const goal = '看日出的那天和第二天分别走了多少步？';
+    final loop = await session(provider);
+    final suggestion = await loop.run(goal);
+    expect(suggestion.stop, LoopStop.revision);
+    expect(loop.proposingExtra, isTrue);
+    expect(provider.requests.last['reviewGap'], contains('后一天'));
+    expect(provider.requests.toString(), isNot(contains('4965')));
+    final source = await repo.agent.task(task);
+    final before = await repo.agent.taskSteps(task);
+    expect(source.status, AgentTaskStatus.succeeded);
+    expect(await repo.agent.tasks(), hasLength(1));
+    final checked = await loop.run(goal, approveRevision: true);
+    expect(loop.callsLeft, 0);
+    expect(checked.stop, LoopStop.answered);
+    expect(checked.citations.last.quote, contains('4965'));
+    expect(loop.taskId, isNot(task));
+    expect(await repo.agent.taskSteps(task), before);
+    expect(await repo.agent.task(task), source);
+    final child = await repo.agent.taskSteps(loop.taskId);
+    expect(child, hasLength(3));
+    expect(child[1].resultJson, isNull);
+    expect(child.first.resultJson, isNot(contains(_entry)));
+    expect(child.last.status, AgentTaskStepStatus.succeeded);
+    await repo.close();
+    await open();
+    final again = await TaskLoop.open(
+      AgentRuntime(repo, provider: _Script([_finish, _verified])),
+      thread,
+      loop.taskId,
+    );
+    expect((await again.run(_goal)).stop, LoopStop.answered);
+  });
+
+  test('已完成任务建议补查，取消或撤权都不创建后续任务', () async {
+    final loop = await session(
+      _Script([
+        _next,
+        _change([_tomorrow]),
+      ]),
+    );
+    expect((await loop.run(_later)).stop, LoopStop.revision);
+    loop.cancel();
+    await expectLater(
+      loop.run(_later, approveRevision: true),
+      throwsA(isA<AgentProviderCancelled>()),
+    );
+    final other = await session(
+      _Script([
+        _change([_tomorrow]),
+      ]),
+    );
+    expect((await other.run(_later)).stop, LoopStop.revision);
+    await repo.database.update(
+      'entries',
+      {'allow_ai': 0},
+      where: 'id=?',
+      whereArgs: ['record-4'],
+    );
+    await expectLater(
+      other.run(_later, approveRevision: true),
+      throwsA(isA<RecordConflict>()),
+    );
+    expect(await repo.agent.tasks(), hasLength(1));
+    expect((await repo.agent.task(task)).status, AgentTaskStatus.succeeded);
+  });
+
+  test('补查归一化默认日期后阻止重复读取', () async {
+    final loop = await session(
+      _Script([
+        _next,
+        _change([
+          {'tool': 'query_life_metrics', 'fromStep': 1, 'dayOffset': 0},
+        ]),
+      ]),
+    );
+    expect((await loop.run(_goal)).stop, LoopStop.incomplete);
+    expect(loop.proposingExtra, isFalse);
+    expect(await repo.agent.tasks(), hasLength(1));
+  });
+
+  test(
+    '在线合成验证，原计划完成后针对新目标提出增查并保留旧结果',
+    () async {
+      await LifeStore.of(repo).saveSteps(DateTime(2026, 6, 5), 4965);
+      await AgentTaskRunner(repo.agent).run(task);
+      final before = await repo.agent.taskSteps(task);
+      final key = Platform.environment['DEEPSEEK_API_KEY'];
+      if (key == null || key.isEmpty) fail('缺少运行时凭据');
+      final provider = DeepSeekAgentProvider(
+        apiKey: key,
+        model: defaultDeepseekPolishModel,
+        maxRetries: 0,
+        maxOutputTokens: 950,
+      );
+      final loop = await TaskLoop.open(
+        AgentRuntime(repo, provider: provider),
+        thread,
+        task,
+      );
+      const goal = '我去白桦林看日出那天和紧接着的第二天分别走了多少步？';
+      final proposal = await loop.run(goal);
+      expect(proposal.stop, LoopStop.revision);
+      expect(loop.proposed, hasLength(1));
+      expect(loop.proposed.single, contains('后一天'));
+      final result = await loop.run(goal, approveRevision: true);
+      expect(result.stop, LoopStop.answered);
+      expect(result.text.replaceAll(',', ''), contains('4965'));
+      expect(result.text.replaceAll(',', ''), contains('8132'));
+      expect(await repo.agent.taskSteps(task), before);
+      expect(loop.callsLeft, 3);
+    },
+    skip: Platform.environment['TIANLAI_LIVE_DEEPSEEK'] != '1',
+    timeout: const Timeout(Duration(seconds: 90)),
+  );
+
   test('真实引文无法证明整段答案时，不展示推测', () async {
     final provider = _Script([
       _next,
       _reply('finish', '还骑行了十公里。', [_source, _metric]),
       _check('missing', '记录里没有骑行里程。'),
+      _reply('partial', '没有可以核对的其他资料。'),
     ]);
     final result = await (await session(provider)).run(_goal);
     expect(result.stop, LoopStop.incomplete);

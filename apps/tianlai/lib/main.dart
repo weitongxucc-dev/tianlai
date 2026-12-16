@@ -262,15 +262,10 @@ class _TianlaiHomeState extends State<TianlaiHome>
 
   Future<void> _armReviews(int epoch) async {
     try {
-      final tasks = await FollowUpStore(widget.repository.agent).active();
-      final enabled = await ReviewReminders.status() == 'on';
-      if (!enabled && !tasks.any((task) => task.remind)) return;
-      final plans = enabled
-          ? await widget.repository.scheduler.listSchedules()
-          : null;
-      if (mounted && epoch == _reviewEpoch) {
-        await ReviewReminders.background(plans ?? const [], tasks: tasks);
-      }
+      await ReviewReminders.arm(
+        widget.repository.scheduler,
+        isCurrent: () => mounted && epoch == _reviewEpoch,
+      );
     } catch (error) {
       if (mounted) showFailure(context, error);
     }

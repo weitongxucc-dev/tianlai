@@ -461,6 +461,24 @@ void main() {
           ),
         ],
       ),
+      (
+        content: null,
+        toolCalls: [
+          (
+            id: 'extra',
+            name: 'decide_task_loop',
+            arguments: {
+              'action': 'revise',
+              'text': '手札写了湖面的颜色。还需要查一下那天的步数。',
+              'citations': [],
+              'steps': [
+                {'tool': 'query_life_metrics', 'fromStep': 1},
+              ],
+            },
+          ),
+        ],
+      ),
+      reply('partial', '这天没有保存步数。'),
     ], name: '模拟服务');
     await tester.pumpWidget(
       RepaintBoundary(
@@ -500,6 +518,18 @@ void main() {
     await waitFor(tester, find.text('同意并开始'));
     await tester.pageBack();
     await waitFor(tester, find.text('在线核对结果'));
+    await tester.tap(find.text('在线核对结果'));
+    await waitFor(tester, find.text('同意并开始'));
+    await tester.enterText(find.byType(TextField).last, '那天湖面什么颜色，又走了多少步？');
+    await tester.pump();
+    await tester.ensureVisible(find.text('同意并开始'));
+    await tester.tap(find.text('同意并开始'));
+    await waitFor(tester, find.text('同意并补查'));
+    await capture(tester, 'preview54-supplement');
+    await tester.tap(find.text('同意并补查'));
+    await waitFor(tester, find.text('这天没有保存步数。'));
+    await tester.tap(find.text('查看整理结果').hitTestable());
+    await waitFor(tester, find.text('补查 · 那次盐湖散步时，湖面是什么颜色？').hitTestable());
     await tester.pumpWidget(const SizedBox());
   });
 

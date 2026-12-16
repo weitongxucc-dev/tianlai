@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
@@ -39,6 +40,7 @@ final class TaskRevision {
     for (final row in _saved.steps)
       jsonDecode(row['input_json'] as String) as PlanInput,
   ];
+  bool get completed => done == _saved.steps.length;
   String get title => _saved.task['title'] as String;
   List<String> get finished => [
     for (final row in _saved.steps.take(done)) row['title'] as String,
@@ -58,7 +60,7 @@ final class TaskRevision {
       where: 'id=? AND thread_id=?',
       whereArgs: [id, thread],
     );
-    if (rows.isEmpty || !_states.contains(rows.single['status'])) throw stale;
+    if (rows.isEmpty) throw stale;
     final steps = await db.query(
       'agent_task_steps',
       where: 'task_id=?',
@@ -74,11 +76,17 @@ final class TaskRevision {
   static Future<TaskRevision> load(
     AgentRuntime runtime,
     String thread,
-    String id,
-  ) async {
+    String id, {
+    bool forSupplement = false,
+  }) async {
     final snapshot = await runtime.database.transaction(
       (txn) => _read(txn, thread, id),
     );
+    if (forSupplement
+        ? snapshot.task['status'] != AgentTaskStatus.succeeded.storageName
+        : !_states.contains(snapshot.task['status'])) {
+      throw stale;
+    }
     final revision = TaskRevision._(
       runtime,
       thread,
@@ -89,7 +97,7 @@ final class TaskRevision {
     if (snapshot.steps
             .skip(revision.done)
             .any((s) => s['status'] != 'pending' && s['status'] != 'failed') ||
-        revision.done == snapshot.steps.length) {
+        revision.completed != forSupplement) {
       throw stale;
     }
     AgentToolRegistry.validatePlan(revision._original);
@@ -257,7 +265,89 @@ final class TaskRevision {
     return revise(draft, steps);
   }
 
-  Future<void> save(TaskRemainder draft) async {
+  // Leave the published task and its handoff receipts untouched. A follow-up
+  // inherits read scopes and selected pointers, never cached record bodies.
+  Future<void> _inherit(Transaction txn, String target, int now) async {
+    await txn.insert('agent_tasks', {
+      'id': target,
+      'thread_id': thread,
+      'title': '补查 · ${title.replaceFirst(RegExp(r"^补查 · "), "")}',
+      'input_json': jsonEncode({'continuedFrom': id}),
+      'status': AgentTaskStatus.pending.storageName,
+      'current_step': done,
+      'created_at': now,
+      'updated_at': now,
+    });
+    for (final (index, step) in _saved.steps.indexed) {
+      final key = const Uuid().v4();
+      final selected =
+          _original[index]['tool'] == 'search_records' && _bound(index);
+      if (selected) {
+        final receipt = jsonDecode(
+          step['result_json'] as String,
+        )['selectedRecord'];
+        final live = await CompanionMemoryStore.sourceOn(
+          txn,
+          receipt['id'] as String,
+        );
+        if (live.revision != receipt['revision'] ||
+            live.parentRevision != receipt['parentRevision']) {
+          throw stale;
+        }
+      }
+      await txn.insert('agent_task_steps', {
+        'id': key,
+        'task_id': target,
+        'position': index,
+        'title': step['title'],
+        'input_json': step['input_json'],
+        'status': step['status'],
+        'result_json': selected ? step['result_json'] : null,
+        'operation_id': '$target:$key',
+        'updated_at': now,
+      });
+    }
+  }
+
+  static Map<String, Object?> _scope(PlanInput step) {
+    final result = {...step};
+    if (result['query'] is String) {
+      final q = (result['query'] as String).trim();
+      if (q.isEmpty) {
+        result.remove('query');
+      } else {
+        result['query'] = q;
+      }
+    }
+    if (result['dayOffset'] == 0) result.remove('dayOffset');
+    if (result['tool'] == 'query_life_metrics' &&
+        !result.containsKey('fromStep')) {
+      result['days'] ??= 7;
+    }
+    if (result['tool'] == 'search_album_photos') result['limit'] ??= 6;
+    if (result['tool'] == 'search_music_notes') result['limit'] ??= 8;
+    return result;
+  }
+
+  Future<TaskRemainder> supplement(List<PlanInput> extra) async {
+    if (!completed ||
+        extra.isEmpty ||
+        extra.any((s) => s.containsKey('id') || s.containsKey('keepStep'))) {
+      throw invalid;
+    }
+    final known = _original.map(_scope).toList();
+    for (final step in extra) {
+      final scope = _scope(step);
+      if (known.any((s) => mapEquals(s, scope))) {
+        throw const RecordConflict('这一步已经查过了，原结果已保留。');
+      }
+      known.add(scope);
+    }
+    return _preview(extra);
+  }
+
+  Future<String> save(TaskRemainder draft) async {
+    final target = completed ? const Uuid().v4() : id;
     if (!identical(draft._owner, this) || !draft.changed) throw invalid;
     await runtime.database.transaction((txn) async {
       await _check(txn);
@@ -287,20 +377,24 @@ final class TaskRevision {
         }
       }
       final now = DateTime.now().millisecondsSinceEpoch;
-      await txn.delete(
-        'agent_task_steps',
-        where: 'task_id=? AND position>=?',
-        whereArgs: [id, done],
-      );
+      if (completed) {
+        await _inherit(txn, target, now);
+      } else {
+        await txn.delete(
+          'agent_task_steps',
+          where: 'task_id=? AND position>=?',
+          whereArgs: [id, done],
+        );
+      }
       for (final (i, input) in draft.inputs.indexed) {
         final stepId = const Uuid().v4();
         await txn.insert('agent_task_steps', {
           'id': stepId,
-          'task_id': id,
+          'task_id': target,
           'position': done + i,
           'title': draft.labels[i],
           'input_json': jsonEncode(input),
-          'operation_id': '$id:$stepId',
+          'operation_id': '$target:$stepId',
           'status': AgentTaskStepStatus.pending.name,
           'updated_at': now,
         });
@@ -315,10 +409,11 @@ final class TaskRevision {
           'result_json': null,
         },
         where: 'id=?',
-        whereArgs: [id],
+        whereArgs: [target],
       );
     });
     runtime.repository.notifyChanged();
+    return target;
   }
 }
 

@@ -46,7 +46,7 @@ final class TaskLoop {
   TaskLoop._(
     this.runtime,
     this.threadId,
-    this.taskId,
+    this._taskId,
     this.provider,
     this._plan,
     this.labels,
@@ -55,7 +55,11 @@ final class TaskLoop {
   static const maxCalls = 6;
   static const _stale = RecordConflict('任务或资料已变化，请回到对话重新核对。');
   final AgentRuntime runtime;
-  final String threadId, taskId;
+  final String threadId;
+  String _taskId;
+  String get taskId => _taskId;
+  bool _supplemented = false;
+  bool get proposingExtra => _suggestion?.revision.completed == true;
   final AgentProvider provider;
   List<AgentTaskStep> _plan;
   List<String> labels;
@@ -224,11 +228,22 @@ final class TaskLoop {
 
   Future<TaskLoopResult?> _suggest(_View view, LoopDecision decision) async {
     if (callsLeft == 0) return _limit();
-    final revision = await TaskRevision.load(runtime, threadId, taskId);
-    final current = await revision.initial();
+    final extra = view.remaining.isEmpty;
+    if (extra && (_supplemented || callsLeft < decision.steps.length + 1)) {
+      return _stop(LoopStop.incomplete, '现有资料还不够，本次无法继续补查。原结果已保留。');
+    }
+    final revision = await TaskRevision.load(
+      runtime,
+      threadId,
+      taskId,
+      forSupplement: extra,
+    );
+    final current = extra ? null : await revision.initial();
     final TaskRemainder draft;
     try {
-      draft = await revision.revise(current, decision.steps);
+      draft = current == null
+          ? await revision.supplement(decision.steps)
+          : await revision.revise(current, decision.steps);
     } on AgentToolFailure {
       return _stop(LoopStop.incomplete, '调整后的查找范围有误，原计划已保留。');
     } on RecordConflict {
@@ -237,14 +252,15 @@ final class TaskLoop {
     if (!draft.changed ||
         revision.done + draft.inputs.length < 2 ||
         (view.next?.status == AgentTaskStatus.failed &&
-            mapEquals(draft.inputs.first, current.inputs.first))) {
+            mapEquals(draft.inputs.first, current!.inputs.first))) {
       return _stop(LoopStop.incomplete, '这次调整没有解决问题，已保留原计划。');
     }
     if (_fingerprint(await _view()) != _baseline) throw _stale;
     final change = (revision: revision, draft: draft);
     // TaskRevision validates all references and rejects duplicate keepStep
     // entries. A complete permutation preserves every reviewed read scope.
-    if (decision.steps.length == current.inputs.length &&
+    if (current != null &&
+        decision.steps.length == current.inputs.length &&
         decision.steps.every((s) => s.containsKey('keepStep'))) {
       await _apply(change, view);
       changes.add('已调整顺序，先${draft.labels.first}。');
@@ -263,14 +279,16 @@ final class TaskLoop {
   Future<void> _apply(_Change change, _View before) async {
     _active();
     final done = change.revision.done;
-    await change.revision.save(change.draft);
+    _taskId = await change.revision.save(change.draft);
+    if (change.revision.completed) _supplemented = true;
     _active();
     final saved = await runtime.taskSteps(taskId);
     if (saved.length != done + change.draft.inputs.length ||
-        !listEquals(
-          saved.take(done).toList(),
-          before.steps.take(done).toList(),
-        )) {
+        (!change.revision.completed &&
+            !listEquals(
+              saved.take(done).toList(),
+              before.steps.take(done).toList(),
+            ))) {
       throw _stale;
     }
     for (final (i, step) in saved.skip(done).indexed) {
@@ -301,7 +319,31 @@ final class TaskLoop {
       cancellation: _cancel,
     );
     await _verified();
-    if (!review.supported) return _stop(LoopStop.incomplete, review.gap);
+    if (!review.supported) {
+      if (!_supplemented && callsLeft >= 3) {
+        final view = await _verified();
+        _active();
+        _calls++;
+        final repair = await LoopDecision.decide(
+          provider: provider,
+          goal: goal,
+          observations: view.observations,
+          remaining: const [],
+          cancellation: _cancel,
+          planStructure: _structure(view),
+          allowSupplement: true,
+          reviewGap: review.gap,
+        );
+        final fresh = await _verified();
+        if (repair.action == LoopAction.revise) {
+          return (await _suggest(fresh, repair))!;
+        }
+        if (repair.action == LoopAction.ask) {
+          return _stop(LoopStop.question, repair.text);
+        }
+      }
+      return _stop(LoopStop.incomplete, review.gap);
+    }
     return (
       stop: LoopStop.answered,
       text: decision.text,
@@ -336,7 +378,9 @@ final class TaskLoop {
         if (proposal == null) throw _stale;
         _suggestion = null;
         await _apply(proposal, initial);
-        changes.add('已按确认的新计划继续查找。');
+        changes.add(
+          proposal.revision.completed ? '已单独补查，原结果保留。' : '已按确认的新计划继续查找。',
+        );
         final stopped = await _advance(await _verified());
         if (stopped != null) return stopped;
       } else if (proposal != null) {
@@ -362,6 +406,7 @@ final class TaskLoop {
             observations: view.observations,
             remaining: view.remaining,
             planStructure: _structure(view),
+            allowSupplement: !_supplemented && callsLeft >= 2,
             remainingTools: {
               for (final n in view.remaining)
                 n: jsonDecode(view.steps[n - 1].inputJson!)['tool'] as String,

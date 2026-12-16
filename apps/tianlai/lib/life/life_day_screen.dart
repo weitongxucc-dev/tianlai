@@ -7,7 +7,9 @@ import '../ui/app_theme.dart';
 import '../ui/dialog_actions.dart';
 import 'life_editors.dart';
 import 'life_models.dart';
+import 'life_related_photos.dart';
 import 'life_store.dart';
+import 'life_timeline.dart';
 
 /// 单日详情：改当天数值、写一句备注、增删饮食条目，并列出当天的修订记录。
 class LifeDayScreen extends StatefulWidget {
@@ -24,12 +26,14 @@ class _DayContent {
   const _DayContent({
     required this.metrics,
     required this.diet,
+    required this.photos,
     required this.revisions,
     required this.dietRevisions,
   });
 
   final LifeDailyMetrics metrics;
   final List<LifeDietEntry> diet;
+  final List<LifeRelatedPhoto> photos;
   final List<LifeMetricRevision> revisions;
 
   /// 每条饮食记录最近一次修订，用来说明「确认后仍可改，且留了旧值」。
@@ -48,9 +52,12 @@ class _LifeDayScreenState extends State<LifeDayScreen> {
   }
 
   Future<_DayContent> _load() async {
-    final metrics = await _store.day(_day);
-    final diet = await _store.dietFor(_day);
-    final dietRevisions = await _store.dietRevisions(day: _day, limit: 40);
+    final (metrics, diet, dietRevisions, photos) = await (
+      _store.day(_day),
+      _store.dietFor(_day),
+      _store.dietRevisions(day: _day, limit: 40),
+      loadLifeRelatedPhotos(widget.repository, _day),
+    ).wait;
     final latestByEntry = <String, LifeDietRevision>{};
     for (final revision in dietRevisions) {
       latestByEntry.putIfAbsent(revision.entryId, () => revision);
@@ -58,6 +65,7 @@ class _LifeDayScreenState extends State<LifeDayScreen> {
     return _DayContent(
       metrics: metrics ?? LifeDailyMetrics(day: _day),
       diet: diet,
+      photos: photos,
       revisions: await _store.revisions(day: _day, limit: 20),
       dietRevisions: latestByEntry,
     );
@@ -287,6 +295,17 @@ class _LifeDayScreenState extends State<LifeDayScreen> {
                   ],
                 ),
               ),
+            if (content.photos.isNotEmpty) ...[
+              const SizedBox(height: 22),
+              const TianlaiSectionHeader(title: '同日相册'),
+              for (final photo in content.photos)
+                LifeRelatedPhotoTile(
+                  key: ValueKey(photo.id),
+                  repository: widget.repository,
+                  photo: photo,
+                  onChanged: _refresh,
+                ),
+            ],
             const SizedBox(height: 22),
             TianlaiSectionHeader(
               title: '修订记录',

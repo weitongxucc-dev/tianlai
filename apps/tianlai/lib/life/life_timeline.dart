@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../album/album_screen.dart';
 import '../media/attachment_store.dart';
 import '../media/original_audio_player.dart';
 import '../records/record.dart';
@@ -11,6 +12,7 @@ import '../records/records_screen.dart';
 import '../ui/app_theme.dart';
 import 'health_connect.dart';
 import 'life_models.dart';
+import 'life_related_photos.dart';
 import 'life_sources.dart';
 
 /// The existing journal filters on creation date. The timeline uses occurrence
@@ -53,6 +55,8 @@ class LifeTimeline extends StatelessWidget {
     required this.readings,
     required this.diet,
     required this.records,
+    this.photos = const [],
+    this.onPhotosChanged,
     required this.confirmingDiet,
     required this.onConfirmDiet,
     required this.onEditDiet,
@@ -68,6 +72,8 @@ class LifeTimeline extends StatelessWidget {
   final List<LifeSourceReading> readings;
   final List<LifeDietEntry> diet;
   final List<LifeTimelineRecord> records;
+  final List<LifeRelatedPhoto> photos;
+  final VoidCallback? onPhotosChanged;
   final Set<String> confirmingDiet;
   final ValueChanged<LifeDietEntry> onConfirmDiet;
   final ValueChanged<LifeDietEntry> onEditDiet;
@@ -105,6 +111,17 @@ class LifeTimeline extends StatelessWidget {
             record: record,
           ),
         ),
+      if (!journalOnly)
+        for (final photo in photos)
+          _TimelineEvent(
+            id: 'album-photo-${photo.id}',
+            label: '相册',
+            child: LifeRelatedPhotoTile(
+              repository: repository,
+              photo: photo,
+              onChanged: onPhotosChanged,
+            ),
+          ),
       for (final metric in const [
         LifeHealthMetric.pressure,
         LifeHealthMetric.weight,
@@ -170,7 +187,7 @@ class LifeTimeline extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    journalOnly ? '按发生日期显示手札。' : '手札、饮食和身体指标会按时间排在这里。',
+                    journalOnly ? '按发生日期显示手札。' : '手札、相册照片、饮食和身体指标会排在这里。',
                     style: text.bodyMedium?.copyWith(
                       color: context.tianlai.muted,
                     ),
@@ -249,6 +266,102 @@ class LifeTimeline extends StatelessWidget {
         };
     final time = matches ? sample.recordedAt : reading.updatedAt;
     return lifeDay(time.toLocal()) == metrics.day ? time : null;
+  }
+}
+
+class LifeRelatedPhotoTile extends StatefulWidget {
+  const LifeRelatedPhotoTile({
+    super.key,
+    required this.repository,
+    required this.photo,
+    this.onChanged,
+  });
+
+  final RecordRepository repository;
+  final LifeRelatedPhoto photo;
+  final VoidCallback? onChanged;
+
+  @override
+  State<LifeRelatedPhotoTile> createState() => _LifeRelatedPhotoTileState();
+}
+
+class _LifeRelatedPhotoTileState extends State<LifeRelatedPhotoTile> {
+  bool _opening = false;
+
+  Future<void> _open() async {
+    if (_opening) return;
+    _opening = true;
+    final selected = widget.photo;
+    final repository = widget.repository;
+    try {
+      final photo = await repository.album.get(selected.id);
+      final sameDay = lifeDay(photo.capturedAt) == selected.capturedDay;
+      final available =
+          sameDay && await lifePhotoOriginalAvailable(photo.media.path);
+      if (!mounted ||
+          widget.photo.id != selected.id ||
+          widget.photo.capturedDay != selected.capturedDay ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      if (!available) {
+        _unavailable();
+        return;
+      }
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) =>
+              AlbumPhotoDetail(repository: repository, photoId: photo.id),
+        ),
+      );
+      if (mounted) widget.onChanged?.call();
+    } on RecordConflict {
+      if (mounted &&
+          widget.photo.id == selected.id &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        _unavailable();
+      }
+    } finally {
+      _opening = false;
+    }
+  }
+
+  void _unavailable() {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('这张照片已不在当天相册里，或本机暂时找不到原件。')));
+    widget.onChanged?.call();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final photo = widget.photo;
+    return ListTile(
+      key: ValueKey('life-photo-${photo.id}'),
+      contentPadding: EdgeInsets.zero,
+      leading: ClipRRect(
+        borderRadius: TianlaiRadii.surface,
+        child: SizedBox.square(
+          dimension: 54,
+          child: photo.available
+              ? Image.file(
+                  File(photo.path),
+                  fit: BoxFit.cover,
+                  cacheWidth: 180,
+                  excludeFromSemantics: true,
+                  errorBuilder: (_, _, _) =>
+                      const Icon(Icons.broken_image_outlined),
+                )
+              : const Icon(Icons.image_not_supported_outlined),
+        ),
+      ),
+      title: Text(photo.linkedToDayRecord ? '已关联当天手札' : '同日相册照片'),
+      subtitle: Text(photo.available ? '查看相册原件' : '本机原件暂不可用'),
+      trailing: photo.available
+          ? const Icon(Icons.chevron_right_rounded)
+          : null,
+      onTap: photo.available ? _open : null,
+    );
   }
 }
 

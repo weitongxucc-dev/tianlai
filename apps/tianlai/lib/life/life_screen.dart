@@ -14,6 +14,7 @@ import 'life_entry_screen.dart';
 import 'life_health_rationale_screen.dart';
 import 'life_metric_matrix.dart';
 import 'life_models.dart';
+import 'life_related_photos.dart';
 import 'life_sources.dart';
 import 'life_sources_screen.dart';
 import 'life_store.dart';
@@ -42,6 +43,7 @@ class _LifeContent {
     required this.latest,
     required this.diet,
     required this.records,
+    required this.photos,
     required this.history,
     required this.readings,
     required this.notices,
@@ -51,6 +53,7 @@ class _LifeContent {
   final Map<LifeHealthMetric, LifeDailyMetrics> latest;
   final List<LifeDietEntry> diet;
   final List<LifeTimelineRecord> records;
+  final List<LifeRelatedPhoto> photos;
   final List<LifeDaySummary> history;
   final List<LifeSourceReading> readings;
   final List<String> notices;
@@ -118,10 +121,11 @@ class _LifeScreenState extends State<LifeScreen> with WidgetsBindingObserver {
 
   Future<_LifeContent> _load(DateTime day) async {
     final sync = day == lifeDay(_now) ? await _store.syncAutomatic(day) : null;
-    final (history, diet, records) = await (
+    final (history, diet, records, photos) = await (
       _store.history(endDay: day),
       _store.dietFor(day),
       loadLifeTimelineRecords(widget.repository, day),
+      loadLifeRelatedPhotos(widget.repository, day),
     ).wait;
     final last = history.lastOrNull;
     final metrics = last?.day == day
@@ -139,6 +143,7 @@ class _LifeScreenState extends State<LifeScreen> with WidgetsBindingObserver {
       history: history,
       diet: diet,
       records: records,
+      photos: photos,
       readings: sync?.readings ?? const [],
       notices: sync?.notices ?? const [],
     );
@@ -424,6 +429,8 @@ class _LifeScreenState extends State<LifeScreen> with WidgetsBindingObserver {
           readings: content.readings,
           diet: _journalOnly ? const [] : content.diet,
           records: content.records,
+          photos: content.photos,
+          onPhotosChanged: _refresh,
           confirmingDiet: _confirmingDiet,
           onConfirmDiet: (entry) => _confirmDiet(context, entry),
           onEditDiet: (entry) => _editDiet(context, entry),

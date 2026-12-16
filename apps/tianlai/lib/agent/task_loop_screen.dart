@@ -114,6 +114,7 @@ class _TaskLoopScreenState extends State<TaskLoopScreen>
     final result = _result;
     final ask = result?.stop == LoopStop.question;
     final changing = result?.stop == LoopStop.revision;
+    final extra = session.proposingExtra;
     final initial = _error == null && !_busy && result == null;
     final completed = _done == session.labels.length;
     return PopScope<LoopExit>(
@@ -177,7 +178,7 @@ class _TaskLoopScreenState extends State<TaskLoopScreen>
                 TextButton(onPressed: () => _stop(), child: const Text('停止')),
               ] else if (result != null) ...[
                 Text(switch (result.stop) {
-                  LoopStop.revision => '换个方式继续查',
+                  LoopStop.revision => extra ? '还需要补查' : '换个方式继续查',
                   LoopStop.question => '还想确认一下',
                   LoopStop.answered => '根据查到的资料',
                   LoopStop.selection => '请选一篇手札',
@@ -193,7 +194,11 @@ class _TaskLoopScreenState extends State<TaskLoopScreen>
                 if (changing) ...[
                   const Divider(height: 30),
                   Text(
-                    _done == 0 ? '原计划' : '前 $_done 步保留，原本接着查',
+                    extra
+                        ? '已查完 $_done 步，原结果会保留'
+                        : _done == 0
+                        ? '原计划'
+                        : '前 $_done 步保留，原本接着查',
                     style: style.titleMedium,
                   ),
                   for (final (index, label)
@@ -214,13 +219,18 @@ class _TaskLoopScreenState extends State<TaskLoopScreen>
                     ),
                   const SizedBox(height: 18),
                   Text(
-                    '同意后会保存新计划，后续资料按本次范围发给 $destination。还可在线判断 ${session.callsLeft} 次。',
+                    extra
+                        ? '同意后会单独保存这次补查，把新增资料片段发给 $destination。还可在线判断 ${session.callsLeft} 次。'
+                        : '同意后会保存新计划，后续资料按本次范围发给 $destination。还可在线判断 ${session.callsLeft} 次。',
                   ),
                   const SizedBox(height: 12),
-                  FilledButton(onPressed: _start, child: const Text('同意调整并继续')),
+                  FilledButton(
+                    onPressed: _start,
+                    child: Text(extra ? '同意并补查' : '同意调整并继续'),
+                  ),
                   TextButton(
                     onPressed: () => Navigator.pop(context),
-                    child: const Text('保留原计划，返回'),
+                    child: Text(extra ? '暂不补查，返回' : '保留原计划，返回'),
                   ),
                 ],
                 for (final c in result.citations) ...[

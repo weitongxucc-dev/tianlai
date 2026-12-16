@@ -2,59 +2,23 @@
 
 听见心里熟悉的声音，也把自己的生活与声音留下来。
 
-Android 个人应用：音乐、独立日记、小桐相册、持续了解本人的个人 Agent，以及熟悉声音的陪伴。
+天籁之声是本地优先的 Android 个人应用。用户通过手札、照片、录音、音乐和生活记录积累自己的资料，选择让个人助手查找、核对和跟进。每个人的称呼、关系与授权以本人的资料为准。
 
-代码仓库：[weitongxucc-dev/tianlai](https://github.com/weitongxucc-dev/tianlai)（公开）。
+## 从这里开始
 
-## 从哪里开始
+| 要解决的问题 | 唯一维护位置 |
+|---|---|
+| 产品为谁服务、边界和验收标准 | [产品需求 PRD](PRD.md)，其中 §9.1.1 定义 Agent Loop，§17 定义日用版准入 |
+| 视觉、组件、动效与无障碍 | [DESIGN V5](DESIGN.md) |
+| 页面入口、返回、保存和中断 | [交互流程](docs/design/interaction-flows.md) |
+| 本期先做什么、验收缺口 | [研发优先级](docs/development-backlog.md) 汇总方向，逐项状态看 [GitHub 当前工单](https://github.com/weitongxucc-dev/tianlai/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22排期%3A当前%22) |
+| 如何协作和改代码 | [协作规则](AGENTS.md) 与 [开发规范](docs/development.md) |
+| 本机准备、构建和测试 | [Android 工程](apps/tianlai/README.md) 与 [合成资料规范](docs/fixtures.md) |
 
-1. **[PRD.md](PRD.md)**：完整产品需求、设计默认、关键待定、交付建议与验收场景。当前唯一产品需求依据。
-2. [PRODUCT.md](PRODUCT.md)：简短定位与文档入口。
-3. [AGENTS.md](AGENTS.md)：长期适用的开发工作规则。
-4. [开发 Issue Backlog](docs/development-backlog.md)：执行顺序、依赖、完成标准和 GitHub Issue 编号。
-5. [Fixture 体系](docs/fixtures.md)：测试输入、真机回归和隐私隔离规则。
+## 工程与证据
 
-## 当前交互设计
+- [Flutter 应用](apps/tianlai/) 和 [音乐内部包](packages/tianlai_music/README.md) 共用一个应用外壳。正式包和独立测试包使用不同的应用标识。
+- [个人助手调研](docs/research/agent-capabilities-20261214/README.md)、[连接器](docs/personal-connectors.md)、[音乐来源](docs/music-acquisition.md)和[开源复用](docs/research/open-source-reuse.md)用于复核选型。
+- [设计评审](designs/prototypes/tianlai-v5-components/README.md)、[界面证据](docs/evidence/)和[历史实验](experiments/agent-runtime/README.md)按当时版本理解。旧版试验不会自动成为产品承诺。
 
-视觉与组件以 [DESIGN.md V5.0](DESIGN.md) 为准。保留陪伴、生活、中央音乐、记忆、我的 4+1 外壳与清透日常、深海沉浸、中性工具三种空间。场景动作、写入保护、状态与验收在同一份设计规范中维护。
-
-- [V4.0 场景集](designs/prototypes/tianlai-v4/README.md)包含六个交互片段和生活滚轮。另见 [V3 历史原型与美术](designs/prototypes/tianlai-v3-daylight-deepsea/README.md)。
-- **[页面结构与关键交互流程](docs/design/interaction-flows.md)**：对应 4+1 外壳的页面目录、保存目标、返回与中断规则。
-- **历史设计演进归档（不覆盖 DESIGN.md）**：[2026-12-07 标杆原型](designs/prototypes/benchmark-2026-12/README.md)、[2026-12 界面草图](designs/wireframes/app-wireframes-2026-12.html)、[v2 四模块交互原型](designs/tianlai-v2/FLOW.md)、[OpenPencil 低保真原型](designs/tianlai-wireframes/README.md)、[陪伴旧高保真](designs/tianlai-companion/README.md)、[视觉参考图板](designs/tianlai-reference-study/index.html) 与 [早期 UI/UX 审计](docs/research/ui-ux-deep-review.md)。
-
-## 参考资料
-
-以下文件只维护证据，不定义另一套产品需求：
-
-- [产品参考与技术证据](docs/research/reference-and-technical-evidence.md)
-- [视觉参考研究与证据边界](docs/research/visual-reference-study.md)
-- [开源复用候选与组合建议](docs/research/open-source-reuse.md)
-- [Today 与个人 Agent 参考](docs/research/today-personal-agent.md)
-- [Personal Agent 深度研究与取证](docs/research/personal-agent-deep-research.md)：公开 UI、长期记忆、持续任务、权限、开源候选与成本假设；未完成真实模型或小米 15 验收。
-- [音乐获取核验记录](docs/music-acquisition.md)
-
-## 当前工作区状态
-
-截至 2026-12-08，[Android 工程](apps/tianlai/README.md)版本为 `0.2.16+28`。全项目文档体系（[PRD.md](PRD.md) v1.4、[DESIGN.md](DESIGN.md)）已统一收敛至 **三空间无框体系** 与 **陪伴 · 生活 ·（中央音乐）· 记忆 · 我的** 4+1 外壳。三条并行开发线（音乐、Agent 陪伴、相册生活）此前提交均已合入总控分支；当前进入总控统一收口阶段——优先迁移全局 `ui/app_theme.dart` 底座、消除模块私有主题副本，随后派发各子线增量适配并完成小米 8 真机验收。逐模块差距见 [开发说明](docs/development.md#2026-11-20-当前实现与-prd-差距)。
-
-2026-11-15：[Android 工程](apps/tianlai/README.md)已推进到 `0.2.6+18`。在附件闭环、ZIP 导出恢复、相册核心和音乐元数据基础上，加入三种照片金句 PNG 模板、1:1/3:4/9:16 比例、超长金句拒绝，以及 Android Keystore AI 配置入口。AI 保留原文／修正／待确认润色／已确认润色；MiniMax 中国区已按 `api.minimaxi.com` 的当前 ASR 与 OpenAI 兼容接口更新，DeepSeek 文本备用已用真实请求验证。同步队列支持离线重试、进程中断恢复和 Supabase REST 边界；本轮加入 Auth 会话（邮箱密码登录，Keystore 加密持久化、账号隔离与自动刷新），并用真实账号完成 `sync_operations` 的 RLS 写入与读回验证，错 owner 写入被 42501 拒绝；61 项以上 App 测试、静态分析通过。`0.2.6` debug APK 已构建并在小米 15 安装，App 内邮箱密码登录成功、owner 绑定与 Keystore 会话持久化生效；App 内新建记录后的真实队列写入与启动同步复验仍待完成；详见 `output/development/foundation/sync-v3/verification.md`。
-
-2026-11-16：工程版本升到 `0.2.13+25`。启动图标与暗色启动窗口改为自绘；音乐补齐内嵌歌词（ID3 USLT / Vorbis / M4A）、纯文本歌词、换封面/移除封面与歌词居中高亮；全站排版与文案收紧（标题 28sp、正文 16sp、去掉重复说明与入口）；相册未配置生日时改为「待整理」可浏览。App 测试 196 项、音乐包 108 项通过，静态分析无问题；debug APK SHA-256 `aa195e206d84952df97227a1c86bc3f9a347be90e25b0c8523afc627d4174a0a` 已在小米 8（Android 10）覆盖安装并走查。
-
-2026-11-16：工程版本升到 `0.2.15+27`。完成第二轮全局 UI/交互打磨：底部导航改为无指示底、选中项提亮，全局迷你播放条常驻；播放器顶部收敛为歌名/歌手与记录、队列，歌词按距离衰减；记录详情顶部栏承载时间与编辑/修订，空正文不再占位，转写时间轴只显示真实可做的阶段，播放器内嵌记录不再叠 AppBar；记录编辑器改为无边框书写面；生活、陪伴、相册照片详情、生活录入面板、AI 配置与账号同步移除常驻说明文案；弹窗取消统一降为次要色，日历底部拆成取消／全部日期，金句卡不再自动弹键盘。修复金句卡取消后输入框控制器提前释放导致的 `_dependents.isEmpty` 红屏，以及“添加链接”弹窗同类释放顺序问题。记录详情权限收为“留给小桐/私密”，编辑器去掉开关说明与常驻保存文案，原始录音只留时长，分享草稿提示收为“已存为草稿”；播放器歌名提到 17sp、歌手 12.5sp，顶部去掉重复队列入口，已有歌词时“更换歌词”降为次要色。App 测试 232 项、音乐包 127 项通过，静态分析无问题；debug APK（154.3 MB，SHA-256 `bb86a9b1db8c692aa4f37393cf48f2cb3e4cfd1c3fc33579aac2a1b57678141b`）已在小米 8（Android 10）覆盖安装，逐页走查音乐、记录、详情、编辑、播放器、生活、相册与陪伴，并复验金句卡关闭、分享接收、陪伴搜索与播放器歌词页。
-
-2026-11-16：工程版本升到 `0.2.7+19`。全站改为暗色底＋红色强调；「我的音乐」加入沉浸式播放器、歌词式转写时间轴和本地导入闭环（批量导入、哈希去重、元数据编辑、删除只删私有副本）；新增「生活」页（体重、步数、血压、饮食，手动录入＋Health Connect 自动来源＋饮食拍照待确认）；修复中文记录同步失败的 UTF-8 编码缺陷；同步队列补上状态可见与幂等重试。App 测试 184 项、音乐包 98 项通过，静态分析无问题。debug APK 已重建成功（154.2 MB，SHA-256 `ec116881a9bcc83475da818d1d82a7b4b80927051817431717e6e3ea3b26159e`），装机与五种状态真机走查待设备连接后执行。
-
-[OpenMausBot 隔离实验](experiments/agent-runtime/README.md)已运行固定上游核心：29 项描述性测试中有 9 项复现缺口，原始接入门槛仍未通过。后续[来源撤回适配](experiments/agent-runtime/REVOCATION.md)的 14 项隔离测试及原 29 项基线回归通过，已覆盖消费者会核对来源版本与当前许可；混合记忆文件可能整体隐藏，多轮 Dream、正式记录接收方与统一任务恢复仍待接入。实验不代表真实模型或手机 Agent 已可用。完整证据边界、下一轮分工见 [开发说明](docs/development.md)。
-
-## 仓库内容与运行
-
-- Android 应用：`apps/tianlai/`；实际环境及构建命令见[工程说明](apps/tianlai/README.md)。
-- 音乐内部包：`packages/tianlai_music/`；接口及验证见[音乐包说明](packages/tianlai_music/README.md)。
-- Agent 隔离实验：`experiments/agent-runtime/`；固定来源、运行命令、首次失败与接入限制见[实验说明](experiments/agent-runtime/README.md)。
-- 产品与研究：`PRD.md`、`docs/`；交互原型和设计素材在 `designs/`。
-- 验证摘要、源码指纹、结构化实验收据与选定截图在 `output/development/`。完整运行日志、实验 SQLite、上游源码缓存、研究原始抓取、模拟器、APK 和构建缓存仅保留在开发电脑；收据中的本机路径及研究取证链接不随仓库提供。Agent 实验可按固定来源与依赖重新生成本地证据。
-
-仓库不包含运行数据库、个人媒体原件、模型密钥或签名密钥。开发安装默认从空资料开始，按系统文件选择器导入。
-
-原有小桐信箱仓库是候选复用与数据迁移对象，本轮没有修改它。工作区目录保留原路径，产品正式名称统一为“天籁之声”。
+产品版本以 [pubspec.yaml](apps/tianlai/pubspec.yaml) 和实际构建参数为准。仓库不存放个人数据库、原始媒体、模型凭据或发布密钥。

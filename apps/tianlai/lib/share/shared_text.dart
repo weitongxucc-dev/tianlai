@@ -50,6 +50,12 @@ typedef ShareSelection = ({ShareChoice choice, String text});
 class _SharedTextReviewState extends State<SharedTextReview>
     with WidgetsBindingObserver {
   late final editor = TextEditingController(text: widget.text);
+  late final paragraphs = widget.text
+      .split(RegExp(r'\r\n|[\r\n\u2028\u2029]'))
+      .map((paragraph) => paragraph.trim())
+      .where((paragraph) => paragraph.isNotEmpty)
+      .toList(growable: false);
+  Route<dynamic>? excerptRoute;
   String? error;
   @override
   void initState() {
@@ -69,23 +75,49 @@ class _SharedTextReviewState extends State<SharedTextReview>
     if (state == AppLifecycleState.paused) {
       editor.clear();
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && ModalRoute.of(context)?.isCurrent == true) {
-          Navigator.pop(context);
+        if (!mounted) return;
+        final navigator = Navigator.of(context);
+        if (excerptRoute case final route? when route.isCurrent) {
+          navigator.removeRoute(route);
         }
+        if (ModalRoute.of(context)?.isCurrent == true) navigator.pop();
       });
     }
   }
 
-  Future<void> select() async {
-    final selected = await Navigator.push<String>(
-      context,
-      MaterialPageRoute(builder: (_) => TextExcerpt(editor.text)),
-    );
-    if (mounted && selected != null) {
+  Future<T?> _excerpt<T>(Widget child) async {
+    final route = MaterialPageRoute<T>(builder: (_) => child);
+    excerptRoute = route;
+    final value = await Navigator.of(context).push(route);
+    excerptRoute = null;
+    return value;
+  }
+
+  void _putInEditor(String value) {
+    if (mounted) {
       setState(() {
-        editor.text = selected;
+        editor.text = value;
         error = null;
       });
+    }
+  }
+
+  Future<void> select([String? original]) async {
+    final selected = await _excerpt<String>(
+      TextExcerpt(original ?? editor.text),
+    );
+    if (selected != null) _putInEditor(selected);
+  }
+
+  Future<void> pickParagraph() async {
+    final selected = await _excerpt<({String? paragraph})>(
+      _SharedParagraphs(paragraphs),
+    );
+    if (!mounted || selected == null) return;
+    if (selected.paragraph case final paragraph?) {
+      _putInEditor(paragraph);
+    } else {
+      await select(widget.text);
     }
   }
 
@@ -124,6 +156,15 @@ class _SharedTextReviewState extends State<SharedTextReview>
                 ),
               ],
             ),
+            if (paragraphs.isNotEmpty &&
+                (paragraphs.length > 1 ||
+                    widget.text.trim().length > 500 ||
+                    editor.text != widget.text))
+              OutlinedButton.icon(
+                onPressed: pickParagraph,
+                icon: const Icon(Icons.segment),
+                label: Text(editor.text == widget.text ? '从原文选一段' : '回原文重选'),
+              ),
             TextField(
               controller: editor,
               minLines: 4,
@@ -174,4 +215,50 @@ class _SharedTextReviewState extends State<SharedTextReview>
       ),
     );
   }
+}
+
+class _SharedParagraphs extends StatelessWidget {
+  const _SharedParagraphs(this.paragraphs);
+
+  final List<String> paragraphs;
+
+  @override
+  Widget build(BuildContext context) => TianlaiSpaceScaffold(
+    space: TianlaiVisualSpace.tool,
+    appBar: AppBar(title: const Text('从原文选一段')),
+    body: SafeArea(
+      child: Column(
+        children: [
+          Expanded(
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              itemCount: paragraphs.length,
+              separatorBuilder: (_, _) => const TianlaiRule(),
+              itemBuilder: (context, index) {
+                final paragraph = paragraphs[index];
+                final problem = sharedTextProblem(paragraph);
+                return ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    paragraph,
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(problem ?? '${paragraph.length} 字'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.pop(context, (paragraph: paragraph)),
+                );
+              },
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop<({String? paragraph})>(context, (
+              paragraph: null,
+            )),
+            child: const Text('手动截取原文'),
+          ),
+        ],
+      ),
+    ),
+  );
 }

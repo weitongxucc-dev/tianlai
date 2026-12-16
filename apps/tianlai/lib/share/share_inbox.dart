@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import '../media/attachment_store.dart';
 import '../records/record.dart';
 import '../records/record_repository.dart';
+import 'shared_text.dart';
 
 /// 原生侧已经复制到应用私有存储的一份分享原件。
 class SharedMediaItem {
@@ -246,6 +247,10 @@ class ShareInboxController {
       }
       final reviewed = await onReviewText?.call(body, batch.id);
       if (_disposed || reviewed == null || reviewed.trim().isEmpty) return;
+      if (sharedTextProblem(reviewed) case final problem?) {
+        _report(problem);
+        return;
+      }
       body = reviewed;
     }
     final scope = 'share:${batch.id}';

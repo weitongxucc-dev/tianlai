@@ -53,21 +53,67 @@ class ReviewReminders {
     return at;
   }
 
+  /// Hand off one current snapshot when the app pauses. The permission check
+  /// may outlive a pending edit, so read the database only after it returns.
+  /// If a write overlaps the reads or the platform hand-off, refresh before
+  /// returning. The native channel replaces all alarms, including an empty set.
+  static Future<void> arm(
+    AgentScheduler scheduler, {
+    required bool Function() isCurrent,
+    DateTime Function()? now,
+  }) async {
+    if (!isCurrent()) return;
+    final enabled = await status() == 'on';
+    if (!isCurrent()) return;
+    final repository = scheduler.runtime.repository;
+    final store = FollowUpStore(scheduler.runtime);
+    var changed = false;
+    void invalidate() => changed = true;
+
+    repository.addListener(invalidate);
+    try {
+      String? sent;
+      do {
+        changed = false;
+        final plans = enabled
+            ? await scheduler.listSchedules()
+            : const <AgentSchedule>[];
+        if (!isCurrent()) return;
+        final tasks = await store.active();
+        if (!isCurrent()) return;
+        if (changed) continue;
+        final windows = _windows(plans, tasks, (now ?? DateTime.now)());
+        if (windows == sent) return;
+        sent = windows;
+        await channel.invokeMethod<void>('background', windows);
+      } while (changed && isCurrent());
+    } finally {
+      repository.removeListener(invalidate);
+    }
+  }
+
   static Future<void> background(
     List<AgentSchedule> schedules, {
     List<FollowUp> tasks = const [],
   }) => channel.invokeMethod<void>(
     'background',
-    jsonEncode([
+    _windows(schedules, tasks, DateTime.now()),
+  );
+
+  static String _windows(
+    List<AgentSchedule> schedules,
+    List<FollowUp> tasks,
+    DateTime now,
+  ) {
+    // The system posts one generic notification for a simultaneous group.
+    final dueTimes = <int>{
       for (final task in tasks)
         if (delivery(task) case final due?)
-          if (due.isAfter(DateTime.now()))
-            {
-              'task': true,
-              'due': due.millisecondsSinceEpoch,
-              'start': 22,
-              'end': 9,
-            },
+          if (due.isAfter(now)) due.millisecondsSinceEpoch,
+    };
+    return jsonEncode([
+      for (final due in dueTimes)
+        {'task': true, 'due': due, 'start': 22, 'end': 9},
       for (final plan in schedules)
         if (plan.enabled)
           {
@@ -75,6 +121,6 @@ class ReviewReminders {
             'start': plan.quietStartHour,
             'end': plan.quietEndHour,
           },
-    ]),
-  );
+    ]);
+  }
 }

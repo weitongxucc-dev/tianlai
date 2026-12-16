@@ -1074,12 +1074,20 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
                     ModalRoute.of(context)?.isCurrent != true) {
                   return;
                 }
-                await Navigator.of(context).push<LoopExit>(
+                final exit = await Navigator.of(context).push<LoopExit>(
                   MaterialPageRoute(
                     builder: (_) =>
                         TaskLoopScreen(session: session, title: item.title),
                   ),
                 );
+                if (exit != null &&
+                    session.taskId != item.id &&
+                    context.mounted &&
+                    mounted &&
+                    widget.runtime == runtime) {
+                  Navigator.of(context).pop();
+                  await _afterLookup(session, exit);
+                }
               })
             : null,
         openSource: _openSource,
@@ -1537,7 +1545,13 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
       ),
     );
     if (!mounted || action == null || widget.runtime != runtime) return;
-    final current = await runtime.task(task.id);
+    await _afterLookup(session, action);
+  }
+
+  Future<void> _afterLookup(TaskLoop session, LoopExit action) async {
+    final runtime = session.runtime;
+    final threadId = session.threadId;
+    final current = await runtime.task(session.taskId);
     if (!mounted || current.threadId != threadId || widget.runtime != runtime) {
       return;
     }
