@@ -576,7 +576,7 @@ void main() {
       final package = File(path.join(temporary.path, 'memory-backup.zip'));
       await LocalBackupStore(
         repository,
-      ).exportTo(package, includeMemories: true);
+      ).exportTo(package, includeHistory: true, includeMemories: true);
       final restored = await RecordRepository.open(
         path.join(temporary.path, 'memory-restored', 'records.sqlite'),
         factory: databaseFactoryFfiNoIsolate,
@@ -638,6 +638,11 @@ void main() {
       expect(manifest['schemaVersion'], isNot(8));
       expect(manifest['uncoveredScopes'], [
         'music_audio',
+        'agent_threads',
+        'agent_messages',
+        'agent_tasks',
+        'agent_schedules',
+        'companion_turns',
         'voice_profiles',
         'voice_files',
         'companion_memories',

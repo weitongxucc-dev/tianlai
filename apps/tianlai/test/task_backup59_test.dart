@@ -100,7 +100,7 @@ void main() {
     final original = AgentRuntime(source, provider: model);
     final request = await original.send(thread, _goal);
     model.beforeReply = () async {
-      await LocalBackupStore(source).exportTo(file);
+      await LocalBackupStore(source).exportTo(file, includeHistory: true);
     };
     final reply = await original.answer(request, stream: true);
     expect(
@@ -212,7 +212,7 @@ void main() {
         'created_at': yesterday,
         'updated_at': yesterday,
       });
-      await LocalBackupStore(source).exportTo(file);
+      await LocalBackupStore(source).exportTo(file, includeHistory: true);
       final agent = await reopen(fresh);
       expect((await agent.toolConfirmations()).single.resultId, task);
       expect(await agent.toolConfirmations(pendingOnly: true), isEmpty);

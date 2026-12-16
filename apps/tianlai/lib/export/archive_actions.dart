@@ -13,6 +13,7 @@ Future<void> exportArchive(
 ) async {
   try {
     var includeMemories = false;
+    var includeHistory = false;
     var includeVoices = false;
     var includeSongs = false;
     final proceed = await showDialog<bool>(
@@ -45,7 +46,14 @@ Future<void> exportArchive(
                   onChanged: (v) => update(() => includeVoices = v ?? false),
                 ),
                 CheckboxListTile(
-                  title: const Text('包含陪伴记忆与会话'),
+                  title: const Text('包含对话、待办和任务'),
+                  subtitle: const Text('包括定时安排和对话里引用的内容'),
+                  value: includeHistory,
+                  onChanged: (v) => update(() => includeHistory = v ?? false),
+                ),
+                CheckboxListTile(
+                  title: const Text('包含陪伴记忆'),
+                  subtitle: const Text('同时选中对话时，也会带上待确认的记忆'),
                   value: includeMemories,
                   onChanged: (v) => update(() => includeMemories = v ?? false),
                 ),
@@ -66,22 +74,27 @@ Future<void> exportArchive(
     );
     final result = await LocalBackupStore(repository).exportTo(
       target,
+      includeHistory: includeHistory,
       includeMemories: includeMemories,
       includeVoices: includeVoices,
       includeSongs: includeSongs,
     );
-    final saved = await BackupDevice.saveExport(
-      result.file.path,
-      path.basename(result.file.path),
-    );
+    late final bool saved;
+    try {
+      if (!context.mounted) return;
+      saved = await BackupDevice.saveExport(
+        result.file.path,
+        path.basename(result.file.path),
+      );
+    } finally {
+      // The system picker writes its own copy. This file was created
+      // exclusively for the current handoff, including when cancelled.
+      if (await target.exists()) await target.delete();
+    }
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(
-          saved
-              ? '已导出本机资料（${result.bytes} 字节）'
-              : '已生成本机导出包：${result.file.path}',
-        ),
+        content: Text(saved ? '已导出本机资料' : '已取消保存，没有导出副本。'),
         duration: const Duration(seconds: 8),
       ),
     );

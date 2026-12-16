@@ -162,7 +162,7 @@ Future<void> taskBackupRestoreWalk({
   final archive = File(path.join(temporary.path, 'task-backup.zip'));
   final exported = await LocalBackupStore(
     original,
-  ).exportTo(archive, includeMemories: true);
+  ).exportTo(archive, includeHistory: true, includeMemories: true);
   expect(await restored.agent.tasks(), isEmpty);
   final backup = LocalBackupStore(restored);
   expect((await backup.reviewImport(archive)).alreadyRestored, isFalse);

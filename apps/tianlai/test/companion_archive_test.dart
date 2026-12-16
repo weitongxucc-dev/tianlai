@@ -328,6 +328,30 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('取消系统保存不会提示已导出，也不保留临时副本', (tester) async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    String? staged;
+    messenger.setMockMethodCallHandler(_backupChannel, (call) async {
+      expect(call.method, 'saveFile');
+      staged = call.arguments['path'] as String;
+      expect(await File(staged!).exists(), isTrue);
+      return false;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(_backupChannel, null));
+    await home(tester);
+    await _openArchive(tester);
+    await tester.tap(find.text('保存一份副本'));
+    await _find(tester, find.text('要带走哪些内容？'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.widgetWithText(FilledButton, '导出'));
+    await _find(tester, find.text('已取消保存，没有导出副本。'));
+    expect(find.textContaining('已导出本机资料'), findsNothing);
+    expect(find.textContaining(directory.path), findsNothing);
+    expect(await tester.runAsync(() => File(staged!).exists()), isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('归档页可返回搜索，并用现有动作生成实包、在另一隔离库预检后取消', (tester) async {
     late String exportedPath;
     String? selected;
@@ -338,7 +362,9 @@ void main() {
       bridgeCalls.add(call.method);
       switch (call.method) {
         case 'saveFile':
-          exportedPath = call.arguments['path'] as String;
+          final staged = File(call.arguments['path'] as String);
+          exportedPath = path.join(directory.path, 'saved-copy.zip');
+          await staged.copy(exportedPath);
           expect(call.arguments['mime'], 'application/zip');
           expect(call.arguments['name'], endsWith('.zip'));
           return true;

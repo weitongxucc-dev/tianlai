@@ -931,8 +931,9 @@ class AgentRuntime {
           if (round == finalRound) return null;
           if (!planning && general) {
             final calls = response.toolCalls;
-            final proposals =
-                calls.where((call) => call.name == 'create_task').length;
+            final proposals = calls
+                .where((call) => call.name == 'create_task')
+                .length;
             final asks = calls.any((call) => call.name == 'ask_task_detail');
             if ((proposals > 0 && proposals != calls.length) ||
                 (asks && calls.length != 1)) {
@@ -1872,15 +1873,45 @@ class AgentRuntime {
     return [for (final row in rows) await _message(row)];
   }
 
-  /// 应用重启后，未形成回复的处理中消息重新进入可执行状态。
-  Future<void> recoverInterruptedMessages() async {
-    await database.update(
+  /// 已发出的请求只能由本人重试。保留流式回复的位置，避免重试时重复插入。
+  Future<void> recoverInterruptedMessages() => database.transaction((
+    txn,
+  ) async {
+    final interrupted = await txn.rawQuery(
+      '''SELECT m.id, a.id AS audit_id
+         FROM agent_messages m JOIN agent_run_audits a ON a.message_id = m.id
+         WHERE m.role = ? AND m.status = ? AND a.scope = 'request'
+           AND a.status = 'processing'
+           AND NOT EXISTS (SELECT 1 FROM agent_tool_calls WHERE message_id = m.id)
+           AND NOT EXISTS (SELECT 1 FROM agent_tool_confirmations WHERE message_id = m.id)''',
+      [AgentMessageRole.user.name, AgentMessageStatus.processing.name],
+    );
+    for (final row in interrupted) {
+      const reason = '上次回复中断了。';
+      await txn.update(
+        'agent_messages',
+        {'status': AgentMessageStatus.cancelled.name, 'error': reason},
+        where: '(id = ? OR reply_to = ?) AND status = ?',
+        whereArgs: [row['id'], row['id'], AgentMessageStatus.processing.name],
+      );
+      await txn.update(
+        'agent_run_audits',
+        {
+          'status': 'cancelled',
+          'cancel_reason': reason,
+          'updated_at': DateTime.now().millisecondsSinceEpoch,
+        },
+        where: 'id = ?',
+        whereArgs: [row['audit_id']],
+      );
+    }
+    await txn.update(
       'agent_messages',
       {'status': AgentMessageStatus.waiting.name, 'error': null},
       where: 'status = ?',
       whereArgs: [AgentMessageStatus.processing.name],
     );
-  }
+  });
 
   Future<AgentThread> threadForTools(String id) async =>
       _thread(await _threadRow(id));

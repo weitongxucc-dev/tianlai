@@ -71,6 +71,7 @@ class RecordingController extends ChangeNotifier {
   bool permissionGranted = false;
   bool busy = false;
   bool _polling = false;
+  int _commandVersion = 0;
   bool _disposed = false;
   Timer? _timer;
   bool _captureStopped = true;
@@ -277,10 +278,15 @@ class RecordingController extends ChangeNotifier {
   Future<void> _poll() async {
     if (_polling || busy || _disposed || !active) return;
     _polling = true;
+    final version = _commandVersion;
     try {
-      _apply(await device.status());
+      final snapshot = await device.status();
+      // 查询期间可能已暂停或结束录音，旧状态不能覆盖操作回执。
+      if (_disposed || version != _commandVersion) return;
+      _apply(snapshot);
       if (!active) await _finish(resume: state == 'ready');
     } catch (error) {
+      if (_disposed || version != _commandVersion) return;
       message = '无法读取录音状态：$error。请结束录音并检查原音草稿。';
     } finally {
       _polling = false;
@@ -293,6 +299,7 @@ class RecordingController extends ChangeNotifier {
     if (_stopUnconfirmed && !['stop', 'interrupt'].contains(action)) {
       throw const RecordConflict('请先确认结束录音，音乐仍保持暂停。');
     }
+    _commandVersion++;
     busy = true;
     _changed();
     try {

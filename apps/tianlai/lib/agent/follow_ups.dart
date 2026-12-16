@@ -253,7 +253,10 @@ class FollowUpStore {
     );
   }
 
-  Future<FollowUpReceipt> confirm(LocalFollowUpConfirmation draft) async {
+  Future<FollowUpReceipt> confirm(
+    LocalFollowUpConfirmation draft, {
+    bool remind = false,
+  }) async {
     final previous = await receiptFor(draft);
     if (previous != null) return previous;
     try {
@@ -261,6 +264,7 @@ class FollowUpStore {
         (title: draft.title, at: draft.at),
         source: draft.source,
         selectedDay: draft.day,
+        remind: remind,
         confirmation: draft,
       );
     } on DatabaseException catch (error) {

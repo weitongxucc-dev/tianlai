@@ -1379,7 +1379,7 @@ void main() {
     );
     expect(await agent.audits(messageId: messageId), hasLength(1));
     final package = File(path.join(directory.path, 'agent-backup.zip'));
-    await LocalBackupStore(repository).exportTo(package, includeMemories: true);
+    await LocalBackupStore(repository).exportTo(package, includeHistory: true, includeMemories: true);
 
     final restored = await RecordRepository.open(
       path.join(directory.path, 'restored', 'records.sqlite'),

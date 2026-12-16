@@ -47,6 +47,10 @@ class ReviewReminders {
   static DateTime? delivery(FollowUp item) {
     final at = item.at;
     if (at == null || !item.remind) return null;
+    return deliveryAt(at);
+  }
+
+  static DateTime deliveryAt(DateTime at) {
     if (at.hour >= 22 || at.hour < 9) {
       return DateTime(at.year, at.month, at.day + (at.hour >= 22 ? 1 : 0), 9);
     }

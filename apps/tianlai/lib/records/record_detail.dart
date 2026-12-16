@@ -29,8 +29,14 @@ class RecordDetail extends StatefulWidget {
   State<RecordDetail> createState() => _RecordDetailState();
 }
 
+typedef _DetailContent = ({
+  RecordEntry entry,
+  RecordEntry? parent,
+  List<RecordEntry> additions,
+});
+
 class _RecordDetailState extends State<RecordDetail> {
-  late Future<(RecordEntry, List<RecordEntry>)> _content;
+  late Future<_DetailContent> _content;
   RecordEntry? _entry;
   int _loadId = 0;
   @override
@@ -50,18 +56,32 @@ class _RecordDetailState extends State<RecordDetail> {
     final loadId = ++_loadId;
     setState(() {
       _content = _load().then((value) {
-        if (mounted && loadId == _loadId && !identical(_entry, value.$1)) {
-          setState(() => _entry = value.$1);
+        if (mounted && loadId == _loadId && !identical(_entry, value.entry)) {
+          setState(() => _entry = value.entry);
         }
         return value;
       });
     });
   }
 
-  Future<(RecordEntry, List<RecordEntry>)> _load() async => (
-    await widget.repository.get(widget.entryId),
-    await widget.repository.additions(widget.entryId),
-  );
+  Future<_DetailContent> _load() async {
+    final repository = widget.repository;
+    final entry = await repository.get(widget.entryId);
+    // Album and timeline links can open an addition directly. Its media
+    // belong here, but new additions and inherited permissions use the root.
+    if (entry.parentId case final id?) {
+      return (
+        entry: entry,
+        parent: await repository.get(id),
+        additions: const <RecordEntry>[],
+      );
+    }
+    return (
+      entry: entry,
+      parent: null,
+      additions: await repository.additions(entry.id),
+    );
+  }
 
   Future<void> _history(RecordEntry entry) => Navigator.of(context).push(
     MaterialPageRoute(
@@ -128,7 +148,10 @@ class _RecordDetailState extends State<RecordDetail> {
         toolbarHeight: MediaQuery.textScalerOf(context).scale(16) > 22
             ? 96
             : 56,
-        title: Text('手札', style: Theme.of(context).textTheme.headlineLarge),
+        title: Text(
+          entry?.parentId == null ? '手札' : '手札补充',
+          style: Theme.of(context).textTheme.headlineLarge,
+        ),
         actions: [
           if (entry != null) ...[
             IconButton(
@@ -159,7 +182,7 @@ class _RecordDetailState extends State<RecordDetail> {
           ],
         ],
       ),
-      body: FutureBuilder<(RecordEntry, List<RecordEntry>)>(
+      body: FutureBuilder<_DetailContent>(
         future: _content,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
@@ -168,7 +191,7 @@ class _RecordDetailState extends State<RecordDetail> {
           if (!snapshot.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
-          final (entry, additions) = snapshot.data!;
+          final (:entry, :parent, :additions) = snapshot.data!;
           return SafeArea(
             child: Column(
               children: [
@@ -187,7 +210,7 @@ class _RecordDetailState extends State<RecordDetail> {
                               date: entry.occurredAt,
                               title: entry.title,
                               body: entry.body,
-                              policy: _policies(context, entry),
+                              policy: _policies(context, entry, parent: parent),
                             ),
                             if (entry.growthSummary case final summary?) ...[
                               const SizedBox(height: 20),
@@ -219,7 +242,7 @@ class _RecordDetailState extends State<RecordDetail> {
                       EntryAiPanel(
                         repository: widget.repository,
                         entryId: entry.id,
-                        allowAi: entry.allowAi,
+                        allowAi: entry.allowAi && (parent?.allowAi ?? true),
                       ),
                       EntryAttachments(
                         store: widget.repository.attachments,
@@ -358,20 +381,40 @@ class _RecordDetailState extends State<RecordDetail> {
                     ],
                   ),
                 ),
-                EntryComposer(
-                  repository: widget.repository,
-                  parent: entry,
-                  editorKey: const Key('append-record'),
-                  voiceKey: const Key('append-recording'),
-                  voice: () =>
-                      openRecording(context, widget.repository, parent: entry),
-                  editor: () => openRecordEditor(
-                    context,
-                    widget.repository,
+                if (parent != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: FilledButton.tonalIcon(
+                      icon: const Icon(Icons.menu_book_outlined),
+                      label: const Text('回到原手札继续记'),
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => RecordDetail(
+                            repository: widget.repository,
+                            entryId: parent.id,
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  EntryComposer(
+                    repository: widget.repository,
                     parent: entry,
+                    editorKey: const Key('append-record'),
+                    voiceKey: const Key('append-recording'),
+                    voice: () => openRecording(
+                      context,
+                      widget.repository,
+                      parent: entry,
+                    ),
+                    editor: () => openRecordEditor(
+                      context,
+                      widget.repository,
+                      parent: entry,
+                    ),
+                    onSaved: () {},
                   ),
-                  onSaved: () {},
-                ),
               ],
             ),
           );

@@ -83,8 +83,8 @@ void main() {
     final store = LocalBackupStore(source);
     reduced = File('${root.path}/reduced.zip');
     full = File('${root.path}/full.zip');
-    await store.exportTo(reduced);
-    await store.exportTo(full, includeMemories: true);
+    await store.exportTo(reduced, includeHistory: true);
+    await store.exportTo(full, includeHistory: true, includeMemories: true);
 
     restored = await open('restored');
     local = AgentTaskRunner(restored.agent);

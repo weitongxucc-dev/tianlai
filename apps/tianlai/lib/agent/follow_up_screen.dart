@@ -841,6 +841,7 @@ class _EditorState extends State<_Editor> {
   bool _extracted = false;
   bool _excerptChanged = false;
   bool _sourceBlocked = false;
+  late bool _remind = widget.item?.remind ?? false;
   String? _error;
   NotificationSchedule? _suggestion;
 
@@ -902,6 +903,7 @@ class _EditorState extends State<_Editor> {
   }
 
   bool get _changed =>
+      _remind != (widget.item?.remind ?? false) ||
       title.text != (widget.item?.task.title ?? widget.issueTitle ?? '') ||
       excerpt.text != widget.draft.trim() ||
       at != (widget.item == null ? widget.issue?.dueAt : widget.item!.at) ||
@@ -999,6 +1001,7 @@ class _EditorState extends State<_Editor> {
           ? null
           : DateTime(date.year, date.month, date.day, time.hour, time.minute);
       day = time == null ? date?.toString().substring(0, 10) : null;
+      if (at == null) _remind = false;
       _error = null;
       notice = null;
     });
@@ -1083,6 +1086,7 @@ class _EditorState extends State<_Editor> {
         } else {
           title.text = result.title;
           at = result.at;
+          _remind = false;
           day = null;
           _extracted = true;
           notice = at == null ? '未找到明确时间，可手动选择。' : '请核对识别出的标题和时间。';
@@ -1111,7 +1115,8 @@ class _EditorState extends State<_Editor> {
       if (!await _confirm(
             context,
             unscheduled ? '时间未定，先保存待办？' : '核对本机待办',
-            '${request.title}\n$when · ${request.source}\n\n只保存这一条，不会设置提醒或写入系统日历。',
+            '${request.title}\n$when · ${request.source}\n\n'
+            '${_remind ? "同时申请到时提醒，不写入系统日历。" : "只保存这一条，不会设置提醒或写入系统日历。"}',
             unscheduled ? '按未定时间保存' : '保存这条待办',
           ) ||
           !mounted) {
@@ -1146,8 +1151,25 @@ class _EditorState extends State<_Editor> {
         _error = null;
         saving = true;
       });
+      final shared = source == '系统分享';
+      var remind = shared && _remind && at != null;
+      if (remind && widget.item?.remind != true) {
+        try {
+          remind = await ReviewReminders.allowTask();
+        } on MissingPluginException {
+          remind = false;
+        } on PlatformException {
+          remind = false;
+        }
+        if (!mounted) return;
+        if (!at!.isAfter(DateTime.now())) {
+          throw const RecordConflict('时间已过，请修改或清除时间。');
+        }
+      }
+      var replayed = false;
       if (request != null) {
-        final receipt = await widget.store.confirm(request);
+        final receipt = await widget.store.confirm(request, remind: remind);
+        replayed = receipt.replayed;
         if (mounted && !receipt.replayed && _memory != null) {
           ScaffoldMessenger.of(
             context,
@@ -1168,13 +1190,25 @@ class _EditorState extends State<_Editor> {
           (title: title.text, at: at),
           source: source,
           original: widget.item,
+          remind: shared ? remind : null,
           issue: widget.issue,
           clearDay: day == null,
           selectedDay: day,
           confirmedPrevious: widget.confirmedPrevious,
         );
       }
-      if (mounted) Navigator.pop(context);
+      if (!mounted) return;
+      if (shared && !replayed) {
+        final message = remind
+            ? '已保存待办，计划在${followUpTime(ReviewReminders.deliveryAt(at!))}提醒。'
+            : _remind
+            ? '待办已保存，提醒未开启。请检查系统通知权限。'
+            : '已保存到「每日简报」，未设置提醒。';
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(message)));
+      }
+      Navigator.pop(context);
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -1292,6 +1326,19 @@ class _EditorState extends State<_Editor> {
               ignoring: busy || saving,
               child: FollowUpSchedule(day: day, at: at, onChanged: _schedule),
             ),
+            if (source == '系统分享' && at != null)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('到时提醒'),
+                subtitle: Text(
+                  '${ReviewReminders.deliveryAt(at!) == at ? "" : "夜间静默，顺延到${followUpTime(ReviewReminders.deliveryAt(at!))}。"}'
+                  '后台只提示有待办到期。系统省电可能延迟通知。',
+                ),
+                value: _remind,
+                onChanged: busy || saving
+                    ? null
+                    : (value) => setState(() => _remind = value),
+              ),
             const SizedBox(height: 20),
             const Divider(),
             const SizedBox(height: 14),

@@ -110,6 +110,7 @@ class LocalBackupStore {
 
   Future<BackupExportResult> exportTo(
     File target, {
+    bool includeHistory = false,
     bool includeMemories = false,
     bool includeVoices = false,
     bool includeSongs = false,
@@ -117,6 +118,7 @@ class LocalBackupStore {
     supportDirectory,
     () => _export(
       target,
+      includeHistory: includeHistory,
       includeMemories: includeMemories,
       includeVoices: includeVoices,
       includeSongs: includeSongs,
@@ -125,6 +127,7 @@ class LocalBackupStore {
 
   Future<BackupExportResult> _export(
     File target, {
+    required bool includeHistory,
     required bool includeMemories,
     required bool includeVoices,
     required bool includeSongs,
@@ -141,14 +144,42 @@ class LocalBackupStore {
         normalized.remove('voice_settings');
         normalized.remove('voice_profiles');
       }
+      // A proposal can point to both a source message and a memory.
+      // Keep its links intact only when both sets have been selected.
+      if (!includeHistory) {
+        normalized.remove('companion_turns');
+        normalized.removeWhere(
+          (name, _) =>
+              name.startsWith('agent_') && name != 'agent_memory_metadata',
+        );
+      }
+      final excluded = {
+        if (!includeHistory) ...[
+          'agent_thread',
+          'agent_message',
+          'agent_task',
+          'agent_schedule',
+          'agent_connector',
+        ],
+        if (!includeMemories) 'agent_memory',
+      };
+      for (final table in ['sync_operations', 'sync_conflicts']) {
+        normalized[table]!.removeWhere(
+          (row) => excluded.contains(row['entity_type']),
+        );
+      }
+      normalized['sync_inbox']!.removeWhere((row) {
+        final envelope = jsonDecode(row['envelope'] as String);
+        return excluded.contains(envelope['entity_type']);
+      });
       if (!includeMemories) {
         normalized.remove('companion_memories');
-        normalized.remove('companion_turns');
         normalized.remove('agent_memory_proposals');
         normalized.remove('agent_memory_metadata');
         normalized.remove('agent_memory_conflicts');
         for (final table in _taskTables) {
-          for (final row in normalized[table]!) {
+          for (final row
+              in normalized[table] ?? const <Map<String, Object?>>[]) {
             row['result_json'] = _withoutMemoryResults(row['result_json']);
           }
         }
@@ -202,11 +233,16 @@ class LocalBackupStore {
         'files': fileEntries,
         'uncoveredScopes': [
           if (!includeSongs) 'music_audio',
-          if (!includeVoices) ...['voice_profiles', 'voice_files'],
-          if (!includeMemories) ...[
-            'companion_memories',
-            'agent_memory_proposals',
+          if (!includeHistory) ...[
+            'agent_threads',
+            'agent_messages',
+            'agent_tasks',
+            'agent_schedules',
+            'companion_turns',
           ],
+          if (!includeVoices) ...['voice_profiles', 'voice_files'],
+          if (!includeMemories) 'companion_memories',
+          if (!includeMemories || !includeHistory) 'agent_memory_proposals',
         ],
         'syncOwner': binding.owner,
         'syncProject': binding.project,
@@ -503,6 +539,7 @@ class LocalBackupStore {
         '预计新增记录及补充 $newRecords 条，相册照片 $newPhotos 张，成长故事 $newStories 个。',
         if (alreadyHere.isNotEmpty) '手机上已有${alreadyHere.join('、')}，不会重复添加。',
         '备份里的生活和音乐\n$life 曲库 ${snapshot.music?.songs.length ?? 0} 首。',
+        '对话消息 ${tables['agent_messages']!.length + tables['companion_turns']!.length} 条，待办和任务 ${tables['agent_tasks']!.length} 项，陪伴记忆 ${tables['companion_memories']!.length} 条。',
         '这台手机上的原有记录会保留。',
       ];
       return (alreadyRestored: false, summary: summary.join('\n\n'));

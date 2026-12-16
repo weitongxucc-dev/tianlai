@@ -2076,7 +2076,7 @@ void main() {
         tester
             .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
             .map((e) => e.value),
-        [false, false, false],
+        [false, false, false, false],
       );
       await capture(tester, 'include-$scale');
       await tap(tester, find.text('取消'));

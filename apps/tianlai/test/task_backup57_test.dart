@@ -99,7 +99,7 @@ void main() {
     final draft = (await journal.createDraft(notes.toList())).draft!;
     final store = LocalBackupStore(source);
     final file = File('${root.path}/local.zip');
-    await store.exportTo(file);
+    await store.exportTo(file, includeHistory: true);
     final archive = ZipDecoder().decodeBytes(await file.readAsBytes());
     expect(
       utf8.decode(archive.findFile('data.json')!.content).contains(memory),
@@ -163,7 +163,9 @@ void main() {
       await source.agent.pauseTask(paused);
       final before = await source.agent.taskSteps(paused);
       final archive = File('${root.path}/complete.zip');
-      await LocalBackupStore(source).exportTo(archive, includeMemories: true);
+      await LocalBackupStore(
+        source,
+      ).exportTo(archive, includeHistory: true, includeMemories: true);
       await LocalBackupStore(restored).importFrom(archive);
       final agent = AgentRuntime(restored, provider: FakeAgentProvider([]));
       final local = AgentTaskRunner(agent);

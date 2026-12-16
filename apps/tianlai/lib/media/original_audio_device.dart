@@ -33,6 +33,7 @@ class AndroidOriginalAudioDevice implements OriginalAudioDevice {
   Timer? _timer;
   bool _polling = false;
   bool _closed = false;
+  int _commandVersion = 0;
 
   @override
   Stream<OriginalAudioStatus> get states => _states.stream;
@@ -43,6 +44,7 @@ class AndroidOriginalAudioDevice implements OriginalAudioDevice {
     int? index,
     int positionMs = 0,
   ]) async {
+    if (action != 'status') _commandVersion++;
     final result = await _channel.invokeMapMethod<String, dynamic>(action, {
       'id': _id,
       'paths': ?paths,
@@ -62,7 +64,7 @@ class AndroidOriginalAudioDevice implements OriginalAudioDevice {
       positionMs: (result['positionMs'] as num?)?.toInt() ?? 0,
       message: result['message'] as String?,
     );
-    if (!_closed) _states.add(status);
+    if (!_closed && action != 'status') _states.add(status);
     return status;
   }
 
@@ -86,10 +88,15 @@ class AndroidOriginalAudioDevice implements OriginalAudioDevice {
   Future<void> _poll() async {
     if (_closed || _polling) return;
     _polling = true;
+    final version = _commandVersion;
     try {
-      await _command('status');
+      final status = await _command('status');
+      // 同一个播放器可以反复暂停和重播，旧查询不能打断新一轮回听。
+      if (!_closed && version == _commandVersion) _states.add(status);
     } catch (error, stack) {
-      if (!_closed) _states.addError(error, stack);
+      if (!_closed && version == _commandVersion) {
+        _states.addError(error, stack);
+      }
     } finally {
       _polling = false;
     }
