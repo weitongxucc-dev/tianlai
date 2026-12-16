@@ -22,7 +22,19 @@ const _observations = <Map<String, Object?>>[
     'truncated': true,
   },
 ];
-const _quote = {'step': 1, 'quote': '周六  准备场地。'};
+const _quote = {'step': 1, 'item': 1};
+const _plan = <int, Map<String, Object?>>{
+  2: {
+    'tool': 'search_records',
+    'limit': 4,
+    'bound': true,
+    'query': '不发送的手札检索词',
+    'title': '不发送的标题',
+    'id': 'synthetic-record-id',
+  },
+  3: {'tool': 'get_record', 'fromStep': 2, 'bound': false, 'failed': true},
+  4: {'tool': 'query_life_metrics', 'days': 3, 'failed': '不要发送非布尔值'},
+};
 
 Map<String, Object?> _args(
   String action, {
@@ -71,6 +83,7 @@ Future<LoopDecision> _decide(
   _Provider provider, {
   List<int> remaining = const [],
   Map<int, String> remainingTools = const {},
+  Map<int, Map<String, Object?>> planStructure = const {},
   AgentCancellationToken? token,
 }) => LoopDecision.decide(
   provider: provider,
@@ -78,6 +91,7 @@ Future<LoopDecision> _decide(
   observations: _observations,
   remaining: remaining,
   remainingTools: remainingTools,
+  planStructure: planStructure,
   cancellation: token ?? AgentCancellationToken(),
 );
 
@@ -168,6 +182,135 @@ void main() {
     expect(decision.action, LoopAction.finish);
     expect(decision.text, '场地安排在周六。');
     expect(decision.citations, [(step: 1, quote: '周六  准备场地。')]);
+    expect(decision.steps, isEmpty);
+  });
+
+  test(
+    'offers a revision with plan shape and returns proposed steps',
+    () async {
+      const steps = [
+        {'tool': 'search_album_photos', 'fromStep': 2, 'dayOffset': -1},
+        {'keepStep': 3},
+      ];
+      final provider = _Provider([
+        _call(_args('revise', text: '加查活动前一天的照片，核对场地准备。')..['steps'] = steps),
+      ]);
+
+      final decision = await _decide(
+        provider,
+        remaining: [3, 4],
+        planStructure: _plan,
+      );
+
+      expect(provider.requests, 1);
+      expect(decision.action, LoopAction.revise);
+      expect(decision.text, '加查活动前一天的照片，核对场地准备。');
+      expect(decision.steps, steps);
+      final function = provider.sentTools.single['function'] as Map;
+      final properties = (function['parameters'] as Map)['properties'] as Map;
+      expect((properties['action'] as Map)['enum'], contains('revise'));
+      final stepSchema = properties['steps'] as Map;
+      expect(stepSchema['minItems'], 1);
+      expect(stepSchema['maxItems'], 5);
+      final fields = (stepSchema['items'] as Map)['properties'] as Map;
+      expect(fields.keys, containsAll(['keepStep', 'tool', 'fromStep']));
+      expect(fields.containsKey('id'), false);
+      final payload =
+          jsonDecode(provider.sentMessages.last['content'] as String) as Map;
+      expect(payload['planStructure'], {
+        '2': {'tool': 'search_records', 'limit': 4, 'bound': true},
+        '3': {
+          'tool': 'get_record',
+          'fromStep': 2,
+          'bound': false,
+          'failed': true,
+        },
+        '4': {'tool': 'query_life_metrics', 'days': 3},
+      });
+      expect(provider.sentMessages.first['content'], contains('改动范围由本人核对'));
+    },
+  );
+
+  test('rejects revisions without remaining work or plan structure', () async {
+    final revise = _call(
+      _args('revise', text: '保留手札。')
+        ..['steps'] = [
+          {'keepStep': 3},
+        ],
+    );
+    await expectLater(
+      _decide(_Provider([revise]), remaining: [3]),
+      throwsA(isA<AgentProviderFailure>()),
+    );
+    await expectLater(
+      _decide(_Provider([revise]), planStructure: _plan),
+      throwsA(isA<AgentProviderFailure>()),
+    );
+  });
+
+  test('cannot continue an unchanged failed step', () async {
+    final next = _call(_args('next'));
+    await expectLater(
+      _decide(_Provider([next]), remaining: [3, 4], planStructure: _plan),
+      throwsA(isA<AgentProviderFailure>()),
+    );
+    final revised = _call(
+      _args('revise', text: '先看近期记录，再核对原手札。')
+        ..['steps'] = [
+          {'keepStep': 4},
+          {'keepStep': 3},
+        ],
+    );
+    final decision = await _decide(
+      _Provider([revised]),
+      remaining: [3, 4],
+      planStructure: _plan,
+    );
+    expect(decision.action, LoopAction.revise);
+    expect(decision.steps, [
+      {'keepStep': 4},
+      {'keepStep': 3},
+    ]);
+  });
+
+  test('rejects steps outside the revision contract', () async {
+    const keep = {'keepStep': 3};
+    for (final steps in [
+      null,
+      [],
+      List.filled(6, keep),
+      [
+        {'keepStep': 2},
+      ],
+      [
+        {'keepStep': 3, 'tool': 'search_records'},
+      ],
+      [
+        {'tool': 'get_record', 'id': 'synthetic-record-id'},
+      ],
+      [
+        {'tool': 'save_record'},
+      ],
+      [
+        {'tool': 'search_album_photos', 'dayOffset': -1},
+      ],
+    ]) {
+      final args = _args('revise', text: '调整查找。')..['steps'] = steps;
+      await expectLater(
+        _decide(
+          _Provider([_call(args)]),
+          remaining: [3, 4],
+          planStructure: _plan,
+        ),
+        throwsA(isA<AgentProviderFailure>()),
+        reason: '$steps',
+      );
+    }
+    final next = _call(_args('next')..['steps'] = [keep]);
+    await expectLater(
+      _decide(_Provider([next]), remaining: [4], planStructure: _plan),
+      throwsA(isA<AgentProviderFailure>()),
+    );
   });
 
   test('rejects missing, extra, and unrelated tool calls', () async {

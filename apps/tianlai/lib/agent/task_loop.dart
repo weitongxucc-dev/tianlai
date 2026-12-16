@@ -12,8 +12,20 @@ import 'agent_tools.dart';
 import 'task_read_preview.dart';
 import 'loop_decision.dart';
 import 'loop_evidence.dart';
+import 'loop_review.dart';
+import 'task_revision.dart';
 
-enum LoopStop { answered, question, incomplete, selection, failed, budget }
+typedef _Change = ({TaskRevision revision, TaskRemainder draft});
+
+enum LoopStop {
+  revision,
+  answered,
+  question,
+  incomplete,
+  selection,
+  failed,
+  budget,
+}
 
 typedef TaskLoopResult = ({
   LoopStop stop,
@@ -45,8 +57,13 @@ final class TaskLoop {
   final AgentRuntime runtime;
   final String threadId, taskId;
   final AgentProvider provider;
-  final List<AgentTaskStep> _plan;
-  final List<String> labels;
+  List<AgentTaskStep> _plan;
+  List<String> labels;
+  final changes = <String>[];
+  bool get alreadyRead =>
+      _plan.every((s) => s.status == AgentTaskStepStatus.succeeded);
+  _Change? _suggestion;
+  List<String> get proposed => _suggestion?.draft.labels ?? const [];
   final _cancel = AgentCancellationToken();
   int _calls = 0;
   int get callsLeft => maxCalls - _calls;
@@ -166,11 +183,9 @@ final class TaskLoop {
     if (task.status == AgentTaskStatus.waitingForUser) {
       return _stop(LoopStop.selection, '找到多篇手札。请回到对话选定一篇，再继续。');
     }
-    if (task.status == AgentTaskStatus.failed) {
-      return _stop(LoopStop.failed, '有一步没查到所需的资料。可以回到对话调整计划或重试。');
-    }
     final after = await _view();
-    if (after.remaining.length != view.remaining.length - 1 ||
+    final failed = task.status == AgentTaskStatus.failed;
+    if (after.remaining.length != view.remaining.length - (failed ? 0 : 1) ||
         !listEquals(
           after.observations
               .take(view.observations.length)
@@ -184,10 +199,121 @@ final class TaskLoop {
     return null;
   }
 
+  // Only structural metadata leaves the device. In particular, a model
+  // cannot reproduce a stored record ID or search phrase via the plan.
+  static bool _bound(AgentTaskStep step) {
+    final receipt = jsonDecode(step.resultJson ?? 'null');
+    return receipt is Map && receipt['selectedRecord'] is Map;
+  }
+
+  static Map<int, Map<String, Object?>> _structure(_View view) {
+    final result = <int, Map<String, Object?>>{};
+    for (final (index, step) in view.steps.indexed) {
+      final input = jsonDecode(step.inputJson!) as Map;
+      result[index + 1] = {
+        for (final k in ['tool', 'fromStep', 'days', 'dayOffset', 'limit'])
+          if (input.containsKey(k)) k: input[k],
+        if (step.status == AgentTaskStepStatus.failed) 'failed': true,
+        if (input['tool'] == 'search_records' &&
+            step.status == AgentTaskStepStatus.succeeded)
+          'bound': _bound(step),
+      };
+    }
+    return result;
+  }
+
+  Future<TaskLoopResult?> _suggest(_View view, LoopDecision decision) async {
+    if (callsLeft == 0) return _limit();
+    final revision = await TaskRevision.load(runtime, threadId, taskId);
+    final current = await revision.initial();
+    final TaskRemainder draft;
+    try {
+      draft = await revision.revise(current, decision.steps);
+    } on AgentToolFailure {
+      return _stop(LoopStop.incomplete, '调整后的查找范围有误，原计划已保留。');
+    } on RecordConflict {
+      return _stop(LoopStop.incomplete, '调整后的步骤无法接续，原计划已保留。');
+    }
+    if (!draft.changed ||
+        revision.done + draft.inputs.length < 2 ||
+        (view.next?.status == AgentTaskStatus.failed &&
+            mapEquals(draft.inputs.first, current.inputs.first))) {
+      return _stop(LoopStop.incomplete, '这次调整没有解决问题，已保留原计划。');
+    }
+    if (_fingerprint(await _view()) != _baseline) throw _stale;
+    final change = (revision: revision, draft: draft);
+    // TaskRevision validates all references and rejects duplicate keepStep
+    // entries. A complete permutation preserves every reviewed read scope.
+    if (decision.steps.length == current.inputs.length &&
+        decision.steps.every((s) => s.containsKey('keepStep'))) {
+      await _apply(change, view);
+      changes.add('已调整顺序，先${draft.labels.first}。');
+      return _advance(await _verified());
+    }
+    _suggestion = change;
+    return _stop(LoopStop.revision, decision.text);
+  }
+
+  Future<_View> _verified() async {
+    final current = await _view();
+    if (_baseline != _fingerprint(current)) throw _stale;
+    return current;
+  }
+
+  Future<void> _apply(_Change change, _View before) async {
+    _active();
+    final done = change.revision.done;
+    await change.revision.save(change.draft);
+    _active();
+    final saved = await runtime.taskSteps(taskId);
+    if (saved.length != done + change.draft.inputs.length ||
+        !listEquals(
+          saved.take(done).toList(),
+          before.steps.take(done).toList(),
+        )) {
+      throw _stale;
+    }
+    for (final (i, step) in saved.skip(done).indexed) {
+      if (step.status != AgentTaskStepStatus.pending ||
+          step.inputJson != jsonEncode(change.draft.inputs[i])) {
+        throw _stale;
+      }
+    }
+    labels = [...labels.take(done), ...change.draft.labels];
+    _plan = saved;
+    final after = await _view();
+    if (!listEquals(after.steps, saved) ||
+        jsonEncode(after.observations) != jsonEncode(before.observations)) {
+      throw _stale;
+    }
+    _baseline = _fingerprint(after);
+  }
+
+  Future<TaskLoopResult> _review(String goal, LoopDecision decision) async {
+    if (callsLeft == 0) return _limit();
+    _active();
+    _calls++;
+    final review = await LoopReview.check(
+      provider: provider,
+      goal: goal,
+      answer: decision.text,
+      citations: decision.citations,
+      cancellation: _cancel,
+    );
+    await _verified();
+    if (!review.supported) return _stop(LoopStop.incomplete, review.gap);
+    return (
+      stop: LoopStop.answered,
+      text: decision.text,
+      citations: decision.citations,
+    );
+  }
+
   /// Re-read sources after each asynchronous model response. No text from a
   /// saved result, another thread or a stale response becomes the next action.
   Future<TaskLoopResult> run(
     String goal, {
+    bool approveRevision = false,
     void Function(int done, int total)? onProgress,
   }) async {
     if (_running || goal.trim().isEmpty) {
@@ -205,7 +331,18 @@ final class TaskLoop {
       _baseline = _fingerprint(initial);
       // The first read is already reviewed by the person. Avoid a paid model
       // round with no observations. A resumed task starts with its evidence.
-      if (initial.observations.isEmpty) {
+      final proposal = _suggestion;
+      if (approveRevision) {
+        if (proposal == null) throw _stale;
+        _suggestion = null;
+        await _apply(proposal, initial);
+        changes.add('已按确认的新计划继续查找。');
+        final stopped = await _advance(await _verified());
+        if (stopped != null) return stopped;
+      } else if (proposal != null) {
+        throw _stale;
+      } else if (initial.observations.isEmpty &&
+          initial.next?.status != AgentTaskStatus.failed) {
         final stopped = await _advance(initial);
         if (stopped != null) return stopped;
       }
@@ -224,6 +361,7 @@ final class TaskLoop {
             goal: goal.trim(),
             observations: view.observations,
             remaining: view.remaining,
+            planStructure: _structure(view),
             remainingTools: {
               for (final n in view.remaining)
                 n: jsonDecode(view.steps[n - 1].inputJson!)['tool'] as String,
@@ -240,18 +378,22 @@ final class TaskLoop {
             return _stop(LoopStop.incomplete, '没有在可用资料里核对到这段引文。请查看已经查到的资料。');
           }
           switch (decision.action) {
+            case LoopAction.revise:
+              return _suggest(view, decision);
             case LoopAction.next:
               if (callsLeft == 0) return _limit();
+              if (view.next?.status == AgentTaskStatus.failed) {
+                return _stop(LoopStop.failed, '这一步没能查到资料。请调整计划后再试。');
+              }
               return _advance(view);
             case LoopAction.ask:
               if (callsLeft == 0) return _limit();
               return _stop(LoopStop.question, decision.text);
-            case LoopAction.partial:
             case LoopAction.finish:
+              return _review(goal.trim(), decision);
+            case LoopAction.partial:
               return (
-                stop: decision.action == LoopAction.finish
-                    ? LoopStop.answered
-                    : LoopStop.incomplete,
+                stop: LoopStop.incomplete,
                 text: decision.text,
                 citations: decision.citations,
               );

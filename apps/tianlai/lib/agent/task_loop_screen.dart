@@ -72,10 +72,13 @@ class _TaskLoopScreenState extends State<TaskLoopScreen>
   Future<void> _start() async {
     if (_busy || _error != null) return;
     final ask = _result?.stop == LoopStop.question;
+    final approving = _result?.stop == LoopStop.revision;
     final value = (ask ? _answer : _goal).text.trim();
     if (value.isEmpty) return;
     FocusScope.of(context).unfocus();
-    _context = ask ? '$_context\n上次问题：${_result!.text}\n本人补充：$value' : value;
+    if (!approving) {
+      _context = ask ? '$_context\n上次问题：${_result!.text}\n本人补充：$value' : value;
+    }
     _answer.clear();
     setState(() {
       _busy = true;
@@ -84,6 +87,7 @@ class _TaskLoopScreenState extends State<TaskLoopScreen>
     try {
       final result = await session.run(
         _context,
+        approveRevision: approving,
         onProgress: (done, total) {
           if (mounted && _busy) setState(() => _done = done);
         },
@@ -109,6 +113,7 @@ class _TaskLoopScreenState extends State<TaskLoopScreen>
     final destination = service.customDestination ?? service.name;
     final result = _result;
     final ask = result?.stop == LoopStop.question;
+    final changing = result?.stop == LoopStop.revision;
     final initial = _error == null && !_busy && result == null;
     final completed = _done == session.labels.length;
     return PopScope<LoopExit>(
@@ -138,11 +143,15 @@ class _TaskLoopScreenState extends State<TaskLoopScreen>
                     padding: const EdgeInsets.symmetric(vertical: 5),
                     child: Text('${index + 1}  $label'),
                   ),
+                if (!session.alreadyRead) ...[
+                  const SizedBox(height: 8),
+                  const Text('可以按需要调整查找顺序。换查其他资料、日期或取消步骤前，会先问你。'),
+                ],
                 const Divider(height: 32),
                 Text('本次使用 $destination', style: style.titleMedium),
                 const SizedBox(height: 8),
                 Text(
-                  '每轮会发送上面的目标、查找进度、重新核对的资料片段（含记录日期）和本次问答。每步最多 3 条，每条最多 320 字，可能包含个人记录或生活指标。',
+                  '会发送目标、步骤类型与日期范围、进度和本次问答。每步最多 3 条资料，每条最多 320 字，可能含手札、记录日期或生活指标。回答和引文会再核对一次。',
                 ),
                 const SizedBox(height: 8),
                 const Text(
@@ -164,10 +173,11 @@ class _TaskLoopScreenState extends State<TaskLoopScreen>
                   '已查 $_done / ${session.labels.length} 步',
                   style: style.titleLarge,
                 ),
-                const Text('正在核对资料，看看还缺什么。'),
+                Text(completed ? '正在核对回答和原文。' : '正在核对资料，看看还缺什么。'),
                 TextButton(onPressed: () => _stop(), child: const Text('停止')),
               ] else if (result != null) ...[
                 Text(switch (result.stop) {
+                  LoopStop.revision => '换个方式继续查',
                   LoopStop.question => '还想确认一下',
                   LoopStop.answered => '根据查到的资料',
                   LoopStop.selection => '请选一篇手札',
@@ -175,6 +185,44 @@ class _TaskLoopScreenState extends State<TaskLoopScreen>
                 }, style: style.headlineSmall),
                 const SizedBox(height: 16),
                 SelectableText(result.text, style: style.bodyLarge),
+                if (session.changes.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  for (final change in session.changes)
+                    Text(change, style: style.bodySmall),
+                ],
+                if (changing) ...[
+                  const Divider(height: 30),
+                  Text(
+                    _done == 0 ? '原计划' : '前 $_done 步保留，原本接着查',
+                    style: style.titleMedium,
+                  ),
+                  for (final (index, label)
+                      in session.labels.skip(_done).indexed)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Text('${index + 1 + _done}  $label'),
+                    ),
+                  const SizedBox(height: 18),
+                  Text('建议接下来查', style: style.titleMedium),
+                  for (final (index, label) in session.proposed.indexed)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Text(
+                        '${index + 1 + _done}  $label',
+                        style: style.bodyLarge,
+                      ),
+                    ),
+                  const SizedBox(height: 18),
+                  Text(
+                    '同意后会保存新计划，后续资料按本次范围发给 $destination。还可在线判断 ${session.callsLeft} 次。',
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton(onPressed: _start, child: const Text('同意调整并继续')),
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('保留原计划，返回'),
+                  ),
+                ],
                 for (final c in result.citations) ...[
                   const Divider(height: 28),
                   Text('第 ${c.step} 步 · 原文片段', style: style.labelMedium),
@@ -203,7 +251,9 @@ class _TaskLoopScreenState extends State<TaskLoopScreen>
                     onPressed: () => Navigator.pop(context, LoopExit.select),
                     child: const Text('选择手札'),
                   ),
-                if (!completed && result.stop != LoopStop.selection)
+                if (!changing &&
+                    !completed &&
+                    result.stop != LoopStop.selection)
                   TextButton(
                     onPressed: () => Navigator.pop(context, LoopExit.revise),
                     child: const Text('调整计划'),

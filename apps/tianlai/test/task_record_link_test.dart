@@ -412,10 +412,10 @@ void main() {
     await repo.agent.createTask(
       title: '那次盐湖散步时，湖面是什么颜色？',
       threadId: thread,
-      steps: ['找手札', '阅读所选手札'],
+      steps: ['找手札', '查生活指标'],
       stepInputs: [
         {'tool': 'search_records', 'query': '盐湖'},
-        {'tool': 'get_record', 'fromStep': 1},
+        {'tool': 'query_life_metrics', 'fromStep': 1},
       ],
     );
     AgentProviderResponse reply(String action, String text) => (
@@ -428,16 +428,39 @@ void main() {
             'action': action,
             'text': text,
             'citations': [
-              if (action == 'finish') {'step': 2, 'quote': '沿岸散步时，水面变成了粉色。'},
+              if (action == 'finish') {'step': 2, 'item': 1},
             ],
+            if (action == 'revise')
+              'steps': [
+                {'tool': 'get_record', 'fromStep': 1},
+              ],
           },
         ),
       ],
     );
     final provider = FakeAgentProvider([
       reply('ask', '你指的是沿岸散步的那次吗？'),
-      reply('next', ''),
+      reply('revise', '生活指标里没有湖面的颜色，我想回到你那天写的手札里核对。'),
       reply('finish', '那天，湖面是粉色的。'),
+      (
+        content: null,
+        toolCalls: [
+          (
+            id: 'review',
+            name: 'review_task_answer',
+            arguments: {
+              'checks': [
+                {
+                  'goal': '湖面颜色',
+                  'verdict': 'supported',
+                  'evidence': [1],
+                  'gap': '',
+                },
+              ],
+            },
+          ),
+        ],
+      ),
     ], name: '模拟服务');
     await tester.pumpWidget(
       RepaintBoundary(
@@ -457,16 +480,20 @@ void main() {
     await waitFor(tester, find.text('同意并开始'));
     expect(find.textContaining('模拟服务'), findsOneWidget);
     expect(find.textContaining('最多在线判断'), findsOneWidget);
-    await capture(tester, 'preview52-consent');
+    await capture(tester, 'preview53-consent');
     await tester.tap(find.text('同意并开始'));
     await waitFor(tester, find.text('补充后继续'));
     await tester.enterText(find.byType(TextField).last, '对，就是这次。');
     await tester.pump();
     await tester.tap(find.text('补充后继续'));
+    await waitFor(tester, find.text('同意调整并继续'));
+    expect(find.textContaining('当天的生活指标'), findsOneWidget);
+    await capture(tester, 'preview53-change');
+    await tester.tap(find.text('同意调整并继续'));
     await waitFor(tester, find.text('查看整理结果'));
     expect(find.text('那天，湖面是粉色的。'), findsOneWidget);
-    expect(find.text('沿岸散步时，水面变成了粉色。'), findsOneWidget);
-    await capture(tester, 'preview52-loop');
+    expect(find.textContaining('沿岸散步时，水面变成了粉色。'), findsOneWidget);
+    await capture(tester, 'preview53-loop');
     await tester.tap(find.text('查看整理结果'));
     await waitFor(tester, find.text('选入手札'));
     await tester.tap(find.text('在线核对结果'));

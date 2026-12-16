@@ -18,8 +18,8 @@ const _entry = '早上在白桦林看日出。';
 const _count = '步数 8132 步';
 const _question = '想看日出那天还是第二天？';
 const _answer = '日出那天走了 8132 步。';
-const _source = {'step': 1, 'quote': _entry};
-const _metric = {'step': 2, 'quote': _count};
+const _source = {'step': 1, 'item': 1};
+const _metric = {'step': 2, 'item': 1};
 
 AgentProviderResponse _reply(
   String action, [
@@ -36,6 +36,43 @@ AgentProviderResponse _reply(
   ],
 );
 
+const _later = '我去白桦林看日出，之后的第一天走了多少步？我要后一天的数据。';
+const _tomorrow = {'tool': 'query_life_metrics', 'fromStep': 1, 'dayOffset': 1};
+AgentProviderResponse _change(List<Map<String, Object?>> inputs) => (
+  content: null,
+  toolCalls: [
+    (
+      id: 'change',
+      name: 'decide_task_loop',
+      arguments: {
+        'action': 'revise',
+        'text': '需要调整后面的查找。',
+        'steps': inputs,
+        'citations': [],
+      },
+    ),
+  ],
+);
+AgentProviderResponse _check(String verdict, String gap) => (
+  content: null,
+  toolCalls: [
+    (
+      id: 'verify',
+      name: 'review_task_answer',
+      arguments: {
+        'checks': [
+          {
+            'goal': '核对步数',
+            'verdict': verdict,
+            'gap': gap,
+            'evidence': [1, 2],
+          },
+        ],
+      },
+    ),
+  ],
+);
+final _verified = _check('supported', '');
 final _next = _reply('next');
 final _ask = _reply('ask', _question);
 final _finish = _reply('finish', _answer, [_source, _metric]);
@@ -147,14 +184,186 @@ void main() {
         result.citations.any((c) => c.step == 2 && c.quote.contains('8132')),
         isTrue,
       );
-      expect(loop.callsLeft, TaskLoop.maxCalls - 2);
+      expect(loop.callsLeft, TaskLoop.maxCalls - 3);
+    },
+    skip: Platform.environment['TIANLAI_LIVE_DEEPSEEK'] != '1',
+    timeout: const Timeout(Duration(seconds: 90)),
+  );
+
+  test('模型提出改查次日，未同意不能改动，同意后接着做且共用预算', () async {
+    await LifeStore.of(repo).saveSteps(DateTime(2026, 6, 5), 4965);
+    final provider = _Script([
+      _change([_tomorrow]),
+      _reply('finish', '次日 4965 步。', [
+        _source,
+        {'step': 2, 'item': 1},
+      ]),
+      _verified,
+    ]);
+    final loop = await session(provider);
+    final suggestion = await loop.run(_later);
+    expect(suggestion.stop, LoopStop.revision);
+    expect(loop.proposed.single, contains('后一天'));
+    final before = await repo.agent.taskSteps(task);
+    expect(before.last.inputJson, isNot(contains('dayOffset')));
+    expect(before.last.status, AgentTaskStepStatus.pending);
+    expect(provider.requests, hasLength(1));
+    expect(provider.requests.first.toString(), isNot(contains('4965')));
+    final result = await loop.run(_later, approveRevision: true);
+    expect(result.stop, LoopStop.answered);
+    expect(result.text, contains('4965'));
+    expect(
+      provider.requests[1]['observations'].toString(),
+      isNot(contains('8132')),
+    );
+    expect(
+      provider.requests.last.keys,
+      unorderedEquals(['goal', 'answer', 'citations']),
+    );
+    expect((await repo.agent.taskSteps(task)).first, before.first);
+    expect(loop.callsLeft, 3);
+  });
+
+  test('已同意范围内自动调序，保留每项查找且不重做已有步骤', () async {
+    task = await repo.agent.createTask(
+      title: '当天的生活',
+      threadId: thread,
+      steps: ['找手札', '照片', '步数'],
+      stepInputs: [
+        {'tool': 'search_records', 'query': '白桦林'},
+        {'tool': 'search_album_photos', 'fromStep': 1},
+        {'tool': 'query_life_metrics', 'fromStep': 1},
+      ],
+    );
+    final provider = _Script([
+      _change([
+        {'keepStep': 3},
+        {'keepStep': 2},
+      ]),
+      _next,
+      _finish,
+      _verified,
+    ]);
+    final result = await (await session(provider)).run(_goal);
+    expect(result.stop, LoopStop.answered);
+    expect(provider.requests[1]['remaining'], [3]);
+    expect(provider.requests[1]['observations'].toString(), contains('8132'));
+    final saved = await repo.agent.taskSteps(task);
+    expect(saved[1].inputJson, contains('query_life_metrics'));
+    expect(saved[2].inputJson, contains('search_album_photos'));
+    expect(
+      saved.every((s) => s.status == AgentTaskStepStatus.succeeded),
+      isTrue,
+    );
+  });
+
+  test('首次没找到指定手札，调整搜索后接着查，失败详情不外发', () async {
+    task = await repo.agent.createTask(
+      title: '核对步数',
+      threadId: thread,
+      steps: ['找手札', '当天步数'],
+      stepInputs: [
+        {'tool': 'search_records', 'query': '本机私密旧词'},
+        {'tool': 'query_life_metrics', 'fromStep': 1},
+      ],
+    );
+    final provider = _Script([
+      _change([
+        {'tool': 'search_records', 'query': '白桦林'},
+        {'tool': 'query_life_metrics', 'fromStep': 1},
+      ]),
+      _next,
+      _finish,
+      _verified,
+    ]);
+    final loop = await session(provider);
+    final change = await loop.run(_goal);
+    expect(change.stop, LoopStop.revision);
+    expect(provider.requests.single['planStructure']['1']['failed'], true);
+    expect(provider.requests.single.toString(), isNot(contains('本机私密旧词')));
+    expect(
+      (await repo.agent.taskSteps(task)).first.status,
+      AgentTaskStepStatus.failed,
+    );
+    final answer = await loop.run(_goal, approveRevision: true);
+    expect(answer.stop, LoopStop.answered);
+    expect(provider.requests, hasLength(4));
+  });
+
+  test('确认新范围前撤回原文权限，原计划保留', () async {
+    final provider = _Script([
+      _change([_tomorrow]),
+    ]);
+    final loop = await session(provider);
+    expect((await loop.run(_later)).stop, LoopStop.revision);
+    final before = await repo.agent.taskSteps(task);
+    await repo.database.update(
+      'entries',
+      {'allow_ai': 0},
+      where: 'id=?',
+      whereArgs: ['record-4'],
+    );
+    await expectLater(
+      loop.run(_later, approveRevision: true),
+      throwsA(isA<RecordConflict>()),
+    );
+    expect(await repo.agent.taskSteps(task), before);
+    expect(provider.requests, hasLength(1));
+  });
+
+  test('真实引文无法证明整段答案时，不展示推测', () async {
+    final provider = _Script([
+      _next,
+      _reply('finish', '还骑行了十公里。', [_source, _metric]),
+      _check('missing', '记录里没有骑行里程。'),
+    ]);
+    final result = await (await session(provider)).run(_goal);
+    expect(result.stop, LoopStop.incomplete);
+    expect(result.text, contains('没有骑行里程'));
+    expect(result.text, isNot(contains('十公里')));
+    expect(result.citations, isEmpty);
+  });
+
+  test(
+    '在线合成验证，目标与原计划日期不一致，主动改查后一天',
+    () async {
+      await LifeStore.of(repo).saveSteps(DateTime(2026, 6, 5), 4965);
+      final key = Platform.environment['DEEPSEEK_API_KEY'];
+      if (key == null || key.isEmpty) fail('缺少运行时凭据');
+      final provider = DeepSeekAgentProvider(
+        apiKey: key,
+        model: defaultDeepseekPolishModel,
+        maxRetries: 0,
+        maxOutputTokens: 850,
+      );
+      final loop = await TaskLoop.open(
+        AgentRuntime(repo, provider: provider),
+        thread,
+        task,
+      );
+      final change = await loop.run(_later);
+      expect(change.stop, LoopStop.revision);
+      expect(loop.proposed, hasLength(1));
+      expect(loop.proposed.single, contains('后一天'));
+      final result = await loop.run(_later, approveRevision: true);
+      expect(
+        result.stop,
+        LoopStop.answered,
+        reason: '已使用 ${TaskLoop.maxCalls - loop.callsLeft} 轮',
+      );
+      expect(result.text.replaceAll(',', ''), contains('4965'));
+      expect(
+        result.citations.any((c) => c.step == 2 && c.quote.contains('4965')),
+        isTrue,
+      );
+      expect(loop.callsLeft, 3);
     },
     skip: Platform.environment['TIANLAI_LIVE_DEEPSEEK'] != '1',
     timeout: const Timeout(Duration(seconds: 90)),
   );
 
   test('先在本机找手札，再依判断查当天步数，两段引文均可核对', () async {
-    final provider = _Script([_next, _finish]);
+    final provider = _Script([_next, _finish, _verified]);
     final loop = await session(provider);
     final progress = <(int, int)>[];
     final result = await loop.run(
@@ -163,14 +372,14 @@ void main() {
     );
     expect(result.stop, LoopStop.answered);
     expect(result.text, _answer);
-    expect(result.citations, [
-      (step: 1, quote: _entry),
-      (step: 2, quote: _count),
-    ]);
+    expect(result.citations.map((c) => c.step), [1, 2]);
+    expect(result.citations.first.quote, contains(_entry));
+    expect(result.citations.last.quote, contains(_count));
     expect(progress, [(1, 2), (2, 2)]);
     expect(provider.requests.map((r) => r['remaining']), [
       [2],
       [],
+      null,
     ]);
     expect(provider.requests.first['remainingTools'], {
       '2': 'query_life_metrics',
@@ -181,14 +390,14 @@ void main() {
     );
     expect(provider.requests.first.toString(), contains('记录日期 2026-06-04'));
     expect(provider.requests.first.toString(), isNot(contains('8132')));
-    expect(provider.requests.last['observations'].toString(), contains(_count));
+    expect(provider.requests[1]['observations'].toString(), contains(_count));
     expect(provider.requests.toString(), isNot(contains('record-4')));
     expect((await repo.agent.task(task)).status, AgentTaskStatus.succeeded);
-    expect(loop.callsLeft, TaskLoop.maxCalls - 2);
+    expect(loop.callsLeft, TaskLoop.maxCalls - 3);
   });
 
   test('追问时保留进度，补充后先交给模型判断并从第二步继续', () async {
-    final provider = _Script([_ask, _next, _finish]);
+    final provider = _Script([_ask, _next, _finish, _verified]);
     final loop = await session(provider);
     final result = await loop.run(_goal);
     expect(result.stop, LoopStop.question);
@@ -203,13 +412,14 @@ void main() {
       _goal,
       clarified,
       clarified,
+      clarified,
     ]);
     expect(
       provider.requests[1]['observations'],
       provider.requests.first['observations'],
     );
     expect((await repo.agent.taskSteps(task)).first, steps.first);
-    expect(loop.callsLeft, TaskLoop.maxCalls - 3);
+    expect(loop.callsLeft, TaskLoop.maxCalls - 4);
   });
 
   test('部分结果保留可核对的原文，重开数据库后只继续剩余步骤', () async {
@@ -218,12 +428,12 @@ void main() {
     ]);
     final result = await (await session(provider)).run(_goal);
     expect(result.stop, LoopStop.incomplete);
-    expect(result.citations.single, (step: 1, quote: _entry));
+    expect(result.citations.single.quote, contains(_entry));
     final before = await repo.agent.taskSteps(task);
     expect(before.last.status, AgentTaskStepStatus.pending);
     await repo.close();
     await open();
-    final resumed = _Script([_next, _finish]);
+    final resumed = _Script([_next, _finish, _verified]);
     final answer = await (await session(resumed)).run(_goal);
     expect(answer.stop, LoopStop.answered);
     expect(resumed.requests.first['remaining'], [2]);
@@ -234,19 +444,19 @@ void main() {
     final provider = _Script([
       _next,
       _reply('finish', _answer, [
-        {'step': 1, 'quote': _count},
+        {'step': 1, 'item': 2},
       ]),
     ]);
-    final result = await (await session(provider)).run(_goal);
-    expect(result.stop, LoopStop.incomplete);
-    expect(result.citations, isEmpty);
-    expect(result.text, isNot(contains('8132')));
+    await expectLater(
+      (await session(provider)).run(_goal),
+      throwsA(isA<AgentProviderFailure>()),
+    );
     expect(provider.requests, hasLength(2));
   });
 
   for (final cancel in [true, false]) {
     test('首次判断期间${cancel ? '用户取消' : '撤回手札授权'}，不执行后续步骤也不追发', () async {
-      final provider = _Script([_next, _finish]);
+      final provider = _Script([_next, _finish, _verified]);
       final loop = await session(provider);
       provider.beforeReturn = (_) async {
         if (cancel) {
@@ -274,7 +484,7 @@ void main() {
 
   test('多篇匹配时不发送任何资料，用户选定后只发送选中的手札', () async {
     await entry(5, '在白桦林等到天黑。');
-    final provider = _Script([_next, _finish]);
+    final provider = _Script([_next, _finish, _verified]);
     final result = await (await session(provider)).run(_goal);
     expect(result.stop, LoopStop.selection);
     expect(provider.requests, isEmpty);

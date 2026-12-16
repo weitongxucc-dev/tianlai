@@ -13,7 +13,7 @@ void main() {
             {'id': 'another-id', 'title': '到站后的安排', 'body': ' '},
           ],
         },
-        items: ['坐早班车。', '到站后的安排'],
+        items: ['出行\n\n坐早班车。', '到站后的安排'],
       ),
       (
         data: <String, Object?>{
@@ -26,7 +26,7 @@ void main() {
             'revision': 5,
           },
         },
-        items: ['书在左边的木架上。'],
+        items: ['书单\n\n书在左边的木架上。'],
       ),
       (
         data: <String, Object?>{
@@ -44,7 +44,7 @@ void main() {
             {'linkedRecordTitle': '和朋友一起看海'},
           ],
         },
-        items: ['雨后拍下的晚霞。', '和朋友一起看海'],
+        items: ['拍摄日期 2026-05-02 · 雨后拍下的晚霞。', '和朋友一起看海'],
       ),
       (
         data: <String, Object?>{
@@ -60,7 +60,7 @@ void main() {
             },
           ],
         },
-        items: ['第二段的合声特别轻。'],
+        items: ['随感日期 2026-05-03 · 第二段的合声特别轻。'],
       ),
       (
         data: <String, Object?>{
@@ -225,5 +225,95 @@ void main() {
       LoopEvidence.supports([...observations, available], 2, '到北门'),
       isFalse,
     );
+  });
+
+  test('日期可帮助理解来源，日期标题和拼接边界不可引用', () {
+    final record = LoopEvidence.observe(
+      1,
+      {
+        'tool': 'get_record',
+        'recordDay': '2026-07-05',
+        'record': {'id': 'r', 'title': '远足手札', 'body': '我在 2026-06-04 看日出。'},
+      },
+      recordDates: {'r': DateTime(2026, 6, 4)},
+    );
+    final photo = LoopEvidence.observe(2, {
+      'tool': 'search_album_photos',
+      'photos': [
+        {'capturedDate': '2026-08-13', 'noteExcerpt': '湖面有雾。'},
+        {'capturedDate': '2026-08-14', 'mediaPath': '/storage/photo.jpg'},
+        {'capturedDate': '2026-02-30', 'caption': '纸风车'},
+      ],
+    });
+    final music = LoopEvidence.observe(3, {
+      'tool': 'search_music_notes',
+      'notes': [
+        {
+          'occurredDate': '2026-08-15',
+          'title': '《陌生曲名》随感',
+          'songTitle': '陌生曲名',
+          'body': '尾声只听见钢琴。',
+        },
+      ],
+    });
+    final observations = [record, photo, music];
+    expect(record['items'], ['记录日期 2026-06-04 · 远足手札\n\n我在 2026-06-04 看日出。']);
+    expect(photo['items'], [
+      '拍摄日期 2026-08-13 · 湖面有雾。',
+      '拍摄日期 2026-08-14',
+      '纸风车',
+    ]);
+    expect(music['items'], ['随感日期 2026-08-15 · 尾声只听见钢琴。']);
+    for (final (step, quote) in [
+      (1, '远足手札'),
+      (1, '2026-06-04'),
+      (2, '湖面有雾。'),
+      (3, '尾声只听见钢琴。'),
+    ]) {
+      expect(LoopEvidence.supports(observations, step, quote), isTrue);
+    }
+    for (final (step, quote) in [
+      (1, '记录日期 2026-06-04'),
+      (1, '远足手札\n\n我在'),
+      (2, '2026-08-13'),
+      (2, '拍摄日期 2026-08-14'),
+      (3, '2026-08-15'),
+      (3, '陌生曲名'),
+    ]) {
+      expect(LoopEvidence.supports(observations, step, quote), isFalse);
+    }
+  });
+
+  test('逐日指标只接受同一读数内包含完整数值的引文', () {
+    final metric = LoopEvidence.observe(1, {
+      'tool': 'query_life_metrics',
+      'metrics': {
+        'items': [
+          {
+            'date': '2026-06-04',
+            'steps': 8132,
+            'weightKg': 62.5,
+            'systolic': 121,
+            'diastolic': 79,
+          },
+        ],
+      },
+    });
+    for (final quote in ['步数 8132 步', '8132', '体重 62.5 千克', '121/79 mmHg']) {
+      expect(LoopEvidence.supports([metric], 1, quote), isTrue, reason: quote);
+    }
+    for (final quote in [
+      '2026-06-04',
+      'mmHg',
+      '步数',
+      '步',
+      '千克',
+      '813',
+      '62',
+      '1/79',
+      '千克，步数 8132 步',
+    ]) {
+      expect(LoopEvidence.supports([metric], 1, quote), isFalse, reason: quote);
+    }
   });
 }
