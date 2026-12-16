@@ -25,6 +25,8 @@ import 'follow_ups.dart';
 import 'local_follow_up.dart';
 import 'phone_sources_screen.dart';
 import 'task_read_preview.dart';
+import 'task_loop.dart';
+import 'task_loop_screen.dart';
 import 'task_record_link.dart';
 import 'task_revision.dart';
 import 'task_revision_screen.dart';
@@ -1051,6 +1053,8 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
     _interrupt();
     _inputFocus.unfocus();
     final runtime = widget.runtime;
+    final online = (await runtime.availability()).configured;
+    if (!mounted || widget.runtime != runtime) return;
     final next = await showModalBottomSheet<String>(
       context: context,
       useSafeArea: true,
@@ -1063,6 +1067,21 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
         runner: AgentTaskRunner(widget.runtime),
         threadId: threadId,
         lookups: lookups,
+        onReview: online
+            ? (item) => _handle('review:${item.id}', () async {
+                final session = await TaskLoop.open(runtime, threadId, item.id);
+                if (!context.mounted ||
+                    ModalRoute.of(context)?.isCurrent != true) {
+                  return;
+                }
+                await Navigator.of(context).push<LoopExit>(
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        TaskLoopScreen(session: session, title: item.title),
+                  ),
+                );
+              })
+            : null,
         openSource: _openSource,
       ),
     );
@@ -1227,6 +1246,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
                       child: _nativeTask(
                         task,
                         plan: plan,
+                        online: state.online,
                         threadId: state.thread.id,
                       ),
                     ),
@@ -1507,8 +1527,37 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
     );
   }
 
+  Future<void> _onlineLookup(AgentTask task, String threadId) async {
+    final runtime = widget.runtime;
+    final session = await TaskLoop.open(runtime, threadId, task.id);
+    if (!mounted || widget.runtime != runtime) return;
+    final action = await Navigator.of(context).push<LoopExit>(
+      MaterialPageRoute(
+        builder: (_) => TaskLoopScreen(session: session, title: task.title),
+      ),
+    );
+    if (!mounted || action == null || widget.runtime != runtime) return;
+    final current = await runtime.task(task.id);
+    if (!mounted || current.threadId != threadId || widget.runtime != runtime) {
+      return;
+    }
+    if (current.status == AgentTaskStatus.succeeded) {
+      await _showResults(threadId, [
+        (id: current.id, title: current.title, finished: current.updatedAt),
+      ]);
+    } else if (action == LoopExit.select &&
+        current.status == AgentTaskStatus.waitingForUser) {
+      await _pickRecord(current, threadId, keepGoing: false);
+    } else if (action == LoopExit.revise) {
+      await _adjustPlan(current, threadId);
+    } else {
+      await _viewProgress(current, threadId);
+    }
+  }
+
   Widget _nativeTask(
     AgentTask task, {
+    bool online = false,
     String? threadId,
     ({int done, int total, String next})? plan,
   }) {
@@ -1568,6 +1617,19 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
                       ? '继续'
                       : '运行',
                 ),
+              ),
+            if (online &&
+                plan != null &&
+                threadId != null &&
+                task.threadId == threadId &&
+                (task.status == AgentTaskStatus.pending || paused))
+              TextButton(
+                onPressed:
+                    _runningTaskId == null && !_handling.contains(task.id)
+                    ? () =>
+                          _handle(task.id, () => _onlineLookup(task, threadId))
+                    : null,
+                child: const Text('边查边判断'),
               ),
             if (plan != null && threadId != null && task.threadId == threadId)
               TextButton(

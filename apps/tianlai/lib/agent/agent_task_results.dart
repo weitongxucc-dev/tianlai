@@ -14,6 +14,7 @@ class TaskResultsSheet extends StatelessWidget {
     required this.threadId,
     required this.lookups,
     required this.openSource,
+    this.onReview,
   }) : progressTask = null;
 
   const TaskResultsSheet.progress({
@@ -22,10 +23,12 @@ class TaskResultsSheet extends StatelessWidget {
     required this.threadId,
     required this.openSource,
     required AgentTask task,
-  }) : progressTask = task,
+  }) : onReview = null,
+       progressTask = task,
        lookups = const [];
 
   final AgentTask? progressTask;
+  final ValueChanged<CompletedLookup>? onReview;
 
   final AgentTaskRunner runner;
   final String threadId;
@@ -80,6 +83,15 @@ class TaskResultsSheet extends StatelessWidget {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        if (sections.length > 1 && onReview != null)
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton.icon(
+                              onPressed: () => onReview!(task),
+                              icon: const Icon(Icons.fact_check_outlined),
+                              label: const Text('在线核对结果'),
+                            ),
+                          ),
                         TaskOutputActions(
                           key: ValueKey(task.id),
                           runner: runner,

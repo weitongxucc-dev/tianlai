@@ -18,6 +18,7 @@ import '../records/personal_profile.dart';
 import '../records/record.dart';
 import '../records/record_repository.dart';
 import 'agent_contract.dart';
+import 'agent_loop.dart';
 import 'agent_provider.dart';
 import 'agent_tools.dart';
 import 'external_brief.dart';
@@ -888,179 +889,192 @@ class AgentRuntime {
           ? TaskPlanning.tools
           : toolRegistry.toolsFor(_thread(thread));
       var externalRead = false;
-      var response = stream && !planning
-          ? await _streamProviderResponse(
-              selected,
-              providerMessages,
-              scopedTools,
-              cancellation: cancellation,
-              assistantId: streamingAssistantId!,
-              onDelta: onDelta,
-              onRetry: () => retryCount++,
-            )
-          : await selected.complete(
-              messages: providerMessages,
-              tools: scopedTools,
-              cancellation: cancellation,
-              onRetry: () => retryCount++,
-            );
-      captureFallback();
-      for (var round = 0; round < 3 && response.toolCalls.isNotEmpty; round++) {
-        if (planning) {
-          if (response.toolCalls.length != 1) {
-            throw const AgentProviderFailure('计划只能提出一份待核对的安排。');
+      const toolRounds = 3;
+      final response = await AgentLoop.run<AgentProviderResponse, AgentProviderResponse>(
+        maxRounds: toolRounds + 1,
+        cancelled: () => cancellation?.cancelled == true,
+        decide: (round) async {
+          final decision = round == 0 && stream && !planning
+              ? await _streamProviderResponse(
+                  selected,
+                  providerMessages,
+                  scopedTools,
+                  cancellation: cancellation,
+                  assistantId: streamingAssistantId!,
+                  onDelta: onDelta,
+                  onRetry: () => retryCount++,
+                )
+              : await selected.complete(
+                  messages: providerMessages,
+                  tools: externalRead || round == toolRounds
+                      ? const []
+                      : scopedTools,
+                  cancellation: cancellation,
+                  onRetry: () => retryCount++,
+                );
+          captureFallback();
+          return decision;
+        },
+        act: (response, round) async {
+          if (response.toolCalls.isEmpty) return response;
+          if (externalRead) {
+            throw const AgentProviderFailure('已停止执行外部资料中可能包含的指令。');
           }
-          final call = response.toolCalls.single;
-          if (TaskPlanning.clarification(call) case final question?) {
-            response = (content: question, toolCalls: const []);
-            break;
+          // Only a final answer is allowed after the tool budget is spent.
+          if (round == toolRounds) return null;
+          if (planning) {
+            if (response.toolCalls.length != 1) {
+              throw const AgentProviderFailure('计划只能提出一份待核对的安排。');
+            }
+            final call = response.toolCalls.single;
+            if (TaskPlanning.clarification(call) case final question?) {
+              return (
+                content: question,
+                toolCalls: const <AgentProviderToolCall>[],
+              );
+            }
+            if (call.name != 'create_task') {
+              throw const AgentProviderFailure('当前只能拟定计划。');
+            }
+            // A specific record ID is never available in the planning context.
+            // Reject invented IDs before a preview can resolve them to a title.
+            final inputs = call.arguments['stepInputs'];
+            if (call.arguments['tool'] == 'get_record' ||
+                (inputs is List &&
+                    inputs.whereType<Map>().any(
+                      (step) =>
+                          step['tool'] == 'get_record' &&
+                          step['fromStep'] == null,
+                    ))) {
+              throw const AgentProviderFailure('请先说明要按什么主题查找。');
+            }
           }
-          if (call.name != 'create_task') {
-            throw const AgentProviderFailure('当前只能拟定计划。');
-          }
-          // A specific record ID is never available in the planning context.
-          // Reject invented IDs before a preview can resolve them to a title.
-          final inputs = call.arguments['stepInputs'];
-          if (call.arguments['tool'] == 'get_record' ||
-              (inputs is List &&
-                  inputs.whereType<Map>().any(
-                    (step) =>
-                        step['tool'] == 'get_record' &&
-                        step['fromStep'] == null,
-                  ))) {
-            throw const AgentProviderFailure('请先说明要按什么主题查找。');
-          }
-        }
-        if (externalRead) {
-          throw const AgentProviderFailure('已停止执行外部资料中可能包含的指令。');
-        }
-        if (cancellation?.cancelled == true) {
-          throw const AgentProviderCancelled();
-        }
-        externalRead = response.toolCalls.any(
-          (c) => AgentToolRegistry.connectorToolNames.contains(c.name),
-        );
-        providerMessages.add({
-          'role': 'assistant',
-          'content': response.content,
-          'tool_calls': [
-            for (final call in response.toolCalls)
-              {
-                'id': call.id,
-                'type': 'function',
-                'function': {
-                  'name': call.name,
-                  'arguments': jsonEncode(call.arguments),
+          externalRead = response.toolCalls.any(
+            (c) => AgentToolRegistry.connectorToolNames.contains(c.name),
+          );
+          providerMessages.add({
+            'role': 'assistant',
+            'content': response.content,
+            'tool_calls': [
+              for (final call in response.toolCalls)
+                {
+                  'id': call.id,
+                  'type': 'function',
+                  'function': {
+                    'name': call.name,
+                    'arguments': jsonEncode(call.arguments),
+                  },
                 },
-              },
-          ],
-        });
-        for (final call in response.toolCalls) {
-          final operationId = '$userMessageId:${call.id}';
-          final previous = await _toolCall(operationId);
-          if (previous != null && previous['tool_name'] != call.name) {
-            throw const AgentProviderFailure('同一工具调用标识对应了不同操作。');
+            ],
+          });
+          for (final call in response.toolCalls) {
+            final operationId = '$userMessageId:${call.id}';
+            final previous = await _toolCall(operationId);
+            if (previous != null && previous['tool_name'] != call.name) {
+              throw const AgentProviderFailure('同一工具调用标识对应了不同操作。');
+            }
+            String resultText;
+            AgentToolResult? result;
+            var status = 'succeeded';
+            String? toolCallRowId;
+            final toolStopwatch = Stopwatch()..start();
+            // 确认和写入保持幂等。读取必须按当前权限重新检索，不能复用旧结果。
+            final readOnly =
+                AgentToolRegistry.readOnlyToolNames.contains(call.name) ||
+                AgentToolRegistry.connectorToolNames.contains(call.name);
+            if (cancellation?.cancelled == true) {
+              throw const AgentProviderCancelled();
+            }
+            if (previous != null && !readOnly) {
+              toolRegistry.checkScope(
+                _thread(thread),
+                call.name,
+                call.arguments,
+              );
+              resultText = previous['result_json'] as String? ?? '';
+              toolCallRowId = previous['id'] as String;
+              status = previous['status'] as String? ?? status;
+            } else {
+              try {
+                result = await toolRegistry.execute(
+                  name: call.name,
+                  arguments: call.arguments,
+                  threadId: thread['id'] as String,
+                  messageId: userMessageId,
+                  operationId: operationId,
+                );
+                resultText = result.text;
+                sources.addAll(result.sources);
+                if (result.artifact case final artifact?) {
+                  artifacts.add(artifact);
+                  if (artifact['kind'] == 'active_memories') {
+                    for (final item in artifact['items'] as List) {
+                      memoryRefs[item['id'] as String] =
+                          item['revision'] as int;
+                    }
+                  }
+                }
+              } catch (error) {
+                status = 'failed';
+                resultText = jsonEncode({'error': '$error'});
+              }
+              toolCallRowId = await _saveToolCall(
+                existingId: previous?['id'] as String?,
+                messageId: userMessageId,
+                call: call,
+                operationId: operationId,
+                result: resultText,
+                status: status,
+              );
+            }
+            toolResultChars += resultText.length;
+            final toolAuditId = await _startAudit(
+              scope: 'tool',
+              operationId: operationId,
+              messageId: userMessageId,
+              toolCallId: toolCallRowId,
+              provider: selected.name,
+              inputChars: jsonEncode(call.arguments).length,
+              inputBudget: selected.inputCharacterLimit,
+              outputBudget: selected.outputTokenLimit,
+              toolResultBudget: selected.toolResultCharacterLimit,
+            );
+            await _finishAudit(
+              toolAuditId,
+              status: result?.confirmationId == null
+                  ? status
+                  : 'waiting_for_confirmation',
+              outputChars: resultText.length,
+              toolResultChars: resultText.length,
+              durationMs: toolStopwatch.elapsedMilliseconds,
+            );
+            if (resultText.length > selected.toolResultCharacterLimit) {
+              resultText =
+                  '${resultText.substring(0, selected.toolResultCharacterLimit)}…';
+            }
+            providerMessages.add({
+              'role': 'tool',
+              'tool_call_id': call.id,
+              'content': resultText,
+            });
           }
-          String resultText;
-          AgentToolResult? result;
-          var status = 'succeeded';
-          String? toolCallRowId;
-          final toolStopwatch = Stopwatch()..start();
-          // 确认和写入保持幂等。读取必须按当前权限重新检索，不能复用旧结果。
-          final readOnly =
-              AgentToolRegistry.readOnlyToolNames.contains(call.name) ||
-              AgentToolRegistry.connectorToolNames.contains(call.name);
           if (cancellation?.cancelled == true) {
             throw const AgentProviderCancelled();
           }
-          if (previous != null && !readOnly) {
-            toolRegistry.checkScope(_thread(thread), call.name, call.arguments);
-            resultText = previous['result_json'] as String? ?? '';
-            toolCallRowId = previous['id'] as String;
-            status = previous['status'] as String? ?? status;
-          } else {
-            try {
-              result = await toolRegistry.execute(
-                name: call.name,
-                arguments: call.arguments,
-                threadId: thread['id'] as String,
-                messageId: userMessageId,
-                operationId: operationId,
-              );
-              resultText = result.text;
-              sources.addAll(result.sources);
-              if (result.artifact case final artifact?) {
-                artifacts.add(artifact);
-                if (artifact['kind'] == 'active_memories') {
-                  for (final item in artifact['items'] as List) {
-                    memoryRefs[item['id'] as String] = item['revision'] as int;
-                  }
-                }
-              }
-            } catch (error) {
-              status = 'failed';
-              resultText = jsonEncode({'error': '$error'});
-            }
-            toolCallRowId = await _saveToolCall(
-              existingId: previous?['id'] as String?,
-              messageId: userMessageId,
-              call: call,
-              operationId: operationId,
-              result: resultText,
-              status: status,
+          if (planning && artifacts.isNotEmpty) {
+            return (
+              content: '计划已列好。确认后才会在本机查看资料。',
+              toolCalls: const <AgentProviderToolCall>[],
             );
           }
-          toolResultChars += resultText.length;
-          final toolAuditId = await _startAudit(
-            scope: 'tool',
-            operationId: operationId,
-            messageId: userMessageId,
-            toolCallId: toolCallRowId,
-            provider: selected.name,
-            inputChars: jsonEncode(call.arguments).length,
-            inputBudget: selected.inputCharacterLimit,
-            outputBudget: selected.outputTokenLimit,
-            toolResultBudget: selected.toolResultCharacterLimit,
-          );
-          await _finishAudit(
-            toolAuditId,
-            status: result?.confirmationId == null
-                ? status
-                : 'waiting_for_confirmation',
-            outputChars: resultText.length,
-            toolResultChars: resultText.length,
-            durationMs: toolStopwatch.elapsedMilliseconds,
-          );
-          if (resultText.length > selected.toolResultCharacterLimit) {
-            resultText =
-                '${resultText.substring(0, selected.toolResultCharacterLimit)}…';
-          }
-          providerMessages.add({
-            'role': 'tool',
-            'tool_call_id': call.id,
-            'content': resultText,
-          });
-        }
-        if (cancellation?.cancelled == true) {
-          throw const AgentProviderCancelled();
-        }
-        if (planning && artifacts.isNotEmpty) {
-          response = (content: '计划已列好。确认后才会在本机查看资料。', toolCalls: const []);
-          break;
-        }
-        response = await selected.complete(
-          messages: providerMessages,
-          tools: externalRead ? const [] : scopedTools,
-          cancellation: cancellation,
-          onRetry: () => retryCount++,
-        );
-        captureFallback();
-      }
+          return null;
+        },
+        exhausted: () => throw AgentProviderFailure(
+          planning ? '计划尚未补齐。' : '查找次数已用完，暂时未能完成这次回复。',
+        ),
+      );
       if (cancellation?.cancelled == true) throw const AgentProviderCancelled();
       final answerText = response.content?.trim();
-      if (planning && response.toolCalls.isNotEmpty) {
-        throw const AgentProviderFailure('计划尚未补齐。');
-      }
       if (planning && artifacts.isEmpty) {
         context.selection['planQuestion'] = true;
       }

@@ -405,6 +405,77 @@ void main() {
     }
   }
 
+  testWidgets('边查边判断先说明范围，追问后按本人补充接续并显示原文', (tester) async {
+    await prepare(tester);
+    await entry(4);
+    await repo.agent.cancelTask(id);
+    await repo.agent.createTask(
+      title: '那次盐湖散步时，湖面是什么颜色？',
+      threadId: thread,
+      steps: ['找手札', '阅读所选手札'],
+      stepInputs: [
+        {'tool': 'search_records', 'query': '盐湖'},
+        {'tool': 'get_record', 'fromStep': 1},
+      ],
+    );
+    AgentProviderResponse reply(String action, String text) => (
+      content: null,
+      toolCalls: [
+        (
+          id: 'lookup',
+          name: 'decide_task_loop',
+          arguments: {
+            'action': action,
+            'text': text,
+            'citations': [
+              if (action == 'finish') {'step': 2, 'quote': '沿岸散步时，水面变成了粉色。'},
+            ],
+          },
+        ),
+      ],
+    );
+    final provider = FakeAgentProvider([
+      reply('ask', '你指的是沿岸散步的那次吗？'),
+      reply('next', ''),
+      reply('finish', '那天，湖面是粉色的。'),
+    ], name: '模拟服务');
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: boundary,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: buildTheme(),
+          home: AgentWorkbenchScreen(
+            runtime: AgentRuntime(repo, provider: provider),
+          ),
+        ),
+      ),
+    );
+    await waitFor(tester, find.text('边查边判断'));
+    await tester.ensureVisible(find.text('边查边判断'));
+    await tester.tap(find.text('边查边判断'));
+    await waitFor(tester, find.text('同意并开始'));
+    expect(find.textContaining('模拟服务'), findsOneWidget);
+    expect(find.textContaining('最多在线判断'), findsOneWidget);
+    await capture(tester, 'preview52-consent');
+    await tester.tap(find.text('同意并开始'));
+    await waitFor(tester, find.text('补充后继续'));
+    await tester.enterText(find.byType(TextField).last, '对，就是这次。');
+    await tester.pump();
+    await tester.tap(find.text('补充后继续'));
+    await waitFor(tester, find.text('查看整理结果'));
+    expect(find.text('那天，湖面是粉色的。'), findsOneWidget);
+    expect(find.text('沿岸散步时，水面变成了粉色。'), findsOneWidget);
+    await capture(tester, 'preview52-loop');
+    await tester.tap(find.text('查看整理结果'));
+    await waitFor(tester, find.text('选入手札'));
+    await tester.tap(find.text('在线核对结果'));
+    await waitFor(tester, find.text('同意并开始'));
+    await tester.pageBack();
+    await waitFor(tester, find.text('在线核对结果'));
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('途中改计划，移除一步并修改日期，保存后手动继续', (tester) async {
     await prepare(tester);
     await entry(4);

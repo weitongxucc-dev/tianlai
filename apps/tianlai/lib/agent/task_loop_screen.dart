@@ -1,0 +1,228 @@
+import 'package:flutter/material.dart';
+
+import '../records/record.dart';
+import 'agent_runtime.dart';
+import 'task_loop.dart';
+
+enum LoopExit { progress, select, revise }
+
+class TaskLoopScreen extends StatefulWidget {
+  const TaskLoopScreen({super.key, required this.session, required this.title});
+  final TaskLoop session;
+  final String title;
+
+  @override
+  State<TaskLoopScreen> createState() => _TaskLoopScreenState();
+}
+
+class _TaskLoopScreenState extends State<TaskLoopScreen>
+    with WidgetsBindingObserver {
+  late final _goal = TextEditingController(text: widget.title);
+  final _answer = TextEditingController();
+  TaskLoop get session => widget.session;
+  TaskLoopResult? _result;
+  String _context = '';
+  String? _error;
+  bool _busy = false;
+  int _done = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    session.runtime.repository.addListener(_changed);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    session.runtime.repository.removeListener(_changed);
+    session.cancel();
+    _goal.dispose();
+    _answer.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _stop();
+    }
+  }
+
+  void _changed() {
+    // While a read is running the session revalidates sources on each round.
+    if (!_busy && _result != null) _stop('资料有变化，请返回重新核对。');
+  }
+
+  void _stop([String message = '已停止。已完成的步骤会保留在本机。']) {
+    session.cancel();
+    if (!mounted) return;
+    _answer.clear();
+    _goal.clear();
+    setState(() {
+      _busy = false;
+      _error = message;
+      _context = '';
+      _result = null;
+    });
+  }
+
+  Future<void> _start() async {
+    if (_busy || _error != null) return;
+    final ask = _result?.stop == LoopStop.question;
+    final value = (ask ? _answer : _goal).text.trim();
+    if (value.isEmpty) return;
+    FocusScope.of(context).unfocus();
+    _context = ask ? '$_context\n上次问题：${_result!.text}\n本人补充：$value' : value;
+    _answer.clear();
+    setState(() {
+      _busy = true;
+      _result = null;
+    });
+    try {
+      final result = await session.run(
+        _context,
+        onProgress: (done, total) {
+          if (mounted && _busy) setState(() => _done = done);
+        },
+      );
+      if (mounted && _busy) {
+        setState(() {
+          _result = result;
+          _busy = false;
+        });
+      }
+    } catch (error) {
+      if (!mounted || !_busy) return;
+      _stop(
+        error is RecordConflict ? error.message : '这次没能完成判断。可以回到对话查看进度或在本机继续。',
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme;
+    final service = AgentRuntime.describeProvider(session.provider);
+    final destination = service.customDestination ?? service.name;
+    final result = _result;
+    final ask = result?.stop == LoopStop.question;
+    final initial = _error == null && !_busy && result == null;
+    final completed = _done == session.labels.length;
+    return PopScope<LoopExit>(
+      onPopInvokedWithResult: (popped, _) {
+        if (popped) session.cancel();
+      },
+      child: Scaffold(
+        appBar: AppBar(title: const Text('边查边判断')),
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(22, 12, 22, 28),
+            children: [
+              if (initial) ...[
+                Text('这次想弄清什么？', style: style.headlineSmall),
+                TextField(
+                  controller: _goal,
+                  minLines: 1,
+                  maxLines: 4,
+                  maxLength: 500,
+                  decoration: const InputDecoration(hintText: '写下希望得到的结果'),
+                  onChanged: (_) => setState(() {}),
+                ),
+                Text('按计划查找', style: style.titleMedium),
+                const SizedBox(height: 8),
+                for (final (index, label) in session.labels.indexed)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Text('${index + 1}  $label'),
+                  ),
+                const Divider(height: 32),
+                Text('本次使用 $destination', style: style.titleMedium),
+                const SizedBox(height: 8),
+                Text(
+                  '每轮会发送上面的目标、查找进度、重新核对的资料片段（含记录日期）和本次问答。每步最多 3 条，每条最多 320 字，可能包含个人记录或生活指标。',
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  '最多在线判断 ${TaskLoop.maxCalls} 次，可能计费。可随时停止，已经发出的内容无法撤回。',
+                ),
+                const SizedBox(height: 18),
+                FilledButton(
+                  onPressed: _goal.text.trim().isEmpty ? null : _start,
+                  child: const Text('同意并开始'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('返回，暂不使用在线判断'),
+                ),
+              ] else if (_busy) ...[
+                LinearProgressIndicator(semanticsLabel: '正在查找'),
+                const SizedBox(height: 22),
+                Text(
+                  '已查 $_done / ${session.labels.length} 步',
+                  style: style.titleLarge,
+                ),
+                const Text('正在核对资料，看看还缺什么。'),
+                TextButton(onPressed: () => _stop(), child: const Text('停止')),
+              ] else if (result != null) ...[
+                Text(switch (result.stop) {
+                  LoopStop.question => '还想确认一下',
+                  LoopStop.answered => '根据查到的资料',
+                  LoopStop.selection => '请选一篇手札',
+                  _ => '还有些信息没查清',
+                }, style: style.headlineSmall),
+                const SizedBox(height: 16),
+                SelectableText(result.text, style: style.bodyLarge),
+                for (final c in result.citations) ...[
+                  const Divider(height: 28),
+                  Text('第 ${c.step} 步 · 原文片段', style: style.labelMedium),
+                  SelectableText(c.quote),
+                ],
+                const SizedBox(height: 18),
+                if (ask) ...[
+                  TextField(
+                    controller: _answer,
+                    maxLines: 4,
+                    minLines: 1,
+                    maxLength: 500,
+                    decoration: const InputDecoration(hintText: '补充一点信息'),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  Text(
+                    '继续会将本次问答和资料片段发给 $destination，还可判断 ${session.callsLeft} 次。',
+                  ),
+                  FilledButton(
+                    onPressed: _answer.text.trim().isEmpty ? null : _start,
+                    child: const Text('补充后继续'),
+                  ),
+                ],
+                if (result.stop == LoopStop.selection)
+                  FilledButton(
+                    onPressed: () => Navigator.pop(context, LoopExit.select),
+                    child: const Text('选择手札'),
+                  ),
+                if (!completed && result.stop != LoopStop.selection)
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, LoopExit.revise),
+                    child: const Text('调整计划'),
+                  ),
+                TextButton(
+                  onPressed: () => Navigator.pop(context, LoopExit.progress),
+                  child: Text(completed ? '查看整理结果' : '查看进度'),
+                ),
+              ] else ...[
+                Text(_error!),
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('返回'),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
