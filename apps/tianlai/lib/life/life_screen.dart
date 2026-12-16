@@ -81,11 +81,10 @@ class _LifeScreenState extends State<LifeScreen> with WidgetsBindingObserver {
   void _checkDay() {
     final day = lifeDay(_now);
     if (_today == day) return;
-    _today = day;
     if (_selectedDay == null) {
       _refresh();
     } else {
-      setState(() {});
+      setState(() => _today = day);
     }
   }
 
@@ -163,8 +162,10 @@ class _LifeScreenState extends State<LifeScreen> with WidgetsBindingObserver {
   }
 
   void _refresh() {
-    final content = _load(_day);
+    final today = lifeDay(_now);
+    final content = _load(_selectedDay ?? today);
     setState(() {
+      _today = today;
       _content = content;
     });
   }
@@ -235,12 +236,22 @@ class _LifeScreenState extends State<LifeScreen> with WidgetsBindingObserver {
         ? now
         : DateTime(day.year, day.month, day.day, now.hour, now.minute);
     final entry = await lifeAddDiet(context, _store, eatenAt: eatenAt);
-    if (entry != null && mounted) _refresh();
+    if (!mounted) return;
+    if (entry == null) {
+      _checkDay();
+    } else {
+      _refresh();
+    }
   }
 
   Future<void> _editDiet(BuildContext context, LifeDietEntry entry) async {
     final updated = await lifeEditDiet(context, _store, entry);
-    if (updated != null && mounted) _refresh();
+    if (!mounted) return;
+    if (updated == null) {
+      _checkDay();
+    } else {
+      _refresh();
+    }
   }
 
   Future<void> _confirmDiet(BuildContext context, LifeDietEntry entry) async {

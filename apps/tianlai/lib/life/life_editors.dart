@@ -572,6 +572,7 @@ class _DietSheetState extends State<_DietSheet> {
   }
 
   void _save() {
+    if (_picking) return;
     final name = _name.text.trim();
     if (name.isEmpty && _mediaId == null) {
       setState(() => _error = '先写一个菜名，或者放一张照片。');
@@ -734,7 +735,10 @@ class _DietSheetState extends State<_DietSheet> {
           const Spacer(),
           _sheetCancel(context),
           const SizedBox(width: 8),
-          FilledButton(onPressed: _save, child: const Text('保存')),
+          FilledButton(
+            onPressed: _picking ? null : _save,
+            child: const Text('保存'),
+          ),
         ],
       ),
     );
@@ -843,7 +847,7 @@ Future<LifeDietEntry?> lifeAddDiet(
   }
 }
 
-/// 修改一条饮食记录；照片保留原样，只改菜名、份量、热量和餐次。
+/// 修改一条饮食记录，只有这次选了不同的照片才更新原件引用。
 Future<LifeDietEntry?> lifeEditDiet(
   BuildContext context,
   LifeStore store,
@@ -859,12 +863,15 @@ Future<LifeDietEntry?> lifeEditDiet(
   try {
     return await store.updateDiet(
       entry.id,
-      name: input.name,
+      name: input.name.isEmpty && entry.name.isEmpty ? null : input.name,
       portion: input.portion,
       calories: input.calories,
       clearCalories: input.calories == null,
       meal: input.meal,
       status: input.status,
+      replacementMediaId: input.mediaId == entry.media?.id
+          ? null
+          : input.mediaId,
     );
   } catch (error) {
     if (context.mounted) showFailure(context, error);

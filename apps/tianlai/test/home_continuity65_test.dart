@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -6,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tianlai/main.dart';
 import 'package:tianlai/records/record.dart';
+import 'package:tianlai/records/record_detail.dart';
 import 'package:tianlai/records/record_repository.dart';
 import 'package:tianlai/ui/app_theme.dart';
 
@@ -153,6 +155,55 @@ void main() {
     expect(find.text('旧版展签'), findsNothing);
     expect(await tester.runAsync(repo.listDrafts), isEmpty);
     expect(await tester.runAsync(repo.list), isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('草稿还在保存时连续返回只退一层，重启后续写不丢最后一行', (tester) async {
+    final create = find.byKey(const Key('new-record'));
+    final body = find.byKey(const Key('record-body'));
+    Future<void> write() async {
+      await home(tester, shared: false);
+      await tap(tester, find.text('我的').last);
+      await tap(tester, find.text('全部手札记录'));
+      await tap(tester, create);
+      await waitFor(tester, body);
+      await tester.pump(const Duration(milliseconds: 450));
+    }
+
+    await write();
+    final release = Completer<void>();
+    // Queue the draft behind an unrelated write until both back events arrive.
+    final transaction = repo.database.transaction<void>((_) => release.future);
+    try {
+      await tester.enterText(body, '傍晚\n记得带上画册');
+      await tester.pump();
+      await tester.tap(find.byTooltip('返回并保留草稿'));
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(body, findsOneWidget);
+    } finally {
+      release.complete();
+      await tester.pump();
+      await transaction;
+    }
+    await waitFor(tester, create);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(create, findsOneWidget);
+    expect(await tester.runAsync(repo.list), isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(() async {
+      await repo.close();
+      repo = await open();
+    });
+    await write();
+    expect(tester.widget<TextField>(body).controller!.text, '傍晚\n记得带上画册');
+    await tester.enterText(body, '傍晚\n记得带上画册，已经带上了');
+    await tap(tester, find.text('保存').last);
+    await waitFor(tester, find.byType(RecordDetail));
+    await waitFor(tester, find.textContaining('已经带上了'));
+    expect((await tester.runAsync(repo.list))!.single.body, '傍晚\n记得带上画册，已经带上了');
+    expect(await tester.runAsync(repo.listDrafts), isEmpty);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

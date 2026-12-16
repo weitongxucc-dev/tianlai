@@ -703,6 +703,7 @@ class LifeStore {
     bool clearCalories = false,
     DietMeal? meal,
     DietRecognitionStatus? status,
+    String? replacementMediaId,
   }) async {
     final now = DateTime.now();
     await database.transaction((transaction) async {
@@ -771,6 +772,22 @@ class LifeStore {
           newValue: status.label,
         ));
       }
+      // Original photos are local and the existing revision fields cover text and status.
+      final syncFieldsChanged = values.isNotEmpty;
+      if (replacementMediaId != null &&
+          replacementMediaId != current['media_id']) {
+        final photos = await transaction.query(
+          'media_originals',
+          columns: ['id'],
+          where: 'id = ? AND kind = ?',
+          whereArgs: [replacementMediaId, AttachmentKind.image.name],
+          limit: 1,
+        );
+        if (photos.isEmpty) {
+          throw const RecordConflict('找不到新选的照片，请重新选择。');
+        }
+        values['media_id'] = replacementMediaId;
+      }
       if (values.isEmpty) return;
       values['updated_at'] = now.millisecondsSinceEpoch;
       await transaction.update(
@@ -779,7 +796,7 @@ class LifeStore {
         where: 'id = ?',
         whereArgs: [id],
       );
-      await _enqueueDiet(transaction, id);
+      if (syncFieldsChanged) await _enqueueDiet(transaction, id);
       for (final change in changes) {
         await transaction.insert('life_diet_revisions', {
           'id': const Uuid().v4(),

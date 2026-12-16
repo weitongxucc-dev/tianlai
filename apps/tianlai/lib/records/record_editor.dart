@@ -97,6 +97,7 @@ class _RecordEditorState extends State<RecordEditor> {
   int _pendingWrites = 0;
   bool _stored = false;
   bool _saving = false;
+  bool _leaving = false;
   bool _discarding = false;
   bool _hasAudio = false;
   bool _hasAttachment = false;
@@ -204,6 +205,7 @@ class _RecordEditorState extends State<RecordEditor> {
 
   Future<void> _save() async {
     if (_saving ||
+        _leaving ||
         (_body.text.trim().isEmpty && !_hasAudio && !_hasAttachment)) {
       return;
     }
@@ -317,9 +319,14 @@ class _RecordEditorState extends State<RecordEditor> {
   }
 
   Future<void> _back() async {
+    if (_leaving || _saving || _discarding || _attachmentBusy) return;
+    setState(() => _leaving = true);
+    FocusScope.of(context).unfocus();
     await _draftWrites;
     if (!mounted) return;
-    if (_draftError != null) {
+    if (_draftError != null || ModalRoute.of(context)?.isCurrent != true) {
+      setState(() => _leaving = false);
+      if (_draftError == null) return;
       showFailure(context, _draftError!);
       return;
     }
@@ -502,7 +509,7 @@ class _RecordEditorState extends State<RecordEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final busy = _saving || _discarding || _attachmentBusy;
+    final busy = _leaving || _saving || _discarding || _attachmentBusy;
     final text = Theme.of(context).textTheme;
     final large = MediaQuery.textScalerOf(context).scale(16) > 21;
     final status = _draftError != null

@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:just_audio/just_audio.dart'
+    show PlayerException, PlayerInterruptedException;
 import 'package:path/path.dart' as paths;
 
 import 'listening_history.dart';
@@ -59,7 +61,7 @@ Future<T> withMusicArchiveAccess<T>(
     if (restore &&
         session._queue.join(',') != session.library.snapshot.queue.join(',')) {
       session._queue = session.library.snapshot.queue.toList();
-      session._playbackDirty = true;
+      session._loadedBeforeFailure = const [];
     }
     return result;
   } finally {
@@ -107,11 +109,14 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   String? failure;
+  Object? lastDeviceError;
   int _previousIndex = -1;
   bool _previousPlaying = false;
   bool _previousRepeat = false;
   bool _disposed = false;
-  bool _playbackDirty = false;
+  // 追加失败时保留播放器上一次确认的队列。整体恢复后无法确认旧队列，记为空。
+  List<String>? _loadedBeforeFailure;
+  bool get _playbackDirty => _loadedBeforeFailure != null;
   bool _remembering = false;
 
   List<LocalSong> get songs => library.snapshot.songs;
@@ -175,7 +180,7 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
       library.verify,
     );
     // 并行导入会替换队列，旧加载结果不能清除新队列的追加失败状态。
-    if (identical(targetQueue, _queue)) _playbackDirty = false;
+    if (identical(targetQueue, _queue)) _loadedBeforeFailure = null;
   }
 
   Future<void> open() async {
@@ -184,7 +189,7 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
     _queue = saved.queue.toList();
     await _loadQueue(saved.currentIndex, saved.position, saved.repeat);
     ready = true;
-    if (library.playlistFailure case final warning?) failure = warning;
+    if (library.playlistFailure != null) failure = '歌单变动未保存，请检查手机存储空间后重试';
     _previousIndex = playback.index;
     _previousPlaying = playback.playing;
     _previousRepeat = playback.repeat;
@@ -193,7 +198,7 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
     _checkpoint = Timer.periodic(const Duration(seconds: 5), (_) {
       if (!busy) unawaited(checkpoint());
     });
-    message ??= library.recentFailure;
+    if (library.recentFailure != null) message ??= '最近播放暂时无法读取，原文件已保留';
     notifyListeners();
   }
 
@@ -205,9 +210,11 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
     try {
       await library.recordPlayed(song.reference.id);
     } on MusicFailure catch (error) {
-      message = error.message;
+      lastDeviceError = error;
+      message = '最近播放未保存，请检查手机存储空间后重试';
     } on FileSystemException catch (error) {
-      message = '最近播放未保存：${error.message}';
+      lastDeviceError = error;
+      message = '最近播放未保存，请检查手机存储空间后重试';
     } finally {
       _remembering = false;
     }
@@ -266,9 +273,18 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
     if (!ready || _disposed) return;
     _sampleListening();
     unawaited(_saveListening());
-    if (importing || _playbackDirty) return;
-    final queue = _queue.toList();
+    if (importing) return;
     final index = playback.index;
+    // 新歌已入库但暂未入播放器时，原队列中仍对应同一曲目的进度可以继续保存。
+    final loaded = _loadedBeforeFailure;
+    if (loaded != null &&
+        (index < 0 ||
+            index >= loaded.length ||
+            index >= _queue.length ||
+            loaded[index] != _queue[index])) {
+      return;
+    }
+    final queue = _queue.toList();
     final position = playback.position;
     final repeat = playback.repeat;
     try {
@@ -279,7 +295,8 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
         repeat: repeat,
       );
     } on FileSystemException catch (error) {
-      failure = '播放进度未保存：${error.message}';
+      lastDeviceError = error;
+      failure = '播放进度未保存，请检查手机存储空间后重试';
       if (!_disposed) notifyListeners();
     } on MusicFailure catch (error) {
       failure = error.message;
@@ -298,6 +315,7 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
       busy = true;
     }
     failure = null;
+    lastDeviceError = null;
     message = null;
     notifyListeners();
     try {
@@ -305,9 +323,17 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
     } on MusicFailure catch (error) {
       failure = error.message;
     } on FileSystemException catch (error) {
-      failure = '无法访问文件，请重新选择或检查存储空间：${error.message}';
+      lastDeviceError = error;
+      failure = '无法访问文件，请重新选择文件或检查手机存储空间后重试';
     } on PlatformException catch (error) {
-      failure = '音频服务不可用：${error.message ?? error.code}';
+      lastDeviceError = error;
+      failure = '音乐操作暂时未完成，请稍后再试';
+    } on PlayerException catch (error) {
+      lastDeviceError = error;
+      failure = '这次没能播放，请重试或换一首歌';
+    } on PlayerInterruptedException catch (error) {
+      lastDeviceError = error;
+      failure = '播放已中断，请重新选择歌曲再试';
     } finally {
       if (importOperation) {
         importing = false;
@@ -332,6 +358,7 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
       final name = paths.basename(file.path);
       message = '正在校验并导入 ${index + 1}/${files.length}';
       notifyListeners();
+      List<String>? beforeAppend;
       try {
         final result = await library.importFile(file, probe: probe);
         switch (result.disposition) {
@@ -341,6 +368,7 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
             final nextQueue = library.snapshot.queue;
             if (nextQueue.contains(result.song.reference.id) &&
                 !_queue.contains(result.song.reference.id)) {
+              beforeAppend = _queue;
               _queue = [..._queue, result.song.reference.id];
               if (!_playbackDirty) {
                 await playback.append([
@@ -360,7 +388,7 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
       } on FileSystemException catch (error) {
         outcomes.add(ImportOutcome.failed(name, describeIoFailure(error)));
       } on PlatformException {
-        _playbackDirty = true;
+        _loadedBeforeFailure ??= beforeAppend ?? const [];
         outcomes.add(
           ImportOutcome.failed(name, '已保存在本机，但播放队列没有更新；点击这首歌可以重新加载'),
         );
@@ -597,7 +625,8 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
       notifyListeners();
     } on FileSystemException catch (error) {
       if (_disposed) return;
-      failure = '无法检查歌单文件：${error.message}';
+      lastDeviceError = error;
+      failure = '暂时无法检查歌单文件，请稍后再试';
       notifyListeners();
     }
   }

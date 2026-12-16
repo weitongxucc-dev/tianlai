@@ -177,9 +177,8 @@ class MethodChannelShareInboxSource implements ShareInboxSource {
 /// 新版纯文字批次保留在内存中，核对后仅在本人选择手札时入库。
 /// 附件和老版本已入队的分享继续走原有草稿流。
 ///
-/// 每条草稿的 scope 由原生批次 ID 决定；重复投递或进程重试先命中已有草稿，
-/// 因此同一批分享只会产生一份草稿。草稿成功落盘后才向原生确认，失败时原生
-/// 队列保留，下一次启动或推送会再处理。
+/// 同一批次用草稿范围和手札 ID 识别重投。纯文字先从内存队列取出再核对，
+/// 附件则在草稿落盘后才向原生确认。
 class ShareInboxController {
   ShareInboxController({
     required this.repository,
@@ -248,7 +247,14 @@ class ShareInboxController {
     }
     // 核对页也能直接建待办或追加到对话，重投已存手札的批次时要先拦住。
     final scope = 'share:${batch.id}';
-    if (await repository.readDraft(scope) != null) {
+    // 正式保存会在同一事务里移除草稿。只查两处的索引，不读取原文或比较内容。
+    final entryId = const Uuid().v5(Namespace.url.value, 'tianlai:$scope');
+    final existing = await repository.database.rawQuery(
+      '''SELECT 1 FROM drafts WHERE scope = ?
+         UNION ALL SELECT 1 FROM entries WHERE id = ? LIMIT 1''',
+      [scope, entryId],
+    );
+    if (existing.isNotEmpty) {
       if (!reviewing) await source.acknowledge(batch.id);
       return;
     }
@@ -295,7 +301,7 @@ class ShareInboxController {
       id: const Uuid().v4(),
       scope: scope,
       kind: DraftKind.create,
-      entryId: const Uuid().v4(),
+      entryId: entryId,
       targetId: null,
       baseRevision: null,
       occurredAt: batch.receivedAt ?? DateTime.now(),

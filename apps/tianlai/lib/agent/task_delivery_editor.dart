@@ -96,10 +96,10 @@ class _TaskDeliveryEditorState extends State<TaskDeliveryEditor> {
     });
   }
 
-  Future<void> _saveActions() async {
+  Future<void> _saveActions(Set<String> pending) async {
     final chosen = [
       for (final (id, action) in actions.entries.map((e) => (e.key, e.value)))
-        if (selected.contains(id))
+        if (pending.contains(id))
           (original: action.original, title: action.text.text.trim()),
     ];
     if (chosen.isEmpty) return;
@@ -218,6 +218,13 @@ class _TaskDeliveryEditorState extends State<TaskDeliveryEditor> {
               for (final item in snapshot.data ?? <SavedJournalAction>[])
                 item.id: item,
             };
+            // A batch can stop after committing some of its items. Use the
+            // same receipts for the visible choices and the retry dialog.
+            final ready =
+                snapshot.connectionState == ConnectionState.done &&
+                !snapshot.hasError;
+            final pending = selected.difference(delivered.keys.toSet());
+            final alreadySaved = selected.length - pending.length;
             return ListView(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
               children: [
@@ -297,6 +304,17 @@ class _TaskDeliveryEditorState extends State<TaskDeliveryEditor> {
                     ),
                   ),
                 ),
+                if (snapshot.hasError)
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () => setState(() {
+                            saved = widget.journal.savedActions();
+                          }),
+                    child: const Text('没能核对已保存的待办，点此重新查看'),
+                  ),
+                if (ready && alreadySaved > 0 && pending.isNotEmpty)
+                  Text('已保存 $alreadySaved 项，还有 ${pending.length} 项未保存。'),
                 if (notice != null) Text(notice!),
                 const SizedBox(height: 12),
                 Wrap(
@@ -304,21 +322,13 @@ class _TaskDeliveryEditorState extends State<TaskDeliveryEditor> {
                   runSpacing: 8,
                   children: [
                     FilledButton(
-                      onPressed:
-                          busy ||
-                              selected
-                                  .difference(delivered.keys.toSet())
-                                  .isEmpty
+                      onPressed: busy || !ready || pending.isEmpty
                           ? null
-                          : _saveActions,
+                          : () => _saveActions(pending),
                       child: const Text('加入所选待办'),
                     ),
                     OutlinedButton(
-                      onPressed:
-                          busy ||
-                              (!hasJournal &&
-                                  snapshot.connectionState !=
-                                      ConnectionState.done)
+                      onPressed: busy || (!hasJournal && !ready)
                           ? null
                           : _saveJournal,
                       child: Text(hasJournal ? '打开已有手札' : '保存摘要与行动清单到手札'),

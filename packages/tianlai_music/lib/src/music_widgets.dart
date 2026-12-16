@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import 'music_session.dart';
+import 'playback.dart';
 import 'song.dart';
 
 /// 歌曲列表统一的方形封面；缺失或解码失败时回到中性占位。
@@ -53,7 +54,7 @@ class MusicStatus extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final error = session.failure ?? session.playback.error;
+    final error = session.failure ?? playbackErrorText(session.playback.error);
     final text = error ?? session.message;
     if (text == null) return const SizedBox.shrink();
     final scheme = Theme.of(context).colorScheme;

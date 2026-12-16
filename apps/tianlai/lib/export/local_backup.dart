@@ -332,9 +332,6 @@ class LocalBackupStore {
     try {
       final snapshot = await _inspect(archiveFile, staging);
       final backupId = snapshot.id;
-      if (snapshot.imported) {
-        return BackupImportResult(backupId: backupId, skipped: true);
-      }
       final active = await repository.database.query(
         'recording_drafts',
         where: 'status IN (?, ?, ?)',
@@ -354,6 +351,17 @@ class LocalBackupStore {
       var replacedIndex = false;
       try {
         await repository.database.transaction((transaction) async {
+          if (snapshot.imported) {
+            await _mergeFiles(
+              staging,
+              only: await _repairTargets(
+                transaction,
+                snapshot.tables['media_originals']!,
+              ),
+              addedFiles: addedFiles,
+            );
+            return;
+          }
           if (snapshot.syncOwner != null) {
             await LocalSyncStore.bindOn(
               transaction,
@@ -388,6 +396,9 @@ class LocalBackupStore {
           if (await file.exists()) await file.delete();
         }
         rethrow;
+      }
+      if (snapshot.imported && addedFiles.isEmpty) {
+        return BackupImportResult(backupId: backupId, skipped: true);
       }
       repository.notifyChanged();
       return BackupImportResult(backupId: backupId, skipped: false);
@@ -525,6 +536,16 @@ class LocalBackupStore {
     try {
       final snapshot = await _inspect(file, staging);
       if (snapshot.imported) {
+        final targets = await repository.database.transaction(
+          (txn) => _repairTargets(txn, snapshot.tables['media_originals']!),
+        );
+        final missing = await _mergeFiles(staging, only: targets);
+        if (missing > 0) {
+          return (
+            alreadyRestored: false,
+            summary: '这份备份已恢复过。可以补回 $missing 份缺失的原件，手机上的记录和任务不会改变。',
+          );
+        }
         return (alreadyRestored: true, summary: '这份备份已经恢复过了，手机里的内容没有变化。');
       }
       final tables = snapshot.tables;
@@ -611,9 +632,11 @@ class LocalBackupStore {
     return result;
   }
 
-  // Work only on the export snapshot. A cancelled recording can still have
+  // Work only on a snapshot. A cancelled recording can still have
   // files, registered segments and an autosaved editor draft on this device.
-  Set<String> _selectOriginals(Map<String, List<Map<String, Object?>>> tables) {
+  Set<String> _retainReferencedOriginals(
+    Map<String, List<Map<String, Object?>>> tables,
+  ) {
     final omitted = <String>{};
     final entryMedia = tables['entry_media']!;
     final recordings = entryMedia
@@ -692,6 +715,11 @@ class LocalBackupStore {
         .containsAll(media)) {
       throw _missingOriginal;
     }
+    return omitted;
+  }
+
+  Set<String> _selectOriginals(Map<String, List<Map<String, Object?>>> tables) {
+    final omitted = _retainReferencedOriginals(tables);
     for (final row in tables['media_originals']!) {
       if (row['kind'] == 'link') continue;
       try {
@@ -1190,9 +1218,50 @@ class LocalBackupStore {
     }
   }
 
-  Future<void> _mergeFiles(Directory staging, {List<File>? addedFiles}) async {
+  // Never replay an old backup's rows or revive discarded media. A file can
+  // be repaired only while its original registration is still in use.
+  Future<Set<String>> _repairTargets(
+    DatabaseExecutor txn,
+    List<Map<String, Object?>> originals,
+  ) async {
+    if (originals.isEmpty) return {};
+    final current = <String, List<Map<String, Object?>>>{};
+    for (final table in const [
+      'entry_media',
+      'recording_segments',
+      'recording_drafts',
+      'drafts',
+      'album_photos',
+      'life_diet_entries',
+      'media_originals',
+    ]) {
+      current[table] = [for (final row in await txn.query(table)) Map.of(row)];
+    }
+    _retainReferencedOriginals(current);
+    final local = {
+      for (final row in current['media_originals']!) row['id']: row,
+    };
+    return {
+      for (final row in originals)
+        if (row['kind'] != 'link' &&
+            const [
+              'kind',
+              'path',
+              'sha256',
+              'bytes',
+            ].every((key) => local[row['id']]?[key] == row[key]))
+          paths.normalize(row['path'] as String),
+    };
+  }
+
+  Future<int> _mergeFiles(
+    Directory staging, {
+    List<File>? addedFiles,
+    Set<String>? only,
+  }) async {
     final root = Directory(paths.join(staging.path, 'files'));
-    if (!await root.exists()) return;
+    if (only?.isEmpty == true || !await root.exists()) return 0;
+    var missing = 0;
     await for (final entity in root.list(recursive: true, followLinks: false)) {
       if (entity is! File) continue;
       final name = paths.posix.joinAll(
@@ -1202,19 +1271,25 @@ class LocalBackupStore {
           ? name
           : _safeSupportRelative(name);
       final target = File(paths.join(supportDirectory.path, relative));
+      if (only != null && !only.contains(paths.normalize(target.path))) {
+        continue;
+      }
       if (await target.exists()) {
         if (await target.length() != await entity.length() ||
             (await sha256.bind(entity.openRead()).first).toString() !=
                 (await sha256.bind(target.openRead()).first).toString()) {
           throw const RecordConflict('本机与备份的同名原件内容不同，已停止恢复。');
         }
-      } else if (addedFiles != null) {
+      } else {
+        missing++;
+        if (addedFiles == null) continue;
         await target.parent.create(recursive: true);
         await target.create(exclusive: true);
         addedFiles.add(target);
         await entity.copy(target.path);
       }
     }
+    return missing;
   }
 
   String _requiredId(Object? value) {

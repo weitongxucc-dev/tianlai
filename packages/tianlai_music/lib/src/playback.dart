@@ -92,7 +92,7 @@ Future<void> _initialize() async {
   // Acquire the retryable session before registering the one-shot audio service.
   final focus = await SessionMusicAudioFocus.create();
   _handler ??= await AudioService.init<MusicAudioHandler>(
-    builder: () => MusicAudioHandler(audioFocus: Future.value(focus)),
+    builder: () => MusicAudioHandler.forSystem(audioFocus: Future.value(focus)),
     config: const AudioServiceConfig(
       androidNotificationChannelId: 'tianlai.music.playback',
       androidNotificationChannelName: '天籁音乐播放',
@@ -126,8 +126,8 @@ Future<Duration> probeAudio(File file) async {
       throw const MusicFailure('无法读取有效时长，文件损坏或编码不受支持');
     }
     return duration;
-  } on PlayerException catch (error) {
-    throw MusicFailure('无法解码此音乐文件：${error.message ?? error.code}');
+  } on PlayerException {
+    throw const MusicFailure('无法播放这个文件，请换一份完整的音乐文件再试');
   } on TimeoutException {
     throw const MusicFailure('读取音频超时，文件未加入曲库');
   } finally {
@@ -135,10 +135,32 @@ Future<Duration> probeAudio(File file) async {
   }
 }
 
+// 设备返回的信息可能包含原件路径。页面和系统通知只使用本地提示。
+String? playbackErrorText(String? diagnostic) {
+  if (diagnostic == null) return null;
+  if (diagnostic.contains('暂停失败') || diagnostic.startsWith('音乐未能暂停')) {
+    return '没能暂停音乐，请先手动暂停再试';
+  }
+  if (diagnostic.startsWith('录音期间')) {
+    return '正在录音，结束后可以继续播放';
+  }
+  if (diagnostic.startsWith('系统未允许')) {
+    return '现在无法播放，请等通话或其他声音结束后再试';
+  }
+  if (diagnostic.startsWith('歌曲文件已缺失') || diagnostic.startsWith('歌曲副本校验失败')) {
+    return '歌曲文件已缺失或损坏，请到「音乐来源与导入」找回原文件后重试';
+  }
+  return '这次没能播放，请重试或换一首歌';
+}
+
 class MusicAudioHandler extends BaseAudioHandler
     with ChangeNotifier
     implements PlaybackPort {
-  MusicAudioHandler({Future<MusicAudioFocus>? audioFocus})
+  // 独立播放器保留内部事件供诊断；注册到系统的播放器同时负责通知文案。
+  MusicAudioHandler.forSystem({required Future<MusicAudioFocus> audioFocus})
+    : this(audioFocus: audioFocus, presentError: playbackErrorText);
+
+  MusicAudioHandler({Future<MusicAudioFocus>? audioFocus, this.presentError})
     : _player = AudioPlayer(
         handleInterruptions: false,
         handleAudioSessionActivation: false,
@@ -171,6 +193,7 @@ class MusicAudioHandler extends BaseAudioHandler
   }
 
   final AudioPlayer _player;
+  final String? Function(String?)? presentError;
   final Future<MusicAudioFocus> _focus;
   late final Future<void> _focusReady;
   final List<StreamSubscription<dynamic>> _subscriptions = [];
@@ -360,6 +383,17 @@ class MusicAudioHandler extends BaseAudioHandler
     await _verifyCurrent(_index);
     if (!_canPlay(version, releasing, allowInterrupted)) return;
     if (_pauseUncertain) await _pausePlayer();
+    // just_audio 在未预载时执行 seek 会清空首次加载的起点。
+    // 以静音期间最后选定的曲目和位置启动，避免重开后从第一首开头播放。
+    if (_player.processingState == ProcessingState.idle &&
+        (_index != 0 || position != Duration.zero)) {
+      await _player.setAudioSources(
+        _player.audioSources.toList(),
+        initialIndex: _index,
+        initialPosition: position,
+        preload: false,
+      );
+    }
     await _focusReady;
     final focus = await _focus;
     if (!_canPlay(version, releasing, allowInterrupted)) return;
@@ -669,7 +703,7 @@ class MusicAudioHandler extends BaseAudioHandler
             ? AudioServiceRepeatMode.all
             : AudioServiceRepeatMode.none,
         errorCode: _error == null ? null : 1,
-        errorMessage: _error,
+        errorMessage: presentError == null ? _error : presentError!(_error),
       ),
     );
     notifyListeners();
