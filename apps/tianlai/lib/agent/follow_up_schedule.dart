@@ -77,6 +77,7 @@ class FollowUpSchedule extends StatelessWidget {
     final large = scale.scale(16) > 21;
     final width = scale.scale(32).clamp(48.0, 110.0);
     final summary = dueLabel(day, at);
+    final clearLabel = at == null ? '清除日期' : '清除日期和时间';
     Widget dayItem(DateTime d) {
       final active = DateUtils.isSameDay(d, date);
       final color = active ? tokens.accentText : tokens.ink;
@@ -148,12 +149,16 @@ class FollowUpSchedule extends StatelessWidget {
         ),
         LayoutBuilder(
           builder: (context, box) {
+            final slots = (box.maxWidth / width).floor().clamp(1, 7);
             final week = Row(
               children: [
                 for (var i = 0; i < 7; i++)
                   if (DateUtils.addDaysToDate(start, i).year <= 2099)
                     SizedBox(
-                      width: (box.maxWidth / 7).clamp(width, double.infinity),
+                      width: (box.maxWidth / slots).clamp(
+                        width,
+                        double.infinity,
+                      ),
                       child: dayItem(DateUtils.addDaysToDate(start, i)),
                     ),
               ],
@@ -208,15 +213,21 @@ class FollowUpSchedule extends StatelessWidget {
               ),
             ),
             if (at != null)
-              TextButton(
-                onPressed: () => onChanged(at, null),
-                child: const Text('仅日期'),
+              Tooltip(
+                message: '只保留日期，去掉时刻',
+                child: TextButton(
+                  onPressed: () => onChanged(DateUtils.dateOnly(at!), null),
+                  child: const Text('不指定时间'),
+                ),
               ),
             if (date != null)
-              IconButton(
-                onPressed: () => onChanged(null, null),
-                tooltip: '清除时间',
-                icon: const Icon(Icons.close_rounded, size: 20),
+              Tooltip(
+                message: clearLabel,
+                excludeFromSemantics: true,
+                child: TextButton(
+                  onPressed: () => onChanged(null, null),
+                  child: Text(clearLabel),
+                ),
               ),
           ],
         ),

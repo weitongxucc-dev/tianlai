@@ -74,7 +74,15 @@ void main() {
       await tester.runAsync(repo.close);
     }
 
-    await tester.pumpWidget(const TianlaiBootstrap());
+    var syncAttempts = 0;
+    await tester.pumpWidget(
+      TianlaiBootstrap(
+        launchSync: (_) async {
+          syncAttempts++;
+          throw PlatformException(code: 'private_error', message: dir.path);
+        },
+      ),
+    );
     final retry = find.text('重新读取');
     await waitFor(retry);
     expect(checks, 1);
@@ -84,7 +92,11 @@ void main() {
     await tester.tap(retry);
     await tester.pump();
     expect(find.text('暂时无法读取'), findsNothing);
+    await waitFor(find.textContaining('同步暂时中断'));
+    expect(find.textContaining('private_error'), findsNothing);
+    expect(find.textContaining(dir.path), findsNothing);
     await records();
+    expect(syncAttempts, 1);
     expect(checks, 2);
     await tap(find.byKey(const Key('new-record')));
     final body = find.byKey(const Key('record-body'));

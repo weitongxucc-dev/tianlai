@@ -13,7 +13,10 @@ import 'package:tianlai/records/record.dart';
 import 'package:tianlai/records/record_repository.dart';
 
 const _entry = 'workshop-01';
-const _question = '手工课的工具放在哪里？';
+// Direct recall stays on the device even when a provider is configured.
+// Use the same subject in a synthesis request to exercise online history.
+const _localQuestion = '手工课的工具放在哪里？';
+const _question = '请根据手工课的记录，整理一下工具的存放位置。';
 
 // 合成的是原始记录发生时间、待办到期时间和分组时的“现在”。
 // 消息、确认、更正和审计的写入时间仍是运行时的系统时间。
@@ -157,6 +160,7 @@ class _Archive {
       await repo.agent.send(thread, _question),
       overrideProvider: model,
     );
+    expect(model.requests, hasLength(object ? 2 : 1));
     final first = model.requests.first;
     expect(first.last['content'], _question);
     final system = first.first['content'] as String;
@@ -210,6 +214,54 @@ void main() {
   setUp(() async {
     directory = await Directory.systemTemp.createTemp('tianlai-longitudinal-');
     addTearDown(() => directory.delete(recursive: true));
+  });
+
+  test('直接询问工具位置始终留在本机，重开后只用更正后的记忆，停用后隐藏旧答案', () async {
+    const old = '手工课的工具放在青瓷柜。';
+    const current = '手工课的工具放在藤编箱。';
+    final file = path.join(directory.path, 'local.sqlite');
+    var repo = await _open(file);
+    addTearDown(() => repo.close());
+    await _seed(repo, '整理了手工课的工具。', old);
+    final threads = [
+      (await repo.agent.generalThread()).id,
+      (await repo.agent.createThread(
+        kind: AgentThreadKind.object,
+        contextId: _entry,
+      )).id,
+    ];
+    final model = _Model([]);
+    Future<void> check(String? expected) async {
+      for (final thread in threads) {
+        final id = await repo.agent.answer(
+          await repo.agent.send(thread, _localQuestion),
+          overrideProvider: model,
+        );
+        expect(model.requests, isEmpty);
+        final messages = await repo.agent.messages(thread);
+        final reply = messages.singleWhere((m) => m.id == id);
+        if (expected != null) {
+          expect(reply.text, contains(expected));
+          expect(reply.citations.single.sourceId, _entry);
+          expect(reply.citations.single.valid, isTrue);
+        } else {
+          expect(reply.citations, isEmpty);
+        }
+        final history = messages.map((m) => m.text).join('\n');
+        if (expected != old) expect(history, isNot(contains('青瓷柜')));
+        if (expected != current) expect(history, isNot(contains('藤编箱')));
+      }
+    }
+
+    await check(old);
+    await repo.close();
+    repo = await _open(file);
+    final store = CompanionMemoryStore(repo.database);
+    final prior = (await store.list()).single;
+    await store.confirm(prior.source, current, original: prior);
+    await check(current);
+    await store.stop((await store.list()).single);
+    await check(null);
   });
 
   test('第 1、7、30、90 天交错重开两库，同编号的记录、记忆、偏好和待办各自生效', () async {

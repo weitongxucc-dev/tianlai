@@ -2682,12 +2682,6 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
           ),
         ),
       );
-    } on ProfileChanged catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error.toString())));
-      }
     } catch (error) {
       if (mounted) showFailure(context, error);
     }

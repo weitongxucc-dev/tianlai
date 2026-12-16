@@ -30,7 +30,9 @@ Future<void> exportArchive(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text('副本包含记录、相册和本机原件，也可能包含私密内容。ZIP 文件未加密，请妥善保管。'),
+                const Text(
+                  '副本包含记录、相册、可恢复的草稿和相关原件。已取消的录音不会带上。副本可能包含私密内容，未加密，请妥善保管。',
+                ),
                 const SizedBox(height: 14),
                 const TianlaiRule(),
                 const SizedBox(height: 12),

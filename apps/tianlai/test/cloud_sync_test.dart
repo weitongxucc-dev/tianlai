@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -9,6 +10,7 @@ import 'package:tianlai/records/record_repository.dart';
 import 'package:tianlai/records/record.dart';
 import 'package:tianlai/sync/cloud_sync.dart';
 import 'package:tianlai/sync/local_sync.dart';
+import 'package:tianlai/sync/media_cloud_sync.dart';
 import 'package:tianlai/sync/archive_identity.dart';
 import 'package:tianlai/sync/supabase_auth.dart';
 import 'package:tianlai/sync/supabase_session_store.dart';
@@ -43,6 +45,7 @@ void main() {
   final sentOperations = <Map<String, Object?>>[];
   final authEvents = <String>[];
   final pullRequests = <String>[];
+  final storageRequests = <String>[];
   Completer<void>? requestStarted;
   Completer<void>? releaseRequest;
   String? delayPath;
@@ -57,6 +60,7 @@ void main() {
     sentOperations.clear();
     authEvents.clear();
     pullRequests.clear();
+    storageRequests.clear();
     delayPath = null;
     requestStarted = null;
     releaseRequest = null;
@@ -65,6 +69,13 @@ void main() {
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {
       final chunks = await request.toList();
+      if (request.uri.path.startsWith('/storage/')) {
+        storageRequests.add(request.uri.path);
+        request.response
+          ..statusCode = 201
+          ..close();
+        return;
+      }
       final body = utf8.decode(chunks.expand((chunk) => chunk).toList());
       if (delayPath != null &&
           request.uri.toString().contains(delayPath!) &&
@@ -214,6 +225,130 @@ void main() {
       );
     },
   );
+
+  void hold(String path) {
+    requestStarted = Completer<void>();
+    releaseRequest = Completer<void>();
+    delayPath = path;
+    addTearDown(() {
+      if (!releaseRequest!.isCompleted) releaseRequest!.complete();
+    });
+  }
+
+  test('重试失败项只发送目标，超过十条不漏发，不重发成功项', () async {
+    final sync = cloud();
+    await sync.login('first@example.test', 'password-123');
+    await sync.confirmArchiveOwner('owner-first');
+    await enqueue('unrelated');
+    final targets = [for (var i = 0; i < 11; i++) 'failed-$i'];
+    for (final id in targets) {
+      await enqueue(id);
+      await repository.sync.markFailure(id, const SocketException('offline'));
+    }
+    final result = await sync.retryAll();
+    expect(
+      sentOperations.map((op) => op['operation_id']),
+      unorderedEquals(targets),
+    );
+    expect(result!.sent, 11);
+    expect(result.confirmedIds, unorderedEquals(targets));
+    expect((await sync.retryAll())!.sent, 0);
+    expect((await sync.retryOperation(targets.first))!.sent, 0);
+    expect(sentOperations, hasLength(11));
+    expect((await repository.sync.get('unrelated'))!.attemptCount, 0);
+    expect(await sync.pendingCount(), 1);
+  });
+
+  test('重试中途退出只确认已发出的一条，未发送的仍可重试', () async {
+    final sync = cloud();
+    await sync.login('first@example.test', 'password-123');
+    await sync.confirmArchiveOwner('owner-first');
+    for (final id in ['one', 'two']) {
+      await enqueue(id);
+      await repository.sync.markFailure(id, const SocketException('offline'));
+    }
+    hold('/rest/');
+    final pass = sync.retryAll();
+    await requestStarted!.future.timeout(const Duration(seconds: 5));
+    await cloud().logout();
+    releaseRequest!.complete();
+    final result = await pass;
+    expect(result!.sent, 1);
+    expect(result.interrupted, isTrue);
+    expect(result.confirmedIds.single, sentOperations.single['operation_id']);
+    expect(sentOperations, hasLength(1));
+    final pending = (await sync.summary()).queue.single;
+    expect(pending.status, SyncOperationStatus.failed);
+    expect(pending.attemptCount, 0);
+    await sync.login('first@example.test', 'password-123');
+    expect((await sync.retryAll())!.sent, 1);
+    expect(
+      sentOperations.map((op) => op['operation_id']),
+      unorderedEquals(['one', 'two']),
+    );
+  });
+
+  test('文字同步不传旧版已选原件，也不能打开新的原件传输', () async {
+    final sync = cloud();
+    await sync.login('first@example.test', 'password-123');
+    await sync.confirmArchiveOwner('owner-first');
+    final bytes = utf8.encode('synthetic-photo');
+    final file = await File(
+      path.join(temporary.path, 'image.png'),
+    ).writeAsBytes(bytes);
+    await repository.database.insert('media_originals', {
+      'id': 'photo',
+      'kind': 'image',
+      'path': file.path,
+      'bytes': bytes.length,
+      'sha256': sha256.convert(bytes).toString(),
+      'mime': 'image/png',
+      'created_at': 1,
+      'duration_ms': 0,
+    });
+    await MediaCloudSync(repository.sync).selectOriginal('photo', true);
+    await enqueue('text-only');
+    expect((await cloud().syncNow())!.sent, 1);
+    expect(storageRequests, isEmpty);
+    expect((await sync.summary()).originals, isEmpty);
+    await expectLater(
+      sync.selectMedia('photo', true),
+      throwsA(isA<SyncInputRejected>()),
+    );
+    expect(storageRequests, isEmpty);
+    expect(
+      (await MediaCloudSync.originalsOn(repository.database)).single.state,
+      SyncMediaState.pending,
+    );
+    expect(await file.readAsBytes(), bytes);
+  });
+
+  test('单条失败重试只确认目标，不重置其他发送中记录，已确认或不存在不再发', () async {
+    final sync = cloud();
+    await sync.login('first@example.test', 'password-123');
+    await sync.confirmArchiveOwner('owner-first');
+    for (final id in ['other', 'target', 'sending']) {
+      await enqueue(id);
+    }
+    await repository.sync.claim('sending');
+    await repository.sync.markFailure(
+      'target',
+      const SocketException('offline'),
+    );
+    final result = await sync.retryOperation('target');
+    expect(result!.confirmedIds, {'target'});
+    for (final id in ['target', 'missing', 'sending']) {
+      final skipped = await sync.retryOperation(id);
+      expect(skipped!.confirmedIds, isEmpty);
+      expect(skipped.sent, 0);
+    }
+    expect(sentOperations.single['operation_id'], 'target');
+    expect(
+      (await repository.sync.get('sending'))!.status,
+      SyncOperationStatus.sending,
+    );
+    expect((await repository.sync.get('other'))!.attemptCount, 0);
+  });
 
   test('retry as the first upload respects the confirmed account', () async {
     final sync = cloud();
@@ -389,15 +524,6 @@ void main() {
     );
     expect(sentOperations, hasLength(1));
   });
-
-  void hold(String path) {
-    requestStarted = Completer<void>();
-    releaseRequest = Completer<void>();
-    delayPath = path;
-    addTearDown(() {
-      if (!releaseRequest!.isCompleted) releaseRequest!.complete();
-    });
-  }
 
   test('未确认归属的资料库不因登录、自动同步或重试上传', () async {
     await enqueue('pending-before-login');

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tianlai/media/audio_stop_recovery.dart';
 import 'package:tianlai/media/original_audio_device.dart';
@@ -19,6 +20,7 @@ class NativeTestPlayer implements OriginalAudioDevice {
   int requestedMs = 0;
   Completer<void>? loadGate;
   Completer<void>? disposeGate;
+  Object? loadFailure;
 
   @override
   Stream<OriginalAudioStatus> get states => events.stream;
@@ -30,6 +32,7 @@ class NativeTestPlayer implements OriginalAudioDevice {
   }) async {
     requestedIndex = index;
     requestedMs = positionMs;
+    if (loadFailure case final Object failure) throw failure;
     await loadGate?.future;
   }
 
@@ -50,7 +53,9 @@ class NativeTestPlayer implements OriginalAudioDevice {
   @override
   Future<void> dispose() async {
     await disposeGate?.future;
-    if (failDispose) throw StateError('native release failed');
+    if (failDispose) {
+      throw StateError('native release failed: /fake/private.wav');
+    }
     nativePlaying = false;
   }
 }
@@ -193,6 +198,7 @@ void main() {
     expect(player.nativePlaying, isTrue);
     expect(lease.releases, isEmpty);
     expect(find.text('确认停止音频'), findsOneWidget);
+    expect(find.textContaining('native pause failed'), findsNothing);
     expect(AudioStopRecovery.pending.value, isNotNull);
     player.failPause = false;
     await OriginalAudioPlayer.stopActive();
@@ -232,6 +238,8 @@ void main() {
     await tester.tap(find.text('确认停止音频'));
     await tester.pump();
     expect(lease.releases, isEmpty);
+    expect(find.textContaining('原音可能还在播放'), findsOneWidget);
+    expect(find.textContaining('private.wav'), findsNothing);
     expect(tester.takeException(), isNull);
     player.failDispose = false;
     await tester.tap(find.text('确认停止音频'));
@@ -239,6 +247,67 @@ void main() {
     expect(player.nativePlaying, isFalse);
     expect(lease.releases, [false]);
     expect(find.text('确认停止音频'), findsNothing);
+    await player.events.close();
+  });
+
+  testWidgets('播放状态错误不显示设备消息，确认停止后可继续回听', (tester) async {
+    final player = NativeTestPlayer();
+    final lease = PlaybackTestPause();
+    await start(tester, player, lease);
+    player.events.add(
+      const OriginalAudioStatus(
+        state: 'error',
+        playing: true,
+        message: '播放器 (-38/0) /fake/private.wav',
+      ),
+    );
+    await tester.pump();
+    expect(find.byTooltip('确认停止原音'), findsOneWidget);
+    expect(find.textContaining('原音可能还在播放'), findsWidgets);
+    expect(find.textContaining('private.wav'), findsNothing);
+    expect(find.textContaining('-38/0'), findsNothing);
+    expect(lease.releases, isEmpty);
+    await tester.tap(find.text('确认停止音频'));
+    await tester.pump();
+    expect(find.textContaining('原音可能还在播放'), findsNothing);
+    expect(find.byTooltip('回听原音'), findsOneWidget);
+    expect(lease.releases, [false]);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    await player.events.close();
+  });
+
+  testWidgets('原件在准备时丢失，提示恢复且可在原处回听', (tester) async {
+    final player = NativeTestPlayer()
+      ..loadFailure = PlatformException(
+        code: 'original_audio',
+        message: '原音文件无效或缺失',
+        details: '/fake/private.wav',
+      );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: OriginalAudioPlayer(
+            recording: recording,
+            player: player,
+            pauseMusic: () async => PlaybackTestPause(),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byTooltip('回听原音'));
+    await tester.pump();
+    expect(find.textContaining('请恢复原件后重试'), findsOneWidget);
+    expect(find.textContaining('original_audio'), findsNothing);
+    expect(find.textContaining('private.wav'), findsNothing);
+    expect(player.starts, 0);
+    player.loadFailure = null;
+    await tester.tap(find.byTooltip('回听原音'));
+    await tester.pump();
+    expect(player.nativePlaying, isTrue);
+    expect(find.textContaining('请恢复原件后重试'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
     await player.events.close();
   });
 

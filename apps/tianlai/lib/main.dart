@@ -38,13 +38,17 @@ void main() {
 }
 
 class TianlaiBootstrap extends StatefulWidget {
-  const TianlaiBootstrap({super.key});
+  const TianlaiBootstrap({super.key, this.launchSync});
+
+  @visibleForTesting
+  final Future<void> Function(RecordRepository)? launchSync;
   @override
   State<TianlaiBootstrap> createState() => _TianlaiBootstrapState();
 }
 
 class _TianlaiBootstrapState extends State<TianlaiBootstrap> {
   final _routes = ReminderRoutes();
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
   late Future<(RecordRepository, Directory)> _startup;
   @override
   void initState() {
@@ -64,15 +68,30 @@ class _TianlaiBootstrapState extends State<TianlaiBootstrap> {
       await repository.close();
       rethrow;
     }
-    // Best-effort cloud sync on launch. It needs a signed-in session and a
-    // configured project; offline or not signed in simply keeps everything
-    // local, and failures never block opening the app.
-    unawaited(
-      CloudSync(
-        repository,
-      ).syncNow().then<void>((_) {}).catchError((Object _) {}),
-    );
+    // Start only once, after the scaffold for the open archive is available.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_syncOnLaunch(repository));
+    });
     return (repository, repository.supportDirectory);
+  }
+
+  Future<void> _syncOnLaunch(RecordRepository repository) async {
+    String? notice;
+    try {
+      final sync = widget.launchSync;
+      if (sync != null) {
+        await sync(repository);
+      } else {
+        final result = await CloudSync(repository).syncNow();
+        if (result != null && (result.failed > 0 || result.conflicts > 0)) {
+          notice = '有些记录还需要核对，请到「我的 → 账号与同步」查看。';
+        }
+      }
+    } catch (_) {
+      notice = '同步暂时中断，可以继续使用本机记录，稍后到「我的 → 账号与同步」核对。';
+    }
+    if (!mounted || notice == null) return;
+    _messenger.currentState?.showSnackBar(SnackBar(content: Text(notice)));
   }
 
   /// 原生录音状态；启动时通道偶发还没注册（小米 8 首启真机复现
@@ -94,6 +113,7 @@ class _TianlaiBootstrapState extends State<TianlaiBootstrap> {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
+    scaffoldMessengerKey: _messenger,
     navigatorObservers: [_routes],
     builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.dark.copyWith(

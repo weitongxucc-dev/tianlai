@@ -49,7 +49,7 @@ class DayReviewScreen extends StatefulWidget {
 
 class _DayReviewScreenState extends State<DayReviewScreen> {
   late final store = FollowUpStore(widget.repository.agent);
-  late Future<_Review> content = _read();
+  Future<_Review>? content;
 
   @override
   void initState() {
@@ -63,7 +63,11 @@ class _DayReviewScreenState extends State<DayReviewScreen> {
     super.dispose();
   }
 
-  void _reload() => setState(() => content = _read());
+  void _reload() {
+    setState(() {
+      content = null;
+    });
+  }
 
   DateTime get next => DateUtils.addDaysToDate(widget.day, 1);
   Future<_Review> _read() async {
@@ -87,13 +91,15 @@ class _DayReviewScreenState extends State<DayReviewScreen> {
     appBar: AppBar(title: const Text('回顾')),
     body: SafeArea(
       child: FutureBuilder<_Review>(
-        future: content,
+        // 在 FutureBuilder 接手时才开始读取，避免重试立即失败时无人接收错误。
+        future: content ??= _read(),
         builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return LoadFailure(error: snapshot.error!, onRetry: _reload);
-          }
-          if (!snapshot.hasData) {
+          if (snapshot.connectionState == ConnectionState.waiting &&
+              !snapshot.hasData) {
             return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return LoadFailure(error: '没能读到这一天的待办和记录，请再试一次。', onRetry: _reload);
           }
           final data = snapshot.requireData;
           final text = Theme.of(context).textTheme;

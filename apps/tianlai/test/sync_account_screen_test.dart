@@ -26,6 +26,7 @@ class _LocalCloud extends CloudSync {
 class _PreviewCloud extends CloudSync {
   _PreviewCloud(super.repository);
   String? owner = 'test-owner';
+  String accountEmail = 'demo@example.test';
   bool signedIn = true;
   @override
   Future<SupabaseAuthSession> signUp(String email, String password) async {
@@ -66,9 +67,7 @@ class _PreviewCloud extends CloudSync {
 
   @override
   Future<CloudSyncSummary> summary() async => CloudSyncSummary(
-    session: signedIn
-        ? (ownerId: 'test-owner', email: 'demo@example.test')
-        : null,
+    session: signedIn ? (ownerId: 'test-owner', email: accountEmail) : null,
     owner: owner,
     needsProjectConfirmation: legacy,
     pending: 0,
@@ -146,15 +145,36 @@ void main() {
       expect(find.text('登录账号'), findsNothing);
       expect(find.textContaining('条待上传'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('本机暂无媒体原件'),
+        find.textContaining('目前只同步文字'),
         150,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('本机暂无媒体原件'), findsOneWidget);
+      expect(find.textContaining('目前只同步文字'), findsOneWidget);
+      expect(find.byType(CheckboxListTile), findsNothing);
     },
   );
 
-  testWidgets('首次同步取消后不上传，确认目标账号后才允许同步和媒体勾选', (tester) async {
+  testWidgets('缺少可核对的邮箱时不显示内部编号，也不绑定资料', (tester) async {
+    final cloud = _PreviewCloud(repo)
+      ..owner = null
+      ..accountEmail = '';
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: SyncAccountScreen(repository: repo, cloud: cloud),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('核对账号并开启同步'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('暂时无法核对账号邮箱'), findsOneWidget);
+    expect(find.textContaining('test-owner'), findsNothing);
+    expect(find.text('确认并同步'), findsNothing);
+    expect(cloud.confirmations, 0);
+    expect(cloud.passes, 0);
+  });
+
+  testWidgets('首次同步取消后不上传，确认目标账号后也仅允许文字同步', (tester) async {
     final cloud = _PreviewCloud(repo)..owner = null;
     await tester.pumpWidget(
       MaterialApp(
@@ -166,15 +186,12 @@ void main() {
     final start = find.text('核对账号并开启同步');
     expect(find.text('立即同步'), findsNothing);
     await tester.scrollUntilVisible(
-      find.byType(CheckboxListTile),
+      find.textContaining('目前只同步文字'),
       120,
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pumpAndSettle();
-    expect(
-      tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).onChanged,
-      isNull,
-    );
+    expect(find.byType(CheckboxListTile), findsNothing);
     await tester.scrollUntilVisible(
       start,
       -120,
@@ -200,6 +217,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(cloud.confirmations, 1);
     expect(cloud.passes, 1);
+    expect(cloud.edits, isEmpty);
+    expect(find.byType(CheckboxListTile), findsNothing);
     expect(find.text('立即同步'), findsOneWidget);
     expect(start, findsNothing);
   });
@@ -272,14 +291,12 @@ void main() {
     }
   });
 
-  testWidgets('manual sync, read-only conflict and explicit selection', (
-    tester,
-  ) async {
+  testWidgets('手动同步与只读冲突核对均不展示旧版勾选的原件', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final cloud = _PreviewCloud(repo);
+    final cloud = _PreviewCloud(repo)..selected = true;
     final boundary = GlobalKey();
     final capture = Platform.environment['TL026_SCREENSHOT'];
     if (capture != null) {
@@ -299,6 +316,7 @@ void main() {
       RepaintBoundary(
         key: boundary,
         child: MaterialApp(
+          theme: buildTheme(),
           debugShowCheckedModeBanner: false,
           home: SyncAccountScreen(repository: repo, cloud: cloud),
         ),
@@ -328,23 +346,18 @@ void main() {
     await tester.tap(find.text('日常指标 · 版本冲突'));
     await tester.pumpAndSettle();
     expect(find.textContaining('请在两台设备上核对内容'), findsOneWidget);
+    expect(find.textContaining('2026-12-08:steps'), findsNothing);
     await tester.tap(find.text('返回'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
-      find.text('午餐照片'),
+      find.textContaining('目前只同步文字'),
       120,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(
-      tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
-      isFalse,
-    );
-    await tester.tap(find.text('午餐照片'));
-    await tester.pumpAndSettle();
-    expect(cloud.edits, [('photo', true)]);
-    expect(find.text('已勾选待备份 1 份'), findsOneWidget);
-    await tester.tap(find.text('午餐照片'));
-    await tester.pumpAndSettle();
-    expect(cloud.edits.last, ('photo', false));
+    expect(find.text('午餐照片'), findsNothing);
+    expect(find.byType(CheckboxListTile), findsNothing);
+    expect(find.textContaining('已勾选待备份'), findsNothing);
+    expect(cloud.edits, isEmpty);
+    expect(cloud.selected, isTrue);
   });
 }

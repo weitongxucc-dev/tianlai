@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'original_waveform.dart';
 import 'package:tianlai_music/tianlai_music.dart';
 
@@ -121,7 +122,7 @@ class _OriginalAudioPlayerState extends State<OriginalAudioPlayer> {
         });
       }
       if (state.state == 'error') {
-        _retainUntilStopped(state.message ?? '原音服务无法确认播放状态');
+        _retainUntilStopped();
       }
       if ((state.state == 'completed' || state.state == 'paused') &&
           !state.playing &&
@@ -129,22 +130,24 @@ class _OriginalAudioPlayerState extends State<OriginalAudioPlayer> {
           !_busy &&
           !_stopping &&
           !_stopUnconfirmed) {
-        unawaited(
-          _stop(resume: state.state == 'completed').catchError((Object error) {
-            if (mounted) setState(() => _error = '$error');
-          }),
-        );
+        unawaited(_stopWithNotice(resume: state.state == 'completed'));
       }
-    }, onError: (Object error) => _retainUntilStopped(error));
+    }, onError: (Object _) => _retainUntilStopped());
   }
 
-  void _retainUntilStopped(Object error) {
+  void _retainUntilStopped() {
     _stopUnconfirmed = true;
-    final reason = '原音停止未确认：$error。音频可能仍在播放，音乐保持暂停。';
+    final reason = _music == null
+        ? '原音可能还在播放。请确认停止。'
+        : '原音可能还在播放，音乐会保持暂停。请确认停止。';
     _error = reason;
     if (_music != null) {
       OriginalAudioPlayer._active = this;
-      AudioStopRecovery.block(this, reason, () => _stop(resume: false));
+      AudioStopRecovery.block(
+        this,
+        reason,
+        () => _stopWithNotice(resume: false),
+      );
     }
     if (mounted) setState(() {});
   }
@@ -186,6 +189,7 @@ class _OriginalAudioPlayerState extends State<OriginalAudioPlayer> {
 
   Future<void> _performStop({required bool resume}) async {
     _stopping = true;
+    final wasUnconfirmed = _stopUnconfirmed;
     try {
       if (_disposed) {
         await _closePlayer();
@@ -197,19 +201,31 @@ class _OriginalAudioPlayerState extends State<OriginalAudioPlayer> {
           await _release(resume: resume && !_stopUnconfirmed);
         }
       }
-    } catch (error) {
-      _retainUntilStopped(error);
+      if (mounted && wasUnconfirmed) setState(() => _error = null);
+    } catch (_) {
+      _retainUntilStopped();
       rethrow;
     }
   }
 
-  Future<void> _playFailed(Object error) async {
+  Future<void> _stopWithNotice({required bool resume}) async {
     try {
-      await _stop(resume: false);
-      if (mounted) setState(() => _error = '原音播放失败：$error');
-    } catch (stopError) {
-      _retainUntilStopped('播放失败：$error；停止也未确认：$stopError');
+      await _stop(resume: resume);
+    } catch (_) {
+      // _performStop has already kept playback blocked and published the retry.
     }
+  }
+
+  Future<void> _playFailed(Object error) async {
+    await _stopWithNotice(resume: false);
+    if (!mounted || _stopUnconfirmed) return;
+    final missing =
+        error is PlatformException &&
+        error.code == 'original_audio' &&
+        error.message == '原音文件无效或缺失';
+    setState(
+      () => _error = missing ? '本机找不到可播放的原音。请恢复原件后重试。' : '这段原音暂时播不了。请再试一次。',
+    );
   }
 
   Future<void> _toggle() async {
@@ -221,10 +237,11 @@ class _OriginalAudioPlayerState extends State<OriginalAudioPlayer> {
     try {
       final pending = AudioStopRecovery.pending.value;
       if (pending != null && !identical(pending.owner, this)) {
-        throw StateError('请先确认停止当前音频，再回听原音。');
+        setState(() => _error = '请先确认停止当前音频，再回听原音。');
+        return;
       }
       if (_playing || _stopUnconfirmed) {
-        await _stop(resume: true);
+        await _stopWithNotice(resume: true);
       } else {
         await OriginalAudioPlayer.stopActive();
         final generation = ++_generation;
@@ -240,8 +257,13 @@ class _OriginalAudioPlayerState extends State<OriginalAudioPlayer> {
           await _playFailed(error);
         }
       }
-    } catch (error) {
-      if (mounted) setState(() => _error = '原音播放失败：$error');
+    } catch (_) {
+      if (!mounted || _stopUnconfirmed) return;
+      setState(
+        () => _error = AudioStopRecovery.pending.value == null
+            ? '这段原音暂时播不了。请再试一次。'
+            : '请先确认停止当前音频，再回听原音。',
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -252,7 +274,7 @@ class _OriginalAudioPlayerState extends State<OriginalAudioPlayer> {
     _disposed = true;
     _generation++;
     _subscription?.cancel();
-    unawaited(_closePlayer().catchError(_retainUntilStopped));
+    unawaited(_closePlayer().catchError((Object _) => _retainUntilStopped()));
     super.dispose();
   }
 
@@ -492,12 +514,25 @@ class EntryOriginalAudio extends StatefulWidget {
 }
 
 class _EntryOriginalAudioState extends State<EntryOriginalAudio> {
-  late final _recordings = widget.store.forEntry(widget.entryId);
+  late Future<List<RecordingDraft>> _recordings = _read();
+  Future<List<RecordingDraft>> _read() => widget.store.forEntry(widget.entryId);
+
   @override
   Widget build(BuildContext context) => FutureBuilder<List<RecordingDraft>>(
     future: _recordings,
     builder: (context, snapshot) {
-      if (snapshot.hasError) return Text('原音读取失败：${snapshot.error}');
+      if (snapshot.connectionState == ConnectionState.done &&
+          snapshot.hasError) {
+        return ListTile(
+          title: const Text('暂时打不开这段原音。'),
+          trailing: TextButton(
+            onPressed: () => setState(() {
+              _recordings = _read();
+            }),
+            child: const Text('重试'),
+          ),
+        );
+      }
       return Column(
         children: [
           for (final item in snapshot.data ?? <RecordingDraft>[])

@@ -3,6 +3,8 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'user_failure.dart';
+
 abstract final class TianlaiType {
   static const family = 'MiSans';
   static const digits = FontWeight(150);
@@ -1255,7 +1257,7 @@ String shortDate(DateTime date) {
 void showFailure(BuildContext context, Object error) {
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
-      content: Text('未能完成：$error'),
+      content: Text(userFailureGuidance(error) ?? '这次没能完成。请稍后再试。'),
       duration: const Duration(seconds: 6),
     ),
   );
@@ -1284,7 +1286,10 @@ class LoadFailure extends StatelessWidget {
           const SizedBox(height: 10),
           Container(height: 1, color: tokens.line),
           const SizedBox(height: 16),
-          Text('$error', style: text.bodyMedium?.copyWith(color: tokens.muted)),
+          Text(
+            userFailureGuidance(error) ?? '请点「重新读取」再试一次。',
+            style: text.bodyMedium?.copyWith(color: tokens.muted),
+          ),
           const SizedBox(height: 20),
           TextButton(onPressed: onRetry, child: const Text('重新读取')),
         ],

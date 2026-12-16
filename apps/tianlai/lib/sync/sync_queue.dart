@@ -20,6 +20,8 @@ class SyncQueueResult {
     this.received = 0,
     this.waiting = 0,
     this.conflicts = 0,
+    this.confirmedIds = const {},
+    this.interrupted = false,
   });
 
   final int sent;
@@ -27,6 +29,8 @@ class SyncQueueResult {
   final int received;
   final int waiting;
   final int conflicts;
+  final Set<String> confirmedIds;
+  final bool interrupted;
 }
 
 class LocalSyncQueue {
@@ -39,6 +43,7 @@ class LocalSyncQueue {
     DateTime? now,
     int limit = 10,
     Set<String>? only,
+    bool retryFailedOnly = false,
     bool Function()? isActive,
   }) async {
     if (transport is SupabaseSyncTransport) {
@@ -46,29 +51,52 @@ class LocalSyncQueue {
       await store.requireOwner(config.ownerId, projectUrl: config.projectUrl);
     }
     final timestamp = now ?? DateTime.now();
-    await store.recoverSending(now: timestamp);
-    final due = only == null
+    if (only == null && !retryFailedOnly) {
+      await store.recoverSending(now: timestamp);
+    }
+    final due = retryFailedOnly
+        ? await store.failedOperations(only: only)
+        : only == null
         ? await store.due(now: timestamp, limit: limit)
         : await store.dueIds(only, now: timestamp);
-    var sent = 0;
+    final confirmed = <String>{};
+    var interrupted = false;
     var failed = 0;
     for (final operation in due) {
-      if (isActive?.call() == false) break;
-      final claimed = await store.claim(operation.operationId, now: timestamp);
+      if (isActive?.call() == false) {
+        interrupted = true;
+        break;
+      }
+      final claimed = await store.claim(
+        operation.operationId,
+        now: timestamp,
+        retryFailed: retryFailedOnly,
+      );
       if (claimed == null) continue;
       try {
+        if (isActive?.call() == false) throw const SyncSessionEnded();
         await transport.send(claimed);
         await store.markSuccess(claimed.operationId, now: timestamp);
-        sent++;
+        confirmed.add(claimed.operationId);
       } on SyncSessionEnded {
-        await store.setStatus(claimed.operationId, SyncOperationStatus.pending);
+        await store.setStatus(
+          claimed.operationId,
+          operation.status,
+          error: operation.error,
+        );
+        interrupted = true;
         break;
       } catch (error) {
         await store.markFailure(claimed.operationId, error, now: timestamp);
         failed++;
       }
     }
-    return SyncQueueResult(sent: sent, failed: failed);
+    return SyncQueueResult(
+      sent: confirmed.length,
+      failed: failed,
+      confirmedIds: Set.unmodifiable(confirmed),
+      interrupted: interrupted || isActive?.call() == false,
+    );
   }
 }
 

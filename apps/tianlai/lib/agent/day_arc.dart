@@ -18,7 +18,10 @@ class DayArc extends StatelessWidget {
     ).scale(42).clamp(48.0, 126.0);
     return LayoutBuilder(
       builder: (context, box) {
-        final width = math.max(box.maxWidth, minimum * _hours.length);
+        // Size whole time slots to the viewport so the first and last labels
+        // remain readable at either end of a large-text scroll.
+        final slots = (box.maxWidth / minimum).floor().clamp(1, _hours.length);
+        final width = math.max(minimum, box.maxWidth / slots) * _hours.length;
         return SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: SizedBox(

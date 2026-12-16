@@ -47,10 +47,12 @@ class _AudioStopRecoveryNoticeState extends State<AudioStopRecoveryNotice> {
     setState(() => _busy = true);
     try {
       await issue.confirmStop();
-    } catch (error) {
+    } catch (_) {
+      // A newer device status or a different pending owner takes precedence.
+      if (!identical(AudioStopRecovery.pending.value, issue)) return;
       AudioStopRecovery.block(
         issue.owner,
-        '停止仍未确认：$error。音乐保持暂停。',
+        '还不能确认音频已停止，音乐会保持暂停。请再次确认停止。',
         issue.confirmStop,
       );
     } finally {

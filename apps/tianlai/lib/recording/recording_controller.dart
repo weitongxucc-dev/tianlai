@@ -78,6 +78,17 @@ class RecordingController extends ChangeNotifier {
   bool _resumeAfterStop = true;
   bool _stopUnconfirmed = false;
 
+  // Earlier versions stored platform messages in drafts. Never display these verbatim.
+  static String? draftNotice(RecordingDraft draft) {
+    if (draft.segments.isEmpty &&
+        ['failed', 'interrupted'].contains(draft.status)) {
+      return '暂时没找到可以回听的原音，请先保留草稿。';
+    }
+    if (draft.status == 'interrupted') return '录音曾中断，请回听确认内容是否完整。';
+    if (draft.message != null) return '请回听确认原音是否完整。';
+    return null;
+  }
+
   bool get active =>
       _stopUnconfirmed ||
       ['starting', 'recording', 'paused', 'stopping'].contains(state);
@@ -104,7 +115,7 @@ class RecordingController extends ChangeNotifier {
       } else {
         draft = await store.reconcile(recovered.id, processEnded: true);
         state = draft!.status;
-        message = draft!.message;
+        message = draftNotice(draft!);
         durationMs = draft!.durationMs;
       }
     }
@@ -183,7 +194,7 @@ class RecordingController extends ChangeNotifier {
         _watch();
       }
     } catch (error) {
-      message = '$error';
+      message = '没能开始录音，请检查麦克风权限后重试。';
       var resume = true;
       if (error is PlatformException &&
           ['permission', 'background', 'start_rejected'].contains(error.code)) {
@@ -206,21 +217,19 @@ class RecordingController extends ChangeNotifier {
                 ),
               );
             }
-            if (!_captureStopped) throw const RecordConflict('原生服务尚未确认录音停止。');
+            if (!_captureStopped) throw const RecordConflict('暂时无法确认麦克风已停止。');
           }
           await store.setStatus(draft!.id, 'failed', message);
           draft = await store.reconcile(draft!.id, processEnded: true);
           state = draft!.segments.isEmpty ? 'failed' : 'interrupted';
         }
-      } catch (recoveryError) {
+      } catch (_) {
         resume = false;
         if (!_captureStopped) {
-          _retainUntilStopped(
-            '录音启动失败：$error。停止未确认：$recoveryError。麦克风可能仍在采集，音乐保持暂停。',
-          );
+          _retainUntilStopped('启动时出了问题，麦克风可能仍在采集。请先确认停止，音乐会保持暂停。');
         } else {
           state = 'interrupted';
-          message = '录音启动失败：$error。原音整理也未完成：$recoveryError，请从本机原音草稿检查。';
+          message = '录音未能正常开始，请打开原音草稿检查已录到的部分。';
         }
       } finally {
         if (_captureStopped) await _release(resume: resume && _resumeAfterStop);
@@ -234,7 +243,7 @@ class RecordingController extends ChangeNotifier {
 
   void _apply(Map<String, dynamic> value) {
     if (draft != null && value['id'] != draft!.id) {
-      throw const RecordConflict('录音服务会话已改变。');
+      throw const RecordConflict('当前录音已变化，请重新打开原音草稿。');
     }
     final next = value['state'];
     if (![
@@ -246,19 +255,23 @@ class RecordingController extends ChangeNotifier {
       'interrupted',
       'failed',
     ].contains(next)) {
-      throw const RecordConflict('录音服务返回了未知状态。');
+      throw const RecordConflict('暂时无法确认录音状态，请检查麦克风。');
     }
     _captureStopped = ['ready', 'interrupted', 'failed'].contains(next);
     durationMs = (value['durationMs'] as num?)?.toInt() ?? durationMs;
     level = (value['level'] as num?)?.toDouble() ?? 0;
     if (next == 'stopping') {
-      _retainUntilStopped('原生服务尚在停止：${value['message'] ?? '等待资源释放'}。音乐保持暂停。');
+      _retainUntilStopped('正在停止录音，麦克风可能仍在采集。音乐会保持暂停。');
       return;
     }
     if (_stopUnconfirmed && !_captureStopped) return;
     _stopUnconfirmed = false;
     state = next as String;
-    message = value['message'] as String?;
+    message = switch (state) {
+      'failed' => '录音未完成，请查看原音草稿。',
+      'interrupted' => '录音已中断，请查看原音草稿。',
+      _ => null,
+    };
   }
 
   void _retainUntilStopped(String reason) {
@@ -285,9 +298,9 @@ class RecordingController extends ChangeNotifier {
       if (_disposed || version != _commandVersion) return;
       _apply(snapshot);
       if (!active) await _finish(resume: state == 'ready');
-    } catch (error) {
+    } catch (_) {
       if (_disposed || version != _commandVersion) return;
-      message = '无法读取录音状态：$error。请结束录音并检查原音草稿。';
+      message = '暂时无法确认麦克风是否已停止，请结束录音并检查原音草稿。';
     } finally {
       _polling = false;
       _changed();
@@ -307,12 +320,12 @@ class RecordingController extends ChangeNotifier {
         await device.command(action, draft!.id, store.sessionPath(draft!.id)),
       );
       if (['stop', 'interrupt'].contains(action) && !_captureStopped) {
-        throw const RecordConflict('原生服务尚未确认录音停止。');
+        throw const RecordConflict('暂时无法确认麦克风已停止。');
       }
       if (!active) await _finish(resume: action == 'stop' && state == 'ready');
-    } catch (error) {
+    } catch (_) {
       if (['stop', 'interrupt'].contains(action) && !_captureStopped) {
-        _retainUntilStopped('录音停止未确认：$error。麦克风可能仍在采集，音乐保持暂停。');
+        _retainUntilStopped('麦克风可能仍在采集，请再次确认停止。音乐会保持暂停。');
       }
       rethrow;
     } finally {
@@ -329,7 +342,7 @@ class RecordingController extends ChangeNotifier {
       await store.setStatus(draft!.id, state, message);
       draft = await store.reconcile(draft!.id);
       state = draft!.status;
-      message = draft!.message;
+      message = draftNotice(draft!);
       durationMs = draft!.durationMs;
       level = 0;
       persisted = true;

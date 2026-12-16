@@ -210,7 +210,7 @@ void main() {
 
   testWidgets('改为仅日期后不会为旧时刻请求通知权限', (tester) async {
     await start(tester);
-    await tap(tester, find.text('仅日期'));
+    await tap(tester, find.text('不指定时间'));
     expect(find.text('到时提醒'), findsNothing);
     await save(tester);
     final saved = (await store.active()).single;

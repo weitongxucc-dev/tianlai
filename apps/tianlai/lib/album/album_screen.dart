@@ -14,6 +14,7 @@ import '../records/record.dart';
 import '../records/record_repository.dart';
 import '../recording/recording_screen.dart';
 import '../ui/app_theme.dart';
+import '../ui/user_failure.dart';
 import '../ui/dialog_actions.dart';
 import 'growth_ruler.dart';
 import 'album_importer.dart';
@@ -751,8 +752,8 @@ class _QuoteCardDialogState extends State<_QuoteCardDialog> {
               }
             });
           },
-          onError: (Object e) {
-            if (mounted) setState(() => _error = '$e');
+          onError: (Object _) {
+            if (mounted) setState(() => _error = '暂时没能读到照片留言，你可以直接写一句。');
           },
         );
   }
@@ -829,7 +830,11 @@ class _QuoteCardDialogState extends State<_QuoteCardDialog> {
     } on FileSystemException {
       if (mounted) setState(() => _error = '无法读取或写入图片，请检查存储空间。');
     } on RecordConflict catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      if (mounted) {
+        setState(
+          () => _error = userFailureGuidance(error) ?? '没能保存金句卡，请核对原图后再试。',
+        );
+      }
     } finally {
       if (result != null && await result.file.exists()) {
         await result.file.delete();

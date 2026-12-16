@@ -402,7 +402,7 @@ void everydayWalk({
     '取消',
     '#due-time',
     '#due-time-done',
-    '@清除时间',
+    '@清除日期和时间',
     '!todo',
     '确认保存',
     '?取回相框',

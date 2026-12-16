@@ -150,7 +150,7 @@ class SupabaseAuthClient {
         (accessToken ?? '').trim().isEmpty ||
         (refreshToken ?? '').trim().isEmpty ||
         expiresIn == null) {
-      throw const SupabaseAuthError('登录回复缺少会话信息，请稍后重试。');
+      throw const SupabaseAuthError('还没确认登录成功，请查看邮箱或稍后重试。');
     }
     return VerifiedLogin._(
       projectId: syncProjectId(projectUrl),
@@ -197,7 +197,7 @@ class SupabaseAuthClient {
     if (body.trim().isEmpty) return const {};
     final decoded = jsonDecode(body);
     if (decoded is! Map<String, Object?>) {
-      throw const SupabaseAuthError('登录服务返回了无法理解的内容。');
+      throw const SupabaseAuthError('暂时无法确认登录结果，请稍后重试。');
     }
     return decoded;
   }
@@ -233,7 +233,6 @@ class SupabaseAuthClient {
     }
     if (statusCode == 429) return '请求过于频繁，请稍后再试。';
     if (statusCode >= 500) return '登录服务暂时不可用，请稍后重试。';
-    final suffix = (detail ?? '').trim().isEmpty ? '' : '：${detail!.trim()}';
-    return '登录未能完成（$statusCode）$suffix';
+    return '登录未能完成，请核对邮箱和密码或稍后重试。';
   }
 }

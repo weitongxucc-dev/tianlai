@@ -19,6 +19,8 @@
 
 每行从左到右是牵头工单的优先次序。交付检查从第一天开始，其他四线并行处理。各线遇到会丢资料、误用授权、错误写入、重复提醒或关键流程无法完成的缺陷，先修复再扩功能。
 
+候选版优先排除四类阻断。取消的录音进入副本，首版原件发生云端传输，操作没有回执却报告成功，失败后暴露内部错误或无法继续。同步范围与副本准入依 [PRD §14](../PRD.md)，三条贯通路径见[开发规范](development.md)。
+
 | 顺序与责任 | 当前工单 | 这轮做到哪里 |
 |---|---|---|
 | 1 · 主控与整体验收 | [#11](https://github.com/weitongxucc-dev/tianlai/issues/11) [#14](https://github.com/weitongxucc-dev/tianlai/issues/14) [#49](https://github.com/weitongxucc-dev/tianlai/issues/49) [#59](https://github.com/weitongxucc-dev/tianlai/issues/59) | 从首次打开走到备份恢复，验系统权限、错误返回、取消和重试，核对模型能看到的资料 |

@@ -2,9 +2,11 @@
 
 ## 当前可用
 
-在「我的 → 外部连接器」选择飞书或 GitHub。先选择自己想用的范围。应用只读，不在后台定期取数。对话中调用已启用的连接器时，返回的资料可能交给已配置的在线模型。暂停可以阻止后续查询。撤销本机授权会清除设备凭据，服务端令牌可在提供方另行撤销，已经确认保存的本机待办会保留。
+从「我的 → 连接应用」进入，飞书按页面提示连接，其余服务进入「其他应用」。是否可用以实际配置、授权及读取结果为准。先选择自己想用的范围。应用只读，不在后台定期取数。对话中调用已启用的连接器时，返回的资料可能交给已配置的在线模型。暂停可以阻止后续查询。撤销本机授权会清除设备凭据，服务端令牌可在提供方另行撤销，已经确认保存的本机待办会保留。
 
 ### 在手机上查 GitHub 事项
+
+本节记录既有路径。产品内 GitHub 连接工作仍暂停，见 [#42](https://github.com/weitongxucc-dev/tianlai/issues/42)，不列入当前试用验收。
 
 1. 在 GitHub 创建只选一个仓库、只授予 Issues 读取权限的细粒度令牌。在「添加 GitHub Issues」填写同一个仓库的 owner/repo 和令牌。不要将令牌放进对话或文件。
 2. 保存后点「查看开放事项」。保存只代表本机授权信息已写入。实际可用性由 GitHub 返回结果确定。
@@ -27,7 +29,7 @@
 
 个人版默认标为「暂未开放」。专用测试构建需要自有 Microsoft Entra 公共客户端应用，启用个人 Microsoft 账号和[设备代码登录](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-device-code)，构建时传入公开标识 `--dart-define=TIANLAI_TODO_CLIENT_ID=<应用 ID>`。无需客户端密钥。登录测试不可使用第三方应用 ID。
 
-1. 「我的 → 外部连接器 → Microsoft To Do」获取一次性登录码，在 Microsoft 官方页登录并返回。使用 openid、profile 展示身份，offline_access 用于手动查询时续期。[Tasks.Read](https://learn.microsoft.com/en-us/graph/api/todo-list-lists?view=graph-rest-1.0) 是账号级只读权限。选择前只显示清单名。选择后才会将凭据交给设备安全存储。
+1. 「我的 → 连接应用 → 其他应用 → Microsoft To Do」在服务配置可用时获取一次性登录码，在 Microsoft 官方页登录并返回。使用 openid、profile 展示身份，offline_access 用于手动查询时续期。[Tasks.Read](https://learn.microsoft.com/en-us/graph/api/todo-list-lists?view=graph-rest-1.0) 是账号级只读权限。选择前只显示清单名。选择后才会将凭据交给设备安全存储。
 2. 「每日简报 → 核对外部事项」只读[所选清单的任务](https://learn.microsoft.com/en-us/graph/api/todotasklist-list-tasks?view=graph-rest-1.0)，按今天、逾期、未定时间和之后到期分组。点选预览，核对后决定是否保存。已完成项只用于核对关联待办。仅在简报里使用，助手工具不能主动调取此清单。
 3. 每次最多 40 页、2000 项。零点值按日历日期处理，不自动安排午夜提醒。带非零时刻的值支持 UTC 和中国标准时间，其他时区提示返回原应用核对。手机端暂停会中断读取，撤销会删除本机凭据。若要取消服务端同意，请在 Microsoft 账号中撤销。真实登录、续期、清单读取及撤权仍待专用账号实测。
 

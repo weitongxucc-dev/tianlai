@@ -228,6 +228,30 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('旧草稿中的设备路径和内部报错不出现在原音核对页', (tester) async {
+    final draft = (await tester.runAsync(() async {
+      final seeded = await seedDraft(
+        repository,
+        id: 'review-error',
+        original: '原文保留',
+        polishStatus: 'failed',
+        polishError: 'FormatException: /private/audio.wav',
+      );
+      await repository.recordings.setStatus(
+        seeded.id,
+        'interrupted',
+        'PlatformException: /private/secret.wav',
+      );
+      return repository.recordings.get(seeded.id);
+    }))!;
+    await openReview(tester, draft);
+    await waitFor(tester, find.text('这次没能完成润色，可以先保存原音。'));
+    expect(find.textContaining('/private'), findsNothing);
+    expect(find.textContaining('Exception'), findsNothing);
+    expect(find.textContaining('请回听确认内容是否完整'), findsOneWidget);
+    expect(find.text('原文保留'), findsOneWidget);
+  });
+
   testWidgets('采用润色并保存写入待确认版本，模型失败状态明确且不发起请求', (tester) async {
     final draft = (await tester.runAsync(
       () => seedDraft(
@@ -240,7 +264,8 @@ void main() {
       ),
     ))!;
     await openReview(tester, draft);
-    expect(find.textContaining('处理失败：本机模型不可用'), findsOneWidget);
+    expect(find.text('这次没能完成润色，可以先保存原音。'), findsOneWidget);
+    expect(find.textContaining('本机模型不可用'), findsNothing);
     await tester.tap(find.widgetWithText(FilledButton, '采用润色并保存'));
     for (var attempt = 0; attempt < 50; attempt++) {
       final rows = await tester.runAsync(

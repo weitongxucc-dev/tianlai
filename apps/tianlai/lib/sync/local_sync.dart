@@ -599,7 +599,24 @@ class LocalSyncStore {
     if (affected != 1) throw const RecordConflict('同步操作不存在。');
   }
 
-  Future<SyncOperation?> claim(String operationId, {DateTime? now}) async {
+  Future<List<SyncOperation>> failedOperations({Set<String>? only}) async {
+    if (only != null && only.isEmpty) return const [];
+    final rows = await database.query(
+      'sync_operations',
+      where: only == null
+          ? 'status = ?'
+          : 'status = ? AND operation_id IN (${List.filled(only.length, '?').join(',')})',
+      whereArgs: [SyncOperationStatus.failed.name, ...?only],
+      orderBy: 'updated_at, operation_id',
+    );
+    return rows.map(SyncOperation.fromRow).toList();
+  }
+
+  Future<SyncOperation?> claim(
+    String operationId, {
+    DateTime? now,
+    bool retryFailed = false,
+  }) async {
     final timestamp = (now ?? DateTime.now()).millisecondsSinceEpoch;
     final affected = await database.update(
       'sync_operations',
@@ -609,14 +626,18 @@ class LocalSyncStore {
         'last_attempt_at': timestamp,
         'updated_at': timestamp,
       },
-      where: '''operation_id = ? AND status IN (?, ?)
+      where: retryFailed
+          ? 'operation_id = ? AND status = ?'
+          : '''operation_id = ? AND status IN (?, ?)
         AND (next_attempt_at IS NULL OR next_attempt_at <= ?)''',
-      whereArgs: [
-        operationId,
-        SyncOperationStatus.pending.name,
-        SyncOperationStatus.failed.name,
-        timestamp,
-      ],
+      whereArgs: retryFailed
+          ? [operationId, SyncOperationStatus.failed.name]
+          : [
+              operationId,
+              SyncOperationStatus.pending.name,
+              SyncOperationStatus.failed.name,
+              timestamp,
+            ],
     );
     return affected == 0 ? null : get(operationId);
   }

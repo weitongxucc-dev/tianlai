@@ -10,6 +10,7 @@ import '../records/record.dart';
 import '../records/record_editor.dart';
 import '../records/record_repository.dart';
 import '../ui/app_theme.dart';
+import '../ui/user_failure.dart';
 import 'recording_controller.dart';
 
 Future<RecordEntry?> openRecording(
@@ -64,17 +65,13 @@ class _DraftTextState {
     this.original,
     this.pending,
     this.transcriptionStatus,
-    this.transcriptionError,
     this.polishStatus,
-    this.polishError,
   });
 
   final String? original;
   final String? pending;
   final String? transcriptionStatus;
-  final String? transcriptionError;
   final String? polishStatus;
-  final String? polishError;
 }
 
 class RecordingDraftReview extends StatefulWidget {
@@ -139,9 +136,7 @@ class _RecordingDraftReviewState extends State<RecordingDraftReview> {
       original: value('originalText') ?? value('transcription'),
       pending: value('pendingPolish'),
       transcriptionStatus: raw['transcriptionStatus'] as String?,
-      transcriptionError: raw['transcriptionError'] as String?,
       polishStatus: raw['polishStatus'] as String?,
-      polishError: raw['polishError'] as String?,
     );
     if (result.original == null && result.pending == null) {
       final state = await widget.repository.ai.get(_entryId);
@@ -158,9 +153,7 @@ class _RecordingDraftReviewState extends State<RecordingDraftReview> {
               _textOrNull(_draft.record.body),
           pending: _textOrNull(state.pendingPolish),
           transcriptionStatus: transcription?.status,
-          transcriptionError: transcription?.error,
           polishStatus: polish?.status,
-          polishError: polish?.error,
         );
       }
     }
@@ -168,9 +161,7 @@ class _RecordingDraftReviewState extends State<RecordingDraftReview> {
         ? _DraftTextState(
             original: _textOrNull(_draft.record.body),
             transcriptionStatus: result.transcriptionStatus,
-            transcriptionError: result.transcriptionError,
             polishStatus: result.polishStatus,
-            polishError: result.polishError,
           )
         : result;
   }
@@ -180,18 +171,13 @@ class _RecordingDraftReviewState extends State<RecordingDraftReview> {
     return text == null || text.isEmpty ? null : text;
   }
 
-  String? _jobMessage(String? status, String? error) {
-    return switch (status) {
-      'not_configured' => '模型未配置',
-      'failed' => '处理失败${error == null ? '' : '：${_cleanError(error)}'}',
-      'running' => '处理中',
-      'waiting' => '等待处理',
-      _ => null,
-    };
-  }
-
-  String _cleanError(String error) =>
-      error.replaceFirst(RegExp(r'^\w*Exception:\s*'), '');
+  String? _jobMessage(String? status, String action) => switch (status) {
+    'not_configured' => '这项服务还没开启，可以先保存原音。',
+    'failed' => '这次没能完成$action，可以先保存原音。',
+    'running' => '处理中',
+    'waiting' => '等待处理',
+    _ => null,
+  };
 
   Future<void> _save(String body) async {
     if (_saving || _draft.segments.isEmpty) return;
@@ -241,12 +227,12 @@ class _RecordingDraftReviewState extends State<RecordingDraftReview> {
           final original = revoked ? null : textState?.original;
           final pending = revoked ? null : textState?.pending;
           final originalMessage = _jobMessage(
-            textState?.transcriptionStatus,
-            textState?.transcriptionError,
+            revoked ? null : textState?.transcriptionStatus,
+            '转写',
           );
           final polishMessage = _jobMessage(
-            textState?.polishStatus,
-            textState?.polishError,
+            revoked ? null : textState?.polishStatus,
+            '润色',
           );
           return SafeArea(
             child: Column(
@@ -257,6 +243,11 @@ class _RecordingDraftReviewState extends State<RecordingDraftReview> {
                     children: [
                       _draftHeader(context),
                       OriginalAudioPlayer(recording: _draft),
+                      if (textSnapshot.hasError || configSnapshot.hasError)
+                        TextButton(
+                          onPressed: _reload,
+                          child: const Text('暂时没能读全草稿信息，重新读取'),
+                        ),
                       if (original == null && _draft.segments.isNotEmpty)
                         Align(
                           alignment: Alignment.centerLeft,
@@ -290,7 +281,7 @@ class _RecordingDraftReviewState extends State<RecordingDraftReview> {
                                     (config.deepseekConfigured ||
                                             config.minimaxConfigured
                                         ? '还没有待确认润色。'
-                                        : '模型未配置，未发起润色请求。'),
+                                        : '润色服务还没开启，文字没有发出。'),
                                 error: textState?.polishStatus == 'failed',
                               )
                             : Column(
@@ -319,7 +310,12 @@ class _RecordingDraftReviewState extends State<RecordingDraftReview> {
                       ],
                       if (_saveError != null) ...[
                         const SizedBox(height: 12),
-                        _statusText(context, '保存失败：$_saveError', error: true),
+                        _statusText(
+                          context,
+                          userFailureGuidance(_saveError!) ??
+                              '还没确认保存成功，请回到手札核对后再试。',
+                          error: true,
+                        ),
                       ],
                     ],
                   ),
@@ -350,9 +346,9 @@ class _RecordingDraftReviewState extends State<RecordingDraftReview> {
         '${dateLabel(_draft.record.occurredAt, time: true)} · ${audioTime(_draft.durationMs)} · 原音已保存在本机',
         style: Theme.of(context).textTheme.bodySmall,
       ),
-      if (_draft.message != null) ...[
+      if (RecordingController.draftNotice(_draft) case final notice?) ...[
         const SizedBox(height: 8),
-        _statusText(context, _draft.message!),
+        _statusText(context, notice),
       ],
       const SizedBox(height: 16),
     ],
@@ -502,8 +498,8 @@ class _RecordingScreenState extends State<RecordingScreen> {
     try {
       await _controller.initialize(recovered: widget.recovered);
       if (mounted) setState(() => _initialized = true);
-    } catch (error) {
-      if (mounted) setState(() => _error = '录音准备失败：$error');
+    } catch (_) {
+      if (mounted) setState(() => _error = '暂时无法准备录音，请检查麦克风权限后重试。');
     }
   }
 
@@ -523,7 +519,13 @@ class _RecordingScreenState extends State<RecordingScreen> {
     try {
       await action();
     } catch (error) {
-      if (mounted) setState(() => _error = '$error');
+      if (mounted) {
+        setState(() {
+          _error = _controller.stopUnconfirmed
+              ? null
+              : userFailureGuidance(error) ?? '暂时没能完成，请检查录音状态后再试。';
+        });
+      }
     }
   }
 
@@ -579,7 +581,7 @@ class _RecordingScreenState extends State<RecordingScreen> {
             context: context,
             builder: (context) => AlertDialog(
               title: const Text('结束录音并返回？'),
-              content: const Text('已落盘的原音会留在本机草稿。'),
+              content: const Text('已经录好的部分会保留在手机的原音草稿里。'),
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(context, false),
@@ -615,7 +617,7 @@ class _RecordingScreenState extends State<RecordingScreen> {
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('取消这次录音？'),
-          content: const Text('不会生成记录；已落盘文件仍留在本机。'),
+          content: const Text('不会生成手札，已录下的声音仍保留在手机上，不会随备份导出。'),
           actions: [
             TextButton(
               style: TextButton.styleFrom(
@@ -756,7 +758,7 @@ class _RecordingScreenState extends State<RecordingScreen> {
                       'recording' =>
                         _locked ? '已锁定 · 松手后继续录音' : '正在录音 · 松手结束，上滑锁定',
                       'paused' => '已暂停 · 麦克风已释放',
-                      'ready' => '原音已落盘 · 等待确认保存记录',
+                      'ready' => '原音已保存在手机上 · 等待确认',
                       'interrupted' => '录音已中断 · 可回听已找回的原音',
                       _ => '录音未完成 · 请查看下方原因',
                     }, key: const Key('recording-state')),
@@ -770,7 +772,15 @@ class _RecordingScreenState extends State<RecordingScreen> {
                     semanticsLabel: '实时音量',
                   ),
                   const SizedBox(height: 32),
-                  if (!controller.permissionGranted &&
+                  if (!_initialized && _error != null)
+                    TextButton(
+                      onPressed: () {
+                        setState(() => _error = null);
+                        _initialize();
+                      },
+                      child: const Text('重新准备录音'),
+                    )
+                  else if (!controller.permissionGranted &&
                       controller.state == 'idle')
                     FilledButton.icon(
                       key: const Key('microphone-permission'),
@@ -948,8 +958,8 @@ Future<void> openRecordingDrafts(
                               : '新记录原音',
                         ),
                         subtitle: Text(
-                          '${dateLabel(draft.record.occurredAt, time: true)} · ${audioTime(draft.durationMs)}\n${draft.message ?? (draft.status == 'ready'
-                                  ? '原音已落盘，等待确认'
+                          '${dateLabel(draft.record.occurredAt, time: true)} · ${audioTime(draft.durationMs)}\n${RecordingController.draftNotice(draft) ?? (draft.status == 'ready'
+                                  ? '原音已保存在手机上，等待确认'
                                   : draft.status == 'failed'
                                   ? '录音未开始，可查看原因'
                                   : '进行中或已中断，请打开检查')}',

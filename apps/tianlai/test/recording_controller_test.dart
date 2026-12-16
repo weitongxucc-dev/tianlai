@@ -197,6 +197,8 @@ void main() {
     await controller.initialize();
     await expectLater(controller.start(), throwsStateError);
     expect(device.state, 'recording');
+    expect(controller.message, contains('麦克风可能仍在采集'));
+    expect(controller.message, isNot(contains('native')));
     expect(lease.releases, isEmpty);
     device.failInterrupt = false;
     await controller.leave();

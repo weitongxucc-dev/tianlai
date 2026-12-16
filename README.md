@@ -9,7 +9,7 @@
 | 要解决的问题 | 唯一维护位置 |
 |---|---|
 | 产品为谁服务、边界和验收标准 | [产品需求 PRD](PRD.md)，其中 §9.1.1 定义 Agent Loop，§17 定义日用版准入 |
-| 视觉、组件、动效与无障碍 | [DESIGN V5](DESIGN.md) |
+| 视觉、组件、动效与无障碍 | [DESIGN V5.1](DESIGN.md) |
 | 页面入口、返回、保存和中断 | [交互流程](docs/design/interaction-flows.md) |
 | 本期先做什么、验收缺口 | [研发优先级](docs/development-backlog.md) 汇总方向，逐项状态看 [GitHub 当前工单](https://github.com/weitongxucc-dev/tianlai/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22排期%3A当前%22) |
 | 如何协作和改代码 | [协作规则](AGENTS.md) 与 [开发规范](docs/development.md) |

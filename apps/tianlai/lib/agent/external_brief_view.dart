@@ -26,7 +26,7 @@ class ExternalBriefView extends StatefulWidget {
 
 class _ExternalBriefViewState extends State<ExternalBriefView> {
   ExternalBrief get brief => widget.store.runtime.externalBrief;
-  late Future<List<BriefSource>> sources = brief.sources(widget.items);
+  Future<List<BriefSource>>? sources;
   final busy = <String>{};
   final refreshing = <String>{};
   final notes = <String, String>{};
@@ -34,7 +34,7 @@ class _ExternalBriefViewState extends State<ExternalBriefView> {
   @override
   void didUpdateWidget(ExternalBriefView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.items != widget.items) sources = brief.sources(widget.items);
+    if (oldWidget.items != widget.items) sources = null;
   }
 
   Future<void> refresh(BriefSource source) async {
@@ -71,7 +71,7 @@ class _ExternalBriefViewState extends State<ExternalBriefView> {
         setState(() {
           busy.remove(id);
           refreshing.remove(id);
-          sources = brief.sources(widget.items);
+          sources = null;
         });
       }
     }
@@ -193,7 +193,7 @@ class _ExternalBriefViewState extends State<ExternalBriefView> {
             ].join('  '),
             style: t.bodySmall?.copyWith(color: context.tianlai.muted),
           ),
-        if (refreshing.contains(a.id)) const LinearProgressIndicator(),
+          if (refreshing.contains(a.id)) const LinearProgressIndicator(),
           if (notes[a.id] case final note? when note.isNotEmpty) Text(note),
           for (final change in changes) ...[
             const SizedBox(height: 10),
@@ -249,12 +249,19 @@ class _ExternalBriefViewState extends State<ExternalBriefView> {
 
   @override
   Widget build(BuildContext context) => FutureBuilder<List<BriefSource>>(
-    future: sources,
+    // 重试时让 FutureBuilder 立即接收读取结果，包括下一帧前发生的失败。
+    future: sources ??= brief.sources(widget.items),
     builder: (_, s) {
+      if (s.connectionState == ConnectionState.waiting && s.hasError) {
+        return const LinearProgressIndicator();
+      }
       if (s.hasError) {
         return TextButton(
-          onPressed: () =>
-              setState(() => sources = brief.sources(widget.items)),
+          onPressed: () {
+            setState(() {
+              sources = null;
+            });
+          },
           child: const Text('重新读取外部连接'),
         );
       }

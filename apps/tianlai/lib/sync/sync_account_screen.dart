@@ -10,7 +10,6 @@ import '../ui/tool_choices.dart';
 import 'cloud_sync.dart';
 import 'local_sync.dart';
 import 'sync_status.dart';
-import 'media_cloud_sync.dart';
 
 /// First sync requires a separate decision about this local archive.
 class SyncAccountScreen extends StatefulWidget {
@@ -80,19 +79,6 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
     }
   }
 
-  Future<void> _select(BackupOriginal item, bool selected) async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    try {
-      await _cloud.selectMedia(item.id, selected);
-    } catch (error) {
-      _reportSyncFailure(error);
-    } finally {
-      await _reload();
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   Future<void> _compare(Map<String, Object?> item) async {
     try {
       if (item['entity_type'] != 'entry' || item['envelope'] == null) {
@@ -102,7 +88,7 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
             scrollable: true,
             title: const Text('核对两个版本'),
             content: SelectableText(
-              '${_entityLabel(item['entity_type'])} · ${item['entity_id']}\n'
+              '${_entityLabel(item['entity_type'])}\n'
               '本机版本 ${item['local_revision'] ?? '未知'} · 云端版本 ${item['remote_revision'] ?? '未知'}。请在两台设备上核对内容，双方版本均已保留。',
             ),
             actions: [
@@ -165,7 +151,7 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
     if (error is SyncOwnerMismatch) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('$error')));
+      ).showSnackBar(const SnackBar(content: Text('这份资料已关联其他账号。请使用原账号登录。')));
       return;
     }
     final copy = describeFailureKind(classifySyncFailure(error));
@@ -174,54 +160,47 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
     ).showSnackBar(SnackBar(content: Text('${copy.label}：${copy.nextStep}')));
   }
 
-  Future<void> _retryOne(String operationId) async {
+  Future<void> _retry([String? operationId]) async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      final result = await _cloud.retryOperation(operationId);
+      final result = operationId == null
+          ? await _cloud.retryAll()
+          : await _cloud.retryOperation(operationId);
       await _reload();
       if (!mounted) return;
+      final remaining = _readFailed ? null : _summary?.pending;
+      final String message;
       if (result == null) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('本轮未连接云端，记录继续保留在本机。')));
-        return;
+        message = '本轮未连接云端，记录继续保留在本机。';
+      } else if (operationId != null) {
+        message = result.confirmedIds.contains(operationId)
+            ? '这条已上传。'
+            : result.interrupted
+            ? '同步已中断，未确认这条记录是否上传。'
+            : result.failed > 0
+            ? '这条仍未上传成功，本机记录完整保留。'
+            : '本次未上传这条记录，请核对同步进度。';
+      } else {
+        final count = result.confirmedIds.length;
+        message = [
+          if (result.interrupted) '同步已中断。',
+          if (count > 0)
+            '本次已上传 $count 条。'
+          else if (result.failed == 0)
+            '本次没有上传记录。',
+          if (result.failed > 0) '${result.failed} 条上传失败。',
+          if (remaining == null)
+            '暂时无法核对剩余记录。'
+          else if (remaining > 0)
+            '还有 $remaining 条待上传。',
+        ].join();
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(result.failed > 0 ? '这条仍未上传成功，本机记录完整保留。' : '这条已上传。'),
-        ),
-      );
+      ScaffoldMessenger.of(context)
+        ..removeCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(message)));
     } catch (error) {
-      _reportSyncFailure(error);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _retryAll() async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    try {
-      final result = await _cloud.retryAll();
       await _reload();
-      if (!mounted) return;
-      if (result == null) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('本轮未连接云端，记录继续保留在本机。')));
-        return;
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            result.failed > 0
-                ? '${result.sent} 条已上传，${result.failed} 条仍未成功。'
-                : '${result.sent} 条已全部上传。',
-          ),
-        ),
-      );
-    } catch (error) {
       _reportSyncFailure(error);
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -286,7 +265,11 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
         await _askToBind(_summary!);
       }
     } catch (error) {
-      if (mounted) showFailure(context, error);
+      if (error is SyncOwnerMismatch) {
+        _reportSyncFailure(error);
+      } else if (mounted) {
+        showFailure(context, error);
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -294,7 +277,11 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
 
   Future<void> _askToBind(CloudSyncSummary snapshot) async {
     final account = snapshot.session!;
-    final name = account.email.trim().isEmpty ? account.ownerId : account.email;
+    final name = account.email.trim();
+    if (name.isEmpty) {
+      showFailure(context, '暂时无法核对账号邮箱，请退出后重新登录。');
+      return;
+    }
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => ToolConfirmation(
@@ -302,7 +289,7 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
         icon: Icons.cloud_outlined,
         confirm: '确认并同步',
         body: Text(
-          '$name\n服务地址：${_cloud.project!.projectUrl}\n\n本机有 ${snapshot.pending} 项待上传，已勾选 ${snapshot.pendingMedia} 份待备份原件。'
+          '$name\n服务地址：${_cloud.project!.projectUrl}\n\n本机有 ${snapshot.pending} 项待上传。目前只同步文字，照片和录音原件保留在本机。'
           '确认后会上传待同步内容并接收此账号的记录。以后这份本机资料只能和这个账号同步。'
           '\n\n不确定时可以先取消，继续在本机使用。',
         ),
@@ -354,13 +341,14 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
           content: Text(
             '上传 ${result.sent} 条，收到 ${result.received} 条。'
             '${result.failed > 0 ? '上传失败 ${result.failed} 条。' : ''}'
+            '${!_readFailed && (_summary?.pending ?? 0) > 0 ? '还有 ${_summary!.pending} 条待上传。' : ''}'
             '${result.waiting > 0 ? '${result.waiting} 条等待关联资料。' : ''}'
             '${result.conflicts > 0 ? '${result.conflicts} 条与本机版本冲突，已保留双方内容。' : ''}',
           ),
         ),
       );
     } catch (error) {
-      if (mounted) showFailure(context, error);
+      _reportSyncFailure(error);
     }
   }
 
@@ -396,7 +384,7 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
     'entry' => '生活记录',
     'life_metric' => '日常指标',
     'life_diet' => '饮食条目',
-    'media' => '媒体索引',
+    'media' => '照片与原音',
     'agent_message' => '会话消息',
     'agent_thread' => '会话',
     'agent_task' => '任务',
@@ -457,7 +445,7 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
           ),
           if (_canSync && item.canRetry)
             TextButton(
-              onPressed: _busy ? null : () => _retryOne(item.operationId),
+              onPressed: _busy ? null : () => _retry(item.operationId),
               child: const Text('重试'),
             ),
         ],
@@ -518,16 +506,12 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
               child: const Text('核对账号并开启同步'),
             ),
           ),
-        if (summary.owner != null && available && !signedIn) ...[
-          ExpansionTile(
-            tilePadding: EdgeInsets.zero,
-            shape: const Border(),
-            collapsedShape: const Border(),
-            title: const Text('请使用原账号登录'),
-            subtitle: const Text('本机记录已经绑定账号，点此查看编号'),
-            children: [SelectableText(summary.owner!, style: text.bodyMedium)],
+        if (summary.owner != null && available && !signedIn)
+          const ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text('请使用原账号登录'),
+            subtitle: Text('这份资料已关联账号，换一个账号无法继续同步。'),
           ),
-        ],
         if (available && !signedIn) ...[
           const SizedBox(height: 18),
           if (summary.owner == null)
@@ -581,7 +565,7 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          Text('登录后会同步本机记录。照片和录音原件只上传你勾选的部分。', style: text.bodyMedium),
+          Text('登录并确认后只同步文字，照片和录音原件保留在本机。', style: text.bodyMedium),
           const SizedBox(height: 10),
           Align(
             alignment: Alignment.centerRight,
@@ -632,7 +616,7 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
         if (_canSync &&
             queue.any((item) => item.status == SyncOperationStatus.failed))
           TextButton(
-            onPressed: _busy ? null : _retryAll,
+            onPressed: _busy ? null : () => _retry(),
             child: const Text('重试失败项'),
           ),
         if (signedIn &&
@@ -649,39 +633,7 @@ class _SyncAccountScreenState extends State<SyncAccountScreen> {
         const TianlaiRule(),
         const SizedBox(height: 16),
         Text('照片与录音原件', style: text.titleLarge),
-        if (available || summary.pendingMedia > 0)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text('已勾选待备份 ${summary.pendingMedia} 份'),
-            subtitle: Text(
-              '只上传勾选的原件，本机仍保留。${awaitingOwner
-                  ? '确认本机资料归属后可勾选。'
-                  : signedIn
-                  ? '取消勾选会停止后续备份，已有云端副本保留。'
-                  : available
-                  ? '登录后可勾选。'
-                  : '当前无法上传。'}',
-            ),
-          ),
-        if (summary.originals.isEmpty)
-          const ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text('本机暂无媒体原件'),
-          ),
-        for (final item in summary.originals)
-          CheckboxListTile(
-            value: item.state != null,
-            title: Text(item.label),
-            subtitle: Text(switch (item.state) {
-              null => '未勾选备份',
-              SyncMediaState.ready => '已备份',
-              SyncMediaState.failed => '上传失败，点「立即同步」重试',
-              _ => '等待备份',
-            }),
-            onChanged: !_canSync || _busy
-                ? null
-                : (value) => _select(item, value == true),
-          ),
+        const Text('目前只同步文字。照片和录音原件请通过「备份与找回记录」另存副本。'),
         if (signedIn)
           Padding(
             padding: const EdgeInsets.only(top: 16),

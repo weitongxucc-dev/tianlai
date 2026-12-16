@@ -146,6 +146,7 @@ class LocalBackupStore {
         throw const RecordConflict('请先结束正在进行的录音，再保存副本。');
       }
       final normalized = _portableTables(tables);
+      final omittedMedia = _selectOriginals(normalized);
       if (!includeVoices) {
         normalized.remove('voice_settings');
         normalized.remove('voice_profiles');
@@ -169,14 +170,19 @@ class LocalBackupStore {
         ],
         if (!includeMemories) 'agent_memory',
       };
+      bool omitSync(Map<String, dynamic> row) =>
+          excluded.contains(row['entity_type']) ||
+          (row['entity_type'] == 'media' &&
+              omittedMedia.contains(row['entity_id']));
       for (final table in ['sync_operations', 'sync_conflicts']) {
-        normalized[table]!.removeWhere(
-          (row) => excluded.contains(row['entity_type']),
-        );
+        normalized[table]!.removeWhere(omitSync);
       }
+      normalized['sync_media_states']!.removeWhere(
+        (row) => omittedMedia.contains(row['media_id']),
+      );
       normalized['sync_inbox']!.removeWhere((row) {
         final envelope = jsonDecode(row['envelope'] as String);
-        return excluded.contains(envelope['entity_type']);
+        return omitSync(envelope);
       });
       if (!includeMemories) {
         normalized.remove('companion_memories');
@@ -207,7 +213,10 @@ class LocalBackupStore {
       await dataFile.writeAsBytes(dataBytes, flush: true);
 
       final files = [
-        ...await _supportFiles(includeVoices: includeVoices),
+        ...await _supportFiles(
+          normalized['media_originals']!,
+          includeVoices: includeVoices,
+        ),
         for (final item in music.files)
           _BackupFile(
             path: item.file.path,
@@ -599,7 +608,69 @@ class LocalBackupStore {
         for (final source in tables[table]!) Map<String, Object?>.from(source),
       ];
     }
-    for (final row in result['media_originals']!) {
+    return result;
+  }
+
+  // Work only on the export snapshot. A cancelled recording can still have
+  // files, registered segments and an autosaved editor draft on this device.
+  Set<String> _selectOriginals(Map<String, List<Map<String, Object?>>> tables) {
+    final omitted = <String>{};
+    final entryMedia = tables['entry_media']!;
+    final recordings = entryMedia
+        .map((row) => row['recording_id'])
+        .whereType<String>()
+        .toSet();
+    final segments = tables['recording_segments']!;
+    final withSegments = segments.map((row) => row['draft_id']).toSet();
+    final omittedDrafts = <String>{};
+    tables['recording_drafts']!.removeWhere((row) {
+      final id = row['id'] as String;
+      if (recordings.contains(id)) return false;
+      if (row['committed_entry_id'] == null &&
+          const {'ready', 'interrupted'}.contains(row['status']) &&
+          withSegments.contains(id)) {
+        recordings.add(id);
+        return false;
+      }
+      omitted.add('recording:$id');
+      omittedDrafts.add(
+        jsonDecode(row['record_json'] as String)['id'] as String,
+      );
+      return true;
+    });
+    segments.removeWhere((row) => !recordings.contains(row['draft_id']));
+    final media = <String>{
+      for (final table in [
+        'entry_media',
+        'recording_segments',
+        'album_photos',
+        'life_diet_entries',
+      ])
+        ...tables[table]!.map((row) => row['media_id']).whereType<String>(),
+    };
+    tables['drafts']!.removeWhere((row) => omittedDrafts.contains(row['id']));
+    for (final (table, field) in [
+      ('drafts', 'payload'),
+      ('recording_drafts', 'record_json'),
+    ]) {
+      for (final row in tables[table]!) {
+        final draft = jsonDecode(row[field] as String) as Map<String, dynamic>;
+        media.addAll(
+          (draft['attachmentIds'] as List? ?? const []).cast<String>(),
+        );
+        final ids = draft['recordingIds'] as List?;
+        if (ids != null && !ids.every(recordings.contains)) {
+          ids.retainWhere(recordings.contains);
+          row[field] = jsonEncode(draft);
+        }
+      }
+    }
+    tables['media_originals']!.removeWhere((row) {
+      if (media.contains(row['id'])) return false;
+      omitted.add(row['id'] as String);
+      return true;
+    });
+    for (final row in tables['media_originals']!) {
       if (row['kind'] == 'link') continue;
       try {
         row['path'] = _relativeSupportPath(row['path'] as String);
@@ -608,22 +679,41 @@ class LocalBackupStore {
         throw _missingOriginal;
       }
     }
-    return result;
+    return omitted;
   }
 
   static const _missingOriginal = RecordConflict(
     '有原件找不到了。请找回缺少的照片、录音或视频，再保存副本。',
   );
 
-  Future<List<_BackupFile>> _supportFiles({required bool includeVoices}) async {
+  Future<List<_BackupFile>> _supportFiles(
+    List<Map<String, Object?>> originals, {
+    required bool includeVoices,
+  }) async {
     final files = <_BackupFile>[];
-    for (final rootName in [
-      'recordings',
-      'media-originals',
-      if (includeVoices) 'voice',
-    ]) {
-      final root = Directory(paths.join(supportDirectory.path, rootName));
-      if (!await root.exists()) continue;
+    Future<void> add(File file, String relative) async {
+      final bytes = await file.length();
+      final digest = (await sha256.bind(file.openRead()).first).toString();
+      files.add(
+        _BackupFile(
+          path: file.path,
+          archivePath: relative,
+          bytes: bytes,
+          digest: digest,
+        ),
+      );
+    }
+
+    for (final row in originals) {
+      if (row['kind'] == 'link') continue;
+      final relative = row['path'] as String;
+      final file = File(
+        paths.joinAll([supportDirectory.path, ...paths.posix.split(relative)]),
+      );
+      await add(file, relative);
+    }
+    final root = Directory(paths.join(supportDirectory.path, 'voice'));
+    if (includeVoices && await root.exists()) {
       await for (final entity in root.list(
         recursive: true,
         followLinks: false,
@@ -633,17 +723,7 @@ class LocalBackupStore {
           entity.path,
           includeVoices: includeVoices,
         );
-        if (rootName == 'voice' && !_voiceAudio(relative)) continue;
-        final bytes = await entity.length();
-        final digest = (await sha256.bind(entity.openRead()).first).toString();
-        files.add(
-          _BackupFile(
-            path: entity.path,
-            archivePath: relative,
-            bytes: bytes,
-            digest: digest,
-          ),
-        );
+        if (_voiceAudio(relative)) await add(entity, relative);
       }
     }
     files.sort(

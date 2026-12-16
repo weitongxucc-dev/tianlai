@@ -275,14 +275,10 @@ class CloudSync {
           applyDomain: LifeStore.applyIncoming,
         );
         if (!config.active) return null;
-        await MediaCloudSync(
-          repository.sync,
-          config: config,
-          client: _client,
-        ).uploadSelected();
-        if (!config.active) return null;
         final result = SyncQueueResult(
           sent: uploaded.sent,
+          confirmedIds: uploaded.confirmedIds,
+          interrupted: uploaded.interrupted,
           failed: uploaded.failed,
           received: pulled.applied + replayed.applied,
           waiting: pulled.waiting - replayed.processed,
@@ -311,33 +307,9 @@ class CloudSync {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
-  Future<void> selectMedia(String id, bool selected) => _serialize(() async {
-    final ticket = _session.version;
-    final session = await storedSession();
-    if (session == null || project == null) {
-      throw const SyncInputRejected('请先登录云端账号。');
-    }
-    await repository.sync.requireOwner(
-      session.ownerId,
-      projectUrl: project!.projectUrl,
-    );
-    _session.check(ticket);
-    await MediaCloudSync(
-      repository.sync,
-    ).selectOriginal(id, selected, checkActive: () => _session.check(ticket));
-    repository.notifyChanged();
-    if (selected) {
-      _session.check(ticket);
-      final config = await _sessionConfig(online: true);
-      if (config == null) return;
-      await MediaCloudSync(
-        repository.sync,
-        config: config,
-        client: _client,
-      ).uploadSelected(only: id);
-      repository.notifyChanged();
-    }
-  });
+  Future<void> selectMedia(String id, bool selected) async {
+    throw const SyncInputRejected('目前只同步文字，照片和录音原件保留在本机。');
+  }
 
   static const _pendingFilter = "status IN ('pending','sending','failed')";
   Future<int> pendingCount() async => Sqflite.firstIntValue(
@@ -406,7 +378,7 @@ class CloudSync {
         pending: pending,
         queue: operations.map(SyncOperation.fromRow).toList(),
         conflicts: conflicts,
-        originals: await MediaCloudSync.originalsOn(txn),
+        originals: const [],
         lastRun: settings['last_sync'],
       );
     });
@@ -424,31 +396,31 @@ class CloudSync {
   }) => _serialize(() async {
     final config = await _sessionConfig(online: online);
     if (config == null) return null;
-    if ((await repository.sync.get(operationId))?.status ==
-        SyncOperationStatus.conflict) {
+    final status = (await repository.sync.get(operationId))?.status;
+    if (status == SyncOperationStatus.conflict) {
       throw const SyncOperationConflict('双方版本已保留，请核对后再操作。');
     }
-    final restored = await repository.sync.retry(operationId);
-    if (restored == null) return const SyncQueueResult(sent: 0, failed: 0);
+    if (status != SyncOperationStatus.pending &&
+        status != SyncOperationStatus.failed) {
+      return const SyncQueueResult(sent: 0, failed: 0);
+    }
     return repository.syncQueue.runOnce(
       transport: SupabaseSyncTransport(config, client: _client),
       isActive: config.isActive,
       only: {operationId},
+      retryFailedOnly: status == SyncOperationStatus.failed,
     );
   });
 
-  /// 全部重试：清空退避时间后整队列再跑一轮。
+  /// 只尝试本轮开始时已失败的记录，未轮到的记录保留原状态。
   Future<SyncQueueResult?> retryAll({bool online = true}) =>
       _serialize(() async {
         final config = await _sessionConfig(online: online);
         if (config == null) return null;
-        await repository.database.update('sync_operations', {
-          'status': 'pending',
-          'next_attempt_at': null,
-        }, where: "status = 'failed'");
         return repository.syncQueue.runOnce(
           transport: SupabaseSyncTransport(config, client: _client),
           isActive: config.isActive,
+          retryFailedOnly: true,
         );
       });
 

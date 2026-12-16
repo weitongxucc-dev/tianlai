@@ -6,6 +6,7 @@ import 'package:tianlai_music/tianlai_music.dart';
 
 import '../media/original_audio_player.dart';
 import '../companion/memory_screen.dart';
+import '../media/audio_stop_recovery.dart';
 import '../media/original_audio_device.dart';
 import '../media/recording_store.dart';
 import '../records/record.dart';
@@ -18,8 +19,9 @@ import 'voice_store.dart';
 /// 声音管理：真实原音收藏之外，管理可用的合成音色与默认回复音色。
 /// 原音在本机回听；合成朗读仅开放供应商预置音色。
 class VoiceScreen extends StatefulWidget {
-  const VoiceScreen({super.key, required this.repository});
+  const VoiceScreen({super.key, required this.repository, this.service});
   final RecordRepository repository;
+  final VoiceService? service;
 
   @override
   State<VoiceScreen> createState() => _VoiceScreenState();
@@ -49,6 +51,8 @@ class _VoiceScreenState extends State<VoiceScreen> {
   AndroidOriginalAudioDevice? _device;
   StreamSubscription<OriginalAudioStatus>? _subscription;
   MusicRecordingPause? _music;
+  Future<void>? _stopOperation;
+  bool _stopUnconfirmed = false;
 
   @override
   void initState() {
@@ -80,6 +84,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
   String _displayName(String selection) =>
       standardVoices.firstWhere((v) => v.selection == selection).name;
   Future<VoiceService> _service() async {
+    if (widget.service case final VoiceService service) return service;
     final config = await widget.repository.aiConfig.read();
     return VoiceService(
       apiKey: config.minimaxApiKey,
@@ -386,6 +391,12 @@ class _VoiceScreenState extends State<VoiceScreen> {
 
   Future<void> _preview(String selection) async {
     if (_choosing || _busySelection != null) return;
+    if (AudioStopRecovery.pending.value != null) {
+      if (!_stopUnconfirmed) {
+        setState(() => _playError = '请先确认停止当前音频，再开始试听。');
+      }
+      return;
+    }
     _choosing = true;
     try {
       final tuning = await widget.repository.voices.tuning(selection);
@@ -410,7 +421,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
       if (!mounted) return;
       final service = await _service();
       if (!service.configured) {
-        throw const VoiceFailure('先在「对话与语音」里填写 MiniMax 密钥，才能合成声音。');
+        throw const VoiceNotConfigured();
       }
       if (!mounted) return;
       final voiceId = selection.substring('standard:'.length);
@@ -425,9 +436,10 @@ class _VoiceScreenState extends State<VoiceScreen> {
       final file = await widget.repository.voices.previewFile(selection);
       await file.writeAsBytes(bytes, flush: true);
       if (mounted) await _playFile(file, selection);
+    } on VoiceNotConfigured {
+      if (mounted) await _showVoiceError('请先在「对话与语音」里完成 MiniMax 设置，再来试听。');
     } on VoiceFailure catch (error) {
-      // 先结束“正在建立”状态，再展示原因；否则对话框后面的按钮一直转。
-      if (mounted) await _showVoiceError(error.message);
+      if (mounted) await _showVoiceError(_synthesisFailureGuidance(error.code));
     } catch (error) {
       if (mounted) showFailure(context, error);
     } finally {
@@ -441,81 +453,125 @@ class _VoiceScreenState extends State<VoiceScreen> {
   Future<void> _playFile(File file, String selection) async {
     await _stopPlayback();
     if (!mounted) return;
+    if (AudioStopRecovery.pending.value != null) {
+      if (!_stopUnconfirmed) {
+        setState(() => _playError = '请先确认停止当前音频，再开始试听。');
+      }
+      return;
+    }
     final device = AndroidOriginalAudioDevice();
     _device = device;
     _subscription = device.states.listen(
       (state) {
-        if (!mounted) return;
+        if (!mounted || !identical(device, _device)) return;
         if (state.state == 'error') {
-          _playError = state.message ?? '声音播放失败';
-          unawaited(_stopPlayback());
-          setState(() {});
+          unawaited(_previewInterrupted());
         } else if (!state.playing &&
             (state.state == 'completed' || state.state == 'paused')) {
           unawaited(_stopPlayback());
         }
       },
-      onError: (Object error) {
-        _playError = '声音播放未确认：$error';
-        unawaited(_stopPlayback());
-        if (mounted) setState(() {});
+      onError: (Object _) {
+        if (mounted && identical(device, _device)) {
+          unawaited(_previewInterrupted());
+        }
       },
     );
     try {
       final music = await pauseMusicForRecording();
-      if (!mounted || !identical(device, _device)) {
+      if (!mounted ||
+          !identical(device, _device) ||
+          _stopOperation != null ||
+          _stopUnconfirmed) {
         await music.release();
         return;
       }
       _music = music;
       await device.load([file.path]);
-      if (!mounted || !identical(device, _device)) return;
+      if (!mounted ||
+          !identical(device, _device) ||
+          _stopOperation != null ||
+          _stopUnconfirmed) {
+        return;
+      }
       await device.play();
-      if (mounted && identical(device, _device)) {
+      if (mounted &&
+          identical(device, _device) &&
+          _stopOperation == null &&
+          !_stopUnconfirmed) {
         setState(() => _playing = selection);
       }
-    } catch (error) {
-      _playError = '试听播放失败：$error';
-      await _stopPlayback();
-      if (mounted) setState(() {});
+    } catch (_) {
+      if (mounted && identical(device, _device) && _stopOperation == null) {
+        await _previewInterrupted();
+      }
     }
   }
 
-  Future<void> _stopPlayback() async {
+  Future<void> _previewInterrupted() async {
+    setState(() => _playError = '试听暂时播不了。请再试一次。');
+    await _stopPlayback();
+  }
+
+  Future<void> _stopPlayback() => _stopOperation ??= _disposePreview()
+      .whenComplete(() => _stopOperation = null);
+
+  Future<void> _disposePreview() async {
     final device = _device;
     final subscription = _subscription;
     final music = _music;
-    _device = null;
     _subscription = null;
-    _music = null;
-    _playing = null;
     await subscription?.cancel();
     try {
       await device?.dispose();
     } catch (_) {
-      // 释放失败不影响界面；下一次播放会重新建立会话。
+      _stopUnconfirmed = true;
+      final guidance = music == null
+          ? '试听可能还在播放。请确认停止。'
+          : '试听可能还在播放，音乐会保持暂停。请确认停止。';
+      _playError = guidance;
+      AudioStopRecovery.block(this, guidance, _stopPlayback);
+      if (mounted) setState(() {});
+      return;
     }
+    _device = null;
+    _music = null;
+    _playing = null;
+    final wasUnconfirmed = _stopUnconfirmed;
+    if (wasUnconfirmed) _playError = null;
+    _stopUnconfirmed = false;
+    AudioStopRecovery.clear(this);
     try {
-      await music?.release();
+      await music?.release(resumeIfUnchanged: !wasUnconfirmed);
     } catch (_) {
-      // 音乐恢复交给播放器自身的状态机，不在这里假装成功。
+      _playError = '试听已停止。如果音乐没有接着播放，请到播放器继续。';
     }
     if (mounted) setState(() {});
   }
 
-  Future<void> _showVoiceError(String message) => showDialog<void>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('没能生成声音'),
-      content: Text(message),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('知道了'),
-        ),
-      ],
-    ),
-  );
+  String _synthesisFailureGuidance(int? code) => switch (code) {
+    2061 || 1004 || 1002 => describeVoiceCode(code, null),
+    1008 => 'MiniMax 账户余额不足。补充余额后可以再试。',
+    1000 => '等候时间太长，声音没有生成。请稍后再试。',
+    _ => '这次没能生成声音。请稍后再试。',
+  };
+
+  Future<void> _showVoiceError(String message) {
+    setState(() => _busySelection = null);
+    return showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('没能生成声音'),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('知道了'),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => TianlaiSpaceScaffold(
@@ -693,7 +749,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
                   busy
                       ? '正在合成试听…'
                       : playing
-                      ? '正在播放 · AI 合成'
+                      ? (_stopUnconfirmed ? '请确认停止试听' : '正在播放 · AI 合成')
                       : detail,
                   style: Theme.of(
                     context,
@@ -715,7 +771,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
             IconButton(
               key: Key('voice-preview-$selection'),
               tooltip: playing
-                  ? '停止试听'
+                  ? (_stopUnconfirmed ? '确认停止试听' : '停止试听')
                   : ready
                   ? '试听合成声音'
                   : '音色不可用',

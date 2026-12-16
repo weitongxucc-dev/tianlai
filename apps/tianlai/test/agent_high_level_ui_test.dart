@@ -786,14 +786,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tap(tester, find.byKey(const Key('due-time-done')));
-      expect(find.byTooltip('清除时间'), findsOneWidget);
+      expect(find.byTooltip('清除日期和时间'), findsOneWidget);
       expect(find.textContaining(RegExp(r'^\d{2}:01$')), findsOneWidget);
       await tap(tester, find.byKey(const ValueKey('quick-hour-16')));
       expect(find.text('$iso 16:00'), findsOneWidget);
       await tester.ensureVisible(find.byKey(const Key('follow-up-title')));
       await tester.pumpAndSettle();
       await capture(tester, 'schedule-$scale');
-      await tap(tester, find.text('仅日期'));
+      await tap(tester, find.text('不指定时间'));
       await tap(tester, find.text('确认保存'));
       final item = (await FollowUpStore(
         repo.agent,
