@@ -120,6 +120,9 @@ void main() {
       return true;
     });
     messenger.setMockMethodCallHandler(speech, (call) {
+      if (call.method == 'dictationOptions') {
+        return Future.value({'local': true, 'system': true});
+      }
       expect(call.method, 'dictate');
       return transcript.future;
     });
@@ -182,6 +185,94 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('今天写下这一句'), findsOneWidget);
   });
+
+  for (final route in [
+    '仅键盘',
+    '选键盘',
+    '系统取消',
+    '系统不可用',
+    '系统成功',
+    '离线失败',
+    '拒绝麦克风',
+  ]) {
+    testWidgets('听写兼容 $route，不代替本人发送', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      const speech = MethodChannel('app.yanzhen.tianlai/local_speech');
+      const recording = MethodChannel('app.yanzhen.tianlai/recording');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      var handoffs = 0;
+      var requests = 0;
+      final local = route == '离线失败' || route == '拒绝麦克风';
+      messenger.setMockMethodCallHandler(recording, (call) async {
+        expect(call.method, 'requestPermission');
+        requests++;
+        return route != '拒绝麦克风';
+      });
+      messenger.setMockMethodCallHandler(speech, (call) async {
+        switch (call.method) {
+          case 'dictationOptions':
+            return {'local': local, 'system': route != '仅键盘'};
+          case 'dictate':
+            throw PlatformException(
+              code: 'dictation',
+              message: 'private diagnostic',
+            );
+          case 'systemDictate':
+            expect(call.arguments, isNull);
+            handoffs++;
+            if (route == '系统不可用') throw PlatformException(code: 'unavailable');
+            return route == '系统取消' ? null : '今天路过一座桥';
+          default:
+            fail('unexpected call ${call.method}');
+        }
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(speech, null);
+        messenger.setMockMethodCallHandler(recording, null);
+      });
+      await tester.pumpWidget(wrap(repository));
+      await waitFor(tester, find.text('每日简报'));
+      await waitFor(tester, find.byTooltip('语音输入'));
+      await tester.tap(find.byTooltip('语音输入'));
+      await pumpUi(tester);
+      await pumpUi(tester);
+      expect(handoffs, 0);
+      expect(requests, local ? 1 : 0);
+      expect(find.textContaining('private diagnostic'), findsNothing);
+      if (route != '仅键盘' && route != '拒绝麦克风') {
+        expect(find.textContaining('联网'), findsOneWidget);
+        await tester.tap(find.text(route == '选键盘' ? '改用键盘' : '使用系统听写'));
+        await pumpUi(tester);
+        await pumpUi(tester);
+        expect(handoffs, route == '选键盘' ? 0 : 1);
+      }
+      if (route == '系统成功' || route == '离线失败') {
+        expect(find.text('今天路过一座桥'), findsOneWidget);
+        await tester.tap(find.text('完成'));
+        await waitFor(tester, find.byType(AgentWorkbenchScreen));
+        await waitFor(
+          tester,
+          find.descendant(
+            of: find.byType(AgentWorkbenchScreen),
+            matching: find.byTooltip('发送'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('今天路过一座桥'), findsOneWidget);
+      } else {
+        expect(find.byTooltip('关闭语音'), findsNothing);
+        expect(tester.testTextInput.isVisible, isTrue);
+      }
+      await tester.runAsync(() async {
+        final thread = await repository.agent.generalThread();
+        expect(await repository.agent.messages(thread.id), isEmpty);
+      });
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
 
   testWidgets('首页先显示真实 Agent 线索、来源和下一步', (tester) async {
     useTallViewport(tester);

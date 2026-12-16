@@ -399,8 +399,15 @@ class _CompanionScreenState extends State<CompanionScreen>
       _inputFocus.requestFocus();
       return;
     }
-    _input.text = result;
-    _inputType = AgentInputType.voice;
+    final existing = _input.text;
+    final merged = existing.trim().isEmpty ? result : '$existing\n$result';
+    _input.value = TextEditingValue(
+      text: merged,
+      selection: TextSelection.collapsed(offset: merged.length),
+    );
+    _inputType = existing.trim().isEmpty
+        ? AgentInputType.voice
+        : AgentInputType.text;
     await _openAgentWorkbench();
   }
 

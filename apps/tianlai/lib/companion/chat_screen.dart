@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../agent/agent_companion_controls.dart' show openAgentVoice;
 import '../records/record.dart';
 import '../records/record_repository.dart';
 import '../ui/acoustic_icon.dart';
@@ -20,6 +21,7 @@ class ChatScreen extends StatefulWidget {
 class _ChatScreenState extends State<ChatScreen> {
   late final conversation = Conversation(widget.repository);
   final input = TextEditingController();
+  final inputFocus = FocusNode();
   final scroll = ScrollController();
   String? anchorId;
   bool busy = false;
@@ -77,15 +79,13 @@ class _ChatScreenState extends State<ChatScreen> {
     if (listening || busy) return;
     setState(() => listening = true);
     try {
-      final granted = await const MethodChannel(
-        'app.yanzhen.tianlai/recording',
-      ).invokeMethod<bool>('requestPermission');
+      await _stopReading();
       if (!mounted) return;
-      if (granted != true) throw const FormatException('未获麦克风权限，仍可键入文字。');
-      _readRequest++;
-      _speaking = null;
-      final value = await speech.invokeMethod<String>('dictate');
-      if (mounted && value != null) {
+      final value = await openAgentVoice(context);
+      if (!mounted || value == null) return;
+      if (value.isEmpty) {
+        inputFocus.requestFocus();
+      } else {
         input.value = TextEditingValue(
           text: input.text + value,
           selection: TextSelection.collapsed(
@@ -220,6 +220,7 @@ class _ChatScreenState extends State<ChatScreen> {
     widget.repository.removeListener(_recordsChanged);
     _lifecycle.dispose();
     unawaited(speech.invokeMethod<void>('stop').catchError((Object _) {}));
+    inputFocus.dispose();
     input.dispose();
     scroll.dispose();
     super.dispose();
@@ -263,7 +264,7 @@ class _ChatScreenState extends State<ChatScreen> {
         child: Row(
           children: [
             IconButton(
-              tooltip: listening ? '正在听写' : '离线语音填词',
+              tooltip: listening ? '正在听写' : '语音输入',
               onPressed: listening || busy ? null : dictate,
               icon: const AcousticIcon(AcousticGlyph.voice),
             ),
@@ -271,6 +272,7 @@ class _ChatScreenState extends State<ChatScreen> {
             Expanded(
               child: TextField(
                 controller: input,
+                focusNode: inputFocus,
                 enabled: !busy,
                 decoration: const InputDecoration(
                   hintText: '找一句说过的话',

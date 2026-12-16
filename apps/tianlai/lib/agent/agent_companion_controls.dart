@@ -932,6 +932,9 @@ class _AgentVoiceScreenState extends State<_AgentVoiceScreen> {
   static const _speech = MethodChannel('app.yanzhen.tianlai/local_speech');
   bool _listening = false;
   bool _waiting = true;
+  bool _systemAvailable = false;
+  bool _offerSystem = false;
+  bool get _current => mounted && ModalRoute.of(context)?.isCurrent == true;
   String? _transcript;
   String? _error;
 
@@ -943,32 +946,69 @@ class _AgentVoiceScreenState extends State<_AgentVoiceScreen> {
     });
   }
 
+  void _keyboard() {
+    if (_current) Navigator.pop(context, '');
+  }
+
   Future<void> _listen() async {
     try {
+      final options = await _speech.invokeMapMethod<String, bool>(
+        'dictationOptions',
+      );
+      if (!_current) return;
+      _systemAvailable = options?['system'] == true;
+      if (options?['local'] != true) {
+        if (!_systemAvailable) return _keyboard();
+        setState(() {
+          _waiting = false;
+          _offerSystem = true;
+        });
+        return;
+      }
       final allowed = await const MethodChannel(
         'app.yanzhen.tianlai/recording',
       ).invokeMethod<bool>('requestPermission');
-      if (!mounted) return;
-      if (allowed != true) {
-        setState(() => _error = '未允许使用麦克风，可以改用键盘。');
-        return;
-      }
-      setState(() => _listening = true);
-      final text = (await _speech.invokeMethod<String>('dictate'))?.trim();
-      if (!mounted) return;
-      setState(() {
-        _transcript = text;
-        if (text == null || text.isEmpty) _error = '没有识别到文字，可以改用键盘。';
-      });
-    } on PlatformException catch (error) {
-      if (mounted) setState(() => _error = error.message ?? '听写未完成，可以改用键盘。');
+      if (!_current) return;
+      if (allowed != true) return _keyboard();
+      await _recognize(system: false);
+    } on PlatformException {
+      _keyboard();
     } on MissingPluginException {
-      if (mounted) setState(() => _error = '此设备未提供离线听写，可以改用键盘。');
+      _keyboard();
+    }
+  }
+
+  Future<void> _recognize({required bool system}) async {
+    if (!_current || (system && (!_offerSystem || _waiting))) return;
+    setState(() {
+      _waiting = true;
+      _offerSystem = false;
+      _listening = !system;
+      _error = null;
+    });
+    try {
+      final text = (await _speech.invokeMethod<String>(
+        system ? 'systemDictate' : 'dictate',
+      ))?.trim();
+      if (!_current) return;
+      if (text != null && text.isNotEmpty) {
+        _transcript = text;
+      } else if (system && text == null) {
+        return _keyboard();
+      } else {
+        _error = '没听清，请再说一次';
+      }
+    } on PlatformException catch (error) {
+      if (system && error.code == 'unavailable') return _keyboard();
+      _error = '这次没听清，请再试一次';
+    } on MissingPluginException {
+      return _keyboard();
     } finally {
-      if (mounted) {
+      if (_current) {
         setState(() {
           _waiting = false;
           _listening = false;
+          _offerSystem = _error != null && _systemAvailable;
         });
       }
     }
@@ -977,7 +1017,11 @@ class _AgentVoiceScreenState extends State<_AgentVoiceScreen> {
   @override
   void dispose() {
     if (_listening) {
-      unawaited(_speech.invokeMethod<void>('stop').catchError((Object _) {}));
+      unawaited(
+        _speech.invokeMethod<void>('stopDictation').catchError((Object error) {
+          debugPrint('Unable to end dictation: ${error.runtimeType}');
+        }),
+      );
     }
     super.dispose();
   }
@@ -1017,25 +1061,42 @@ class _AgentVoiceScreenState extends State<_AgentVoiceScreen> {
                 Semantics(
                   liveRegion: true,
                   child: Text(
-                    _error ??
-                        _transcript ??
-                        (_listening
-                            ? AgentOrbPhase.listening.label
-                            : '正在打开麦克风'),
+                    _offerSystem
+                        ? (_error == null
+                              ? '由手机系统识别语音，可能需要联网。'
+                              : '这次没听清。可用系统听写，可能需要联网。')
+                        : _error ??
+                              _transcript ??
+                              (_listening
+                                  ? AgentOrbPhase.listening.label
+                                  : '正在准备听写…'),
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                 ),
                 const SizedBox(height: 24),
-                FilledButton(
-                  onPressed: _waiting
-                      ? null
-                      : () => Navigator.pop(
-                          context,
-                          _error == null ? _transcript : '',
-                        ),
-                  child: Text(_error == null ? '完成' : '改用键盘'),
-                ),
+                if (_transcript != null)
+                  FilledButton(
+                    onPressed: () => Navigator.pop(context, _transcript),
+                    child: const Text('完成'),
+                  )
+                else if (!_waiting)
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 16,
+                    children: [
+                      TextButton(
+                        onPressed: _keyboard,
+                        child: const Text('改用键盘'),
+                      ),
+                      FilledButton(
+                        onPressed: () => _recognize(system: _offerSystem),
+                        child: Text(_offerSystem ? '使用系统听写' : '再说一次'),
+                      ),
+                    ],
+                  )
+                else if (_listening)
+                  TextButton(onPressed: _keyboard, child: const Text('改用键盘')),
               ],
             ),
           ),

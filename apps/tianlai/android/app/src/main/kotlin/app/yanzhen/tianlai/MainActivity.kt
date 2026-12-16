@@ -245,6 +245,7 @@ class MainActivity : AudioServiceActivity() {
     }
 
     override fun onPause() {
+        localSpeech.pauseDictation()
         phoneSources.pause()
         Log.i(TAG, "activity_pause state=${lifecycle.currentState} hasFocus=${hasWindowFocus()}")
         super.onPause()
@@ -281,7 +282,8 @@ class MainActivity : AudioServiceActivity() {
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (phoneSources.onPicked(requestCode, resultCode, data)) {
+        if (localSpeech.onActivityResult(requestCode, resultCode, data) ||
+            phoneSources.onPicked(requestCode, resultCode, data)) {
             super.onActivityResult(requestCode, resultCode, data)
             return
         }

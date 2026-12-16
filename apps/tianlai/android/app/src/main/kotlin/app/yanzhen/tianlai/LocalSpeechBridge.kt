@@ -13,18 +13,32 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.util.Locale
 
-/** Device-only dictation and stock offline reading voices. No recording leaves this bridge. */
+/** Offline speech stays local. System dictation is launched only on an explicit tap. */
 internal class LocalSpeechBridge(private val activity: Activity) {
     private var reader: TextToSpeech? = null
     private var recognizer: SpeechRecognizer? = null
     private var dictation: MethodChannel.Result? = null
+    private var systemResult: MethodChannel.Result? = null
+    private companion object { const val SYSTEM_DICTATION = 707 }
     private var reading: MethodChannel.Result? = null
 
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "stop" -> { close(); result.success(null) }
             "stopReading" -> { stopReading(); result.success(null) }
-            "dictate" -> dictate(result)
+            "dictationOptions" -> result.success(mapOf(
+                "local" to localAvailable(),
+                "system" to (speechIntent().resolveActivity(activity.packageManager) != null)
+            ))
+            "systemDictate" -> systemDictate(result)
+            "stopDictation" -> { pauseDictation(); result.success(null) }
+            "dictate" -> try {
+                dictate(result)
+            } catch (failure: RuntimeException) {
+                dictation = null
+                recognizer?.destroy(); recognizer = null
+                result.error("unavailable", "无法开始听写", null)
+            }
             "read", "readToEnd" -> {
                 val text = call.arguments as? String ?: ""
                 close()
@@ -72,9 +86,49 @@ internal class LocalSpeechBridge(private val activity: Activity) {
         }
     }
 
+    private fun localAvailable(): Boolean = Build.VERSION.SDK_INT >= 31 &&
+        SpeechRecognizer.isOnDeviceRecognitionAvailable(activity)
+
+    private fun speechIntent() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
+    }
+
+    // Hand off just the speech request, never the user's draft or conversation.
+    private fun systemDictate(result: MethodChannel.Result) {
+        if (systemResult != null) {
+            result.error("busy", "听写尚未结束", null)
+            return
+        }
+        pauseDictation()
+        stopReading()
+        systemResult = result
+        try {
+            activity.startActivityForResult(speechIntent(), SYSTEM_DICTATION)
+        } catch (failure: RuntimeException) {
+            systemResult = null
+            result.error("unavailable", "无法打开系统听写", null)
+        }
+    }
+
+    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        if (requestCode != SYSTEM_DICTATION) return false
+        val pending = systemResult ?: return true
+        systemResult = null
+        when (resultCode) {
+            Activity.RESULT_OK -> pending.success(
+                data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                    ?.firstOrNull { it.isNotBlank() }
+            )
+            Activity.RESULT_CANCELED -> pending.success(null)
+            else -> pending.error("dictation", "听写未完成", null)
+        }
+        return true
+    }
+
     private fun dictate(result: MethodChannel.Result) {
-        if (Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(activity)) {
-            result.error("unavailable", "此设备尚无离线语音输入，请使用键盘", null); return
+        if (!localAvailable()) {
+            result.error("unavailable", "无法开始听写", null); return
         }
         close()
         val device = SpeechRecognizer.createOnDeviceSpeechRecognizer(activity)
@@ -97,19 +151,21 @@ internal class LocalSpeechBridge(private val activity: Activity) {
             override fun onError(error: Int) {
                 if (dictation !== result) return
                 dictation = null
-                result.error("dictation", "离线语音识别未完成（$error）", null)
+                result.error("dictation", "这次没听清", null)
                 device.destroy(); recognizer = null
             }
         })
-        device.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
-        })
+        device.startListening(speechIntent())
+    }
+
+    fun pauseDictation() {
+        dictation?.success(null); dictation = null
+        recognizer?.destroy(); recognizer = null
     }
 
     fun close() {
-        dictation?.success(null); dictation = null
-        recognizer?.destroy(); recognizer = null
+        pauseDictation()
+        systemResult?.success(null); systemResult = null
         stopReading()
     }
 
