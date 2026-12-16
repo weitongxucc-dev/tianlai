@@ -76,6 +76,38 @@ Future<LoopReview> _review(
 void main() {
   final valid = _call([_when, _where]);
 
+  test('已引用项目通过仍需逐条判断未引资料，缺项与反证不能交付', () async {
+    for (final finding in [null, 'unused', 'needed', 'conflict', 'invented']) {
+      final provider = _Provider([
+        (
+          name: valid.name,
+          id: valid.id,
+          arguments: {
+            ...valid.arguments,
+            if (finding != null) 'otherFindings': [finding],
+          },
+        ),
+      ]);
+      final review = await LoopReview.check(
+        provider: provider,
+        goal: _goal,
+        answer: _answer,
+        citations: _citations,
+        coverage: const [
+          {'step': 7, 'tool': 'search_records', 'state': 'available'},
+          {'step': 9, 'tool': 'list_active_memories', 'state': 'available'},
+        ],
+        uncited: const [(step: 9, quote: '候选原文只用于核对')],
+        cancellation: AgentCancellationToken(),
+      );
+      expect(review.supported, finding == 'unused');
+      if (finding == 'needed' || finding == 'conflict') {
+        expect(review.gap, contains('已确认记忆'));
+        expect(review.gap, isNot(contains('候选原文')));
+      }
+    }
+  });
+
   test('同一步的两条引文按编号区分，独立请求只带目标、回答和引文', () async {
     final provider = _Provider([valid]);
     final result = await _review(provider);

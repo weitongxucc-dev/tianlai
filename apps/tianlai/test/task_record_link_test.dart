@@ -442,25 +442,28 @@ void main() {
       reply('ask', '你指的是沿岸散步的那次吗？'),
       reply('revise', '生活指标里没有湖面的颜色，我想回到你那天写的手札里核对。'),
       reply('finish', '那天，湖面是粉色的。'),
-      (
-        content: null,
-        toolCalls: [
-          (
-            id: 'review',
-            name: 'review_task_answer',
-            arguments: {
-              'checks': [
-                {
-                  'goal': '湖面颜色',
-                  'verdict': 'supported',
-                  'evidence': [1],
-                  'gap': '',
-                },
-              ],
-            },
-          ),
-        ],
-      ),
+      // The selected search hit and the opened entry show the same text.
+      for (final withOther in [true, false])
+        (
+          content: null,
+          toolCalls: [
+            (
+              id: 'review',
+              name: 'review_task_answer',
+              arguments: {
+                if (withOther) 'otherFindings': ['unused'],
+                'checks': [
+                  {
+                    'goal': '湖面颜色',
+                    'verdict': 'supported',
+                    'evidence': [1],
+                    'gap': '',
+                  },
+                ],
+              },
+            ),
+          ],
+        ),
       (
         content: null,
         toolCalls: [

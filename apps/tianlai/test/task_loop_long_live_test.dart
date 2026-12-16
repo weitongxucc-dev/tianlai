@@ -56,6 +56,19 @@ class _Flash extends DeepSeekAgentProvider {
       onRetry: onRetry,
     );
     _observe(result);
+    if (result.toolCalls.firstOrNull?.name == 'review_task_answer') {
+      final input = jsonDecode(messages.last['content'] as String);
+      final checks = result.toolCalls.first.arguments['checks'];
+      // Counts only. Do not log the draft, review text or source excerpts.
+      if (checks is List) {
+        // ignore: avoid_print
+        print(
+          'audit cited=${(input["citations"] as List).length} '
+          'others=${(input["uncited"] as List?)?.length ?? 0} '
+          'rejected=${checks.where((e) => e["verdict"] != "supported").length}',
+        );
+      }
+    }
     return result;
   }
 

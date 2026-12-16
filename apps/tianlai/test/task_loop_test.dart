@@ -75,6 +75,26 @@ AgentProviderResponse _check(String verdict, String gap) => (
   ],
 );
 final _verified = _check('supported', '');
+Iterable<AgentProviderResponse> _checkedWithOther(
+  AgentProviderResponse review,
+) sync* {
+  final call = review.toolCalls.single;
+  yield (
+    content: null,
+    toolCalls: [
+      (
+        id: call.id,
+        name: call.name,
+        arguments: {
+          ...call.arguments,
+          'otherFindings': ['unused'],
+        },
+      ),
+    ],
+  );
+  yield review;
+}
+
 final _next = _reply('next');
 final _ask = _reply('ask', _question);
 final _finish = _reply('finish', _answer, [_source, _metric]);
@@ -141,6 +161,44 @@ void main() {
     expect(shown.first['truncated'], isTrue);
     expect((rows.first['items'] as List), hasLength(3));
   });
+  test('复核只检查决策确实见过的其他原文，不带裁掉的内容和待核线索', () async {
+    final provider = _Script([
+      _reply('finish', _answer, [_source]),
+    ]);
+    final decision = await LoopDecision.decide(
+      provider: provider,
+      goal: _goal,
+      observations: [
+        for (var n = 1; n <= 20; n++)
+          {
+            'step': n,
+            'tool': 'search_records',
+            'state': 'available',
+            'items': ['首条$n', '"' * 318 + '次', '"' * 318 + '末'],
+            'truncated': false,
+          },
+        {
+          'step': 21,
+          'tool': 'list_active_memories',
+          'state': 'leads',
+          'items': ['未核线索'],
+          'truncated': false,
+        },
+      ],
+      remaining: const [],
+      cancellation: AgentCancellationToken(),
+    );
+    final visible = provider.requests.single['observations'] as List;
+    expect(visible.first['truncated'], isTrue);
+    expect(decision.uncited, [
+      for (final row in visible)
+        if (row['state'] == 'available')
+          for (final quote in row['items'])
+            if (quote != '首条1')
+              (step: row['step'] as int, quote: quote as String),
+    ]);
+  });
+
   late Directory directory;
   late RecordRepository repo;
   late String thread, task;
@@ -365,7 +423,7 @@ void main() {
         _metric,
         {'step': 3, 'item': 1},
       ]),
-      _verified,
+      ..._checkedWithOther(_verified),
     ]);
     const goal = '看日出的那天和第二天分别走了多少步？';
     final loop = await session(provider);
@@ -379,7 +437,7 @@ void main() {
     expect(source.status, AgentTaskStatus.succeeded);
     expect(await repo.agent.tasks(), hasLength(1));
     final checked = await loop.run(goal, approveRevision: true);
-    expect(loop.callsLeft, TaskLoop.maxCalls - 6);
+    expect(loop.callsLeft, TaskLoop.maxCalls - 7);
     expect(checked.stop, LoopStop.answered);
     expect(checked.citations.last.quote, contains('4965'));
     expect(loop.taskId, isNot(task));
@@ -393,7 +451,10 @@ void main() {
     await repo.close();
     await open();
     final again = await TaskLoop.open(
-      AgentRuntime(repo, provider: _Script([_finish, _verified])),
+      AgentRuntime(
+        repo,
+        provider: _Script([_finish, ..._checkedWithOther(_verified)]),
+      ),
       thread,
       loop.taskId,
     );
@@ -418,7 +479,7 @@ void main() {
       _reply('finish', '首日 8132 步，随后是 4005、4006、4007 步。', [
         for (int step = 2; step <= 5; step++) {'step': step, 'item': 1},
       ]),
-      (
+      ..._checkedWithOther((
         content: null,
         toolCalls: [
           (
@@ -436,7 +497,7 @@ void main() {
             },
           ),
         ],
-      ),
+      )),
     ]);
     const goal = '去白桦林那天和随后三天各走了多少步？';
     final loop = await session(provider);
@@ -454,7 +515,7 @@ void main() {
     expect(result.stop, LoopStop.answered);
     expect(result.citations, hasLength(4));
     expect(result.citations.last.quote, contains('4007'));
-    expect(loop.callsLeft, 12);
+    expect(loop.callsLeft, 11);
     expect(previous, hasLength(3));
     for (final entry in previous.entries) {
       expect(await repo.agent.taskSteps(entry.key), entry.value);
@@ -558,6 +619,84 @@ void main() {
     skip: Platform.environment['TIANLAI_LIVE_DEEPSEEK'] != '1',
     timeout: const Timeout(Duration(seconds: 90)),
   );
+
+  test('独立核对能看到漏引的原文，纠正后不再重复附送', () async {
+    final provider = _Script([
+      _next,
+      _reply('finish', '未查到步数。', [_source]),
+      (
+        content: null,
+        toolCalls: [
+          (
+            id: 'review',
+            name: 'review_task_answer',
+            arguments: {
+              'checks': [
+                {
+                  'goal': '步数',
+                  'verdict': 'conflict',
+                  'gap': '漏看已有读数',
+                  'evidence': [1],
+                },
+              ],
+            },
+          ),
+        ],
+      ),
+      _finish,
+      _verified,
+    ]);
+    final result = await (await session(provider)).run(_goal);
+    expect(result.stop, LoopStop.answered);
+    final other = (provider.requests[2]['uncited'] as List).single;
+    expect(provider.requests[3]['rejectedCitations'], [_source]);
+    expect(provider.requests.last.containsKey('rejectedCitations'), isFalse);
+    expect(other['step'], 2);
+    expect(other['quote'], contains(_count));
+    expect(
+      other.keys,
+      unorderedEquals(['step', 'source', 'sourceDay', 'quote']),
+    );
+    expect(provider.requests.last.containsKey('uncited'), isFalse);
+    expect(result.text, _answer);
+  });
+
+  test('反证检查通过仍需只凭引文独立作答，缺依据不能交付', () async {
+    final provider = _Script([
+      _next,
+      _reply('finish', _answer, [_source]),
+      for (final isolated in [false, true])
+        (
+          content: null,
+          toolCalls: [
+            (
+              id: 'v',
+              name: 'review_task_answer',
+              arguments: {
+                if (!isolated) 'otherFindings': ['unused'],
+                'checks': [
+                  {
+                    'goal': '步数',
+                    'verdict': isolated ? 'missing' : 'supported',
+                    'gap': isolated ? '缺少原始读数' : '',
+                    'evidence': [1],
+                  },
+                ],
+              },
+            ),
+          ],
+        ),
+      _finish,
+      _verified,
+    ]);
+    final result = await (await session(provider)).run(_goal);
+    expect(provider.requests[2]['uncited'], isNotEmpty);
+    expect(provider.requests[3].containsKey('uncited'), isFalse);
+    expect(provider.requests[3]['citations'], hasLength(1));
+    expect(provider.requests[4]['reviewGap'], '缺少原始读数');
+    expect(result.citations, hasLength(2));
+    expect(result.stop, LoopStop.answered);
+  });
 
   test('已有证据能纠正数字时，重新核对后仅交付修正结果', () async {
     const wrong = '走了 8312 步。';

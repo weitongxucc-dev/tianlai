@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+
 /// A bounded view of a fresh, authorized task read. Item text is untrusted
 /// source data. The caller must keep it separate from model instructions.
 abstract final class LoopEvidence {
@@ -35,6 +39,7 @@ abstract final class LoopEvidence {
     final name = data?['tool'];
     final tool = name is String && _sources.containsKey(name) ? name : null;
     final items = <String>[];
+    final clippedDigests = <String, String>{};
     var state = 'unavailable';
     var truncated = false;
     if (tool != null && data != null) {
@@ -77,6 +82,12 @@ abstract final class LoopEvidence {
             break;
           }
           if (item.length > _maxLength) {
+            // TaskLoop fingerprints the local observation. A correction past
+            // the visible prefix must invalidate its answer too. Neither
+            // decision nor review includes these digests in model inputs.
+            clippedDigests['${items.length + 1}'] = sha256
+                .convert(utf8.encode(item))
+                .toString();
             var end = _maxLength;
             final last = item.codeUnitAt(end - 1);
             if (last >= 0xd800 && last <= 0xdbff) end--;
@@ -101,6 +112,7 @@ abstract final class LoopEvidence {
       'state': state,
       'items': items,
       'truncated': truncated,
+      if (clippedDigests.isNotEmpty) 'localClippedDigests': clippedDigests,
     };
   }
 

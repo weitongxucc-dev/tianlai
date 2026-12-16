@@ -4,6 +4,7 @@ import '../companion/companion_memory.dart';
 import '../records/record.dart';
 import 'agent_contract.dart';
 import 'agent_runtime.dart';
+import 'agent_tools.dart';
 
 /// A choice is valid only for the search attempt that displayed it.
 typedef TaskRecordChoice = ({AgentTaskStep step, AgentRecordResult record});
@@ -22,6 +23,10 @@ class TaskRecordLink {
   static Map<String, Object?> receipt(AgentRecordResult r) => {
     'tool': 'search_records',
     'selectedRecord': pointer(r),
+  };
+
+  static Map<String, Object?> candidates(List<AgentRecordResult> records) => {
+    'candidates': records.map(pointer).toList(),
   };
 
   static bool _matches(Object? p, AgentRecordResult r) =>
@@ -72,6 +77,45 @@ class TaskRecordLink {
     );
   }
 
+  // Pause/resume changes the task status but leaves the unfinished pick on
+  // the step. Do not let a fresh search silently choose a lone remaining hit.
+  Future<bool> restoreChoice(String taskId, ReviewedTaskStep? onlyStep) async {
+    final status = onlyStep?.status ?? AgentTaskStatus.pending;
+    if (status != AgentTaskStatus.pending && status != AgentTaskStatus.paused) {
+      return false;
+    }
+    return runtime.database.transaction((txn) async {
+      final rows = await txn.rawQuery(
+        '''SELECT s.id, s.updated_at, s.result_json
+           FROM agent_tasks t JOIN agent_task_steps s ON s.task_id = t.id
+           WHERE t.id = ? AND t.status = ? AND s.position = t.current_step
+             AND s.status = ? AND s.result_json IS NOT NULL''',
+        [taskId, status.storageName, AgentTaskStepStatus.pending.name],
+      );
+      if (rows.isEmpty) return false;
+      final row = rows.single;
+      if (onlyStep != null &&
+          (row['id'] != onlyStep.id || row['updated_at'] != onlyStep.version)) {
+        return false;
+      }
+      if (jsonDecode(row['result_json'] as String) case {
+        'candidates': List(),
+      }) {
+        await txn.update(
+          'agent_tasks',
+          {
+            'status': AgentTaskStatus.waitingForUser.storageName,
+            'updated_at': DateTime.now().millisecondsSinceEpoch,
+          },
+          where: 'id = ?',
+          whereArgs: [taskId],
+        );
+        return true;
+      }
+      return false;
+    });
+  }
+
   Future<List<TaskRecordChoice>> choices(String taskId, String threadId) async {
     final task = await runtime.task(taskId);
     if (task.threadId != threadId ||
@@ -83,12 +127,58 @@ class TaskRecordLink {
       task.id,
     )).where((s) => s.position == task.currentStep).firstOrNull;
     if (step == null || step.status != AgentTaskStepStatus.pending) return [];
-    final candidates = jsonDecode(step.resultJson ?? '{}')['candidates'];
-    if (candidates is! List) return [];
-    return [
-      for (final p in candidates)
-        if (await _live(p) case final record?) (step: step, record: record),
-    ];
+    final saved = jsonDecode(step.resultJson ?? '{}');
+    final input = jsonDecode(step.inputJson ?? '{}');
+    if (saved is! Map ||
+        saved['candidates'] is! List ||
+        input is! Map<String, Object?> ||
+        input['tool'] != 'search_records') {
+      return [];
+    }
+    AgentToolRegistry.validateLocalInput(input);
+    // Reopen only the unresolved search using its original local scope.
+    // Even zero or one matches leave the task waiting for an explicit pick.
+    final records = await runtime.searchRecords(input['query'] as String);
+    final result = jsonEncode(candidates(records));
+    var current = step;
+    if (result != step.resultJson) {
+      final previous = step.updatedAt.millisecondsSinceEpoch;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final version = now > previous ? now : previous + 1;
+      final changed = await runtime.database.transaction((txn) async {
+        await AgentRuntime.checkTaskScope(txn, threadId);
+        return txn.update(
+          'agent_task_steps',
+          {'result_json': result, 'updated_at': version},
+          where: '''id = ? AND task_id = ? AND status = ? AND updated_at = ?
+            AND input_json = ? AND result_json = ?
+            AND EXISTS (SELECT 1 FROM agent_tasks WHERE id = ? AND thread_id = ?
+              AND status = ? AND current_step = ?)''',
+          whereArgs: [
+            step.id,
+            taskId,
+            AgentTaskStepStatus.pending.name,
+            previous,
+            step.inputJson,
+            step.resultJson,
+            taskId,
+            threadId,
+            AgentTaskStatus.waitingForUser.storageName,
+            step.position,
+          ],
+        );
+      });
+      if (changed != 1) throw const RecordConflict('计划已变化，请重新选择。');
+      current = (await runtime.taskSteps(taskId)).singleWhere(
+        (s) =>
+            s.id == step.id &&
+            s.updatedAt.millisecondsSinceEpoch == version &&
+            s.resultJson == result &&
+            s.status == AgentTaskStepStatus.pending,
+        orElse: () => throw const RecordConflict('计划已变化，请重新选择。'),
+      );
+    }
+    return [for (final record in records) (step: current, record: record)];
   }
 
   // Commit the exact record picked by the user, never the current top hit.

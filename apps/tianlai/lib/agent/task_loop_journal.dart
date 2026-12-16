@@ -42,6 +42,17 @@ final class TaskLoopJournal {
     TaskLoop session,
     TaskLoopResult result,
   ) async {
+    final sources = await _labelQuotes(session, result);
+    // Reading the plan is asynchronous. A checked answer can become stale
+    // before its excerpts are displayed, just as it can before saving.
+    if (result.stop == LoopStop.answered) await session.verifyDelivery(result);
+    return sources;
+  }
+
+  static Future<List<JournalReference>> _labelQuotes(
+    TaskLoop session,
+    TaskLoopResult result,
+  ) async {
     if (result.citations.isEmpty) return const [];
     final steps = await session.runtime.taskSteps(session.taskId);
     final tools = <int, Object?>{
@@ -120,7 +131,7 @@ final class TaskLoopJournal {
     Future<int> writes(DatabaseExecutor db) async =>
         Sqflite.firstIntValue(await db.rawQuery('SELECT total_changes()'))!;
     final before = await writes(db);
-    final sources = await references(session, result);
+    final sources = await _labelQuotes(session, result);
     await session.verifyDelivery(result);
     return db.transaction((txn) async {
       final existing = await _receipt(txn);

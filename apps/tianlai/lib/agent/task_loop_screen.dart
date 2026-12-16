@@ -239,7 +239,7 @@ class _TaskLoopScreenState extends State<TaskLoopScreen>
                 Text('本次使用 $destination', style: style.titleMedium),
                 const SizedBox(height: 8),
                 Text(
-                  '会发送目标、步骤类型与日期范围、进度和本次问答。每步最多 3 条资料，每条最多 320 字，可能含手札、记录日期或生活指标。回答和引文会再核对一次。',
+                  '会发送目标、步骤类型与日期范围、进度和本次问答。每步最多 3 条资料，每条最多 320 字，可能含手札、记录日期或生活指标。会用这些资料核对回答，检查有无遗漏或矛盾。',
                 ),
                 const SizedBox(height: 8),
                 Text('最多在线判断 ${session.callsLeft} 次，可能计费。可随时停止，已经发出的内容无法撤回。'),

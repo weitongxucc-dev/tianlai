@@ -42,6 +42,12 @@ class AgentTaskRunner {
   }) async {
     var changed = false;
     try {
+      // Claiming clears the pending step's result, including a saved choice.
+      if (!retryFailed &&
+          await TaskRecordLink(runtime).restoreChoice(taskId, onlyStep)) {
+        changed = true;
+        return runtime.task(taskId);
+      }
       while (true) {
         final step = await runtime.claimNextStep(
           taskId,
@@ -242,7 +248,7 @@ class AgentTaskRunner {
             throw const FormatException('没有找到对应手札，后面的步骤还没开始。');
           }
           if (records.length > 1) {
-            return {'candidates': records.map(TaskRecordLink.pointer).toList()};
+            return TaskRecordLink.candidates(records);
           }
           return TaskRecordLink.receipt(records.single);
         }

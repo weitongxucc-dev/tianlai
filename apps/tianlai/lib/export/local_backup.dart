@@ -913,6 +913,21 @@ class LocalBackupStore {
       for (final row in tables['agent_tasks']!)
         if (row['status'] == AgentTaskStatus.running.storageName) row['id'],
     };
+    // Only offer a manual retry before any tool action. The streaming reply
+    // must be stopped too so retry reuses its unique reply_to slot.
+    final interruptedRequests = {
+      for (final row in tables['agent_messages']!)
+        if (row['role'] == AgentMessageRole.user.name &&
+            row['status'] == AgentMessageStatus.processing.name)
+          row['id'],
+    };
+    if (interruptedRequests.isNotEmpty) {
+      for (final table in ['agent_tool_calls', 'agent_tool_confirmations']) {
+        for (final row in tables[table]!) {
+          interruptedRequests.remove(row['message_id']);
+        }
+      }
+    }
     for (final table in [
       'agent_threads',
       'agent_messages',
@@ -922,6 +937,10 @@ class LocalBackupStore {
     ]) {
       for (final row in tables[table]!) {
         final status = switch (table) {
+          'agent_messages'
+              when row['status'] == AgentMessageStatus.processing.name &&
+                  interruptedRequests.contains(row['reply_to'] ?? row['id']) =>
+            AgentMessageStatus.cancelled.name,
           'agent_tasks' when interruptedTasks.contains(row['id']) =>
             AgentTaskStatus.pending.storageName,
           'agent_task_steps'
@@ -955,7 +974,17 @@ class LocalBackupStore {
       'agent_run_audits',
     ]) {
       for (final row in tables[table]!) {
-        await transaction.insert(table, row);
+        if (table == 'agent_run_audits' &&
+            row['status'] == 'processing' &&
+            interruptedRequests.contains(row['message_id'])) {
+          await transaction.insert(table, {
+            ...row,
+            'status': 'cancelled',
+            'cancel_reason': '已从备份恢复，原请求已中断。',
+          });
+        } else {
+          await transaction.insert(table, row);
+        }
       }
     }
     for (final row in tables['ai_texts']!) {

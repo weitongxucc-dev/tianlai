@@ -17,6 +17,7 @@ flutter build apk --debug --no-pub --flavor uitest --target-platform android-arm
 - 上述命令生成 ARM64 独立测试包 `build/app/outputs/flutter-apk/app-uitest-debug.apk`。安装前核对包名和目标设备。日常包与独立包的区别见[测试隔离](../../docs/development.md#集成测试包隔离uitest-flavor)。
 - 开发机可在本地准备语义检索模型及许可文件。打包路径、缺失时的处理和未压缩模型配置见 [Gradle 配置](android/app/build.gradle.kts)。只验证本机文字检索时不能据此宣称模型已装入。
 - 模型测试默认跳过真实请求。获得授权后，只在当前进程提供 `DEEPSEEK_API_KEY` 及 `TIANLAI_LIVE_DEEPSEEK=1`，运行 `flutter test --no-pub test/task_loop_test.dart --name 在线合成验证`。研发使用 `deepseek-flash` 和临时合成资料，不把密钥写到构建参数、日志或截图中。
+- 陌生任务用 `flutter test --no-pub test/task_unseen59_live_test.dart`，五组涵盖撤回、引语、缺少对象、勘误落稿和跨日期资料配对。受控纠错用 `flutter test --no-pub test/task_counterevidence_live_test.dart`，注入只引用首份通知的草稿，分别添加相关或无关的更正。复核、改答和再次核对调用真实模型。两套沿用上述在线开关和计费规则，临时资料库内使用合成数据，分开记录首次结果和针对性复测。
 - 长任务对照用 `flutter test --no-pub test/task_loop_long_live_test.dart`。沿用上述授权与环境，九组分别计费，规划与连续判断每组共用最多 20 次。均从普通发送开始，使用合成资料，测试模拟本人核准范围、继续和保存。倾诉、讨论能力、缺少定位线索三组核对直接回答或澄清。搬家复验和工作交接在第一步后重开临时资料库，核对原问题、已完成步骤、结果引文和保存回执。跨来源组核对手札、记忆、照片、音乐和步数。两组完整数据核对六天读数、合计、差额、胜出方及手札保存回执。缺失组核对缺失日期和暂缓比较。
 
 ## 验证入口

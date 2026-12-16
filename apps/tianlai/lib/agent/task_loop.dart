@@ -346,7 +346,7 @@ final class TaskLoop {
     _View view,
     String goal, {
     String? gap,
-    String? rejected,
+    LoopDecision? rejected,
   }) async {
     Future<LoopDecision> request(bool correcting) {
       _active();
@@ -364,7 +364,8 @@ final class TaskLoop {
         cancellation: _cancel,
         allowSupplement: callsLeft >= 2,
         reviewGap: gap,
-        rejectedAnswer: rejected,
+        rejectedAnswer: rejected?.text,
+        rejectedCitations: rejected?.citations ?? const [],
         correctFormat: correcting,
       );
     }
@@ -383,8 +384,8 @@ final class TaskLoop {
     LoopDecision decision,
     _View completed,
   ) async {
-    // A list of quotes cannot distinguish a skipped read from an empty one.
-    // Reuse the already approved metadata, without search text or record IDs.
+    // Coverage distinguishes a skipped read from an empty one. Only the
+    // excerpts visible to the decision may be checked for contradictions.
     final shape = _structure(completed);
     final coverage = [
       for (final observed in completed.observations)
@@ -405,16 +406,30 @@ final class TaskLoop {
     while (callsLeft > 0) {
       _active();
       attempted.add(signature(decision));
-      _calls++;
-      final review = await LoopReview.check(
-        provider: provider,
-        goal: goal,
-        answer: decision.text,
-        citations: decision.citations,
-        coverage: coverage,
-        cancellation: _cancel,
-      );
-      final view = await _verified();
+      Future<LoopReview> check({required bool includeOtherSources}) {
+        _active();
+        _calls++;
+        return LoopReview.check(
+          provider: provider,
+          goal: goal,
+          answer: decision.text,
+          citations: decision.citations,
+          coverage: coverage,
+          uncited: includeOtherSources ? decision.uncited : const [],
+          cancellation: _cancel,
+        );
+      }
+
+      var review = await check(includeOtherSources: true);
+      var view = await _verified();
+      // Seeing a fact in a discarded excerpt can make an unsupported answer
+      // look convincing. A clean countercheck still needs a citation-only
+      // verdict, with no previous verdict or discarded facts in context.
+      if (review.supported && decision.uncited.isNotEmpty) {
+        if (callsLeft == 0) return _limit();
+        review = await check(includeOtherSources: false);
+        view = await _verified();
+      }
       if (review.supported) {
         final TaskLoopResult answer = (
           stop: LoopStop.answered,
@@ -429,7 +444,7 @@ final class TaskLoop {
         view,
         goal,
         gap: review.gap,
-        rejected: decision.text,
+        rejected: decision,
       );
       final fresh = await _verified();
       if (repair.action == LoopAction.revise) {
