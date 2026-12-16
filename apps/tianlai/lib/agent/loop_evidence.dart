@@ -102,6 +102,8 @@ abstract final class LoopEvidence {
     return {
       'step': step,
       'tool': tool,
+      if (_validDate(data?['recordDay']) case final String day)
+        'recordDay': day,
       'state': state,
       'items': items,
       'truncated': truncated,

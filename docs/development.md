@@ -19,7 +19,9 @@
 |---|---|---|
 | 对话调用工具 | 单次答复最多调用模型 20 次，第 20 次只收文字。裁剪历史时优先保留本轮问题和完整工具组 | [统一循环](../apps/tianlai/lib/agent/agent_loop.dart)、[对话](../apps/tianlai/lib/agent/agent_runtime.dart) |
 | 多步任务 | 本人选择在线判断，固定服务。判断、追问、改计划、补查决策和复核共用最多 20 次。每步最多三条片段，每条最多 320 字。超出窗口先移除末尾片段，保留编号并拒绝引用未发送内容 | [任务循环](../apps/tianlai/lib/agent/task_loop.dart)、[取证](../apps/tianlai/lib/agent/loop_evidence.dart) |
-| 调整未完成步骤 | 全部保留且依赖合法的调序可直接执行。新增、替换、删除或改范围均先核对，已做部分的回执保留 | [决策](../apps/tianlai/lib/agent/loop_decision.dart)、[修改和续办](../apps/tianlai/lib/agent/task_revision.dart) |
+| 调整未完成步骤 | 按实际参数、数量和来源依赖逐项匹配已批准的查找，能证明只调序时自动继续。改动范围、失败后改查、来源不明确时先核对 | [决策](../apps/tianlai/lib/agent/loop_decision.dart)、[修改和续办](../apps/tianlai/lib/agent/task_revision.dart) |
+| 核实缺项 | 独立复核时附已执行步骤类型、依赖、日期范围和查找状态，区分尚未查询与已查无结果。查找状态只能说明查过哪些范围，数值必须有引文。不传记录编号或原查询词 | [核对](../apps/tianlai/lib/agent/loop_review.dart)、[查找证据](../apps/tianlai/lib/agent/loop_evidence.dart) |
+| 修正和交付 | 判断格式不完整时可重新组织一次。复核不通过时，模型可用已有材料改答并再次核对。同一回答与同组引文不得重复送审。仅本次通过的回答可写成草稿，确认前复核授权与版本，已有草稿保留编辑 | [长任务验证](../apps/tianlai/test/task_loop_long_live_test.dart)、[草稿](../apps/tianlai/lib/agent/task_loop_journal.dart) |
 | 原任务已结束但缺依据 | 步骤结束或复核发现缺项后，可连续提出补查。每份新增范围分别确认并保存，沿用只读范围和选定来源，保留旧结果。拒绝重复查询，预留后续判断与核对次数 | [答案核对](../apps/tianlai/lib/agent/loop_review.dart)、[连续任务测试](../apps/tianlai/test/task_loop_test.dart) |
 | 取消、切后台或授权变化 | 停止后续在线请求。保留本地进度，重新进入要重新授权。已发出的内容无法收回，离开时临时在线结论不自动保存 | [任务界面](../apps/tianlai/lib/agent/task_loop_screen.dart) |
 

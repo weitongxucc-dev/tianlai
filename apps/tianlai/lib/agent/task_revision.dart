@@ -168,7 +168,15 @@ final class TaskRevision {
         final copy = {...draft.inputs[old - done - 1]};
         if (copy['fromStep'] case final int ref when ref > done) {
           if (!renumber.containsKey(ref)) {
-            throw const RecordConflict('后面的步骤还要参考这篇手札，请先调整引用它的步骤。');
+            // The model may have restated the original search before keeping
+            // this dependent read. Only an unambiguous match can replace it.
+            final source = _scope(draft.inputs[ref - done - 1]);
+            bool same(PlanInput input) => mapEquals(_scope(input), source);
+            if (draft.inputs.where(same).length != 1 ||
+                inputs.where(same).length != 1) {
+              throw const RecordConflict('后面的步骤还要参考这篇手札，请先调整引用它的步骤。');
+            }
+            renumber[ref] = done + inputs.indexWhere(same) + 1;
           }
           copy['fromStep'] = renumber[ref];
         }
@@ -329,6 +337,41 @@ final class TaskRevision {
     return result;
   }
 
+  /// A model can restate a read instead of using keepStep. Match the actual
+  /// scopes one-to-one, translating references back to the approved positions.
+  bool canAutoReorder(TaskRemainder draft) {
+    if (!identical(draft._owner, this) ||
+        !const {'pending', 'paused'}.contains(_saved.task['status']) ||
+        _saved.steps
+            .skip(done)
+            .any((s) => s['status'] != 'pending' || s['result_json'] != null) ||
+        draft.inputs.length != _original.length - done ||
+        !draft.changed) {
+      return false;
+    }
+    final unmatched = {
+      for (var i = done; i < _original.length; i++) i + 1: _scope(_original[i]),
+    };
+    final originalPosition = <int, int>{};
+    for (final (i, input) in draft.inputs.indexed) {
+      final scope = _scope(input);
+      if (scope['fromStep'] case final int ref when ref > done) {
+        scope['fromStep'] = originalPosition[ref];
+      }
+      final matches = unmatched.keys.where(
+        (k) => mapEquals(unmatched[k], scope),
+      );
+      if (matches.isEmpty) return false;
+      // Equal searches may lead to different user selections. Never infer
+      // which pending selection a dependent read was meant to follow.
+      if (scope['tool'] == 'search_records' && matches.length > 1) return false;
+      final old = matches.first;
+      originalPosition[done + i + 1] = old;
+      unmatched.remove(old);
+    }
+    return true;
+  }
+
   Future<TaskRemainder> supplement(List<PlanInput> extra) async {
     if (!completed ||
         extra.isEmpty ||
@@ -432,8 +475,13 @@ class TaskRemainder {
   final List<String> labels;
   final List<MemorySource> _versions;
   bool get changed =>
-      jsonEncode(inputs) !=
-      jsonEncode(_owner._original.skip(_owner.done).toList());
+      inputs.length != _owner._original.length - _owner.done ||
+      inputs.indexed.any(
+        (e) => !mapEquals(
+          TaskRevision._scope(e.$2),
+          TaskRevision._scope(_owner._original[_owner.done + e.$1]),
+        ),
+      );
   Future<TaskRemainder> remove(int index) => _owner.revise(this, [
     for (int i = 0; i < inputs.length; i++)
       if (i != index) {'keepStep': _owner.done + i + 1},

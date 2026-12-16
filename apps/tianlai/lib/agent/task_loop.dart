@@ -72,6 +72,28 @@ final class TaskLoop {
   int get callsLeft => maxCalls - _calls;
   bool _running = false;
   String? _baseline;
+  TaskLoopResult? _deliverable;
+
+  Future<void> verifyDelivery(TaskLoopResult result) async {
+    void check() {
+      if (_running ||
+          _cancel.cancelled ||
+          _deliverable != result ||
+          result.stop != LoopStop.answered) {
+        throw _stale;
+      }
+    }
+
+    check();
+    final view = await _verified();
+    check();
+    if (result.citations.any(
+      (c) => !LoopEvidence.supports(view.observations, c.step, c.quote),
+    )) {
+      throw _stale;
+    }
+  }
+
   late final _runner = AgentTaskRunner(runtime);
 
   static Future<TaskLoop> open(
@@ -256,11 +278,7 @@ final class TaskLoop {
     }
     if (_fingerprint(await _view()) != _baseline) throw _stale;
     final change = (revision: revision, draft: draft);
-    // TaskRevision validates all references and rejects duplicate keepStep
-    // entries. A complete permutation preserves every reviewed read scope.
-    if (current != null &&
-        decision.steps.length == current.inputs.length &&
-        decision.steps.every((s) => s.containsKey('keepStep'))) {
+    if (current != null && revision.canAutoReorder(draft)) {
       await _apply(change, view);
       changes.add('已调整顺序，先${draft.labels.first}。');
       return _advance(await _verified());
@@ -305,48 +323,112 @@ final class TaskLoop {
     _baseline = _fingerprint(after);
   }
 
-  Future<TaskLoopResult> _review(String goal, LoopDecision decision) async {
-    if (callsLeft == 0) return _limit();
-    _active();
-    _calls++;
-    final review = await LoopReview.check(
-      provider: provider,
-      goal: goal,
-      answer: decision.text,
-      citations: decision.citations,
-      cancellation: _cancel,
-    );
-    await _verified();
-    if (!review.supported) {
-      if (callsLeft >= 3) {
-        final view = await _verified();
-        _active();
-        _calls++;
-        final repair = await LoopDecision.decide(
-          provider: provider,
-          goal: goal,
-          observations: view.observations,
-          remaining: const [],
-          cancellation: _cancel,
-          planStructure: _structure(view),
-          allowSupplement: true,
-          reviewGap: review.gap,
-        );
-        final fresh = await _verified();
-        if (repair.action == LoopAction.revise) {
-          return (await _suggest(fresh, repair))!;
-        }
-        if (repair.action == LoopAction.ask) {
-          return _stop(LoopStop.question, repair.text);
-        }
-      }
-      return _stop(LoopStop.incomplete, review.gap);
+  Future<LoopDecision> _decide(
+    _View view,
+    String goal, {
+    String? gap,
+    String? rejected,
+  }) async {
+    Future<LoopDecision> request(bool correcting) {
+      _active();
+      _calls++;
+      return LoopDecision.decide(
+        provider: provider,
+        goal: goal,
+        observations: view.observations,
+        remaining: view.remaining,
+        planStructure: _structure(view),
+        remainingTools: {
+          for (final n in view.remaining)
+            n: jsonDecode(view.steps[n - 1].inputJson!)['tool'] as String,
+        },
+        cancellation: _cancel,
+        allowSupplement: callsLeft >= 2,
+        reviewGap: gap,
+        rejectedAnswer: rejected,
+        correctFormat: correcting,
+      );
     }
-    return (
-      stop: LoopStop.answered,
-      text: decision.text,
-      citations: decision.citations,
-    );
+
+    try {
+      return await request(false);
+    } on LoopFormatFailure {
+      if (callsLeft < 2) rethrow;
+      await _verified();
+      return request(true);
+    }
+  }
+
+  Future<TaskLoopResult> _review(
+    String goal,
+    LoopDecision decision,
+    _View completed,
+  ) async {
+    // A list of quotes cannot distinguish a skipped read from an empty one.
+    // Reuse the already approved metadata, without search text or record IDs.
+    final shape = _structure(completed);
+    final coverage = [
+      for (final observed in completed.observations)
+        <String, Object?>{
+          'step': observed['step'],
+          ...shape[observed['step']]!,
+          'state': observed['state'],
+          'recordDay': ?observed['recordDay'],
+          'truncated': observed['truncated'],
+        },
+    ];
+    final attempted = <String>{};
+    String signature(LoopDecision draft) => jsonEncode([
+      draft.text.trim(),
+      draft.citations.map((c) => jsonEncode([c.step, c.quote])).toSet().toList()
+        ..sort(),
+    ]);
+    while (callsLeft > 0) {
+      _active();
+      attempted.add(signature(decision));
+      _calls++;
+      final review = await LoopReview.check(
+        provider: provider,
+        goal: goal,
+        answer: decision.text,
+        citations: decision.citations,
+        coverage: coverage,
+        cancellation: _cancel,
+      );
+      final view = await _verified();
+      if (review.supported) {
+        final TaskLoopResult answer = (
+          stop: LoopStop.answered,
+          text: decision.text,
+          citations: List.unmodifiable(decision.citations),
+        );
+        _deliverable = answer;
+        return answer;
+      }
+      if (callsLeft < 2) return _stop(LoopStop.incomplete, review.gap);
+      final repair = await _decide(
+        view,
+        goal,
+        gap: review.gap,
+        rejected: decision.text,
+      );
+      final fresh = await _verified();
+      if (repair.action == LoopAction.revise) {
+        return (await _suggest(fresh, repair))!;
+      }
+      if (repair.action == LoopAction.ask && callsLeft > 0) {
+        return _stop(LoopStop.question, repair.text);
+      }
+      if (repair.action != LoopAction.finish ||
+          attempted.contains(signature(repair)) ||
+          repair.citations.any(
+            (c) => !LoopEvidence.supports(fresh.observations, c.step, c.quote),
+          )) {
+        return _stop(LoopStop.incomplete, review.gap);
+      }
+      decision = repair;
+    }
+    return _limit();
   }
 
   /// Re-read sources after each asynchronous model response. No text from a
@@ -361,6 +443,7 @@ final class TaskLoop {
     }
     if (callsLeft == 0) return _limit();
     _running = true;
+    _deliverable = null;
     try {
       final initial = await _view();
       if (_baseline == null
@@ -396,21 +479,7 @@ final class TaskLoop {
           final view = await _view();
           if (_baseline != _fingerprint(view)) throw _stale;
           onProgress?.call(view.observations.length, view.steps.length);
-          _active();
-          _calls++;
-          return LoopDecision.decide(
-            provider: provider,
-            goal: goal.trim(),
-            observations: view.observations,
-            remaining: view.remaining,
-            planStructure: _structure(view),
-            allowSupplement: callsLeft >= 2,
-            remainingTools: {
-              for (final n in view.remaining)
-                n: jsonDecode(view.steps[n - 1].inputJson!)['tool'] as String,
-            },
-            cancellation: _cancel,
-          );
+          return _decide(view, goal.trim());
         },
         act: (decision, round) async {
           final view = await _view();
@@ -433,7 +502,7 @@ final class TaskLoop {
               if (callsLeft == 0) return _limit();
               return _stop(LoopStop.question, decision.text);
             case LoopAction.finish:
-              return _review(goal.trim(), decision);
+              return _review(goal.trim(), decision, view);
             case LoopAction.partial:
               return (
                 stop: LoopStop.incomplete,

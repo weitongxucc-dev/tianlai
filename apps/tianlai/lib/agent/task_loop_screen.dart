@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../records/record.dart';
+import '../records/record_detail.dart';
+import '../records/record_editor.dart';
 import 'agent_runtime.dart';
 import 'task_loop.dart';
+import 'task_loop_journal.dart';
 
 enum LoopExit { progress, select, revise }
 
@@ -103,6 +106,74 @@ class _TaskLoopScreenState extends State<TaskLoopScreen>
       _stop(
         error is RecordConflict ? error.message : '这次没能完成判断。可以回到对话查看进度或在本机继续。',
       );
+    }
+  }
+
+  bool _openingJournal = false;
+
+  Future<void> _writeJournal(TaskLoopResult result) async {
+    if (_openingJournal) return;
+    setState(() => _openingJournal = true);
+    bool current() =>
+        mounted &&
+        _result == result &&
+        ModalRoute.of(context)?.isCurrent == true;
+    final repository = session.runtime.repository;
+    final journal = TaskLoopJournal(session, result, _goal.text.trim());
+    try {
+      var receipt = await journal.preview();
+      if (!mounted || !current()) return;
+      if (receipt.entryId == null && receipt.draft == null) {
+        final approved = await showDialog<bool>(
+          context: context,
+          builder: (dialog) => AlertDialog(
+            scrollable: true,
+            title: const Text('写成手札草稿？'),
+            content: Text(
+              '把这次的问题、回答和 ${result.citations.length} 段原文保存在本机。你可以继续修改，默认不供 AI 参考。',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog, false),
+                child: const Text('取消'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialog, true),
+                child: const Text('保存草稿并编辑'),
+              ),
+            ],
+          ),
+        );
+        if (approved != true || !current()) return;
+        receipt = await journal.confirm(isCurrent: current);
+        if (!mounted || !current()) return;
+      }
+      if (!mounted) return;
+      if (receipt.entryId case final id?) {
+        await Navigator.push<void>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => RecordDetail(repository: repository, entryId: id),
+          ),
+        );
+      } else {
+        final saved = await openRecordEditor(
+          context,
+          repository,
+          recoveredDraft: receipt.draft!,
+        );
+        if (saved != null && mounted) Navigator.pop(context, LoopExit.progress);
+      }
+    } on RecordConflict catch (error) {
+      if (mounted && _result != null) _stop(error.message);
+    } catch (_) {
+      if (mounted && _result != null) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('没能打开手札，请稍后再试。')));
+      }
+    } finally {
+      if (mounted) setState(() => _openingJournal = false);
     }
   }
 
@@ -239,6 +310,15 @@ class _TaskLoopScreenState extends State<TaskLoopScreen>
                   SelectableText(c.quote),
                 ],
                 const SizedBox(height: 18),
+                if (result.stop == LoopStop.answered &&
+                    result.citations.isNotEmpty)
+                  FilledButton.icon(
+                    icon: const Icon(Icons.edit_note_rounded),
+                    onPressed: _openingJournal
+                        ? null
+                        : () => _writeJournal(result),
+                    label: const Text('写成手札'),
+                  ),
                 if (ask) ...[
                   TextField(
                     controller: _answer,

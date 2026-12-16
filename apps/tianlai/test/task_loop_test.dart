@@ -254,8 +254,15 @@ void main() {
     );
     expect(
       provider.requests.last.keys,
-      unorderedEquals(['goal', 'answer', 'citations']),
+      unorderedEquals(['goal', 'answer', 'citations', 'coverage']),
     );
+    final coverage = provider.requests.last['coverage'] as List;
+    expect(coverage.last['fromStep'], 1);
+    expect(coverage.last['dayOffset'], 1);
+    expect(coverage.last['recordDay'], '2026-06-05');
+    expect(coverage.last['state'], 'available');
+    expect(coverage.toString(), isNot(contains('白桦林')));
+    expect(coverage.toString(), isNot(contains('record-4')));
     expect((await repo.agent.taskSteps(task)).first, before.first);
     expect(loop.callsLeft, TaskLoop.maxCalls - 3);
   });
@@ -551,6 +558,69 @@ void main() {
     skip: Platform.environment['TIANLAI_LIVE_DEEPSEEK'] != '1',
     timeout: const Timeout(Duration(seconds: 90)),
   );
+
+  test('已有证据能纠正数字时，重新核对后仅交付修正结果', () async {
+    const wrong = '走了 8312 步。';
+    final provider = _Script([
+      _next,
+      _reply('finish', wrong, [_source, _metric]),
+      _check('conflict', '数字与引文不一致。'),
+      _finish,
+      _verified,
+    ]);
+    final loop = await session(provider);
+    final result = await loop.run(_goal);
+    expect(result.stop, LoopStop.answered);
+    expect(result.text, _answer);
+    expect(provider.requests[3]['rejectedAnswer'], wrong);
+    expect(provider.requests[4]['answer'], _answer);
+    expect(provider.requests[4].toString(), isNot(contains(wrong)));
+    expect(loop.callsLeft, TaskLoop.maxCalls - 5);
+    await loop.verifyDelivery(result);
+    await expectLater(
+      loop.verifyDelivery((
+        stop: result.stop,
+        text: wrong,
+        citations: result.citations,
+      )),
+      throwsA(isA<RecordConflict>()),
+    );
+    await repo.database.update('entries', {'allow_ai': 0});
+    await expectLater(
+      loop.verifyDelivery(result),
+      throwsA(isA<RecordConflict>()),
+    );
+  });
+
+  test('原样提交未通过的答案并交换引文顺序时，停止重复核对', () async {
+    final provider = _Script([
+      _next,
+      _finish,
+      _check('conflict', '日期不符。'),
+      _reply('finish', _answer, [_metric, _source]),
+    ]);
+    final result = await (await session(provider)).run(_goal);
+    expect(result.stop, LoopStop.incomplete);
+    expect(result.text, '日期不符。');
+    expect(provider.requests, hasLength(4));
+  });
+
+  test('复核后补查建议缺步骤时允许重新组织一次，不能直接执行', () async {
+    final provider = _Script([
+      _next,
+      _finish,
+      _check('missing', '还缺第二天。'),
+      _reply('revise', '需要改查。'),
+      _change([_tomorrow]),
+    ]);
+    final loop = await session(provider);
+    final result = await loop.run(_later);
+    expect(result.stop, LoopStop.revision);
+    expect(loop.callsLeft, TaskLoop.maxCalls - 5);
+    expect(loop.proposingExtra, isTrue);
+    expect(loop.taskId, task);
+    expect(await repo.agent.taskSteps(task), hasLength(2));
+  });
 
   test('真实引文无法证明整段答案时，不展示推测', () async {
     final provider = _Script([
