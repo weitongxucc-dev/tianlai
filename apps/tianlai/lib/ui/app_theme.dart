@@ -766,6 +766,12 @@ ThemeData buildTheme({
       builders: {TargetPlatform.android: TianlaiPageTransitions()},
     ),
     appBarTheme: AppBarTheme(
+      // A transparent AppBar otherwise infers contrast from transparent black.
+      systemOverlayStyle:
+          (resolvedBrightness == Brightness.dark
+                  ? SystemUiOverlayStyle.light
+                  : SystemUiOverlayStyle.dark)
+              .copyWith(statusBarColor: Colors.transparent),
       backgroundColor: Colors.transparent,
       foregroundColor: tokens.ink,
       surfaceTintColor: Colors.transparent,
@@ -992,9 +998,7 @@ class TianlaiSpaceScaffold extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = buildTheme(space: space);
     final tokens = theme.extension<TianlaiThemeTokens>()!;
-    final overlay = space == TianlaiVisualSpace.deepsea
-        ? SystemUiOverlayStyle.light
-        : SystemUiOverlayStyle.dark;
+    final overlay = theme.appBarTheme.systemOverlayStyle!;
     return Theme(
       data: theme,
       child: AnnotatedRegion<SystemUiOverlayStyle>(

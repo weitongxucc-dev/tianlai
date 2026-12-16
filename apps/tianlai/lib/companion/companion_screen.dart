@@ -1145,7 +1145,7 @@ class _CompanionScreenState extends State<CompanionScreen>
             foregroundColor: colors.accentText,
           ),
           onPressed: _openWeather,
-          icon: const Icon(Icons.cloud_outlined, size: 20),
+          icon: Icon(weather?.icon ?? Icons.cloud_outlined, size: 20),
           label: Text(
             weather != null
                 ? '${weather.condition}  ${weather.degrees}°C'

@@ -89,7 +89,6 @@ class RecordEditor extends StatefulWidget {
 class _RecordEditorState extends State<RecordEditor> {
   late final TextEditingController _title;
   late final TextEditingController _body;
-  final TextEditingController _link = TextEditingController();
   late RecordDraft _draft;
   final _bodyFocus = FocusNode();
   Future<void> _draftWrites = Future.value();
@@ -140,7 +139,6 @@ class _RecordEditorState extends State<RecordEditor> {
     _title.dispose();
     _bodyFocus.dispose();
     _body.dispose();
-    _link.dispose();
     super.dispose();
   }
 
@@ -281,38 +279,13 @@ class _RecordEditorState extends State<RecordEditor> {
 
   Future<void> _addLink() async {
     if (_attachmentBusy) return;
-    _link.clear();
-    final value = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('添加链接'),
-        content: TextField(
-          controller: _link,
-          autofocus: true,
-          keyboardType: TextInputType.url,
-          decoration: const InputDecoration(hintText: 'https://…'),
-        ),
-        actions: [
-          DialogCancelButton(onPressed: () => Navigator.pop(context)),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, _link.text),
-            child: const Text('添加'),
-          ),
-        ],
-      ),
-    );
-    if (value == null || !mounted) return;
     setState(() => _attachmentBusy = true);
     try {
-      final saved = await widget.repository.attachments.addLink(value);
-      _includeAttachment(saved);
-    } catch (error) {
-      if (mounted) {
-        showFailure(
-          context,
-          error is RecordConflict ? error.message : '没能添加链接，请稍后重试。',
-        );
-      }
+      final saved = await showDialog<MediaAttachment>(
+        context: context,
+        builder: (_) => _LinkDialog(widget.repository.attachments),
+      );
+      if (saved != null) _includeAttachment(saved);
     } finally {
       if (mounted) setState(() => _attachmentBusy = false);
     }
@@ -891,4 +864,65 @@ class _RecordEditorState extends State<RecordEditor> {
       ),
     );
   }
+}
+
+class _LinkDialog extends StatefulWidget {
+  const _LinkDialog(this.store);
+  final AttachmentStore store;
+
+  @override
+  State<_LinkDialog> createState() => _LinkDialogState();
+}
+
+class _LinkDialogState extends State<_LinkDialog> {
+  String _value = '';
+  String? _error;
+  bool _adding = false;
+
+  Future<void> _add() async {
+    if (_adding) return;
+    setState(() => _adding = true);
+    try {
+      final saved = await widget.store.addLink(_value);
+      if (mounted) Navigator.pop(context, saved);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _adding = false;
+        _error = error is RecordConflict ? '请检查链接是否完整。' : '没能添加链接，请稍后重试。';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_adding,
+    child: AlertDialog(
+      scrollable: true,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      title: const Text('添加链接'),
+      content: TextField(
+        autofocus: true,
+        readOnly: _adding,
+        keyboardType: TextInputType.url,
+        onChanged: (value) {
+          _value = value;
+          if (_error != null) setState(() => _error = null);
+        },
+        decoration: InputDecoration(
+          hintText: 'https://…',
+          errorText: _error,
+          errorMaxLines: 4,
+        ),
+      ),
+      actions: [
+        if (!_adding)
+          DialogCancelButton(onPressed: () => Navigator.pop(context)),
+        FilledButton(
+          onPressed: _adding ? null : _add,
+          child: Text(_adding ? '正在添加…' : '添加'),
+        ),
+      ],
+    ),
+  );
 }

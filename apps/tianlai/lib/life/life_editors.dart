@@ -155,6 +155,32 @@ class _SheetFrame extends StatelessWidget {
 Widget _sheetCancel(BuildContext context) =>
     DialogCancelButton(onPressed: () => Navigator.pop(context));
 
+Widget _metricActions(
+  BuildContext context,
+  VoidCallback onSave, {
+  List<Widget> leading = const [],
+}) => OverflowBar(
+  alignment: leading.isEmpty
+      ? MainAxisAlignment.end
+      : MainAxisAlignment.spaceBetween,
+  overflowAlignment: OverflowBarAlignment.end,
+  spacing: 8,
+  overflowSpacing: 8,
+  children: [
+    ...leading,
+    OverflowBar(
+      alignment: MainAxisAlignment.end,
+      overflowAlignment: OverflowBarAlignment.end,
+      spacing: 8,
+      overflowSpacing: 8,
+      children: [
+        _sheetCancel(context),
+        FilledButton(onPressed: onSave, child: const Text('保存')),
+      ],
+    ),
+  ],
+);
+
 Widget _clearMetric<T>(
   BuildContext context,
   DateTime day,
@@ -230,8 +256,10 @@ class _WeightSheetState extends State<_WeightSheet> {
         onSubmitted: (_) => _save(),
       ),
     ],
-    actions: Row(
-      children: [
+    actions: _metricActions(
+      context,
+      _save,
+      leading: [
         if (widget.initial case final weight?)
           _clearMetric(
             context,
@@ -240,10 +268,6 @@ class _WeightSheetState extends State<_WeightSheet> {
             '体重记录（${lifeWeightLabel(weight)}）',
             const WeightEdit(null),
           ),
-        const Spacer(),
-        _sheetCancel(context),
-        const SizedBox(width: 8),
-        FilledButton(onPressed: _save, child: const Text('保存')),
       ],
     ),
   );
@@ -301,8 +325,10 @@ class _StepsSheetState extends State<_StepsSheet> {
         onSubmitted: (_) => _save(),
       ),
     ],
-    actions: Row(
-      children: [
+    actions: _metricActions(
+      context,
+      _save,
+      leading: [
         if (widget.initial case final steps?)
           _clearMetric(
             context,
@@ -311,10 +337,6 @@ class _StepsSheetState extends State<_StepsSheet> {
             '步数记录（${lifeStepsLabel(steps)}）',
             const StepsEdit(null),
           ),
-        const Spacer(),
-        _sheetCancel(context),
-        const SizedBox(width: 8),
-        FilledButton(onPressed: _save, child: const Text('保存')),
       ],
     ),
   );
@@ -384,6 +406,45 @@ class _BloodPressureSheetState extends State<_BloodPressureSheet> {
     }
   }
 
+  Widget _pressureFields(BuildContext context) {
+    TextField input(
+      String key,
+      String label,
+      TextEditingController controller, {
+      bool autofocus = false,
+    }) => TextField(
+      key: Key(key),
+      controller: controller,
+      autofocus: autofocus,
+      keyboardType: TextInputType.number,
+      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+      decoration: InputDecoration(labelText: label, suffixText: 'mmHg'),
+      onSubmitted: (_) => _save(),
+    );
+
+    final systolic = input(
+      'life-systolic-input',
+      '收缩压',
+      _systolic,
+      autofocus: true,
+    );
+    final diastolic = input('life-diastolic-input', '舒张压', _diastolic);
+    final large = MediaQuery.textScalerOf(context).scale(16) > 22;
+    return LayoutBuilder(
+      builder: (context, constraints) =>
+          constraints.maxWidth < (large ? 380 : 260)
+          ? Column(children: [systolic, const SizedBox(height: 12), diastolic])
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: systolic),
+                const SizedBox(width: 12),
+                Expanded(child: diastolic),
+              ],
+            ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => _SheetFrame(
     title: widget.pulseOnly ? '记录心率' : '记录血压',
@@ -391,40 +452,20 @@ class _BloodPressureSheetState extends State<_BloodPressureSheet> {
     fields: [
       if (widget.pulseOnly)
         Text('同次血压 ${widget.initial!.valueLabel} mmHg')
-      else
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: TextField(
-                key: const Key('life-systolic-input'),
-                controller: _systolic,
-                autofocus: true,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: const InputDecoration(
-                  labelText: '收缩压',
-                  suffixText: 'mmHg',
-                ),
-                onSubmitted: (_) => _save(),
+      else ...[
+        _pressureFields(context),
+        if (_error case final error?)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                error,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: TextField(
-                key: const Key('life-diastolic-input'),
-                controller: _diastolic,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: const InputDecoration(
-                  labelText: '舒张压',
-                  suffixText: 'mmHg',
-                ),
-                onSubmitted: (_) => _save(),
-              ),
-            ),
-          ],
-        ),
+          ),
+      ],
       const SizedBox(height: 12),
       TextField(
         key: const Key('life-pulse-input'),
@@ -435,13 +476,15 @@ class _BloodPressureSheetState extends State<_BloodPressureSheet> {
         decoration: InputDecoration(
           labelText: widget.pulseOnly ? '心率' : '心率（可选）',
           suffixText: '次/分',
-          errorText: _error,
+          errorText: widget.pulseOnly ? _error : null,
         ),
         onSubmitted: (_) => _save(),
       ),
     ],
-    actions: Row(
-      children: [
+    actions: _metricActions(
+      context,
+      _save,
+      leading: [
         if (widget.initial case final initial?)
           if (widget.pulseOnly) ...[
             if (initial.pulse case final pulse?)
@@ -463,10 +506,6 @@ class _BloodPressureSheetState extends State<_BloodPressureSheet> {
               '血压记录（${initial.valueLabel} mmHg）${initial.pulse == null ? '' : '和心率（${initial.pulse} 次/分）'}',
               const BloodPressureEdit(),
             ),
-        const Spacer(),
-        _sheetCancel(context),
-        const SizedBox(width: 8),
-        FilledButton(onPressed: _save, child: const Text('保存')),
       ],
     ),
   );

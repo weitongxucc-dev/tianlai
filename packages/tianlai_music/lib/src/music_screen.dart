@@ -458,7 +458,7 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
       }
       final path = picked.path;
       if (path == null) {
-        widget.session.reportFailure('无法读取图片路径，请先保存到本机');
+        widget.session.reportFailure('无法读取封面，请先将图片保存到手机再试');
         return;
       }
       await widget.session.updateCover(song.reference.id, File(path));
@@ -469,8 +469,8 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
           context,
         ).showSnackBar(SnackBar(content: Text(error)));
       }
-    } on PlatformException catch (error) {
-      widget.session.reportFailure('无法选择图片：${error.message ?? error.code}');
+    } on PlatformException {
+      widget.session.reportFailure('没能选取封面，请重新选择图片');
     }
   }
 
@@ -765,6 +765,7 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                             }
                           }
                           if (recent.isNotEmpty) {
+                            final scaler = MediaQuery.textScalerOf(context);
                             add((_) => const SizedBox(height: 30));
                             add(
                               (_) => _SectionTitle(
@@ -775,7 +776,11 @@ class _MusicLibraryViewState extends State<MusicLibraryView> {
                             add((_) => const SizedBox(height: 14));
                             add(
                               (_) => SizedBox(
-                                height: 178,
+                                // 封面和间距固定，歌名与歌手各留一行放大后的高度。
+                                height:
+                                    140 +
+                                    scaler.scale(14) * 1.5 +
+                                    scaler.scale(11) * 1.6,
                                 child: ListView.separated(
                                   scrollDirection: Axis.horizontal,
                                   clipBehavior: Clip.none,

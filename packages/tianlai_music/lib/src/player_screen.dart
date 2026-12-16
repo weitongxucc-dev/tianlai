@@ -355,12 +355,12 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
       }
       final path = picked.path;
       if (path == null) {
-        widget.session.reportFailure('无法读取歌词路径，请先保存到本机');
+        widget.session.reportFailure('无法读取歌词，请先将文件保存到手机再试');
         return;
       }
       await widget.session.addLyrics(songId, File(path));
-    } on PlatformException catch (error) {
-      widget.session.reportFailure('无法选择歌词：${error.message ?? error.code}');
+    } on PlatformException {
+      widget.session.reportFailure('没能选取歌词，请重新选择文件');
     }
   }
 

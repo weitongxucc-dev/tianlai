@@ -15,11 +15,18 @@ String _degree(int tenths) => (tenths / 10).toStringAsFixed(1);
 String _clock(DateTime time) => time.toLocal().toString().substring(11, 16);
 
 class LocalWeather {
-  const LocalWeather(this.time, this.degrees, this.condition, this.tip);
+  const LocalWeather(
+    this.time,
+    this.degrees,
+    this.condition,
+    this.tip, {
+    this.icon = Icons.thermostat_outlined,
+  });
   final DateTime time;
   final int degrees;
   final String condition;
   final String tip;
+  final IconData icon;
 
   bool fresh(DateTime now) =>
       DateUtils.isSameDay(now, time) &&
@@ -27,7 +34,8 @@ class LocalWeather {
       now.difference(time).inMinutes < 60;
 
   static LocalWeather parse(String body, DateTime now) {
-    if (jsonDecode(body) case {
+    final data = jsonDecode(body);
+    if (data case {
       'current': {
         'temperature_2m': final num degrees,
         'time': final int seconds,
@@ -41,15 +49,50 @@ class LocalWeather {
           degrees > 70) {
         throw const FormatException();
       }
-      final (condition, tip) = switch (code) {
-        0 => ('晴', '晴朗，出门留意防晒'),
-        1 || 2 => ('多云', '云量有变化，出门看一眼天色'),
-        3 => ('阴', '天色偏暗，骑行注意照明'),
-        45 || 48 => ('有雾', '能见度低，路上慢一些'),
-        51 || 53 || 55 || 61 || 63 || 65 || 80 || 81 || 82 => ('有雨', '出门记得带伞'),
-        56 || 57 || 66 || 67 => ('冻雨', '路面可能结冰，注意防滑'),
-        71 || 73 || 75 || 77 || 85 || 86 => ('有雪', '留意积雪，穿防滑鞋'),
-        95 || 96 || 99 => ('雷雨', '留意当地预警，尽量避开雷雨时段'),
+      // 当地昼夜以天气观测为准。手机时钟和晴天都不能说明紫外线强度。
+      final daylight = switch (data['current']['is_day']) {
+        1 => true,
+        0 => false,
+        _ => null,
+      };
+      final outing = degrees <= 0
+          ? '气温低，出门注意保暖'
+          : daylight == false
+          ? '夜间出门，留意路面照明'
+          : '出门可按气温添减衣物';
+      final (condition, tip, icon) = switch (code) {
+        0 => (
+          '晴',
+          outing,
+          switch (daylight) {
+            true => Icons.wb_sunny_outlined,
+            false => Icons.nightlight_outlined,
+            null => Icons.thermostat_outlined,
+          },
+        ),
+        1 || 2 => (
+          '多云',
+          outing,
+          daylight == false
+              ? Icons.nights_stay_outlined
+              : Icons.wb_cloudy_outlined,
+        ),
+        3 => ('阴', outing, Icons.cloud_rounded),
+        45 || 48 => ('有雾', '有雾，路上慢一些', Icons.foggy),
+        51 ||
+        53 ||
+        55 ||
+        61 ||
+        63 ||
+        65 ||
+        80 ||
+        81 ||
+        82 => ('有雨', '出门记得带伞', Icons.umbrella_outlined),
+        56 || 57 || 66 || 67 => ('冻雨', '路面可能结冰，注意防滑', Icons.ac_unit_outlined),
+        71 || 73 || 75 || 77 || 85 || 86 => ('有雪', '留意积雪，穿防滑鞋', Icons.snowing),
+        95 ||
+        96 ||
+        99 => ('雷雨', '留意当地预警，尽量避开雷雨时段', Icons.thunderstorm_outlined),
         _ => throw const FormatException(),
       };
       final weather = LocalWeather(
@@ -57,6 +100,7 @@ class LocalWeather {
         degrees.round(),
         condition,
         tip,
+        icon: icon,
       );
       if (weather.fresh(now)) return weather;
     }
@@ -68,7 +112,7 @@ Future<LocalWeather> requestWeather(Area area, HttpClient client) async {
   final uri = Uri.https('api.open-meteo.com', '/v1/forecast', {
     'latitude': _degree(area.lat10),
     'longitude': _degree(area.lon10),
-    'current': 'temperature_2m,weather_code',
+    'current': 'temperature_2m,weather_code,is_day',
     'timeformat': 'unixtime',
   });
   final request = await client.getUrl(uri);

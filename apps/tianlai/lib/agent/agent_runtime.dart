@@ -632,6 +632,13 @@ class AgentRuntime {
       final assistantId =
           cancelledAssistant?['id'] as String? ?? const Uuid().v4();
       final now = DateTime.now().millisecondsSinceEpoch;
+      // An empty automatic lookup in general chat is not a failed recall.
+      // Explicit recall and clue replies take precedence below.
+      final emptyReply = thread['kind'] != AgentThreadKind.general.name
+          ? '暂时没在你允许查看的记录里找到。'
+          : notice != null
+          ? '这次没能在线回复。还可以在本机查手札和记忆，试着发一个记得的词。'
+          : '本机能帮你查手札和记忆，发一个记得的词就可以。想聊天，可到「我的」里的「对话与语音」设置在线服务。';
       final answer = leads.isNotEmpty
           ? (leads.length == 1
                 ? '还不能确定答案。找到一条可能相关的记忆。'
@@ -653,7 +660,7 @@ class AgentRuntime {
           : canRefine
           ? '还不能确定是哪条记录。可以补充大概的时间，或是当时提到的一个词。'
           : matches.isEmpty
-          ? '暂时没在你允许查看的记录里找到。'
+          ? emptyReply
           : matches.map((match) => match.excerpt).join('\n\n');
       final contextPayload = jsonEncode({
         'kind': thread['kind'],
