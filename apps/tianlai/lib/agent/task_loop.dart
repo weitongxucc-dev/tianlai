@@ -14,6 +14,7 @@ import 'loop_decision.dart';
 import 'loop_evidence.dart';
 import 'loop_review.dart';
 import 'task_revision.dart';
+import 'task_planning.dart';
 
 typedef _Change = ({TaskRevision revision, TaskRemainder draft});
 
@@ -50,12 +51,15 @@ final class TaskLoop {
     this.provider,
     this._plan,
     this.labels,
+    this.originalGoal,
+    this._calls,
   );
 
   static const maxCalls = AgentLoop.maxModelCalls;
   static const _stale = RecordConflict('任务或资料已变化，请回到对话重新核对。');
   final AgentRuntime runtime;
   final String threadId;
+  final String? originalGoal;
   String _taskId;
   String get taskId => _taskId;
   bool get proposingExtra => _suggestion?.revision.completed == true;
@@ -68,7 +72,7 @@ final class TaskLoop {
   _Change? _suggestion;
   List<String> get proposed => _suggestion?.draft.labels ?? const [];
   final _cancel = AgentCancellationToken();
-  int _calls = 0;
+  int _calls;
   int get callsLeft => maxCalls - _calls;
   bool _running = false;
   String? _baseline;
@@ -99,8 +103,9 @@ final class TaskLoop {
   static Future<TaskLoop> open(
     AgentRuntime runtime,
     String threadId,
-    String taskId,
-  ) async {
+    String taskId, {
+    bool includePlanning = false,
+  }) async {
     await AgentRuntime.checkTaskScope(runtime.database, threadId);
     final task = await runtime.task(taskId);
     if (task.threadId != threadId ||
@@ -124,10 +129,24 @@ final class TaskLoop {
         ? configured.primary
         : configured;
     if (!provider.configured) throw const RecordConflict('在线服务暂不可用，仍可在本机继续。');
-    return TaskLoop._(runtime, threadId, taskId, provider, steps, [
-      for (final input in inputs)
-        await describeTaskRead(runtime.database, input, []),
-    ]);
+    final request = await TaskPlanning.originalRequest(
+      runtime.database,
+      threadId,
+      taskId,
+    );
+    return TaskLoop._(
+      runtime,
+      threadId,
+      taskId,
+      provider,
+      steps,
+      [
+        for (final input in inputs)
+          await describeTaskRead(runtime.database, input, []),
+      ],
+      request?.goal,
+      includePlanning ? (request?.calls ?? 1) : 0,
+    );
   }
 
   void cancel() => _cancel.cancelled = true;

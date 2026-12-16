@@ -159,6 +159,42 @@ void main() {
     },
   );
 
+  test('追加失败后重排队列，重启仍恢复新顺序、当前歌曲和进度', () async {
+    await session.importFiles([await writeSyntheticWave(root, '当前曲目')]);
+    final currentId = session.current!.reference.id;
+    playback.rejectAppend = true;
+    await session.importFiles([
+      await writeSyntheticWave(root, '新增曲目', frequency: 660),
+    ]);
+    expect(playback.tracks, hasLength(1));
+    final addedId = session.queueSongs.last.reference.id;
+    expect(addedId, isNot(currentId));
+
+    await session.reorderQueue(1, 0);
+    expect(playback.tracks.map((track) => track.song.reference.id), [
+      addedId,
+      currentId,
+    ]);
+    const position = Duration(milliseconds: 1250);
+    await session.seek(position);
+
+    final nextPlayback = FakePlayback();
+    final restarted = MusicSession(
+      MusicLibrary(Directory('${root.path}/persistent')),
+      nextPlayback,
+    );
+    addTearDown(nextPlayback.dispose);
+    addTearDown(restarted.dispose);
+    await restarted.open();
+    expect(restarted.queueSongs.map((song) => song.reference.id), [
+      addedId,
+      currentId,
+    ]);
+    expect(restarted.current!.reference.id, currentId);
+    expect(nextPlayback.position, position);
+    expect(nextPlayback.playing, isFalse);
+  });
+
   test('missing managed file is surfaced and never reports playing', () async {
     await session.importFiles([await writeSyntheticWave(root, '随后缺失')]);
     await session.library.fileFor(session.current!).delete();

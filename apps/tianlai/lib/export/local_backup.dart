@@ -147,6 +147,11 @@ class LocalBackupStore {
         normalized.remove('agent_memory_proposals');
         normalized.remove('agent_memory_metadata');
         normalized.remove('agent_memory_conflicts');
+        for (final table in _taskTables) {
+          for (final row in normalized[table]!) {
+            row['result_json'] = _withoutMemoryResults(row['result_json']);
+          }
+        }
       }
       final music = await collectMusic(
         supportDirectory,
@@ -516,6 +521,21 @@ class LocalBackupStore {
     return result;
   }
 
+  // The final step's receipt is also stored on the task. Keep the completion
+  // marker so review can read the currently available sources without replay.
+  static const _taskTables = {'agent_tasks', 'agent_task_steps'};
+
+  static Object? _withoutMemoryResults(Object? raw) {
+    if (raw is! String) return raw;
+    final receipt = jsonDecode(raw);
+    if (receipt case {'tool': 'list_active_memories', 'memories': List _}) {
+      receipt.remove('memories');
+      receipt.remove('possibleMatches');
+      return jsonEncode(receipt);
+    }
+    return raw;
+  }
+
   Map<String, List<Map<String, Object?>>> _portableTables(
     Map<String, List<Map<String, Object?>>> tables,
   ) {
@@ -815,8 +835,19 @@ class LocalBackupStore {
         );
         if (matches.isEmpty) {
           additions.add(row);
-        } else if (row.entries.any((e) => matches.single[e.key] != e.value)) {
-          throw const RecordConflict('有一份资料在手机和备份中内容不同。已停止恢复，手机上的内容没有改变。');
+        } else {
+          for (final field in row.entries) {
+            final local = matches.single[field.key];
+            if (local == field.value) continue;
+            // A reduced backup of this same library must not overwrite or
+            // conflict with the original, more complete local receipt.
+            if (field.key == 'result_json' &&
+                _taskTables.contains(table) &&
+                _withoutMemoryResults(local) == field.value) {
+              continue;
+            }
+            throw const RecordConflict('有一份资料在手机和备份中内容不同。已停止恢复，手机上的内容没有改变。');
+          }
         }
       }
     }

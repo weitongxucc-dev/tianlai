@@ -4,18 +4,18 @@ abstract final class LoopEvidence {
   static const _maxItems = 3;
   static const _maxLength = 320;
   static const _textBoundary = '\n\n';
-  static const _tools = {
-    'search_records',
-    'get_record',
-    'query_life_metrics',
-    'search_album_photos',
-    'search_music_notes',
-    'list_active_memories',
+  static const _sources = {
+    'search_records': '手札',
+    'get_record': '手札',
+    'query_life_metrics': '生活数据',
+    'search_album_photos': '照片相关文字',
+    'search_music_notes': '音乐随感',
+    'list_active_memories': '已确认记忆',
   };
 
   static final _date = RegExp(r'^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
   static final _dateHeading = RegExp(
-    r'^(?:记录日期|拍摄日期|随感日期) [0-9]{4}-[0-9]{2}-[0-9]{2}(?: · |$)',
+    r'^(记录日期|拍摄日期|随感日期) ([0-9]{4}-[0-9]{2}-[0-9]{2}|未知)(（关联手札标题）)?(?: · |$)',
   );
   static final _metricNumber = RegExp(r'[0-9]+(?:\.[0-9]+)?(?:e[+-]?[0-9]+)?');
   static final _localPath = RegExp(
@@ -33,7 +33,7 @@ abstract final class LoopEvidence {
     if (step < 1) throw ArgumentError.value(step, 'step', 'Must be positive');
 
     final name = data?['tool'];
-    final tool = name is String && _tools.contains(name) ? name : null;
+    final tool = name is String && _sources.containsKey(name) ? name : null;
     final items = <String>[];
     var state = 'unavailable';
     var truncated = false;
@@ -66,13 +66,7 @@ abstract final class LoopEvidence {
               row['occurredDate'],
               _recordText(row, music: true),
             ),
-            'search_album_photos' => _dated(
-              '拍摄日期',
-              row['capturedDate'],
-              _text(row['noteExcerpt']) ??
-                  _text(row['caption']) ??
-                  _text(row['linkedRecordTitle']),
-            ),
+            'search_album_photos' => _photoItem(row),
             'list_active_memories' => _text(row['text']),
             'query_life_metrics' => _metricItem(row),
             _ => null,
@@ -134,10 +128,59 @@ abstract final class LoopEvidence {
         : null;
   }
 
-  static String? _dated(String label, Object? date, String? text) {
+  static String? _photoItem(Map row) {
+    final note = _text(row['noteExcerpt']) ?? _text(row['caption']);
+    final linked = note == null ? _text(row['linkedRecordTitle']) : null;
+    return _dated(
+      '拍摄日期',
+      row['capturedDate'],
+      note ?? linked,
+      suffix: linked == null ? '' : '（关联手札标题）',
+    );
+  }
+
+  static String? _dated(
+    String label,
+    Object? date,
+    String? text, {
+    String suffix = '',
+  }) {
     final day = _validDate(date);
-    if (day == null) return text;
-    return text == null ? '$label $day' : '$label $day · $text';
+    if (day == null) {
+      // An undated body may itself begin with a date heading. Keep that
+      // literal text from being read back as a generated source date.
+      return text != null && _dateHeading.hasMatch(text)
+          ? '$label 未知$suffix · $text'
+          : text;
+    }
+    return text == null ? '$label $day' : '$label $day$suffix · $text';
+  }
+
+  /// Task decisions cite a whole displayed item. Only its generated heading
+  /// dates the source. A search scope or a date in the body never does.
+  static Map<String, String>? citationContext(Object? tool, String item) {
+    final source = _sources[tool];
+    if (source == null) return null;
+    final heading = _dateHeading.firstMatch(item);
+    final day = switch (tool) {
+      'query_life_metrics' => _validDate(item.split(' ').first),
+      'search_records' ||
+      'get_record' when heading?[1] == '记录日期' => _validDate(heading?[2]),
+      'search_album_photos' when heading?[1] == '拍摄日期' => _validDate(
+        heading?[2],
+      ),
+      'search_music_notes' when heading?[1] == '随感日期' => _validDate(
+        heading?[2],
+      ),
+      _ => null,
+    };
+    return {
+      'source':
+          tool == 'search_album_photos' && day != null && heading?[3] != null
+          ? '照片关联手札标题'
+          : source,
+      'sourceDay': ?day,
+    };
   }
 
   static String? _text(Object? value) {
@@ -195,7 +238,7 @@ abstract final class LoopEvidence {
       observation = candidate;
     }
     if (observation?['state'] != 'available' ||
-        !_tools.contains(observation?['tool'])) {
+        !_sources.containsKey(observation?['tool'])) {
       return false;
     }
     final items = observation?['items'];

@@ -2,14 +2,17 @@
 
 2026-12-16 调整。首个日用版本的目标日期为 12 月 22 日，范围按 [PRD §17](../PRD.md)。[当前工单](https://github.com/weitongxucc-dev/tianlai/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22排期%3A当前%22)跟踪实际状态和验证证据。
 
-## 四个并行方向
+## 五个并行方向
+
+百分比表示迭代投入权重。主线负责集成和真实模型验收，其他方向按文件边界并行。任务可在等待授权时暂停，本机状态可恢复，在线同意每次重新取得。
 
 | 优先顺序 | 牵头工单 | 正在解决的问题 | 下一次验收 |
 |---|---|---|---|
-| 1 · Agent Loop | [#76](https://github.com/weitongxucc-dev/tianlai/issues/76) [#80](https://github.com/weitongxucc-dev/tianlai/issues/80) | 用 Flash 根据证据调整计划，20 次内按需连续补查 | 真实模型长任务能保留目标，遇到冲突、拒绝或缺资料时及时停止并交付可核对的部分 |
-| 2 · 个人数据 | [#81](https://github.com/weitongxucc-dev/tianlai/issues/81) | 按拍摄日找相册原件，区分同日与手札实际附图 | 改日期、移除、私密关联、恢复后仍指向正确对象。下一批接入明确的事项来源 |
-| 3 · 快速采集 | [#46](https://github.com/weitongxucc-dev/tianlai/issues/46) [#34](https://github.com/weitongxucc-dev/tianlai/issues/34) | 从长文选取片段，找回中断的原音草稿 | Android 冷启动、重复分享与录音中断，只保存本人确认的内容，不覆盖既有草稿 |
-| 4 · 时间与事件 | [#29](https://github.com/weitongxucc-dev/tianlai/issues/29) | 待办交给系统前核对是否已完成、取消或改期 | 锁屏、跨日、重启验证实际送达。已变更的旧提醒不应重发 |
+| 40% · Agent Loop 与复杂任务 | [#76](https://github.com/weitongxucc-dev/tianlai/issues/76) [#78](https://github.com/weitongxucc-dev/tianlai/issues/78) [#80](https://github.com/weitongxucc-dev/tianlai/issues/80) | 从本人原话自主规划，获准后按实际证据连续查找、纠错和交付 | 用未见过的问题验收，统计正确交付、必要追问、调用次数及中断后恢复 |
+| 25% · 个人数据与记忆 | [#79](https://github.com/weitongxucc-dev/tianlai/issues/79) [#81](https://github.com/weitongxucc-dev/tianlai/issues/81) [#72](https://github.com/weitongxucc-dev/tianlai/issues/72) | 判断多来源内容、记忆与事件之间的关系 | 对照日期相同但事件不同、转述、冲突和证据撤回，避免把相关资料当作事实 |
+| 20% · 信息采集与主动服务 | [#55](https://github.com/weitongxucc-dev/tianlai/issues/55) [#29](https://github.com/weitongxucc-dev/tianlai/issues/29) [#46](https://github.com/weitongxucc-dev/tianlai/issues/46) [#34](https://github.com/weitongxucc-dev/tianlai/issues/34) | 让分享、原音和日程进入可续办任务，保留等待确认的状态 | 冷启动、跨日、静默时段与锁屏验证，防止漏办、重复提醒和草稿覆盖 |
+| 10% · 数据可靠性与隐私 | [#11](https://github.com/weitongxucc-dev/tianlai/issues/11) [#68](https://github.com/weitongxucc-dev/tianlai/issues/68) | 备份按选择排除记忆，恢复后沿用资料归属与进度 | 跨安装恢复、撤权和不同账号隔离，核对已完成步骤不重做 |
+| 5% · 音乐与情感体验 | [#56](https://github.com/weitongxucc-dev/tianlai/issues/56) | 保障音源异常后的队列、切歌与进度 | 断网、音源缺失与重启时的真实播放体验，暂缓大规模视觉精修 |
 
 ### 主线依赖
 

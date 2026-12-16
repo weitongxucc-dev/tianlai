@@ -1,17 +1,22 @@
 import 'dart:io';
 import 'dart:convert';
+import 'dart:ui' as ui;
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tianlai/agent/agent_provider.dart';
 import 'package:tianlai/agent/agent_runtime.dart';
 import 'package:tianlai/agent/agent_workbench_screen.dart';
+import 'package:tianlai/agent/task_loop.dart';
+import 'package:tianlai/agent/task_read_preview.dart';
 import 'package:tianlai/records/record_repository.dart';
 import 'package:tianlai/records/record.dart';
 import 'package:tianlai/ui/app_theme.dart';
 
 class _Observer extends FakeAgentProvider {
-  _Observer(super.responses);
+  _Observer(super.responses) : super(name: '模拟服务');
   final sent = <String>[];
   final schemas = <List<String>>[];
   @override
@@ -162,21 +167,100 @@ void main() {
     expect(await runtime.toolConfirmations(), isEmpty);
     expect(await repo.database.query('agent_tool_calls'), isEmpty);
   });
+  test('重新打开时保留本人最初条件和补充，不带入无关对话或自动请求', () async {
+    final model = _Observer([clarify, plan]);
+    final runtime = AgentRuntime(repo, provider: model);
+    final thread = (await runtime.generalThread()).id;
+    await runtime.answerLocally(await runtime.send(thread, '与计划无关的普通对话'));
+    final id = await runtime.answer(
+      await runtime.send(thread, '比较旅行前后，缺资料请说明', planOnly: true),
+    );
+    await runtime.answer(
+      await runtime.send(thread, '盐湖', planOnly: true, planFor: id),
+    );
+    final preview = (await TaskReadPreview.load(
+      repo.database,
+      (await runtime.toolConfirmations()).single,
+    ))!;
+    final task = await runtime.confirmLocalPlan(preview);
+    final current = await TaskLoop.open(
+      runtime,
+      thread,
+      task,
+      includePlanning: true,
+    );
+    expect(current.callsLeft, 18);
+    expect(current.originalGoal, '比较旅行前后，缺资料请说明\n补充：盐湖');
+    current.cancel();
+    final file = repo.database.path;
+    await repo.close();
+    repo = await RecordRepository.open(
+      file,
+      factory: databaseFactoryFfiNoIsolate,
+    );
+    final resumed = await TaskLoop.open(
+      AgentRuntime(repo, provider: model),
+      thread,
+      task,
+    );
+    expect(resumed.originalGoal, current.originalGoal);
+    expect(resumed.callsLeft, 20);
+    expect(model.sent, hasLength(2));
+  });
+
   for (final scale in [1.0, 2.0]) {
     testWidgets('先列计划，补充后核对再保存 $scale', (tester) async {
       final model = _Observer([clarify, plan]);
       final runtime = AgentRuntime(repo, provider: model);
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
+      final boundary = GlobalKey();
+      if (Platform.environment.containsKey('TL027_CAPTURES')) {
+        await tester.runAsync(() async {
+          for (final (family, asset) in [
+            ('MiSans', 'assets/fonts/MiSansVF.ttf'),
+            ('Noto Sans SC', 'assets/fonts/notosanssc.ttf'),
+            ('MaterialIcons', 'fonts/MaterialIcons-Regular.otf'),
+          ]) {
+            await (FontLoader(family)..addFont(rootBundle.load(asset))).load();
+          }
+        });
+      }
+      Future<void> capture(String name) async {
+        final root = Platform.environment['TL027_CAPTURES'];
+        if (root == null) return;
+        await tester.runAsync(() async {
+          final image =
+              await (boundary.currentContext!.findRenderObject()!
+                      as RenderRepaintBoundary)
+                  .toImage(pixelRatio: 2);
+          try {
+            final bytes = await image.toByteData(
+              format: ui.ImageByteFormat.png,
+            );
+            await Directory(root).create(recursive: true);
+            await File(
+              '$root/$name.png',
+            ).writeAsBytes(bytes!.buffer.asUint8List());
+          } finally {
+            image.dispose();
+          }
+        });
+      }
+
       await tester.pumpWidget(
-        MaterialApp(
-          theme: buildTheme(),
-          home: MediaQuery(
-            data: MediaQueryData(
-              size: const Size(390, 844),
-              textScaler: TextScaler.linear(scale),
+        RepaintBoundary(
+          key: boundary,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: buildTheme(),
+            home: MediaQuery(
+              data: MediaQueryData(
+                size: const Size(390, 844),
+                textScaler: TextScaler.linear(scale),
+              ),
+              child: AgentWorkbenchScreen(runtime: runtime),
             ),
-            child: AgentWorkbenchScreen(runtime: runtime),
           ),
         ),
       );
@@ -208,7 +292,21 @@ void main() {
       await tap(find.byTooltip('发送'));
       await waitFor(find.text('确认并开始'));
       expect(await runtime.tasks(), isEmpty);
-      await tap(find.text('只保存计划'));
+      expect(find.text('只保存计划'), findsOneWidget);
+      if (scale == 1.0) {
+        await tester.ensureVisible(find.text('确认并开始'));
+        await tester.pumpAndSettle();
+        await capture('preview57-proposal');
+        await tap(find.text('保存计划并在线核对'));
+        await waitFor(find.text('同意并开始'));
+        expect(find.textContaining('最多在线判断 18 次'), findsOneWidget);
+        expect(find.text('我想整理旅行资料\n补充：盐湖'), findsOneWidget);
+        await tester.pumpAndSettle();
+        await capture('preview57-scope');
+        await tap(find.text('返回，暂不使用在线判断'));
+      } else {
+        await tap(find.text('只保存计划'));
+      }
       await waitFor(find.text('已创建任务'));
       expect((await runtime.tasks()).single.title, '盐湖之旅');
       expect(model.sent, hasLength(2));

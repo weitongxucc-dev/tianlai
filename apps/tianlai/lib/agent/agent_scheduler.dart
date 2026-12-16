@@ -4,6 +4,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
 import '../records/record.dart';
+import 'agent_contract.dart';
 import 'agent_runtime.dart';
 import 'agent_tools.dart';
 
@@ -102,7 +103,7 @@ class AgentScheduler {
     int quietEndHour = 9,
     bool enabled = true,
   }) async {
-    _checkTool(toolName);
+    _localInput(toolName, input);
     await AgentRuntime.checkTaskScope(_db, threadId);
     final cleanTitle = title.trim();
     if (cleanTitle.isEmpty) throw const RecordConflict('计划需要标题。');
@@ -230,7 +231,8 @@ class AgentScheduler {
       }
       if (run != null) runs.add(run);
     }
-    if (runs.isNotEmpty) runtime.repository.notifyChanged();
+    // A recovered or blocked window can advance without a new receipt.
+    if (rows.isNotEmpty) runtime.repository.notifyChanged();
     return runs;
   }
 
@@ -248,18 +250,34 @@ class AgentScheduler {
     );
     if (rows.isEmpty) return null;
     final schedule = _schedule(rows.single, at.isUtc);
-    final nominal = await _nominalOn(txn, schedule);
+    var nominal = await _nominalOn(txn, schedule);
+    // A late poll covers every occurrence through its execution time. A
+    // restored cursor can point inside that range, including between receipts.
+    final history = (await txn.rawQuery(
+      '''SELECT MAX(r.executed_at) AS covered_until,
+                MAX(t.status IN (?, ?)) AS blocked
+         FROM agent_schedule_runs r LEFT JOIN agent_tasks t ON t.id = r.task_id
+         WHERE r.schedule_id = ? AND r.status IN ('triggered', 'failed')''',
+      [
+        AgentTaskStatus.waitingForUser.storageName,
+        AgentTaskStatus.paused.storageName,
+        id,
+      ],
+    )).single;
+    final covered = history['covered_until'] as int?;
+    if (covered != null && covered >= nominal.millisecondsSinceEpoch) {
+      nominal = _following(schedule, nominal, _date(covered, at.isUtc));
+      if (nominal.isAfter(at)) {
+        await _advanceOn(txn, id, nominal, at);
+        return null;
+      }
+    }
     final window = '${nominal.millisecondsSinceEpoch}';
     final op = 'schedule:$id:$window';
     if (failure != null && failure.operationId != op) return null;
     final next = _following(schedule, nominal, at);
-    final existing = await txn.query(
-      'agent_schedule_runs',
-      columns: ['id'],
-      where: 'operation_id = ?',
-      whereArgs: [op],
-    );
-    if (existing.isNotEmpty) {
+    // A new window cannot implicitly resume or replace a user decision.
+    if (history['blocked'] == 1) {
       await _advanceOn(txn, id, next, at);
       return null;
     }
@@ -269,12 +287,20 @@ class AgentScheduler {
       schedule.quietEndHour,
     );
     if (quietUntil != null) {
+      final deferral = _deferralOperation(id, quietUntil);
       await _advanceOn(txn, id, quietUntil, at);
+      final existing = await txn.query(
+        'agent_schedule_runs',
+        columns: ['id'],
+        where: 'operation_id = ?',
+        whereArgs: [deferral],
+      );
+      if (existing.isNotEmpty) return null;
       return _recordRun(
         txn,
         scheduleId: id,
         window: window,
-        op: _deferralOperation(id, quietUntil),
+        op: deferral,
         status: AgentScheduleRunStatus.deferredQuiet,
         at: at,
       );
@@ -305,13 +331,12 @@ class AgentScheduler {
     String op,
   ) async {
     try {
-      _checkTool(schedule.toolName);
       final input = jsonDecode(schedule.inputJson);
       if (input is! Map<String, Object?>) throw const FormatException();
       return await _ScheduledTaskRuntime(runtime, txn).createTask(
         title: schedule.title,
         steps: [schedule.title],
-        input: {...input, 'tool': schedule.toolName},
+        input: _localInput(schedule.toolName, input),
         threadId: schedule.threadId,
       );
     } on RecordConflict catch (failure) {
@@ -325,10 +350,20 @@ class AgentScheduler {
 
   static bool _validHour(int hour) => hour >= 0 && hour <= 23;
 
-  static void _checkTool(String name) {
+  static Map<String, Object?> _localInput(
+    String name,
+    Map<String, Object?> input,
+  ) {
     if (!AgentToolRegistry.readOnlyToolNames.contains(name)) {
       throw const RecordConflict('计划仅允许使用已登记的只读工具。');
     }
+    final local = {...input, 'tool': name};
+    try {
+      AgentToolRegistry.validatePlan([local]);
+    } on AgentToolFailure {
+      throw const RecordConflict('请重新核对计划的只读工具参数。');
+    }
+    return local;
   }
 
   static String _deferralOperation(String id, DateTime until) =>

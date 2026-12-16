@@ -20,7 +20,9 @@ class TaskLoopScreen extends StatefulWidget {
 
 class _TaskLoopScreenState extends State<TaskLoopScreen>
     with WidgetsBindingObserver {
-  late final _goal = TextEditingController(text: widget.title);
+  late final _goal = TextEditingController(
+    text: session.originalGoal ?? widget.title,
+  );
   final _answer = TextEditingController();
   TaskLoop get session => widget.session;
   TaskLoopResult? _result;
@@ -204,7 +206,9 @@ class _TaskLoopScreenState extends State<TaskLoopScreen>
                   controller: _goal,
                   minLines: 1,
                   maxLines: 4,
-                  maxLength: 500,
+                  maxLength: (session.originalGoal?.length ?? 0) > 500
+                      ? session.originalGoal!.length
+                      : 500,
                   decoration: const InputDecoration(hintText: '写下希望得到的结果'),
                   onChanged: (_) => setState(() {}),
                 ),
@@ -226,9 +230,7 @@ class _TaskLoopScreenState extends State<TaskLoopScreen>
                   '会发送目标、步骤类型与日期范围、进度和本次问答。每步最多 3 条资料，每条最多 320 字，可能含手札、记录日期或生活指标。回答和引文会再核对一次。',
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  '最多在线判断 ${TaskLoop.maxCalls} 次，可能计费。可随时停止，已经发出的内容无法撤回。',
-                ),
+                Text('最多在线判断 ${session.callsLeft} 次，可能计费。可随时停止，已经发出的内容无法撤回。'),
                 const SizedBox(height: 18),
                 FilledButton(
                   onPressed: _goal.text.trim().isEmpty ? null : _start,

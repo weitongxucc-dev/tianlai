@@ -1105,6 +1105,18 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
     await _runTask(id, retryFailed: false);
   }
 
+  Future<void> _continuePlan(TaskReadPreview plan) async {
+    final runtime = widget.runtime;
+    final id = await runtime.confirmLocalPlan(plan);
+    final task = await runtime.task(id);
+    if (!mounted || widget.runtime != runtime) return;
+    await _onlineLookup(
+      task,
+      plan.confirmation.threadId,
+      includePlanning: true,
+    );
+  }
+
   Widget _content(BuildContext context, _AgentWorkbenchState state) {
     final pending = state.proposals
         .where((p) => p.status == AgentMemoryProposalStatus.pending)
@@ -1411,6 +1423,8 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
     }
     final missingSource =
         confirmation.toolName == 'create_task' && preview == null;
+    final canContinue =
+        preview != null && preview.labels.length > 1 && state.online;
     final isDraft = _isDraftTool(confirmation.toolName);
     final canUndo =
         confirmation.status == 'confirmed' &&
@@ -1441,6 +1455,7 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
                 id: id,
                 prompt: preview != null
                     ? '「${confirmation.taskTitle}」只在本机整理\n${preview.labels.join(' → ')}'
+                          '${canContinue ? "\n也可以让在线服务核对结果，发送前会请你确认。" : ""}'
                     : missingSource
                     ? '有资料已无法查看，或计划缺少步骤。请重新说明要整理的内容。'
                     : _confirmationLabel(confirmation),
@@ -1455,13 +1470,31 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
                     : () => widget.runtime.confirmTool(id),
                 sourceLink: preview == null
                     ? null
-                    : TextButton(
-                        onPressed: _handling.contains(id)
-                            ? null
-                            : () => _handle(id, () async {
-                                await widget.runtime.confirmLocalPlan(preview);
-                              }),
-                        child: const Text('只保存计划'),
+                    : Wrap(
+                        children: [
+                          if (canContinue)
+                            TextButton(
+                              onPressed:
+                                  _handling.contains(id) ||
+                                      _runningTaskId != null
+                                  ? null
+                                  : () => _handle(
+                                      id,
+                                      () => _continuePlan(preview),
+                                    ),
+                              child: const Text('保存计划并在线核对'),
+                            ),
+                          TextButton(
+                            onPressed: _handling.contains(id)
+                                ? null
+                                : () => _handle(id, () async {
+                                    await widget.runtime.confirmLocalPlan(
+                                      preview,
+                                    );
+                                  }),
+                            child: const Text('只保存计划'),
+                          ),
+                        ],
                       ),
                 onDecline: () => widget.runtime.rejectTool(id),
               )
@@ -1535,9 +1568,18 @@ class _AgentWorkbenchScreenState extends State<AgentWorkbenchScreen>
     );
   }
 
-  Future<void> _onlineLookup(AgentTask task, String threadId) async {
+  Future<void> _onlineLookup(
+    AgentTask task,
+    String threadId, {
+    bool includePlanning = false,
+  }) async {
     final runtime = widget.runtime;
-    final session = await TaskLoop.open(runtime, threadId, task.id);
+    final session = await TaskLoop.open(
+      runtime,
+      threadId,
+      task.id,
+      includePlanning: includePlanning,
+    );
     if (!mounted || widget.runtime != runtime) return;
     final action = await Navigator.of(context).push<LoopExit>(
       MaterialPageRoute(

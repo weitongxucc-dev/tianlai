@@ -334,6 +334,10 @@ class AgentToolRegistry {
 
   static final planFields = <String, Object?>{
     ..._taskProperties,
+    'query': {
+      'type': 'string',
+      'description': '手札或跨来源主题的原文检索词。已用 fromStep 限定来源时，除非本人还要求逐字筛选，不要填此字段。',
+    },
     'dayOffset': {
       'type': 'integer',
       'minimum': -90,
@@ -344,7 +348,7 @@ class AgentToolRegistry {
       'type': 'integer',
       'minimum': 1,
       'description':
-          '引用之前 search_records 的序号，从 1 开始。读取所选手札，或查该手札当天的照片、音乐、生活指标。不可同时传 id 或 days。一般的记忆查询独立使用 query，不加 fromStep。仅明确限定来自这一篇手札的记忆时例外。',
+          '从 1 开始的 search_records 序号。查从所选手札确认的记忆、当天的照片、音乐或生活指标均必须引用该序号。不可同时传 id 或 days。跨手札主题查询不填。',
     },
   };
 

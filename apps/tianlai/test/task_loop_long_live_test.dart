@@ -1,13 +1,18 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tianlai/agent/agent_provider.dart';
+import 'package:tianlai/agent/agent_contract.dart';
 import 'package:tianlai/agent/agent_runtime.dart';
 import 'package:tianlai/agent/task_loop.dart';
+import 'package:tianlai/agent/task_read_preview.dart';
 import 'package:tianlai/agent/task_loop_journal.dart';
 import 'package:tianlai/ai/ai_services.dart';
 import 'package:tianlai/life/life_store.dart';
+import 'package:tianlai/media/attachment_store.dart';
+import 'package:tianlai/companion/companion_memory.dart';
 import 'package:tianlai/records/record.dart';
 import 'package:tianlai/records/record_repository.dart';
 
@@ -36,9 +41,15 @@ class _Flash extends DeepSeekAgentProvider {
       onRetry: onRetry,
     );
     final call = result.toolCalls.firstOrNull;
+    if (call?.name == 'ask_task_detail') {
+      actions.add('ask_detail');
+      return result;
+    }
     final action = call?.arguments['action'];
     actions.add(
-      call?.name == 'review_task_answer'
+      call?.name == 'create_task'
+          ? 'plan'
+          : call?.name == 'review_task_answer'
           ? 'review'
           : const {
               'next',
@@ -56,6 +67,149 @@ class _Flash extends DeepSeekAgentProvider {
 
 void main() {
   sqfliteFfiInit();
+  test(
+    'Flash 一句话串联手札、确认记忆、照片、音乐与生活读数',
+    () async {
+      final key = Platform.environment['DEEPSEEK_API_KEY'];
+      if (key == null || key.isEmpty) fail('缺少测试凭据');
+      final root = await Directory.systemTemp.createTemp('loop-mixed-');
+      addTearDown(() => root.delete(recursive: true));
+      final repo = await RecordRepository.open(
+        '${root.path}/test.db',
+        factory: databaseFactoryFfiNoIsolate,
+      );
+      addTearDown(repo.close);
+      final day = DateTime(2026, 5, 17, 10);
+      Future<void> write(
+        String id,
+        String title,
+        String body, {
+        SongSnapshot? song,
+        String? photo,
+      }) async {
+        await repo.save(
+          RecordDraft(
+            id: 'draft-$id',
+            scope: id,
+            entryId: id,
+            kind: DraftKind.create,
+            targetId: null,
+            baseRevision: null,
+            occurredAt: day,
+            title: title,
+            body: body,
+            allowAi: true,
+            song: song,
+            albumPhotoId: photo,
+          ),
+        );
+      }
+
+      await write('trip', '云梯老街', '原先打算坐渡轮，后来因停航改坐了电车。');
+      await CompanionMemoryStore(repo.database).confirm(
+        await CompanionMemoryStore.sourceOn(repo.database, 'trip'),
+        '外出时喜欢带折叠伞。',
+      );
+      await write(
+        'song',
+        '晚间散步',
+        '贝斯声让我想起了小时候的院子。',
+        song: const SongSnapshot(id: 'song', title: '晚风', artist: '乐团'),
+      );
+      final file = await File(
+        '${(await repo.attachments.originalsDirectory.create(recursive: true)).path}/trip.jpg',
+      ).writeAsBytes([1, 2, 3]);
+      final media = await repo.attachments.registerCopied(
+        id: 'photo',
+        filePath: file.path,
+        kind: AttachmentKind.image,
+        mime: 'image/jpeg',
+        displayName: 'trip.jpg',
+        width: 12,
+        height: 15,
+        durationMs: 0,
+      );
+      final photo = await repo.album.addPhoto(
+        mediaId: media.id,
+        capturedAt: day,
+      );
+      await write('picture', '站台', '站台上有一只橘猫。', photo: photo.id);
+      await LifeStore.of(repo).saveSteps(day, 6248);
+      const goal =
+          '根据《云梯老街》手札梳理那天的经历，区分原计划和实际乘坐的交通工具。列出从这篇手札确认的出行偏好、当天照片备注里的动物、音乐随感提到的乐器以及当天实际步数。同日的素材请分开陈述，不要推断都发生在一个地方。';
+      final provider = _Flash(key);
+      final runtime = AgentRuntime(repo, provider: provider);
+      final thread = (await runtime.generalThread()).id;
+      final clock = Stopwatch()..start();
+      addTearDown(() {
+        // ignore: avoid_print
+        print(
+          'mixed calls=${provider.actions.length} elapsedMs=${clock.elapsedMilliseconds} actions=${provider.actions.join(",")}',
+        );
+      });
+      await runtime.answer(await runtime.send(thread, goal, planOnly: true));
+      final proposal = (await runtime.toolConfirmations(
+        pendingOnly: true,
+      )).single;
+      final preview = (await TaskReadPreview.load(repo.database, proposal))!;
+      final inputs = proposal.parsedArguments['stepInputs'] as List;
+      // ignore: avoid_print
+      print(
+        'linked steps=${inputs.length} extraFilters=${inputs.skip(1).where((s) => (s['query'] ?? '') != '').length}',
+      );
+      expect(
+        inputs.map((i) => i['tool']).where((name) => name != 'get_record'),
+        unorderedEquals([
+          'search_records',
+          'list_active_memories',
+          'search_album_photos',
+          'search_music_notes',
+          'query_life_metrics',
+        ]),
+      );
+      expect(
+        inputs
+            .skip(1)
+            .every((i) => i['fromStep'] == 1 && (i['dayOffset'] ?? 0) == 0),
+        isTrue,
+      );
+      final task = await runtime.confirmLocalPlan(preview);
+      final session = await TaskLoop.open(
+        runtime,
+        thread,
+        task,
+        includePlanning: true,
+      );
+      final result = await session.run(session.originalGoal!);
+      // ignore: avoid_print
+      print(
+        'mixed stop=${result.stop.name} citations=${result.citations.length}',
+      );
+      expect(result.stop, LoopStop.answered);
+      final text = result.text.replaceAll(',', '');
+      for (final token in ['渡轮', '电车', '折叠伞', '橘猫', '贝斯', '6248']) {
+        expect(text.contains(token), isTrue, reason: '缺失目标要素 $token');
+      }
+      final actualSteps = await runtime.taskSteps(session.taskId);
+      final cited = result.citations.map((c) {
+        final tool = jsonDecode(actualSteps[c.step - 1].inputJson!)['tool'];
+        return tool == 'get_record' ? 'search_records' : tool;
+      }).toSet();
+      expect(
+        cited,
+        containsAll([
+          'search_records',
+          'list_active_memories',
+          'search_album_photos',
+          'search_music_notes',
+          'query_life_metrics',
+        ]),
+      );
+      expect(provider.actions.length, TaskLoop.maxCalls - session.callsLeft);
+    },
+    skip: Platform.environment['TIANLAI_LIVE_DEEPSEEK'] != '1',
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
   for (final sample in ['资料齐全', '缺少一日', '换资料与胜出方']) {
     final missing = sample == '缺少一日';
     final alternate = sample == '换资料与胜出方';
@@ -100,26 +254,10 @@ void main() {
           final day = visits.keys.elementAt(index ~/ 3) + index % 3 - 1;
           await life.saveSteps(DateTime(2026, 6, day), count);
         }
-        final inputs = <Map<String, Object?>>[
-          for (final (index, title) in visits.values.indexed) ...[
-            {'tool': 'search_records', 'query': title},
-            {'tool': 'query_life_metrics', 'fromStep': index * 2 + 1},
-          ],
-        ];
-        final task = await repo.agent.createTask(
-          title: '两次外出比较',
-          threadId: thread,
-          steps: ['找第一次手札', '查第一次当天', '找第二次手札', '查第二次当天'],
-          stepInputs: inputs,
-        );
         final goal =
             '比较${visits.values.join("和")}两次外出。按手札日期，分别列出前一天、当天、后一天的实际步数和三天合计，说明哪次三天总数多、多多少。只用已记录的实际步数，缺一天就标明日期并暂缓比较，不能按零计算。最后一行写“结论”及更多的活动名称、差额，资料不足则写“暂缓比较”。';
         final provider = _Flash(key);
-        final loop = await TaskLoop.open(
-          AgentRuntime(repo, provider: provider),
-          thread,
-          task,
-        );
+        final runtime = AgentRuntime(repo, provider: provider);
         final clock = Stopwatch()..start();
         var approvals = 0;
         addTearDown(() {
@@ -130,7 +268,36 @@ void main() {
             'actions=${provider.actions.join(",")}',
           );
         });
-        var result = await loop.run(goal);
+        await runtime.answer(await runtime.send(thread, goal, planOnly: true));
+        expect(await runtime.tasks(), isEmpty);
+        expect(provider.actions.single, 'plan', reason: '规划首轮未形成可核对的查找');
+        final proposal = (await runtime.toolConfirmations(
+          pendingOnly: true,
+        )).single;
+        final preview = (await TaskReadPreview.load(repo.database, proposal))!;
+        // Validate the generated scope without supplying or editing a plan.
+        final inputs = proposal.parsedArguments['stepInputs'] as List;
+        for (final item in inputs) {
+          if (item['tool'] == 'search_records') {
+            expect(
+              visits.values.any((v) => v.contains(item['query'] as String)),
+              isTrue,
+            );
+          } else {
+            expect(item['tool'], 'query_life_metrics');
+            expect(item['fromStep'], isA<int>());
+            expect((item['dayOffset'] ?? 0) as int, inInclusiveRange(-1, 1));
+          }
+        }
+        final task = await runtime.confirmLocalPlan(preview);
+        final loop = await TaskLoop.open(
+          runtime,
+          thread,
+          task,
+          includePlanning: true,
+        );
+        expect(loop.originalGoal == goal, isTrue);
+        var result = await loop.run(loop.originalGoal!);
         while (result.stop == LoopStop.revision) {
           // Simulate consent only for the dates requested in this fixture.
           expect(loop.proposed, isNotEmpty);
@@ -138,7 +305,7 @@ void main() {
             loop.proposed.every(
               (label) =>
                   RegExp(
-                    r'^查看第 [13] 步选定的手札(当天|前一天|后一天)的生活指标$',
+                    r'^查看第 [1-9][0-9]* 步选定的手札(当天|前一天|后一天)的生活指标$',
                   ).hasMatch(label) ||
                   loop.labels.contains(label),
             ),

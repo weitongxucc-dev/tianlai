@@ -164,19 +164,29 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
       ? songs.firstWhere((song) => song.reference.id == _queue[playback.index])
       : null;
 
-  Future<void> open() async {
-    await library.open();
-    final saved = library.snapshot;
-    _queue = saved.queue.toList();
+  Future<void> _loadQueue(int index, Duration position, bool repeat) async {
+    final targetQueue = _queue;
     await playback.load(
       queueSongs
           .map((song) => PlaybackTrack(song, library.fileFor(song)))
           .toList(),
-      saved.currentIndex,
-      saved.position,
-      saved.repeat,
+      index < 0 && targetQueue.isNotEmpty ? 0 : index,
+      position,
+      repeat,
       library.verify,
     );
+    // 并行导入会替换队列，旧加载结果不能清除新队列的追加失败状态。
+    if (identical(targetQueue, _queue) && _playbackDirty) {
+      _playbackDirty = false;
+      _lastSaved = null;
+    }
+  }
+
+  Future<void> open() async {
+    await library.open();
+    final saved = library.snapshot;
+    _queue = saved.queue.toList();
+    await _loadQueue(saved.currentIndex, saved.position, saved.repeat);
     ready = true;
     if (library.playlistFailure case final warning?) failure = warning;
     _previousIndex = playback.index;
@@ -381,14 +391,10 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
     await run(() async {
       warning = await library.removeSong(song.reference.id);
       _queue = library.snapshot.queue.toList();
-      await playback.load(
-        queueSongs
-            .map((value) => PlaybackTrack(value, library.fileFor(value)))
-            .toList(),
+      await _loadQueue(
         library.snapshot.currentIndex,
         library.snapshot.position,
         library.snapshot.repeat,
-        library.verify,
       );
       await checkpoint();
       message = '已从曲库移除《${song.reference.title}》；手机里的原文件没有动';
@@ -410,17 +416,7 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
       album: album,
     );
     final wasPlaying = playback.playing;
-    final index = playback.index;
-    final position = playback.position;
-    await playback.load(
-      queueSongs
-          .map((value) => PlaybackTrack(value, library.fileFor(value)))
-          .toList(),
-      index,
-      position,
-      playback.repeat,
-      library.verify,
-    );
+    await _loadQueue(playback.index, playback.position, playback.repeat);
     if (wasPlaying) await playback.play();
     await checkpoint();
     message = '歌曲信息已保存：${updated.reference.title}';
@@ -429,17 +425,7 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> select(int index, {bool play = false}) => run(() async {
     if (index < 0 || index >= _queue.length) return;
     if (_playbackDirty) {
-      final targetQueue = _queue.toList();
-      await playback.load(
-        queueSongs
-            .map((song) => PlaybackTrack(song, library.fileFor(song)))
-            .toList(),
-        index,
-        Duration.zero,
-        library.snapshot.repeat,
-        library.verify,
-      );
-      _playbackDirty = targetQueue.join(',') != _queue.join(',');
+      await _loadQueue(index, Duration.zero, library.snapshot.repeat);
     } else {
       await playback.select(index);
     }
@@ -460,15 +446,7 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
     next.insert(newIndex, moved);
     _queue = next;
     final nextIndex = currentId == null ? -1 : _queue.indexOf(currentId);
-    await playback.load(
-      queueSongs
-          .map((song) => PlaybackTrack(song, library.fileFor(song)))
-          .toList(),
-      nextIndex,
-      position,
-      playback.repeat,
-      library.verify,
-    );
+    await _loadQueue(nextIndex, position, playback.repeat);
     if (wasPlaying && nextIndex >= 0) await playback.play();
     await checkpoint();
   });
@@ -486,15 +464,7 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
         : currentId != null && _queue.contains(currentId)
         ? _queue.indexOf(currentId)
         : queueIndex.clamp(0, _queue.length - 1);
-    await playback.load(
-      queueSongs
-          .map((song) => PlaybackTrack(song, library.fileFor(song)))
-          .toList(),
-      nextIndex,
-      position,
-      playback.repeat,
-      library.verify,
-    );
+    await _loadQueue(nextIndex, position, playback.repeat);
     if (wasPlaying && nextIndex >= 0) await playback.play();
     await checkpoint();
   });
@@ -502,14 +472,7 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> clearQueue() => run(() async {
     if (_queue.isEmpty) return;
     _queue = [];
-    await playback.load(
-      const <PlaybackTrack>[],
-      -1,
-      Duration.zero,
-      playback.repeat,
-      library.verify,
-    );
-    _playbackDirty = false;
+    await _loadQueue(-1, Duration.zero, playback.repeat);
     await checkpoint();
   });
 
@@ -636,16 +599,7 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
     }
     await library.activatePlaylist(id);
     _queue = library.snapshot.queue.toList();
-    await playback.load(
-      queueSongs
-          .map((song) => PlaybackTrack(song, library.fileFor(song)))
-          .toList(),
-      index,
-      Duration.zero,
-      library.snapshot.repeat,
-      library.verify,
-    );
-    _playbackDirty = false;
+    await _loadQueue(index, Duration.zero, library.snapshot.repeat);
     if (play && index >= 0) await playback.play();
     await checkpoint();
   });
