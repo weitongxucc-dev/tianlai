@@ -353,7 +353,7 @@ class MusicAudioHandler extends BaseAudioHandler
         _index >= _tracks.length) {
       return;
     }
-    await _verify!(_tracks[_index].song);
+    await _verifyCurrent(_index);
     if (!_canPlay(version, releasing, allowInterrupted)) return;
     if (_pauseUncertain) await _pausePlayer();
     await _focusReady;
@@ -529,11 +529,24 @@ class MusicAudioHandler extends BaseAudioHandler
     }
   }
 
+  Future<void> _verifyCurrent(int index) async {
+    // 文件校验期间原生播放器可能已自动切歌，旧曲目的错误不能暂停新歌。
+    try {
+      await _verify!(_tracks[index].song);
+    } on MusicFailure {
+      if (index == _index) rethrow;
+    } on FileSystemException {
+      if (index == _index) rethrow;
+    }
+  }
+
   @override
   Future<void> seek(Duration position) => _control(() async {
-    if (_index < 0) return;
-    await _verify!(_tracks[_index].song);
-    await _seekPlayer(position, _index);
+    final index = _index;
+    if (index < 0) return;
+    await _verifyCurrent(index);
+    if (index != _index) return;
+    await _seekPlayer(position, index);
   });
 
   @override

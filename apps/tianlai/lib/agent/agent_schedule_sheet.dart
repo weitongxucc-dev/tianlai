@@ -5,8 +5,11 @@ import '../ui/app_theme.dart';
 import '../ui/action_sheet.dart';
 import '../ui/dialog_actions.dart';
 import '../ui/tool_choices.dart';
-import 'clock_wheels.dart';
+import 'agent_artifact_cards.dart';
+import 'agent_contract.dart';
 import 'agent_scheduler.dart';
+import 'agent_workbench_screen.dart';
+import 'clock_wheels.dart';
 import 'review_reminders.dart';
 
 Future<void> showAgentScheduleSheet(
@@ -37,7 +40,7 @@ class _ScheduleSheet extends StatefulWidget {
 
 class _ScheduleSheetState extends State<_ScheduleSheet>
     with WidgetsBindingObserver {
-  late var schedules = widget.scheduler.listSchedules();
+  late var schedules = widget.scheduler.listProgress();
   bool busy = false;
   String? reminder;
 
@@ -45,18 +48,23 @@ class _ScheduleSheetState extends State<_ScheduleSheet>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.scheduler.runtime.repository.addListener(reload);
     refreshReminder();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.scheduler.runtime.repository.removeListener(reload);
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && !busy) refreshReminder();
+    if (state == AppLifecycleState.resumed && !busy) {
+      reload();
+      refreshReminder();
+    }
   }
 
   Future<void> refreshReminder() async {
@@ -71,7 +79,7 @@ class _ScheduleSheetState extends State<_ScheduleSheet>
   }
 
   void reload() {
-    final next = widget.scheduler.listSchedules();
+    final next = widget.scheduler.listProgress();
     setState(() {
       schedules = next;
     });
@@ -82,12 +90,119 @@ class _ScheduleSheetState extends State<_ScheduleSheet>
     setState(() => busy = true);
     try {
       await action();
-      if (mounted) reload();
     } catch (e) {
       if (mounted) showFailure(context, e);
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) {
+        busy = false;
+        reload();
+      }
     }
+  }
+
+  Future<void> review(AgentScheduleProgress item) async {
+    final metrics = await widget.scheduler.reviewMetrics(item);
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (_) => ActionSheet(
+        title: item.plan.title,
+        cancel: '关闭',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('按当前允许查看的本机生活记录整理。'),
+            AgentArtifactCard(artifact: {'kind': 'life_metrics', ...metrics}),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> openConversation() => Navigator.push<void>(
+    context,
+    MaterialPageRoute(
+      settings: const RouteSettings(name: AgentWorkbenchScreen.routeName),
+      builder: (_) => AgentWorkbenchScreen(runtime: widget.scheduler.runtime),
+    ),
+  );
+
+  Widget progress(AgentScheduleProgress item) {
+    final text = Theme.of(context).textTheme;
+    final status = item.taskStatus;
+    final local = item.metricDays != null;
+    final state = switch (status) {
+      AgentTaskStatus.pending => '待处理',
+      AgentTaskStatus.running => '正在整理',
+      AgentTaskStatus.paused => '本次已暂停',
+      AgentTaskStatus.waitingForUser => '等你在对话里做选择',
+      AgentTaskStatus.failed => '本次没有完成',
+      AgentTaskStatus.cancelled => '本次已取消',
+      AgentTaskStatus.succeeded => '已完成',
+      AgentTaskStatus.partiallyCompleted => '已完成一部分',
+      null => switch (item.runStatus) {
+        AgentScheduleRunStatus.failed => '未能创建回顾，请核对计划和资料权限',
+        AgentScheduleRunStatus.deferredQuiet => '静默时段，已顺延',
+        AgentScheduleRunStatus.triggered => '暂时找不到原任务',
+        null => '还没到第一次回顾',
+      },
+    };
+    final action = switch (status) {
+      AgentTaskStatus.pending when local => '在本机回顾',
+      AgentTaskStatus.paused when local => '继续本次回顾',
+      AgentTaskStatus.failed when local => '在本机重试',
+      AgentTaskStatus.succeeded when local => '查看最新记录',
+      AgentTaskStatus.pending ||
+      AgentTaskStatus.paused ||
+      AgentTaskStatus.failed ||
+      AgentTaskStatus.waitingForUser ||
+      AgentTaskStatus.partiallyCompleted => '去对话处理',
+      _ => null,
+    };
+    final conversation =
+        !local ||
+        status == AgentTaskStatus.waitingForUser ||
+        status == AgentTaskStatus.partiallyCompleted;
+    final at = item.runAt;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          at == null ? state : '${dateLabel(at, time: true)} · $state',
+          style: text.bodyMedium,
+        ),
+        if (item.plan.enabled)
+          Text(
+            '下次检查 ${dateLabel(item.nextCheck, time: true)}',
+            style: text.bodySmall,
+          ),
+        if (action != null)
+          Wrap(
+            spacing: 12,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (!conversation) Text('近 ${item.metricDays} 天的生活记录'),
+              TextButton.icon(
+                onPressed: busy
+                    ? null
+                    : () => change(
+                        conversation ? openConversation : () => review(item),
+                      ),
+                icon: Icon(
+                  conversation
+                      ? Icons.chat_bubble_outline
+                      : status == AgentTaskStatus.succeeded
+                      ? Icons.visibility_outlined
+                      : Icons.play_arrow_rounded,
+                ),
+                label: Text(action),
+              ),
+            ],
+          ),
+      ],
+    );
   }
 
   Future<void> editQuiet(AgentSchedule plan) async {
@@ -139,7 +254,7 @@ class _ScheduleSheetState extends State<_ScheduleSheet>
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    return FutureBuilder<List<AgentSchedule>>(
+    return FutureBuilder<List<AgentScheduleProgress>>(
       future: schedules,
       builder: (_, snapshot) {
         final plans = snapshot.data;
@@ -174,31 +289,32 @@ class _ScheduleSheetState extends State<_ScheduleSheet>
                   ),
                 ),
               ] else
-                for (final plan in plans) ...[
+                for (final item in plans) ...[
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: Text(plan.title),
+                    title: Text(item.plan.title),
                     subtitle: Text(
-                      '${switch (plan.cadence) {
+                      '${switch (item.plan.cadence) {
                         AgentScheduleCadence.daily => '每日',
-                        AgentScheduleCadence.weekly => '每${_weekdays[plan.weekday! - 1]}',
-                        AgentScheduleCadence.intervalDays => '每 ${plan.intervalDays} 天',
-                      }} ${_clock(plan.hour, plan.minute)}${plan.enabled ? '' : ' · 已暂停'}',
+                        AgentScheduleCadence.weekly => '每${_weekdays[item.plan.weekday! - 1]}',
+                        AgentScheduleCadence.intervalDays => '每 ${item.plan.intervalDays} 天',
+                      }} ${_clock(item.plan.hour, item.plan.minute)}${item.plan.enabled ? '' : ' · 已暂停'}',
                       style: numerals(text.titleMedium!),
                     ),
-                    value: plan.enabled,
+                    value: item.plan.enabled,
                     onChanged: busy
                         ? null
                         : (v) => change(
-                            () => widget.scheduler.setEnabled(plan.id, v),
+                            () => widget.scheduler.setEnabled(item.plan.id, v),
                           ),
                   ),
                   _Daylight(
-                    hour: plan.hour,
-                    minute: plan.minute,
-                    start: plan.quietStartHour,
-                    end: plan.quietEndHour,
+                    hour: item.plan.hour,
+                    minute: item.plan.minute,
+                    start: item.plan.quietStartHour,
+                    end: item.plan.quietEndHour,
                   ),
+                  progress(item),
                   Wrap(
                     alignment: WrapAlignment.spaceBetween,
                     crossAxisAlignment: WrapCrossAlignment.center,
@@ -206,13 +322,16 @@ class _ScheduleSheetState extends State<_ScheduleSheet>
                       TextButton(
                         onPressed: busy
                             ? null
-                            : () => change(() => editQuiet(plan)),
+                            : () => change(() => editQuiet(item.plan)),
                         child: Wrap(
                           spacing: 8,
                           children: [
                             const Text('静默时段'),
                             Text(
-                              _quiet(plan.quietStartHour, plan.quietEndHour),
+                              _quiet(
+                                item.plan.quietStartHour,
+                                item.plan.quietEndHour,
+                              ),
                             ),
                           ],
                         ),
@@ -220,7 +339,7 @@ class _ScheduleSheetState extends State<_ScheduleSheet>
                       TextButton(
                         onPressed: busy
                             ? null
-                            : () => change(() => remove(plan)),
+                            : () => change(() => remove(item.plan)),
                         style: TextButton.styleFrom(
                           foregroundColor: context.tianlai.error,
                         ),
@@ -231,7 +350,10 @@ class _ScheduleSheetState extends State<_ScheduleSheet>
                   const TianlaiRule(),
                 ],
               const SizedBox(height: 10),
-              Text('回顾会出现在对话里。错过的回顾会在下次打开时补查。', style: text.bodySmall),
+              Text(
+                '错过的回顾会在下次打开时合并。上次还没处理完，就保留原任务，等你继续。',
+                style: text.bodySmall,
+              ),
               const SizedBox(height: 12),
               const TianlaiRule(),
               if (reminder != null)

@@ -6,6 +6,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tianlai/agent/agent_provider.dart';
 import 'package:tianlai/agent/agent_contract.dart';
 import 'package:tianlai/agent/agent_runtime.dart';
+import 'package:tianlai/agent/agent_task_runner.dart';
 import 'package:tianlai/agent/task_loop.dart';
 import 'package:tianlai/agent/task_read_preview.dart';
 import 'package:tianlai/agent/task_loop_journal.dart';
@@ -19,13 +20,27 @@ import 'package:tianlai/records/record_repository.dart';
 // The trace contains only public actions, never messages, arguments or keys.
 class _Flash extends DeepSeekAgentProvider {
   _Flash(String key)
-    : super(
-        apiKey: key,
-        model: defaultDeepseekPolishModel,
-        maxRetries: 0,
-        maxOutputTokens: 2400,
-      );
+    : super(apiKey: key, model: defaultDeepseekPolishModel, maxRetries: 0);
   final actions = <String>[];
+  @override
+  Stream<AgentProviderStreamEvent> stream({
+    required List<Map<String, Object?>> messages,
+    required List<Map<String, Object?>> tools,
+    AgentCancellationToken? cancellation,
+    void Function()? onRetry,
+  }) async* {
+    expect(model, 'deepseek-flash');
+    await for (final event in super.stream(
+      messages: messages,
+      tools: tools,
+      cancellation: cancellation,
+      onRetry: onRetry,
+    )) {
+      if (event.response case final result?) _observe(result);
+      yield event;
+    }
+  }
+
   @override
   Future<AgentProviderResponse> complete({
     required List<Map<String, Object?>> messages,
@@ -40,16 +55,25 @@ class _Flash extends DeepSeekAgentProvider {
       cancellation: cancellation,
       onRetry: onRetry,
     );
+    _observe(result);
+    return result;
+  }
+
+  void _observe(AgentProviderResponse result) {
     final call = result.toolCalls.firstOrNull;
-    if (call?.name == 'ask_task_detail') {
-      actions.add('ask_detail');
-      return result;
+    if (call == null) {
+      actions.add('reply');
+      return;
     }
-    final action = call?.arguments['action'];
+    if (call.name == 'ask_task_detail') {
+      actions.add('ask_detail');
+      return;
+    }
+    final action = call.arguments['action'];
     actions.add(
-      call?.name == 'create_task'
+      call.name == 'create_task'
           ? 'plan'
-          : call?.name == 'review_task_answer'
+          : call.name == 'review_task_answer'
           ? 'review'
           : const {
               'next',
@@ -61,12 +85,161 @@ class _Flash extends DeepSeekAgentProvider {
           ? action as String
           : 'invalid',
     );
-    return result;
   }
 }
 
 void main() {
   sqfliteFfiInit();
+  for (final sample in [
+    (label: '倾诉', request: '我今天有点累，工作和旅行挤在一起了，只想找人说说话，不用做安排。', action: 'reply'),
+    (
+      label: '讨论能力',
+      request: '假设以后我想把两次活动的步数做成对比，你能怎么办？今天不要查资料。',
+      action: 'reply',
+    ),
+    (
+      label: '缺少定位线索',
+      request: '把那次活动当天的手札、音乐随感和照片整理在一起，看看当时发生了什么。',
+      action: 'ask_detail',
+    ),
+  ]) {
+    test(
+      'Flash 普通发送 · ${sample.label}',
+      () async {
+        final key = Platform.environment['DEEPSEEK_API_KEY'];
+        if (key == null || key.isEmpty) fail('缺少运行时凭据');
+        final root = await Directory.systemTemp.createTemp('dialog-boundary-');
+        addTearDown(() => root.delete(recursive: true));
+        final repo = await RecordRepository.open(
+          '${root.path}/db',
+          factory: databaseFactoryFfiNoIsolate,
+        );
+        addTearDown(repo.close);
+        final provider = _Flash(key);
+        final runtime = AgentRuntime(repo, provider: provider);
+        final thread = (await runtime.generalThread()).id;
+        final watch = Stopwatch()..start();
+        addTearDown(() {
+          // ignore: avoid_print
+          print(
+            'boundary ${sample.label} calls=${provider.actions.length} elapsedMs=${watch.elapsedMilliseconds} actions=${provider.actions.join(",")}',
+          );
+        });
+        await runtime.answer(
+          await runtime.send(thread, sample.request),
+          stream: true,
+        );
+        expect(provider.actions, [sample.action]);
+        expect(await runtime.tasks(), isEmpty);
+        expect(await runtime.toolConfirmations(), isEmpty);
+        expect(await repo.database.query('agent_tool_calls'), isEmpty);
+      },
+      skip: Platform.environment['TIANLAI_LIVE_DEEPSEEK'] != '1',
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+  }
+  for (final work in [false, true]) {
+    test(
+      'Flash 普通发送 · ${work ? "工作交接" : "搬家复验"}中断恢复后交付',
+      () async {
+        final key = Platform.environment['DEEPSEEK_API_KEY'];
+        if (key == null || key.isEmpty) fail('缺少运行时凭据');
+        final root = await Directory.systemTemp.createTemp('resume-dialog-');
+        addTearDown(() => root.delete(recursive: true));
+        Future<RecordRepository> open() => RecordRepository.open(
+          '${root.path}/db',
+          factory: databaseFactoryFfiNoIsolate,
+        );
+        var repo = await open();
+        addTearDown(() => repo.close());
+        final notes = work
+            ? {
+                '北桥初审': '最初计划周一交付宣传册和展板，由林青核对。',
+                '北桥终审': '宣传册已经交付，展板仍在等打样。核对人改为周宁。',
+              }
+            : {
+                '新居交接': '发现窗框漏水和门铃故障，物业承诺周五修好两处。',
+                '补修复验': '窗框已经修好。门铃还没修，答应下周再来。',
+              };
+        for (final (i, n) in notes.entries.indexed) {
+          await repo.save(
+            RecordDraft(
+              id: 'draft-$i',
+              scope: 's$i',
+              entryId: 'entry$i',
+              kind: DraftKind.create,
+              targetId: null,
+              baseRevision: null,
+              occurredAt: DateTime(2026, 4, 8 + i * 4),
+              title: n.key,
+              body: n.value,
+              allowAi: true,
+            ),
+          );
+        }
+        final goal = work
+            ? '帮我对照《北桥初审》和《北桥终审》这两篇手札，按最新进展写一份交接摘要。列清已交付、仍在等待的东西和现任核对人，别把计划当成果。'
+            : '对照《新居交接》和《补修复验》两份手札，按复验结果给我写一份跟进清单，分别列出修好的和还得催的项目，承诺不算完工。';
+        final provider = _Flash(key);
+        var runtime = AgentRuntime(repo, provider: provider);
+        final thread = (await runtime.generalThread()).id;
+        final watch = Stopwatch()..start();
+        addTearDown(() {
+          // ignore: avoid_print
+          print(
+            'resume work=$work calls=${provider.actions.length} elapsedMs=${watch.elapsedMilliseconds} actions=${provider.actions.join(",")}',
+          );
+        });
+        await runtime.answer(await runtime.send(thread, goal), stream: true);
+        expect(provider.actions, ['plan']);
+        final proposal = (await runtime.toolConfirmations(
+          pendingOnly: true,
+        )).single;
+        final preview = (await TaskReadPreview.load(repo.database, proposal))!;
+        final inputs = proposal.parsedArguments['stepInputs'] as List;
+        expect(inputs.length, greaterThanOrEqualTo(2));
+        expect(
+          inputs.every(
+            (i) => i['tool'] == 'search_records'
+                ? notes.keys.any((n) => n.contains(i['query'] as String))
+                : i['tool'] == 'get_record' && i['fromStep'] is int,
+          ),
+          isTrue,
+          reason: '查找应限于指定手札，实际计划为 $inputs',
+        );
+        final task = await runtime.confirmLocalPlan(preview);
+        final runner = AgentTaskRunner(runtime);
+        final step = (await runner.progress(thread, task))!.next!;
+        await runner.run(task, onlyStep: step);
+        final before = (await runtime.taskSteps(task)).first;
+        await repo.close();
+        repo = await open();
+        runtime = AgentRuntime(repo, provider: provider);
+        await runtime.recoverInterruptedTasks();
+        final session = await TaskLoop.open(runtime, thread, task);
+        expect(provider.actions, ['plan']);
+        expect(session.originalGoal == goal, isTrue);
+        final answer = await session.run(session.originalGoal!);
+        expect(answer.stop, LoopStop.answered);
+        expect((await runtime.taskSteps(task)).first, before);
+        final terms = work ? ['宣传册', '展板', '周宁'] : ['窗框', '门铃'];
+        for (final token in terms) {
+          expect(answer.text.contains(token), isTrue, reason: '缺少应交付要素 $token');
+        }
+        expect(
+          answer.citations.map((c) => c.step).toSet().length,
+          greaterThanOrEqualTo(2),
+        );
+        final journal = TaskLoopJournal(session, answer, goal);
+        final receipt = await journal.confirm(isCurrent: () => true);
+        final saved = await repo.save(receipt.draft!);
+        expect((await journal.preview()).entryId, saved.id);
+        expect(receipt.draft!.body.contains(answer.text), isTrue);
+      },
+      skip: Platform.environment['TIANLAI_LIVE_DEEPSEEK'] != '1',
+      timeout: const Timeout(Duration(minutes: 3)),
+    );
+  }
   test(
     'Flash 一句话串联手札、确认记忆、照片、音乐与生活读数',
     () async {
@@ -147,7 +320,9 @@ void main() {
           'mixed calls=${provider.actions.length} elapsedMs=${clock.elapsedMilliseconds} actions=${provider.actions.join(",")}',
         );
       });
-      await runtime.answer(await runtime.send(thread, goal, planOnly: true));
+      await runtime.answer(await runtime.send(thread, goal), stream: true);
+      expect(provider.actions, ['plan']);
+      expect(await runtime.tasks(), isEmpty);
       final proposal = (await runtime.toolConfirmations(
         pendingOnly: true,
       )).single;
@@ -268,7 +443,7 @@ void main() {
             'actions=${provider.actions.join(",")}',
           );
         });
-        await runtime.answer(await runtime.send(thread, goal, planOnly: true));
+        await runtime.answer(await runtime.send(thread, goal), stream: true);
         expect(await runtime.tasks(), isEmpty);
         expect(provider.actions.single, 'plan', reason: '规划首轮未形成可核对的查找');
         final proposal = (await runtime.toolConfirmations(

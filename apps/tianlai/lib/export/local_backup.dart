@@ -839,11 +839,13 @@ class LocalBackupStore {
           for (final field in row.entries) {
             final local = matches.single[field.key];
             if (local == field.value) continue;
-            // A reduced backup of this same library must not overwrite or
-            // conflict with the original, more complete local receipt.
+            // Either backup may have been restored first. Accept only the
+            // exact reduced form of the other receipt, never two different
+            // full results. Keep the local receipt and review live sources.
             if (field.key == 'result_json' &&
                 _taskTables.contains(table) &&
-                _withoutMemoryResults(local) == field.value) {
+                (_withoutMemoryResults(local) == field.value ||
+                    _withoutMemoryResults(field.value) == local)) {
               continue;
             }
             throw const RecordConflict('有一份资料在手机和备份中内容不同。已停止恢复，手机上的内容没有改变。');

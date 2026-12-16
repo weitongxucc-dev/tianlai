@@ -134,6 +134,58 @@ void main() {
     expect((await runtime.messages(thread)).single.role.name, 'user');
   });
 
+  test('普通发送先提出计划，未确认前不查资料，保留完整原话', () async {
+    final model = _Observer([plan, (content: '可以，聊点别的。', toolCalls: [])]);
+    final runtime = AgentRuntime(repo, provider: model);
+    final thread = (await runtime.generalThread()).id;
+    const goal = '把盐湖那天的手札和确认过的记忆合在一起回顾一下。';
+    await runtime.answer(await runtime.send(thread, goal), stream: true);
+    expect(model.sent, hasLength(1));
+    final item = (await runtime.toolConfirmations()).single;
+    expect(item.status, 'pending');
+    expect(await runtime.tasks(), isEmpty);
+    expect(
+      (await repo.database.query(
+        'agent_tool_calls',
+      )).map((r) => r['tool_name']),
+      ['create_task'],
+    );
+    final task = await runtime.confirmLocalPlan(
+      (await TaskReadPreview.load(repo.database, item))!,
+    );
+    final loop = await TaskLoop.open(
+      runtime,
+      thread,
+      task,
+      includePlanning: true,
+    );
+    expect(loop.originalGoal, goal);
+    expect(loop.callsLeft, 19);
+    await runtime.answer(await runtime.send(thread, '我们聊点别的吧'));
+    expect(model.sent.last, isNot(contains('盐湖')));
+  });
+
+  test('普通对话中计划和读取混在一起不会执行', () async {
+    final model = _Observer([
+      (
+        content: null,
+        toolCalls: [
+          (id: 'read', name: 'search_records', arguments: {'query': '盐湖'}),
+          ...plan.toolCalls,
+        ],
+      ),
+    ]);
+    final runtime = AgentRuntime(repo, provider: model);
+    final thread = (await runtime.generalThread()).id;
+    final message = await runtime.send(thread, '帮我对照整理这些记录');
+    await expectLater(
+      runtime.answer(message, stream: true),
+      throwsA(isA<RecordConflict>()),
+    );
+    expect(await repo.database.query('agent_tool_calls'), isEmpty);
+    expect(await runtime.toolConfirmations(), isEmpty);
+  });
+
   test('规划不准猜手札编号，也不能转到本机读取', () async {
     final model = _Observer([
       (
@@ -285,7 +337,11 @@ void main() {
 
       await waitFor(find.byType(TextField));
       await tester.enterText(find.byType(TextField), '我想整理旅行资料');
-      await tap(find.text('先列计划'));
+      if (scale == 1.0) {
+        await tap(find.byTooltip('发送'));
+      } else {
+        await tap(find.text('先列计划'));
+      }
       await waitFor(find.text('补充这份计划，确认后再查资料'));
       expect(await runtime.tasks(), isEmpty);
       await tester.enterText(find.byType(TextField), '盐湖');

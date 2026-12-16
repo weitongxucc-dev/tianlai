@@ -5,6 +5,7 @@ import 'package:path/path.dart' as path;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tianlai/agent/agent_contract.dart';
 import 'package:tianlai/agent/agent_scheduler.dart';
+import 'package:tianlai/agent/agent_task_runner.dart';
 import 'package:tianlai/records/record.dart';
 import 'package:tianlai/records/record_repository.dart';
 
@@ -51,6 +52,7 @@ void main() {
     now = day(31, 12);
     final first = (await scheduler.runDueSchedules()).single;
     expect(first.windowKey, '${day(29, 11).millisecondsSinceEpoch}');
+    await AgentTaskRunner(repo.agent).run(first.taskId!);
     await repo.database.update(
       'agent_schedules',
       {'next_run_at': day(29, 11).millisecondsSinceEpoch},

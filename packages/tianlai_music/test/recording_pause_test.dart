@@ -275,6 +275,32 @@ void main() {
     },
   );
 
+  for (final missing in [false, true]) {
+    test('拖动进度时自动切歌，上一首校验${missing ? '失败不会暂停新歌' : '通过不会改变新歌进度'}', () async {
+      await start();
+      verification = Completer<void>();
+      final pending = handler.seek(const Duration(seconds: 20));
+      await drain();
+
+      native.currentIndex = 1;
+      await native.emitPosition();
+      await handler.playbackState.firstWhere((state) => state.queueIndex == 1);
+      if (missing) {
+        verification!.completeError(const MusicFailure('上一首文件已缺失'));
+      } else {
+        verification!.complete();
+      }
+      await pending;
+      await drain();
+
+      expect(handler.index, 1);
+      expect(native.seekRequests, isEmpty);
+      expect(native.calls, isNot(contains('pause')));
+      expect(handler.error, isNull);
+      expect(handler.playing, isTrue);
+    });
+  }
+
   test(
     'user pause during ordinary interruption prevents automatic resume',
     () async {

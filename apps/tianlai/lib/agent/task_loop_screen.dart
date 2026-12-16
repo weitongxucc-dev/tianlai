@@ -26,6 +26,7 @@ class _TaskLoopScreenState extends State<TaskLoopScreen>
   final _answer = TextEditingController();
   TaskLoop get session => widget.session;
   TaskLoopResult? _result;
+  List<JournalReference> _references = const [];
   String _context = '';
   String? _error;
   bool _busy = false;
@@ -57,8 +58,9 @@ class _TaskLoopScreenState extends State<TaskLoopScreen>
   }
 
   void _changed() {
-    // While a read is running the session revalidates sources on each round.
-    if (!_busy && _result != null) _stop('资料有变化，请返回重新核对。');
+    // The session revalidates while running. Once it returns, protect the
+    // result even while the local source labels are still being loaded.
+    if (_result != null) _stop('资料有变化，请返回重新核对。');
   }
 
   void _stop([String message = '已停止。已完成的步骤会保留在本机。']) {
@@ -71,6 +73,7 @@ class _TaskLoopScreenState extends State<TaskLoopScreen>
       _error = message;
       _context = '';
       _result = null;
+      _references = const [];
     });
   }
 
@@ -88,6 +91,7 @@ class _TaskLoopScreenState extends State<TaskLoopScreen>
     setState(() {
       _busy = true;
       _result = null;
+      _references = const [];
     });
     try {
       final result = await session.run(
@@ -97,9 +101,12 @@ class _TaskLoopScreenState extends State<TaskLoopScreen>
           if (mounted && _busy) setState(() => _done = done);
         },
       );
+      if (!mounted || !_busy) return;
+      _result = result;
+      final references = await TaskLoopJournal.references(session, result);
       if (mounted && _busy) {
         setState(() {
-          _result = result;
+          _references = references;
           _busy = false;
         });
       }
@@ -121,7 +128,12 @@ class _TaskLoopScreenState extends State<TaskLoopScreen>
         _result == result &&
         ModalRoute.of(context)?.isCurrent == true;
     final repository = session.runtime.repository;
-    final journal = TaskLoopJournal(session, result, _goal.text.trim());
+    final journal = TaskLoopJournal(
+      session,
+      result,
+      _goal.text.trim(),
+      question: _context,
+    );
     try {
       var receipt = await journal.preview();
       if (!mounted || !current()) return;
@@ -132,7 +144,7 @@ class _TaskLoopScreenState extends State<TaskLoopScreen>
             scrollable: true,
             title: const Text('写成手札草稿？'),
             content: Text(
-              '把这次的问题、回答和 ${result.citations.length} 段原文保存在本机。你可以继续修改，默认不供 AI 参考。',
+              '《${journal.draftTitle}》\n\n把完整问题、${_context == journal.title ? '' : '补充问答、'}核对结果和 ${result.citations.length} 段原文保存在本机。你可以继续修改，默认不供 AI 参考。',
             ),
             actions: [
               TextButton(
@@ -306,10 +318,15 @@ class _TaskLoopScreenState extends State<TaskLoopScreen>
                     child: Text(extra ? '暂不补查，返回' : '保留原计划，返回'),
                   ),
                 ],
-                for (final c in result.citations) ...[
+                if (_references.isNotEmpty) ...[
                   const Divider(height: 28),
-                  Text('第 ${c.step} 步 · 原文片段', style: style.labelMedium),
-                  SelectableText(c.quote),
+                  Text('参考原文', style: style.titleMedium),
+                ],
+                for (final source in _references) ...[
+                  const SizedBox(height: 14),
+                  Text(source.label, style: style.labelLarge),
+                  const SizedBox(height: 4),
+                  SelectableText(source.quote),
                 ],
                 const SizedBox(height: 18),
                 if (result.stop == LoopStop.answered &&

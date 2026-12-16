@@ -73,7 +73,7 @@ final class TaskLoop {
   List<String> get proposed => _suggestion?.draft.labels ?? const [];
   final _cancel = AgentCancellationToken();
   int _calls;
-  int get callsLeft => maxCalls - _calls;
+  int get callsLeft => (maxCalls - _calls).clamp(0, maxCalls);
   bool _running = false;
   String? _baseline;
   TaskLoopResult? _deliverable;

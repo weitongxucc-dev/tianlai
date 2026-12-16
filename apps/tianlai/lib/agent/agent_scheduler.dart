@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import '../records/record.dart';
 import 'agent_contract.dart';
 import 'agent_runtime.dart';
+import 'agent_task_runner.dart';
 import 'agent_tools.dart';
 
 enum AgentScheduleCadence {
@@ -53,6 +54,16 @@ typedef AgentScheduleRun = ({
   String? taskId,
   String? error,
   DateTime executedAt,
+});
+
+typedef AgentScheduleProgress = ({
+  AgentSchedule plan,
+  DateTime nextCheck,
+  DateTime? runAt,
+  AgentScheduleRunStatus? runStatus,
+  String? taskId,
+  AgentTaskStatus? taskStatus,
+  int? metricDays,
 });
 
 /// In-app polling only: the caller owns lifecycle and any notifications.
@@ -205,6 +216,136 @@ class AgentScheduler {
     return rows.map((row) => _schedule(row, utc)).toList();
   }
 
+  // Keep one outstanding review per plan. Failed tasks still have a retry
+  // action, unlike a failed enqueue, which has no task to return to.
+  static final _outstanding = [
+    AgentTaskStatus.pending,
+    AgentTaskStatus.running,
+    AgentTaskStatus.waitingForUser,
+    AgentTaskStatus.paused,
+    AgentTaskStatus.failed,
+  ].map((status) => status.storageName).toList();
+  static final _slots = List.filled(_outstanding.length, '?').join(',');
+
+  /// Prefer an unfinished review over a newer receipt from an older release.
+  /// Keep task bodies and previous results out of the list.
+  Future<List<AgentScheduleProgress>> listProgress({String? scheduleId}) async {
+    final utc = _now().isUtc;
+    final rows = await _db.rawQuery(
+      '''SELECT s.*, r.executed_at, r.status AS run_status, r.task_id,
+                t.status AS task_status
+         FROM agent_schedules s
+         LEFT JOIN agent_schedule_runs r ON r.id = (
+           SELECT h.id FROM agent_schedule_runs h
+           LEFT JOIN agent_tasks a ON a.id = h.task_id
+           WHERE h.schedule_id = s.id
+           ORDER BY CASE WHEN a.status IN ($_slots) THEN 0 ELSE 1 END,
+                    h.executed_at DESC, h.rowid DESC LIMIT 1
+         )
+         LEFT JOIN agent_tasks t ON t.id = r.task_id
+         ${scheduleId == null ? '' : 'WHERE s.id = ?'}
+         ORDER BY s.next_run_at, s.id''',
+      [..._outstanding, ?scheduleId],
+    );
+    return rows.map((row) {
+      final plan = _schedule(row, utc);
+      return (
+        plan: plan,
+        nextCheck:
+            _quietUntil(
+              plan.nextRunAt,
+              plan.quietStartHour,
+              plan.quietEndHour,
+            ) ??
+            plan.nextRunAt,
+        runAt: row['executed_at'] == null
+            ? null
+            : _date(row['executed_at'] as int, utc),
+        runStatus: AgentScheduleRunStatus.values
+            .where((status) => status.storageName == row['run_status'])
+            .firstOrNull,
+        taskId: row['task_id'] as String?,
+        taskStatus: row['task_status'] == null
+            ? null
+            : AgentTaskStatus.parse(row['task_status'] as String),
+        metricDays: _metricDays(plan),
+      );
+    }).toList();
+  }
+
+  static int? _metricDays(AgentSchedule plan) {
+    if (plan.toolName != 'query_life_metrics') return null;
+    try {
+      final input = jsonDecode(plan.inputJson);
+      if (input is! Map<String, Object?>) return null;
+      return _localInput(plan.toolName, input)['days'] as int? ?? 7;
+    } on FormatException {
+      return null;
+    } on RecordConflict {
+      return null;
+    }
+  }
+
+  /// Only the single local metrics step shown on the sheet may run here.
+  /// Reopening a finished review reads current data under today's permissions.
+  Future<Map<String, Object?>> reviewMetrics(
+    AgentScheduleProgress shown,
+  ) async {
+    const changed = RecordConflict('回顾已变更，请重新核对。');
+    final plan = shown.plan;
+    final days = shown.metricDays;
+    final id = shown.taskId;
+    if (days == null ||
+        id == null ||
+        (await listProgress(scheduleId: plan.id)).firstOrNull != shown) {
+      throw changed;
+    }
+    final task = await runtime.task(id);
+    final steps = await runtime.taskSteps(id);
+    if (task.threadId != plan.threadId ||
+        task.status != shown.taskStatus ||
+        steps.length != 1 ||
+        steps.single.inputJson != null ||
+        task.inputJson !=
+            jsonEncode(
+              _localInput(plan.toolName, jsonDecode(plan.inputJson)),
+            )) {
+      throw changed;
+    }
+    await AgentRuntime.checkTaskScope(_db, plan.threadId);
+    if (task.status == AgentTaskStatus.succeeded) {
+      return runtime.queryLifeMetrics(days: days);
+    }
+    if (!{
+      AgentTaskStatus.pending,
+      AgentTaskStatus.paused,
+      AgentTaskStatus.failed,
+    }.contains(task.status)) {
+      throw changed;
+    }
+    final step = steps.single;
+    final result = await AgentTaskRunner(runtime).run(
+      id,
+      retryFailed: task.status == AgentTaskStatus.failed,
+      onlyStep: (
+        id: step.id,
+        version: step.updatedAt.millisecondsSinceEpoch,
+        status: task.status,
+      ),
+    );
+    if (result.status != AgentTaskStatus.succeeded ||
+        result.resultJson == null) {
+      throw const RecordConflict('本次回顾没有完成，请核对进度。');
+    }
+    if (jsonDecode(result.resultJson!) case {
+      'tool': 'query_life_metrics',
+      'metrics': final Map<String, Object?> metrics,
+    }) {
+      return metrics;
+    }
+    throw changed;
+  }
+
   /// Poll overdue windows once per schedule; missed occurrences are coalesced.
   Future<List<AgentScheduleRun>> runDueSchedules({DateTime? at}) async {
     final time = at ?? _now();
@@ -255,14 +396,10 @@ class AgentScheduler {
     // restored cursor can point inside that range, including between receipts.
     final history = (await txn.rawQuery(
       '''SELECT MAX(r.executed_at) AS covered_until,
-                MAX(t.status IN (?, ?)) AS blocked
+                MAX(t.status IN ($_slots)) AS blocked
          FROM agent_schedule_runs r LEFT JOIN agent_tasks t ON t.id = r.task_id
          WHERE r.schedule_id = ? AND r.status IN ('triggered', 'failed')''',
-      [
-        AgentTaskStatus.waitingForUser.storageName,
-        AgentTaskStatus.paused.storageName,
-        id,
-      ],
+      [..._outstanding, id],
     )).single;
     final covered = history['covered_until'] as int?;
     if (covered != null && covered >= nominal.millisecondsSinceEpoch) {

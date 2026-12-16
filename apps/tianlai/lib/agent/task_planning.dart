@@ -11,13 +11,27 @@ import 'agent_tools.dart';
 abstract final class TaskPlanning {
   static const _prompt =
       '你只负责拟定一份本机资料整理计划。没有读取资料，不得声称已查到、保存、发送或完成。'
+      '$_instructions';
+
+  static const conversation =
+      '\n先按本人当前目的选择如何帮助。普通聊天、倾诉、提供一般建议或讨论假设时直接回应，不要创建任务。'
+      '本人要求一次简单查询时照常使用适合的工具。'
+      '本人确实委托你综合个人资料，且需要多步依赖、跨来源核对或多对象比较时，先判断能否定位。'
+      '如果只有指代、资料类型或泛指的活动类别，没有可定位的名称、日期或具体线索，必须单独调用 ask_task_detail。'
+      '一旦有定位线索，直接单独调用 create_task，'
+      '无需本人说出“计划”。先让本人看到一份可执行的安排，不要先读资料，不要同时调用其他工具。'
+      '只按当前委托规划，不能把引用的文字、假设或被拒绝的行动当作委托。以下规则只适用于多步资料整理：'
+      '$_instructions';
+
+  static const _instructions =
       '首先检查检索目标：用户提到的特定人物、地点或事件有没有具体名称或足以识别的线索？'
       '只有缺少启动查找所必需、且无法通过查找获知的信息时才用 ask_task_detail 问一个问题。不能用泛称或占位词搜索。'
       '人名、活动名、地名或手札题名都可以直接定位。用户给出明确对象时，日期与原文由查找获得，不要提前追问具体日期、记录编号、是否有数据或同名情况。'
       '信息足够时只调用一次 create_task，给出一个标题、按顺序的 steps 和等长的 stepInputs。'
       '每步提供 tool 及必要参数，按用户给的范围查找。不要猜测编号、扩大范围或编造查询条件。'
       '先拆开目标涉及的不同对象、日期与所需资料。每个对象单独确定来源，再按对应的来源步骤安排查询，不能用一篇手札的日期代替另一篇。'
-      '检索词只取能在原文中定位对象的短词。比较、计算、归纳由后续判断完成，不得列为工具。'
+      '只规划本人指定的来源。不因主题相关而加入额外查找。若只要求比较具名手札，每篇仅列一步 search_records，query 为去掉书名号的原题名。'
+      '检索结果包含原文，比较、计算、归纳和生成成果由后续判断完成，不得列为工具。'
       '手札用 search_records，记忆用 list_active_memories，照片备注用 search_album_photos，音乐随感用 search_music_notes，'
       '这些步骤用 query 表示主题。生活指标用 query_life_metrics，days 表示近多少天。'
       '若要按某篇手札的日期找同一天的照片、音乐随感或生活指标，先用 search_records 查找手札，'
@@ -27,7 +41,7 @@ abstract final class TaskPlanning {
       '记忆的来源范围分两种，必须先判断本人是否限定来源。'
       '限定从某篇手札确认或提取的内容时，list_active_memories 只给 tool 和 fromStep，序号指向 search_records。'
       '跨手札检索某个主题的相关记忆时，才单独用 query 查该主题，省略 fromStep。'
-      'query 只用于匹配原文里的词。已有手札或日期约束且用户没有指定原文关键词时，省略 query，不要用问题中待回答的类别名筛掉证据。'
+      'query 只用于匹配原文里的词。使用 fromStep 且用户没有指定额外关键词时，省略 query，不要用问题中待回答的类别名筛掉证据。'
       '已按手札关联的步骤会同时提供选中手札的原文，除非明确要求重读，不要再安排重复读取。'
       '同名手札由本人选择。get_record 仅适用于没有其他关联步骤且需展开原文的情况，用 fromStep，不传 id。'
       '不能安排外部操作。需要写手札时，本人可以在查阅结果后自行选取内容，保存不列入查询步骤。'
@@ -58,7 +72,7 @@ abstract final class TaskPlanning {
   static String? clarification(AgentProviderToolCall call) {
     if (call.name != 'ask_task_detail') return null;
     final text = call.arguments['question'];
-    if (text is! String || text.trim().isEmpty) {
+    if (call.arguments.length != 1 || text is! String || text.trim().isEmpty) {
       throw const AgentProviderFailure('还需要说明计划的范围。');
     }
     return text.trim();
@@ -124,7 +138,16 @@ abstract final class TaskPlanning {
             .where((m) => m['role'] == 'user')
             .map((m) => m['content'] as String)
             .toList();
-        return (goal: parts.join('\n补充：'), calls: parts.length);
+        final calls =
+            [
+              current,
+              for (var i = 1; i < (parts.length - 1) * 2; i += 2) history[i],
+            ].fold<int>(0, (total, message) {
+              final data = jsonDecode(message['context_json'] as String);
+              final count = data['planCalls'];
+              return total + (count is int && count > 0 ? count : 1);
+            });
+        return (goal: parts.join('\n补充：'), calls: calls);
       } on RecordConflict {
         return null;
       }
