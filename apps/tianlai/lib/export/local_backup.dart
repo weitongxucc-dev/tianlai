@@ -139,6 +139,12 @@ class LocalBackupStore {
     await temporary.create(recursive: true);
     try {
       final tables = await _readTables();
+      if (tables['recording_drafts']!.any(
+        (row) =>
+            const {'starting', 'recording', 'paused'}.contains(row['status']),
+      )) {
+        throw const RecordConflict('请先结束正在进行的录音，再保存副本。');
+      }
       final normalized = _portableTables(tables);
       if (!includeVoices) {
         normalized.remove('voice_settings');
@@ -210,6 +216,17 @@ class LocalBackupStore {
             digest: item.digest,
           ),
       ];
+      // The file manifest must agree with the same original metadata the
+      // receiving installation checks. Reuse the digests from the file scan.
+      final byPath = {for (final file in files) file.archivePath: file};
+      for (final row in normalized['media_originals']!) {
+        if (row['kind'] == 'link') continue;
+        final file = byPath[row['path']];
+        if (file == null) throw _missingOriginal;
+        if (file.bytes != row['bytes'] || file.digest != row['sha256']) {
+          throw const RecordConflict('有原件的内容变了。请找回原来的文件后再保存副本。');
+        }
+      }
       final fileEntries = <Map<String, Object?>>[
         {
           'archivePath': 'data.json',
@@ -404,7 +421,7 @@ class LocalBackupStore {
     if (bound != null && syncOwner != null && bound != syncOwner) {
       throw const RecordConflict('备份来自其他同步账号，无法恢复到当前资料库。');
     }
-    final backupId = _requiredId(manifest['backupId'], 'backupId');
+    final backupId = _requiredId(manifest['backupId']);
     final manifestBytes = await File(
       paths.join(staging.path, 'manifest.json'),
     ).readAsBytes();
@@ -584,10 +601,19 @@ class LocalBackupStore {
     }
     for (final row in result['media_originals']!) {
       if (row['kind'] == 'link') continue;
-      row['path'] = _relativeSupportPath(row['path'] as String);
+      try {
+        row['path'] = _relativeSupportPath(row['path'] as String);
+      } on FileSystemException {
+        if (File(row['path'] as String).existsSync()) rethrow;
+        throw _missingOriginal;
+      }
     }
     return result;
   }
+
+  static const _missingOriginal = RecordConflict(
+    '有原件找不到了。请找回缺少的照片、录音或视频，再保存副本。',
+  );
 
   Future<List<_BackupFile>> _supportFiles({required bool includeVoices}) async {
     final files = <_BackupFile>[];
@@ -695,8 +721,8 @@ class LocalBackupStore {
         throw const FormatException('根对象不是 JSON 对象');
       }
       return value;
-    } on FormatException catch (error) {
-      throw RecordConflict('导出包 JSON 无效：${error.message}');
+    } on FormatException {
+      throw const RecordConflict('无法读懂这份备份，请重新选择完整的副本。');
     }
   }
 
@@ -722,12 +748,12 @@ class LocalBackupStore {
       throw const RecordConflict('导出包清单不完整。');
     }
     if (data['tables'] is! Map) {
-      throw const RecordConflict('导出包缺少数据库快照。');
+      throw const RecordConflict('备份中缺少记录，请重新选择完整的副本。');
     }
     final tables = data['tables'] as Map;
     for (final table in _tables.take(8)) {
       if (tables[table] is! List) {
-        throw const RecordConflict('导出包缺少数据库表。');
+        throw const RecordConflict('备份里的记录不完整，无法恢复。');
       }
     }
   }
@@ -863,7 +889,7 @@ class LocalBackupStore {
         if (keys.isEmpty ||
             !row.keys.every(columns.contains) ||
             keys.any((key) => row[key] == null)) {
-          throw const RecordConflict('导出包字段或记录标识无效。');
+          throw const RecordConflict('无法核对备份里的记录，请换一份副本。');
         }
         final matches = await txn.query(
           table,
@@ -921,7 +947,7 @@ class LocalBackupStore {
         final parent = row['parent_id'] as String?;
         return parent == null || inserted.contains(parent);
       }).toList();
-      if (ready.isEmpty) throw const RecordConflict('导出包的卡片父子关系无效。');
+      if (ready.isEmpty) throw const RecordConflict('无法找到补充内容对应的原手札。');
       for (final row in ready) {
         await transaction.insert('entries', row);
         inserted.add(row['id'] as String);
@@ -1089,11 +1115,11 @@ class LocalBackupStore {
     }
   }
 
-  String _requiredId(Object? value, String name) {
+  String _requiredId(Object? value) {
     if (value is String && RegExp(r'^[a-zA-Z0-9-]{8,80}$').hasMatch(value)) {
       return value;
     }
-    throw RecordConflict('导出包 $name 无效。');
+    throw const RecordConflict('无法识别这份备份，请换一份副本。');
   }
 }
 

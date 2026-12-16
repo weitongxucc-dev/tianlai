@@ -77,6 +77,7 @@ class ReviewReminders {
     repository.addListener(invalidate);
     try {
       String? sent;
+      DateTime? cutoff;
       do {
         changed = false;
         final plans = enabled
@@ -86,11 +87,19 @@ class ReviewReminders {
         final tasks = await store.active();
         if (!isCurrent()) return;
         if (changed) continue;
-        final windows = _windows(plans, tasks, (now ?? DateTime.now)());
+        // Compare the same time range on the verification read. A reminder
+        // that just came due must not be cancelled by the passage of time.
+        if (cutoff != null && _windows(plans, tasks, cutoff) == sent) return;
+        // If a replacement really is needed, exclude already elapsed times.
+        cutoff = (now ?? DateTime.now)();
+        final windows = _windows(plans, tasks, cutoff);
         if (windows == sent) return;
         sent = windows;
         await channel.invokeMethod<void>('background', windows);
-      } while (changed && isCurrent());
+        // Android can acknowledge before an edit already queued in SQLite
+        // commits and notifies listeners. Read behind that transaction even
+        // when no notification has arrived yet. Equal snapshots exit above.
+      } while (isCurrent());
     } finally {
       repository.removeListener(invalidate);
     }

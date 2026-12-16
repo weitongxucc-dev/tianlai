@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as path;
+import '../records/record.dart';
 import '../records/record_repository.dart';
 import '../ui/app_theme.dart';
 import '../ui/dialog_actions.dart';
@@ -99,7 +100,12 @@ Future<void> exportArchive(
       ),
     );
   } catch (error) {
-    if (context.mounted) showFailure(context, error);
+    if (context.mounted) {
+      showFailure(
+        context,
+        error is RecordConflict ? error.message : '没能保存副本。请检查手机剩余空间，再选择保存位置。',
+      );
+    }
   }
 }
 
@@ -139,6 +145,11 @@ Future<void> restoreArchive(
       );
     });
   } catch (error) {
-    if (context.mounted) showFailure(context, error);
+    if (context.mounted) {
+      showFailure(
+        context,
+        error is RecordConflict ? error.message : '没能完成恢复。请核对手机里的记录，再选择完整的副本。',
+      );
+    }
   }
 }

@@ -142,12 +142,24 @@ class _TaskDeliveryEditorState extends State<TaskDeliveryEditor> {
   Future<void> _saveJournal() => _act(() async {
     if (!hasJournal && newAction.text.trim().isNotEmpty) _add();
     final journal = widget.journal;
+    // A saved item replaces its original suggestion, even after reopening.
+    // It may also be a task the person added without a matching excerpt.
+    final reviewed = hasJournal ? const <SavedJournalAction>[] : await saved;
+    if (!mounted) return;
+    final savedIds = {for (final item in reviewed) item.id};
     final receipt = await journal.createDraft(
       widget.materials,
       summary: summary.text,
+      reviewedActions: reviewed,
       actions: [
-        for (final action in actions.values)
-          if (action.text.text.trim().isNotEmpty) action.text.text.trim(),
+        for (final entry in actions.entries)
+          if (!savedIds.contains(entry.key) &&
+              entry.value.text.text.trim().isNotEmpty)
+            entry.value.text.text.trim(),
+        for (final item in reviewed)
+          if (item.status != AgentTaskStatus.succeeded &&
+              item.status != AgentTaskStatus.cancelled)
+            item.title,
       ],
     );
     if (!mounted) return;
@@ -226,7 +238,7 @@ class _TaskDeliveryEditorState extends State<TaskDeliveryEditor> {
                 Text(
                   hasJournal
                       ? '手札已保留。勾选要另外加入本机待办的事项。'
-                      : '清单随摘要存入手札。勾选后可另存为本机待办。',
+                      : '未完成的事项随摘要存入手札。勾选后可另存为本机待办。',
                 ),
                 if (actions.isEmpty && delivered.isEmpty)
                   const Text('选中的素材里没有明确的待办。也可以自己补上。'),
@@ -302,7 +314,13 @@ class _TaskDeliveryEditorState extends State<TaskDeliveryEditor> {
                       child: const Text('加入所选待办'),
                     ),
                     OutlinedButton(
-                      onPressed: busy ? null : _saveJournal,
+                      onPressed:
+                          busy ||
+                              (!hasJournal &&
+                                  snapshot.connectionState !=
+                                      ConnectionState.done)
+                          ? null
+                          : _saveJournal,
                       child: Text(hasJournal ? '打开已有手札' : '保存摘要与行动清单到手札'),
                     ),
                   ],

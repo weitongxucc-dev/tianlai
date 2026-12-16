@@ -245,6 +245,7 @@ class _RecordDetailState extends State<RecordDetail> {
                         allowAi: entry.allowAi && (parent?.allowAi ?? true),
                       ),
                       EntryAttachments(
+                        key: ValueKey((entry.id, entry.revision)),
                         store: widget.repository.attachments,
                         entryId: entry.id,
                       ),
@@ -366,6 +367,10 @@ class _RecordDetailState extends State<RecordDetail> {
                                           addition.allowAi && entry.allowAi,
                                     ),
                                     EntryAttachments(
+                                      key: ValueKey((
+                                        addition.id,
+                                        addition.revision,
+                                      )),
                                       store: widget.repository.attachments,
                                       entryId: addition.id,
                                     ),
@@ -1047,7 +1052,7 @@ class _EntryAttachmentsState extends State<EntryAttachments> {
   Widget build(BuildContext context) => FutureBuilder<List<MediaAttachment>>(
     future: _attachments,
     builder: (context, snapshot) {
-      if (snapshot.hasError) return Text('附件读取失败：${snapshot.error}');
+      if (snapshot.hasError) return const Text('暂时读不到附件，请重新打开这条手札。');
       final attachments = snapshot.data;
       if (attachments == null || attachments.isEmpty) {
         return const SizedBox.shrink();
@@ -1089,7 +1094,7 @@ class _AttachmentCard extends StatelessWidget {
                 width: double.infinity,
                 height: 180,
                 fit: BoxFit.cover,
-                errorBuilder: (_, error, _) => Text('图片原件无法读取：$error'),
+                errorBuilder: (_, _, _) => const Text('暂时无法显示这张照片。'),
               ),
             ),
           )
@@ -1098,8 +1103,8 @@ class _AttachmentCard extends StatelessWidget {
       onTap: () async {
         try {
           await AttachmentDevice.open(attachment);
-        } catch (error) {
-          if (context.mounted) showFailure(context, error);
+        } catch (_) {
+          if (context.mounted) showFailure(context, '暂时打不开这个附件，请稍后重试。');
         }
       },
       child: Column(

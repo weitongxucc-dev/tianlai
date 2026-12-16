@@ -7,6 +7,8 @@ import 'package:tianlai_music/tianlai_music.dart';
 import '../media/original_audio_player.dart';
 import '../companion/memory_screen.dart';
 import '../media/original_audio_device.dart';
+import '../media/recording_store.dart';
+import '../records/record.dart';
 import '../records/record_repository.dart';
 import '../ui/app_theme.dart';
 import '../ui/dialog_actions.dart';
@@ -583,12 +585,15 @@ class _VoiceScreenState extends State<VoiceScreen> {
             children: [
               for (final source in data.sources)
                 ExpansionTile(
+                  key: ValueKey(source.entryId),
                   shape: const Border(),
                   collapsedShape: const Border(),
-                  title: Text(source.title),
+                  title: Text(source.title.isEmpty ? '一段原音' : source.title),
+                  subtitle: Text(
+                    '${dateLabel(source.occurredAt, time: true)} · ${audioTime(source.durationMs)}',
+                  ),
                   children: [
-                    EntryOriginalAudio(
-                      key: ValueKey(source.entryId),
+                    _SavedOriginals(
                       store: widget.repository.recordings,
                       entryId: source.entryId,
                     ),
@@ -734,4 +739,67 @@ class _VoiceScreenState extends State<VoiceScreen> {
       ),
     );
   }
+}
+
+class _SavedOriginals extends StatefulWidget {
+  const _SavedOriginals({required this.store, required this.entryId});
+
+  final RecordingStore store;
+  final String entryId;
+
+  @override
+  State<_SavedOriginals> createState() => _SavedOriginalsState();
+}
+
+class _SavedOriginalsState extends State<_SavedOriginals> {
+  late Future<List<RecordingDraft?>> _recordings = _read();
+
+  Future<List<RecordingDraft?>> _read() async {
+    final store = widget.store;
+    final items = await store.forEntry(widget.entryId);
+    final checked = <RecordingDraft?>[];
+    for (final item in items) {
+      try {
+        await store.validateReady(item.record);
+        checked.add(item);
+      } on RecordConflict {
+        checked.add(null);
+      } on FileSystemException {
+        checked.add(null);
+      }
+    }
+    return checked;
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<RecordingDraft?>>(
+    future: _recordings,
+    builder: (context, snapshot) {
+      final items = snapshot.data;
+      if (items == null && !snapshot.hasError) {
+        return const LinearProgressIndicator();
+      }
+      return Column(
+        children: [
+          for (final item
+              in items?.whereType<RecordingDraft>() ?? const <RecordingDraft>[])
+            OriginalAudioPlayer(key: ValueKey(item.id), recording: item),
+          if (items == null || items.isEmpty || items.contains(null))
+            ListTile(
+              title: Text(
+                items == null ? '暂时打不开这段原音。' : '本机找不到完整的原音文件，请恢复原件后重试。',
+              ),
+              trailing: TextButton(
+                onPressed: snapshot.connectionState == ConnectionState.waiting
+                    ? null
+                    : () => setState(() {
+                        _recordings = _read();
+                      }),
+                child: const Text('重试'),
+              ),
+            ),
+        ],
+      );
+    },
+  );
 }

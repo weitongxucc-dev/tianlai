@@ -329,6 +329,54 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('缺失原图时明确告知原因，找回后可再导出，系统报错不暴露路径', (tester) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var saves = 0;
+    messenger.setMockMethodCallHandler(_backupChannel, (call) async {
+      expect(call.method, 'saveFile');
+      saves++;
+      throw PlatformException(code: 'save_failed', message: directory.path);
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(_backupChannel, null));
+    final image = File(
+      path.join(repository.attachments.originalsDirectory.path, 'lake.png'),
+    );
+    await tester.runAsync(() async {
+      await insertPhoto(
+        repository,
+        id: 'lake',
+        capturedAt: DateTime(2026, 1, 1),
+      );
+      await image.delete();
+    });
+    await home(tester);
+    await _openArchive(tester);
+    Future<void> save() async {
+      await tester.tap(find.text('保存一份副本'));
+      await _find(tester, find.text('要带走哪些内容？'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.widgetWithText(FilledButton, '导出'));
+    }
+
+    await save();
+    await _find(tester, find.textContaining('有原件找不到了'));
+    expect(saves, 0);
+    expect(find.textContaining(directory.path), findsNothing);
+    ScaffoldMessenger.of(
+      tester.element(find.text('保存一份副本')),
+    ).removeCurrentSnackBar();
+    await tester.runAsync(() => image.writeAsBytes(tinyPng));
+    await _find(tester, find.text('已登记媒体原件 ${tinyPng.length} B'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await save();
+    await _find(tester, find.textContaining('没能保存副本'));
+    expect(saves, 1);
+    expect(find.textContaining('save_failed'), findsNothing);
+    expect(find.textContaining(directory.path), findsNothing);
+    expect(find.textContaining('已导出本机资料'), findsNothing);
+    expect(await tester.runAsync(image.readAsBytes), tinyPng);
+  });
+
   testWidgets('取消系统保存不会提示已导出，也不保留临时副本', (tester) async {
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;

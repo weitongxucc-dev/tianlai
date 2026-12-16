@@ -444,6 +444,79 @@ void main() {
     },
   );
 
+  test('原件被同长度文件替换或丢失时不交付无法恢复的副本，找回后可重试', () async {
+    final originals = await repository.attachments.originalsDirectory.create(
+      recursive: true,
+    );
+    final source = File(path.join(originals.path, 'lake.png'));
+    const bytes = [1, 2, 3, 4];
+    await source.writeAsBytes(bytes);
+    final photo = await repository.attachments.registerCopied(
+      id: 'lake-photo',
+      filePath: source.path,
+      kind: AttachmentKind.image,
+      mime: 'image/png',
+      displayName: '湖面.png',
+      width: 2,
+      height: 2,
+      durationMs: 0,
+    );
+    await repository.save(
+      recordDraft('lake-operation', 'lake-entry', attachmentIds: [photo.id]),
+    );
+    final backup = LocalBackupStore(repository);
+    final target = File(path.join(temporary.path, 'lake.zip'));
+    await source.writeAsBytes([4, 3, 2, 1]);
+    for (final missing in [false, true]) {
+      if (missing) await source.delete();
+      await expectLater(
+        backup.exportTo(target),
+        throwsA(isA<RecordConflict>()),
+      );
+      expect(await target.exists(), isFalse);
+    }
+    await source.writeAsBytes(bytes);
+    await backup.exportTo(target);
+    final other = await RecordRepository.open(
+      path.join(temporary.path, 'other', 'records.sqlite'),
+      factory: databaseFactoryFfiNoIsolate,
+    );
+    try {
+      final restored = await LocalBackupStore(other).importFrom(target);
+      expect(restored.skipped, isFalse);
+      final row = (await other.database.query('media_originals')).single;
+      expect(await File(row['path'] as String).readAsBytes(), bytes);
+      expect(
+        (await other.database.query('entry_media')).single['media_id'],
+        photo.id,
+      );
+    } finally {
+      await other.close();
+    }
+  });
+
+  test('正在录音或暂停时不把未完成的声音当作完整副本交付', () async {
+    final target = File(path.join(temporary.path, 'active.zip'));
+    await repository.recordings.create(
+      'active-recording',
+      recordDraft(
+        'voice-operation',
+        'voice-entry',
+        recordingIds: ['active-recording'],
+      ),
+    );
+    for (final status in ['starting', 'recording', 'paused']) {
+      await repository.recordings.setStatus('active-recording', status);
+      await expectLater(
+        LocalBackupStore(repository).exportTo(target),
+        throwsA(
+          isA<RecordConflict>().having((e) => e.message, '提示', contains('录音')),
+        ),
+      );
+      expect(await target.exists(), isFalse);
+    }
+  });
+
   test('corrupted data is rejected before any restore mutation', () async {
     await repository.save(
       recordDraft('corrupt-operation', 'corrupt-entry', body: '完整记录'),

@@ -93,7 +93,7 @@ class _RecordEditorState extends State<RecordEditor> {
   late RecordDraft _draft;
   final _bodyFocus = FocusNode();
   Future<void> _draftWrites = Future.value();
-  Object? _draftError;
+  String? _draftError;
   int _pendingWrites = 0;
   bool _stored = false;
   bool _saving = false;
@@ -119,8 +119,8 @@ class _RecordEditorState extends State<RecordEditor> {
       (items) {
         if (mounted && items.isNotEmpty) setState(() => _hasAudio = true);
       },
-      onError: (Object error) {
-        if (mounted) setState(() => _draftError = '原音读取失败：$error');
+      onError: (Object _) {
+        if (mounted) setState(() => _draftError = '暂时读不到原音，请稍后重试。');
       },
     );
     _attachments = _loadAttachments();
@@ -128,8 +128,8 @@ class _RecordEditorState extends State<RecordEditor> {
       (items) {
         if (mounted && items.isNotEmpty) setState(() => _hasAttachment = true);
       },
-      onError: (Object error) {
-        if (mounted) setState(() => _draftError = '附件读取失败：$error');
+      onError: (Object _) {
+        if (mounted) setState(() => _draftError = '暂时读不到附件，请稍后重试。');
       },
     );
   }
@@ -164,7 +164,9 @@ class _RecordEditorState extends State<RecordEditor> {
         _stored = true;
         _draftError = null;
       } catch (error) {
-        _draftError = error;
+        _draftError = error is RecordConflict
+            ? error.message
+            : '草稿未能保存，请重试保存后再离开。';
       } finally {
         _pendingWrites--;
         if (mounted) setState(() {});
@@ -206,6 +208,7 @@ class _RecordEditorState extends State<RecordEditor> {
       return;
     }
     FocusScope.of(context).unfocus();
+    ScaffoldMessenger.of(context).removeCurrentSnackBar();
     setState(() => _saving = true);
     try {
       await _draftWrites;
@@ -220,7 +223,12 @@ class _RecordEditorState extends State<RecordEditor> {
         ),
       );
     } catch (error) {
-      if (mounted) showFailure(context, error);
+      if (mounted) {
+        showFailure(
+          context,
+          error is RecordConflict ? error.message : '这次没能保存，内容还在编辑页，请重试。',
+        );
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -262,8 +270,8 @@ class _RecordEditorState extends State<RecordEditor> {
         durationMs: picked.durationMs,
       );
       _includeAttachment(saved);
-    } catch (error) {
-      if (mounted) showFailure(context, error);
+    } catch (_) {
+      if (mounted) showFailure(context, '没能添加附件，请重新选择。');
     } finally {
       if (mounted) setState(() => _attachmentBusy = false);
     }
@@ -297,7 +305,12 @@ class _RecordEditorState extends State<RecordEditor> {
       final saved = await widget.repository.attachments.addLink(value);
       _includeAttachment(saved);
     } catch (error) {
-      if (mounted) showFailure(context, error);
+      if (mounted) {
+        showFailure(
+          context,
+          error is RecordConflict ? error.message : '没能添加链接，请稍后重试。',
+        );
+      }
     } finally {
       if (mounted) setState(() => _attachmentBusy = false);
     }
@@ -307,7 +320,7 @@ class _RecordEditorState extends State<RecordEditor> {
     await _draftWrites;
     if (!mounted) return;
     if (_draftError != null) {
-      showFailure(context, '草稿未写入，请重试保存后再离开。$_draftError');
+      showFailure(context, _draftError!);
       return;
     }
     Navigator.of(context).pop();
@@ -624,7 +637,7 @@ class _RecordEditorState extends State<RecordEditor> {
                       ),
                       if (_draftError != null)
                         Text(
-                          '草稿保存失败：$_draftError',
+                          _draftError!,
                           style: text.bodySmall?.copyWith(
                             color: context.tianlai.error,
                           ),
@@ -658,8 +671,8 @@ class _RecordEditorState extends State<RecordEditor> {
                                 key: ValueKey(original.id),
                                 recording: original,
                               ),
-                            if (snapshot.hasError)
-                              Text('原音读取失败：${snapshot.error}'),
+                            if (snapshot.hasError && _draftError == null)
+                              const Text('暂时读不到原音，请稍后重试。'),
                           ],
                         ),
                       ),
@@ -668,6 +681,8 @@ class _RecordEditorState extends State<RecordEditor> {
                         builder: (context, snapshot) => Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            if (snapshot.hasError && _draftError == null)
+                              const Text('暂时读不到附件，请稍后重试。'),
                             for (final attachment
                                 in snapshot.data ?? <MediaAttachment>[])
                               ListTile(
@@ -707,10 +722,12 @@ class _RecordEditorState extends State<RecordEditor> {
                                   );
                                   try {
                                     await AttachmentDevice.open(attachment);
-                                  } catch (error) {
+                                  } catch (_) {
                                     if (!mounted) return;
                                     messenger.showSnackBar(
-                                      SnackBar(content: Text('未能完成：$error')),
+                                      const SnackBar(
+                                        content: Text('暂时打不开这个附件，请稍后重试。'),
+                                      ),
                                     );
                                   }
                                 },

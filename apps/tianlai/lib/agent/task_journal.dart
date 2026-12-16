@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
@@ -80,8 +81,11 @@ class TaskJournal {
     return [for (final text in excerpts) '• $text'].join('\n');
   }
 
-  Future<List<SavedJournalAction>> savedActions() async {
-    final rows = await _runtime.database.query(
+  Future<List<SavedJournalAction>> savedActions() =>
+      _savedActions(_runtime.database);
+
+  Future<List<SavedJournalAction>> _savedActions(DatabaseExecutor db) async {
+    final rows = await db.query(
       'agent_tasks',
       columns: ['id', 'title', 'status'],
       where: 'thread_id = ? AND id LIKE ?',
@@ -328,6 +332,7 @@ class TaskJournal {
     Iterable<JournalExcerpt> selection, {
     String? summary,
     List<String> actions = const [],
+    List<SavedJournalAction>? reviewedActions,
   }) async {
     final chosen = selection.toSet();
     if (chosen.isEmpty) throw const RecordConflict('请先选一段文字。');
@@ -339,6 +344,10 @@ class TaskJournal {
       final title = await _checkTask(txn);
       final found = await _receipt(txn);
       if (found.entryId != null || found.draft != null) return found;
+      if (reviewedActions != null &&
+          !listEquals(reviewedActions, await _savedActions(txn))) {
+        throw const RecordConflict('待办有变化，请核对更新后的清单再保存。');
+      }
       final sources = {
         for (final part in chosen) part: await _sourceLabel(txn, part),
       };
