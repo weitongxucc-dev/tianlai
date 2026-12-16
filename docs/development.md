@@ -13,12 +13,14 @@
 
 ### 任务的调整和补查
 
+研发构建配置官方 DeepSeek 后，Agent 优先使用 `deepseek-flash`，旧的 Pro 选择不生效。正式版主备选择和语音配置独立。统一上限由 `AgentLoop.maxModelCalls` 定义。模拟测试覆盖完整预算，在线测试仅用合成资料。
+
 | 情况 | 执行与确认 | 维护位置 |
 |---|---|---|
-| 对话调用工具 | 最多三轮工具，最后一轮只收文字。提议与执行结果分开 | [统一循环](../apps/tianlai/lib/agent/agent_loop.dart)、[对话](../apps/tianlai/lib/agent/agent_runtime.dart) |
-| 多步任务 | 本人选择在线判断，固定服务，追问和最后复核共用最多六轮。每步最多三条片段，每条最多 320 字 | [任务循环](../apps/tianlai/lib/agent/task_loop.dart)、[取证](../apps/tianlai/lib/agent/loop_evidence.dart) |
+| 对话调用工具 | 单次答复最多调用模型 20 次，第 20 次只收文字。裁剪历史时优先保留本轮问题和完整工具组 | [统一循环](../apps/tianlai/lib/agent/agent_loop.dart)、[对话](../apps/tianlai/lib/agent/agent_runtime.dart) |
+| 多步任务 | 本人选择在线判断，固定服务。判断、追问、改计划、补查决策和复核共用最多 20 次。每步最多三条片段，每条最多 320 字。超出窗口先移除末尾片段，保留编号并拒绝引用未发送内容 | [任务循环](../apps/tianlai/lib/agent/task_loop.dart)、[取证](../apps/tianlai/lib/agent/loop_evidence.dart) |
 | 调整未完成步骤 | 全部保留且依赖合法的调序可直接执行。新增、替换、删除或改范围均先核对，已做部分的回执保留 | [决策](../apps/tianlai/lib/agent/loop_decision.dart)、[修改和续办](../apps/tianlai/lib/agent/task_revision.dart) |
-| 原任务已结束但缺依据 | 原步骤结束后模型可提议补查。答案复核发现缺项且预算足够时也可重新决策。每次会话至多批准一份补查，确认后单独保存，通过原任务编号追溯，沿用只读范围和选定来源指针，不复制旧正文或重做原步骤 | [答案核对](../apps/tianlai/lib/agent/loop_review.dart)、[连续任务测试](../apps/tianlai/test/task_loop_test.dart) |
+| 原任务已结束但缺依据 | 步骤结束或复核发现缺项后，可连续提出补查。每份新增范围分别确认并保存，沿用只读范围和选定来源，保留旧结果。拒绝重复查询，预留后续判断与核对次数 | [答案核对](../apps/tianlai/lib/agent/loop_review.dart)、[连续任务测试](../apps/tianlai/test/task_loop_test.dart) |
 | 取消、切后台或授权变化 | 停止后续在线请求。保留本地进度，重新进入要重新授权。已发出的内容无法收回，离开时临时在线结论不自动保存 | [任务界面](../apps/tianlai/lib/agent/task_loop_screen.dart) |
 
 ## 资料归属与通用实现

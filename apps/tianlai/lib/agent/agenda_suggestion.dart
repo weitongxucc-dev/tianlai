@@ -4,6 +4,8 @@ import '../companion/companion_memory.dart';
 import '../ui/app_theme.dart';
 import 'local_follow_up.dart';
 
+export 'follow_ups.dart' show agendaOverdueId, agendaOverduePrefix;
+
 typedef PlanMoment = ({
   String title,
   DateTime at,
@@ -21,10 +23,6 @@ typedef AgendaContext = ({
 });
 
 const agendaDismissId = 'agenda-suggestion-today';
-const agendaOverduePrefix = 'agenda-overdue:';
-
-String agendaOverdueId(String taskId, DateTime at) =>
-    '$agendaOverduePrefix$taskId:${at.millisecondsSinceEpoch}';
 
 enum AgendaKind {
   weather('天气'),

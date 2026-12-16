@@ -53,7 +53,7 @@ class DailyAgenda extends StatefulWidget {
   final Iterable<CompanionMemory> currentMemories;
   final Set<String> stoppedOverdue;
   final Map<String, DateTime> snoozedOverdue;
-  final ValueChanged<String>? onStopOverdue;
+  final ValueChanged<FollowUp>? onStopOverdue;
   final ValueChanged<FollowUp>? onSnoozeOverdue;
   final void Function(FollowUp, DateTime)? onResumeOverdue;
   final AgendaHint? externalHint;
@@ -337,7 +337,7 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
             stoppedOverdue: widget.stoppedOverdue,
             snoozedOverdue: widget.snoozedOverdue,
           );
-    final snoozeTask = choice?.overdueId == null
+    final overdueTask = choice?.overdueId == null
         ? null
         : timed
               .map((line) => line.task)
@@ -408,12 +408,11 @@ class _DailyAgendaState extends State<DailyAgenda> with WidgetsBindingObserver {
                 choice.memoryRecord != null && widget.onOpenMemory != null
                 ? () => widget.onOpenMemory!(choice.memoryRecord!)
                 : null,
-            stopOverdue:
-                choice.overdueId != null && widget.onStopOverdue != null
-                ? () => widget.onStopOverdue!(choice.overdueId!)
+            stopOverdue: overdueTask != null && widget.onStopOverdue != null
+                ? () => widget.onStopOverdue!(overdueTask)
                 : null,
-            snoozeOverdue: snoozeTask != null && widget.onSnoozeOverdue != null
-                ? () => widget.onSnoozeOverdue!(snoozeTask)
+            snoozeOverdue: overdueTask != null && widget.onSnoozeOverdue != null
+                ? () => widget.onSnoozeOverdue!(overdueTask)
                 : null,
             dismiss: scope.dismiss,
             open: choice.kind == AgendaKind.review ? scope.write : _open,

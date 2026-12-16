@@ -812,38 +812,68 @@ class AgentComposer extends StatelessWidget {
   }
 }
 
+enum _CaptureChoice { photo, audio, file, audioDrafts }
+
 Future<void> openAgentCapture(
   BuildContext context,
   RecordRepository repository,
 ) async {
-  final choice = await showModalBottomSheet<AttachmentKind>(
+  final pendingCount = repository.recordings.pending().then(
+    (drafts) => drafts.length,
+    onError: (Object _) => 0,
+  );
+  final choice = await showModalBottomSheet<_CaptureChoice>(
     context: context,
     builder: (context) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const ListTile(title: Text('保存到本机手札')),
-          for (final (kind, icon, label) in const [
-            (AttachmentKind.image, Icons.photo_outlined, '选择照片'),
-            (AttachmentKind.audio, Icons.mic_none_rounded, '录原音'),
-            (AttachmentKind.file, Icons.attach_file_rounded, '选择文件'),
-          ])
-            ListTile(
-              leading: Icon(icon),
-              title: Text(label),
-              onTap: () => Navigator.pop(context, kind),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(title: Text('保存到本机手札')),
+            FutureBuilder<int>(
+              future: pendingCount,
+              builder: (context, snapshot) {
+                final count = snapshot.data ?? 0;
+                if (count == 0) return const SizedBox.shrink();
+                return ListTile(
+                  leading: const Icon(Icons.drafts_outlined),
+                  title: const Text('继续原音草稿'),
+                  subtitle: Text('$count 份待处理的本机草稿'),
+                  onTap: () =>
+                      Navigator.pop(context, _CaptureChoice.audioDrafts),
+                );
+              },
             ),
-        ],
+            for (final (choice, icon, label) in const [
+              (_CaptureChoice.photo, Icons.photo_outlined, '选择照片'),
+              (_CaptureChoice.audio, Icons.mic_none_rounded, '录原音'),
+              (_CaptureChoice.file, Icons.attach_file_rounded, '选择文件'),
+            ])
+              ListTile(
+                leading: Icon(icon),
+                title: Text(label),
+                onTap: () => Navigator.pop(context, choice),
+              ),
+          ],
+        ),
       ),
     ),
   );
   if (choice == null || !context.mounted) return;
-  if (choice == AttachmentKind.audio) {
+  if (choice == _CaptureChoice.audioDrafts) {
+    await openRecordingDrafts(context, repository);
+    return;
+  }
+  if (choice == _CaptureChoice.audio) {
     await openRecording(context, repository);
     return;
   }
   try {
-    final picked = await AttachmentDevice.pick(choice);
+    final picked = await AttachmentDevice.pick(
+      choice == _CaptureChoice.photo
+          ? AttachmentKind.image
+          : AttachmentKind.file,
+    );
     if (picked == null) return;
     final attachment = await repository.attachments.registerCopied(
       id: picked.id,

@@ -37,6 +37,7 @@ class _AiConfigScreenState extends State<_ConfigForm> {
   late final TextEditingController _ttsModel;
   bool _busy = false;
   bool _ready = false;
+  bool _fixedFlash = false;
 
   @override
   void initState() {
@@ -62,6 +63,7 @@ class _AiConfigScreenState extends State<_ConfigForm> {
       _minimaxBaseUrl.text = config.minimaxBaseUrl;
       _deepseekBaseUrl.text = config.deepseekBaseUrl;
       _minimaxPolishModel.text = config.minimaxPolishModel;
+      _fixedFlash = config.useDevelopmentFlash;
       _deepseekPolishModel.text = config.deepseekPolishModel;
       _transcriptionEndpoint.text = config.minimaxEndpoint ?? '';
       _transcriptionModel.text = config.minimaxTranscriptionModel;
@@ -123,7 +125,7 @@ class _AiConfigScreenState extends State<_ConfigForm> {
         transcriptionEndpoint: _transcriptionEndpoint.text,
         transcriptionModel: _transcriptionModel.text,
         minimaxPolishModel: _minimaxPolishModel.text,
-        deepseekPolishModel: _deepseekPolishModel.text,
+        deepseekPolishModel: _fixedFlash ? null : _deepseekPolishModel.text,
         minimaxTtsModel: _ttsModel.text,
       );
       if (!mounted) return;
@@ -253,7 +255,9 @@ class _AiConfigScreenState extends State<_ConfigForm> {
           children: [
             ToolIntro(
               '谁来处理',
-              config.minimaxConfigured
+              config.preferFlashForAgent
+                  ? '对话和计划使用 DeepSeek Flash。'
+                  : config.minimaxConfigured
                   ? '对话优先使用 MiniMax。${config.deepseekConfigured ? '如果没能回复，会先问你是否愿意换用其他服务。' : ''}'
                   : config.deepseekConfigured
                   ? '对话使用 DeepSeek。'
@@ -334,7 +338,7 @@ class _AiConfigScreenState extends State<_ConfigForm> {
                 ),
                 const SizedBox(height: 12),
                 TextField(
-                  enabled: !_busy,
+                  enabled: !_busy && !_fixedFlash,
                   controller: _deepseekPolishModel,
                   autocorrect: false,
                   decoration: const InputDecoration(

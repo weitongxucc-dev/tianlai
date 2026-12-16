@@ -71,6 +71,32 @@ void main() {
       allowAi: true,
     ),
   );
+  test('研发版同时有两家服务时对话与计划选用官方 Flash，旧 Pro 偏好不写回', () async {
+    const channel = MethodChannel('app.yanzhen.tianlai/ai_config');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final operations = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      operations.add(call.method);
+      return {
+        'minimaxApiKey': 'fixture-mini',
+        'deepseekApiKey': 'fixture-flash',
+        'deepseekPolishModel': 'deepseek-v4-pro',
+        'useBuildDefaults': false,
+      };
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final model = await agent.planProvider();
+    expect(model, isA<DeepSeekAgentProvider>());
+    expect((model as DeepSeekAgentProvider).model, 'deepseek-flash');
+    expect((await agent.availability()).name, 'DeepSeek');
+    expect(
+      (await repository.aiConfig.read()).deepseekPolishModel,
+      'deepseek-flash',
+    );
+    expect(operations.every((method) => method == 'read'), isTrue);
+  });
+
   test('十二项工具的费用范围、返回类型和本机任务资格一致', () {
     final tools = AgentToolRegistry.definitions;
     expect(tools.map((d) => d.name).toSet(), hasLength(12));

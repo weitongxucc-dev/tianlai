@@ -776,9 +776,22 @@ List<Map<String, Object?>> limitProviderMessages(
     }
   }
 
+  // Reserve the active request before older tool groups consume the window.
+  final goal = groups.lastIndexWhere((g) => g.first['role'] == 'user');
+  final pinGoal =
+      goal >= 0 &&
+      groups.last.last['role'] == 'tool' &&
+      groupChars(groups[goal]) < remaining;
+  if (pinGoal) remaining -= groupChars(groups[goal]);
   final keptGroups = <List<Map<String, Object?>>>[];
+  var goalIncluded = false;
   for (var i = groups.length - 1; i >= 0; i--) {
     final group = groups[i];
+    if (pinGoal && i == goal) {
+      keptGroups.add(group);
+      goalIncluded = true;
+      continue;
+    }
     final len = groupChars(group);
     if (len <= remaining) {
       keptGroups.add(group);
@@ -806,5 +819,9 @@ List<Map<String, Object?>> limitProviderMessages(
     break;
   }
 
-  return [...keptSystem, for (final group in keptGroups.reversed) ...group];
+  return [
+    ...keptSystem,
+    if (pinGoal && !goalIncluded) ...groups[goal],
+    for (final group in keptGroups.reversed) ...group,
+  ];
 }

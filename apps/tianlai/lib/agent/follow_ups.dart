@@ -11,6 +11,13 @@ import 'agent_runtime.dart';
 import 'linked_issue.dart';
 import 'local_follow_up.dart';
 
+const agendaOverduePrefix = 'agenda-overdue:';
+
+String agendaOverdueId(String taskId, DateTime at) =>
+    '$agendaOverduePrefix$taskId:${at.millisecondsSinceEpoch}';
+
+const agendaSnoozePrefix = 'agenda-snooze:';
+
 typedef FollowUpDraft = ({String title, DateTime? at});
 typedef CompletedFollowUp = ({
   String taskId,
@@ -469,6 +476,25 @@ class FollowUpStore {
         ],
       );
       if (count != 1) throw const RecordConflict('待办已变化，请重新查看。');
+      // A suggestion belongs to one due time. Clear both sides of a
+      // reschedule, including an old deferral saved before an app update.
+      final oldAt = item.at?.millisecondsSinceEpoch;
+      final newAt = step == null
+          ? jsonDecode(changes['input_json'] as String)['at'] as int?
+          : null;
+      if (oldAt != newAt) {
+        for (final value in [oldAt, newAt].whereType<int>()) {
+          final id = agendaOverdueId(
+            task.id,
+            DateTime.fromMillisecondsSinceEpoch(value),
+          );
+          await txn.delete(
+            'companion_deferred_leads',
+            where: 'lead_id IN (?, ?)',
+            whereArgs: [id, '$agendaSnoozePrefix$id'],
+          );
+        }
+      }
       if (step != null) {
         final updated = await txn.update(
           'agent_task_steps',

@@ -384,54 +384,84 @@ class CompanionController {
   }
 
   static const _pauseLength = Duration(days: 7);
-  static const _snoozePrefix = 'agenda-snooze:';
 
-  Future<void> snoozeOverdueSuggestion(FollowUp item, DateTime until) async {
-    final current = FollowUp.fromTask(
-      await repository.agent.task(item.task.id),
-    );
-    final at = current?.at;
-    if (at == null || at != item.at || at.isAfter(_now())) {
-      throw const RecordConflict('这项待办的安排已变更，请重新查看。');
-    }
-    if (!until.isAfter(_now())) {
-      throw const RecordConflict('请选择一个还没到的时间。');
-    }
-    await repository.deferCompanionLead(
-      '$_snoozePrefix${agendaOverdueId(item.task.id, at)}',
-      until,
-    );
-  }
+  Future<void> snoozeOverdueSuggestion(FollowUp item, DateTime until) =>
+      _updateOverdue(item, until: until);
 
-  Future<void> resumeOverdueSuggestion(FollowUp item, DateTime until) async {
+  Future<void> resumeOverdueSuggestion(FollowUp item, DateTime until) =>
+      _updateOverdue(item, resumeFrom: until);
+
+  Future<void> stopOverdueSuggestion(FollowUp item) => _updateOverdue(item);
+
+  // Validate the complete snapshot inside the same transaction as the change.
+  // Returning to the original due time must not revive an old screen's action.
+  Future<void> _updateOverdue(
+    FollowUp item, {
+    DateTime? until,
+    DateTime? resumeFrom,
+  }) => repository.database.transaction((txn) async {
+    final now = _now();
     final at = item.at;
-    if (at == null) return;
-    await repository.database.delete(
-      'companion_deferred_leads',
-      where: 'lead_id = ? AND deferred_at = ?',
+    final current = await txn.query(
+      'agent_tasks',
+      columns: ['id'],
+      where: 'id = ? AND status = ? AND input_json = ? AND title = ?',
       whereArgs: [
-        '$_snoozePrefix${agendaOverdueId(item.task.id, at)}',
-        until.millisecondsSinceEpoch,
+        item.task.id,
+        AgentTaskStatus.waitingForUser.storageName,
+        item.task.inputJson,
+        item.task.title,
       ],
     );
-  }
+    if (current.isEmpty || at == null || at.isAfter(now)) {
+      throw const RecordConflict('这项待办的安排已变更，请重新查看。');
+    }
+    final id = agendaOverdueId(item.task.id, at);
+    final snooze = '$agendaSnoozePrefix$id';
+    if (resumeFrom != null) {
+      await txn.delete(
+        'companion_deferred_leads',
+        where: 'lead_id = ? AND deferred_at = ?',
+        whereArgs: [snooze, resumeFrom.millisecondsSinceEpoch],
+      );
+      return;
+    }
+    if (until != null) {
+      if (!until.isAfter(now)) {
+        throw const RecordConflict('请选择一个还没到的时间。');
+      }
+      final stopped = await txn.query(
+        'companion_deferred_leads',
+        where: 'lead_id = ?',
+        whereArgs: [id],
+      );
+      if (stopped.isNotEmpty) throw const RecordConflict('这项建议已经停止。');
+    } else {
+      await txn.delete(
+        'companion_deferred_leads',
+        where: 'lead_id = ?',
+        whereArgs: [snooze],
+      );
+    }
+    await txn.rawInsert(
+      'INSERT OR REPLACE INTO companion_deferred_leads (lead_id, deferred_at) VALUES (?, ?)',
+      [until == null ? id : snooze, (until ?? now).millisecondsSinceEpoch],
+    );
+  });
 
   Future<Map<String, DateTime>> _snoozedOverdue(DateTime now) async {
     final rows = await repository.database.query(
       'companion_deferred_leads',
       columns: ['lead_id', 'deferred_at'],
       where: 'lead_id LIKE ? AND deferred_at > ?',
-      whereArgs: ['$_snoozePrefix%', now.millisecondsSinceEpoch],
+      whereArgs: ['$agendaSnoozePrefix%', now.millisecondsSinceEpoch],
     );
     return {
       for (final row in rows)
-        (row['lead_id'] as String).substring(_snoozePrefix.length):
+        (row['lead_id'] as String).substring(agendaSnoozePrefix.length):
             DateTime.fromMillisecondsSinceEpoch(row['deferred_at'] as int),
     };
   }
-
-  Future<void> stopOverdueSuggestion(String id) =>
-      repository.deferCompanionLead(id, _now());
 
   Future<Set<String>> _stoppedOverdue() async {
     final rows = await repository.database.query(

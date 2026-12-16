@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tianlai/agent/agent_provider.dart';
+import 'package:tianlai/ai/ai_services.dart';
 
 void main() {
   const key = String.fromEnvironment('DEEPSEEK_API_KEY');
@@ -7,10 +8,7 @@ void main() {
     'DEEPSEEK_BASE_URL',
     defaultValue: 'https://api.deepseek.com',
   );
-  const model = String.fromEnvironment(
-    'DEEPSEEK_MODEL',
-    defaultValue: 'deepseek-flash',
-  );
+  const model = defaultDeepseekPolishModel;
 
   test(
     'DeepSeek controlled smoke test',

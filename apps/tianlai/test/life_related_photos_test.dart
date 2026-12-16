@@ -12,6 +12,7 @@ import 'package:tianlai/life/life_screen.dart';
 import 'package:tianlai/life/life_sources.dart';
 import 'package:tianlai/media/attachment_store.dart';
 import 'package:tianlai/records/record.dart';
+import 'package:tianlai/records/record_detail.dart';
 import 'package:tianlai/records/record_repository.dart';
 import 'package:tianlai/ui/app_theme.dart';
 
@@ -80,6 +81,7 @@ void main() {
     DateTime? occurred,
     bool private = false,
     String? parent,
+    String title = '合成手札',
   }) async {
     await repository.save(
       RecordDraft(
@@ -90,7 +92,7 @@ void main() {
         kind: parent == null ? DraftKind.create : DraftKind.append,
         baseRevision: null,
         occurredAt: occurred ?? day,
-        title: '合成手札',
+        title: title,
         body: '普通的手札内容。',
         attachmentIds: [?mediaId],
         forXiaotong: !private,
@@ -101,6 +103,17 @@ void main() {
 
   Finder tile(AlbumPhoto photo) =>
       find.byKey(ValueKey('life-photo-${photo.id}'));
+  Finder recordsButton(AlbumPhoto photo) =>
+      find.byKey(ValueKey('life-photo-records-${photo.id}'));
+
+  Future<void> openDay(WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: LifeDayScreen(repository: repository, day: day),
+      ),
+    );
+  }
 
   test('只按拍摄日读取，关联来自当天手札的真附件并尊重父项隐私', () async {
     final linked = await photo('linked', DateTime(2026, 3, 8, 23, 59));
@@ -135,6 +148,14 @@ void main() {
       {for (final row in results) row.id: row.linkedToDayRecord},
       {linked.id: true, sameDay.id: false, private.id: false},
     );
+    final linkedSnapshot = results.singleWhere((row) => row.id == linked.id);
+    expect(
+      (await loadLifePhotoRecords(repository, linkedSnapshot)).single.id,
+      'linked-note',
+    );
+    for (final other in results.where((row) => row.id != linked.id)) {
+      expect(await loadLifePhotoRecords(repository, other), isEmpty);
+    }
     expect(
       results.every((row) => row.available && row.capturedDay == day),
       isTrue,
@@ -151,6 +172,7 @@ void main() {
       (await loadLifeRelatedPhotos(repository, day)).map((row) => row.id),
       isNot(contains(linked.id)),
     );
+    expect(await loadLifePhotoRecords(repository, linkedSnapshot), isEmpty);
   });
 
   testWidgets('生活时间线回到同一张相册原件，返回后切换仅看手札隐藏照片', (tester) async {
@@ -180,6 +202,8 @@ void main() {
     await waitFor(tester, tile(sameDay));
     expect(find.text('同日相册照片'), findsOneWidget);
     expect(find.text('已关联当天手札'), findsOneWidget);
+    expect(recordsButton(sameDay), findsNothing);
+    expect(recordsButton(linked), findsOneWidget);
     expect(find.text('00:00'), findsNothing);
 
     await tester.ensureVisible(tile(sameDay));
@@ -232,5 +256,146 @@ void main() {
     expect(tester.widget<ListTile>(tile(saved)).onTap, isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     await pumpUi(tester);
+  });
+
+  testWidgets('多条手札先选择，取消保留当天，单条关联直接打开', (tester) async {
+    useTallViewport(tester);
+    late AlbumPhoto multiple;
+    late AlbumPhoto single;
+    await tester.runAsync(() async {
+      multiple = await photo('two-records', day);
+      single = await photo('one-record', day);
+      await note('record-a', mediaId: multiple.media.id, title: '选项甲');
+      await note('record-b', mediaId: multiple.media.id, title: '选项乙');
+      await note('record-c', mediaId: single.media.id, title: '唯一手札');
+    });
+    await openDay(tester);
+    await waitFor(tester, recordsButton(multiple));
+    await tester.ensureVisible(recordsButton(multiple));
+    await tester.tap(recordsButton(multiple));
+    await waitFor(tester, find.text('选择关联手札'));
+    expect(find.text('选项甲'), findsOneWidget);
+    expect(find.text('选项乙'), findsOneWidget);
+    expect(find.text('唯一手札'), findsNothing);
+    Navigator.of(tester.element(find.byType(SimpleDialog))).pop();
+    await pumpUi(tester);
+    expect(find.byType(RecordDetail), findsNothing);
+
+    await tester.tap(recordsButton(multiple));
+    await waitFor(tester, find.text('选项乙'));
+    await tester.tap(find.text('选项乙'));
+    await waitFor(tester, find.byType(RecordDetail));
+    expect(
+      tester.widget<RecordDetail>(find.byType(RecordDetail)).entryId,
+      'record-b',
+    );
+    Navigator.of(tester.element(find.byType(RecordDetail))).pop();
+    await pumpUi(tester);
+    await waitFor(tester, recordsButton(single));
+    await tester.ensureVisible(recordsButton(single));
+    await tester.tap(recordsButton(single));
+    await waitFor(tester, find.byType(RecordDetail));
+    expect(
+      tester.widget<RecordDetail>(find.byType(RecordDetail)).entryId,
+      'record-c',
+    );
+    expect(find.byType(SimpleDialog), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await pumpUi(tester);
+  });
+
+  testWidgets('多条选择期间父手札转为私密，所选补充不可打开', (tester) async {
+    useTallViewport(tester);
+    late AlbumPhoto saved;
+    await tester.runAsync(() async {
+      saved = await photo('revoked-parent', day);
+      await note('group-parent');
+      await note(
+        'group-child',
+        parent: 'group-parent',
+        mediaId: saved.media.id,
+        title: '待核对的补充',
+      );
+      await note('other-record', mediaId: saved.media.id, title: '独立手札');
+    });
+    await openDay(tester);
+    await waitFor(tester, recordsButton(saved));
+    await tester.ensureVisible(recordsButton(saved));
+    await tester.tap(recordsButton(saved));
+    await waitFor(tester, find.text('待核对的补充'));
+    await tester.runAsync(
+      () => repository.database.update(
+        'entries',
+        {'for_xiaotong': 0},
+        where: 'id = ?',
+        whereArgs: ['group-parent'],
+      ),
+    );
+    await tester.tap(find.text('待核对的补充'));
+    await waitFor(tester, find.text('关联手札已变动，暂时打不开。'));
+    expect(find.byType(RecordDetail), findsNothing);
+    expect(find.byType(LifeDayScreen), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await pumpUi(tester);
+  });
+
+  test('改日、原手札删除或原件编号变化后不能复用旧的关联快照', () async {
+    final linked = await photo('snapshot', day);
+    final replacement = await photo('new-media', tomorrow);
+    await note('reassigned', mediaId: linked.media.id);
+    final snapshot = (await loadLifeRelatedPhotos(repository, day)).single;
+    Future<List<LifePhotoRecord>> findLinks() =>
+        loadLifePhotoRecords(repository, snapshot, recordId: 'reassigned');
+    expect((await findLinks()).single.id, 'reassigned');
+
+    await repository.database.update(
+      'entries',
+      {'occurred_at': tomorrow.millisecondsSinceEpoch},
+      where: 'id = ?',
+      whereArgs: ['reassigned'],
+    );
+    expect(await findLinks(), isEmpty);
+    await repository.database.update(
+      'entries',
+      {'occurred_at': day.millisecondsSinceEpoch},
+      where: 'id = ?',
+      whereArgs: ['reassigned'],
+    );
+    await repository.database.transaction((tx) async {
+      for (final table in ['entry_media', 'revisions', 'operations']) {
+        await tx.delete(
+          table,
+          where: 'entry_id = ?',
+          whereArgs: ['reassigned'],
+        );
+      }
+      await tx.delete('entries', where: 'id = ?', whereArgs: ['reassigned']);
+    });
+    expect(await findLinks(), isEmpty);
+
+    await note('replacement-note', mediaId: replacement.media.id);
+    await repository.database.delete(
+      'album_photos',
+      where: 'id = ?',
+      whereArgs: [replacement.id],
+    );
+    await repository.database.update(
+      'album_photos',
+      {'media_id': replacement.media.id},
+      where: 'id = ?',
+      whereArgs: [linked.id],
+    );
+    expect(await loadLifePhotoRecords(repository, snapshot), isEmpty);
+    final inspected = (await loadLifeRelatedPhotos(repository, day)).single;
+    expect(
+      (await loadLifePhotoRecords(repository, inspected)).single.id,
+      'replacement-note',
+    );
+    await repository.database.delete(
+      'album_photos',
+      where: 'id = ?',
+      whereArgs: [inspected.id],
+    );
+    expect(await loadLifePhotoRecords(repository, inspected), isEmpty);
   });
 }

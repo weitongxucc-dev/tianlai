@@ -497,7 +497,7 @@ void main() {
     await tester.tap(find.text('边查边判断'));
     await waitFor(tester, find.text('同意并开始'));
     expect(find.textContaining('模拟服务'), findsOneWidget);
-    expect(find.textContaining('最多在线判断'), findsOneWidget);
+    expect(find.textContaining('最多在线判断 20 次'), findsOneWidget);
     await capture(tester, 'preview53-consent');
     await tester.tap(find.text('同意并开始'));
     await waitFor(tester, find.text('补充后继续'));

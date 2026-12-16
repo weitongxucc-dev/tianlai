@@ -6,9 +6,9 @@
 
 | 优先顺序 | 牵头工单 | 正在解决的问题 | 下一次验收 |
 |---|---|---|---|
-| 1 · Agent Loop | [#76](https://github.com/weitongxucc-dev/tianlai/issues/76) [#80](https://github.com/weitongxucc-dev/tianlai/issues/80) | 模型发现原计划已经做完但目标仍缺资料，向本人说明补查范围 | 在资料充分、信息缺失、来源冲突和本人拒绝四种情况下做不同决策。保留原成果，不重复调用或宣称已写入 |
+| 1 · Agent Loop | [#76](https://github.com/weitongxucc-dev/tianlai/issues/76) [#80](https://github.com/weitongxucc-dev/tianlai/issues/80) | 用 Flash 根据证据调整计划，20 次内按需连续补查 | 真实模型长任务能保留目标，遇到冲突、拒绝或缺资料时及时停止并交付可核对的部分 |
 | 2 · 个人数据 | [#81](https://github.com/weitongxucc-dev/tianlai/issues/81) | 按拍摄日找相册原件，区分同日与手札实际附图 | 改日期、移除、私密关联、恢复后仍指向正确对象。下一批接入明确的事项来源 |
-| 3 · 快速采集 | [#46](https://github.com/weitongxucc-dev/tianlai/issues/46) | 从长文点选一段并核对，保留手动截取和返回重选 | Android 冷启动与重复分享，只保存本人确认的片段，不覆盖既有草稿 |
+| 3 · 快速采集 | [#46](https://github.com/weitongxucc-dev/tianlai/issues/46) [#34](https://github.com/weitongxucc-dev/tianlai/issues/34) | 从长文选取片段，找回中断的原音草稿 | Android 冷启动、重复分享与录音中断，只保存本人确认的内容，不覆盖既有草稿 |
 | 4 · 时间与事件 | [#29](https://github.com/weitongxucc-dev/tianlai/issues/29) | 待办交给系统前核对是否已完成、取消或改期 | 锁屏、跨日、重启验证实际送达。已变更的旧提醒不应重发 |
 
 ### 主线依赖

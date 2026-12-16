@@ -16,7 +16,7 @@ flutter build apk --debug --no-pub --flavor uitest --target-platform android-arm
 
 - 上述命令生成 ARM64 独立测试包 `build/app/outputs/flutter-apk/app-uitest-debug.apk`。安装前核对包名和目标设备。日常包与独立包的区别见[测试隔离](../../docs/development.md#集成测试包隔离uitest-flavor)。
 - 开发机可在本地准备语义检索模型及许可文件。打包路径、缺失时的处理和未压缩模型配置见 [Gradle 配置](android/app/build.gradle.kts)。只验证本机文字检索时不能据此宣称模型已装入。
-- 模型测试默认跳过真实请求。获得授权后，只在当前进程提供 `DEEPSEEK_API_KEY` 及 `TIANLAI_LIVE_DEEPSEEK=1`，运行 `flutter test --no-pub test/task_loop_test.dart --name 在线合成验证`。仅使用临时合成资料，不把密钥写到构建参数、日志或截图中。
+- 模型测试默认跳过真实请求。获得授权后，只在当前进程提供 `DEEPSEEK_API_KEY` 及 `TIANLAI_LIVE_DEEPSEEK=1`，运行 `flutter test --no-pub test/task_loop_test.dart --name 在线合成验证`。研发使用 `deepseek-flash` 和临时合成资料，不把密钥写到构建参数、日志或截图中。
 
 ## 验证入口
 

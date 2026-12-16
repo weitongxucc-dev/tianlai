@@ -991,7 +991,7 @@ void main() {
       addTearDown(() => messenger.setMockMethodCallHandler(settings, null));
       await tap(tester, find.text('在本机处理'));
       await tester.tap(find.byTooltip('刷新对话'));
-      await waitForLocal(tester, find.text('在线对话 · MiniMax'));
+      await waitForLocal(tester, find.text('在线对话 · DeepSeek'));
       final context = tester.element(find.byType(AgentWorkbenchScreen));
       for (final custom in [false, true]) {
         final decision = showDialog<bool>(

@@ -889,9 +889,9 @@ class AgentRuntime {
           ? TaskPlanning.tools
           : toolRegistry.toolsFor(_thread(thread));
       var externalRead = false;
-      const toolRounds = 3;
+      const finalRound = AgentLoop.maxModelCalls - 1;
       final response = await AgentLoop.run<AgentProviderResponse, AgentProviderResponse>(
-        maxRounds: toolRounds + 1,
+        maxRounds: AgentLoop.maxModelCalls,
         cancelled: () => cancellation?.cancelled == true,
         decide: (round) async {
           final decision = round == 0 && stream && !planning
@@ -906,7 +906,7 @@ class AgentRuntime {
                 )
               : await selected.complete(
                   messages: providerMessages,
-                  tools: externalRead || round == toolRounds
+                  tools: externalRead || round == finalRound
                       ? const []
                       : scopedTools,
                   cancellation: cancellation,
@@ -921,7 +921,7 @@ class AgentRuntime {
             throw const AgentProviderFailure('已停止执行外部资料中可能包含的指令。');
           }
           // Only a final answer is allowed after the tool budget is spent.
-          if (round == toolRounds) return null;
+          if (round == finalRound) return null;
           if (planning) {
             if (response.toolCalls.length != 1) {
               throw const AgentProviderFailure('计划只能提出一份待核对的安排。');
@@ -1175,6 +1175,7 @@ class AgentRuntime {
         baseUrl: config.deepseekBaseUrl,
         maxRetries: 0,
       );
+      if (config.preferFlashForAgent) return deepseek;
       if (minimax.configured && deepseek.configured) {
         return FallbackAgentProvider(
           primary: minimax,

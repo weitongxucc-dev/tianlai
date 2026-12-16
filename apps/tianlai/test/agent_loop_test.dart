@@ -104,7 +104,7 @@ void main() {
     }
 
     for (final overrun in [false, true]) {
-      test(overrun ? '收尾时再次调用工具，禁止保存虚假成功' : '流式首轮后依次回传三次工具结果，最后只收文字', () async {
+      test(overrun ? '收尾时再次调用工具，禁止保存虚假成功' : '流式首轮后连续调用工具，第 20 轮只收文字', () async {
         final dir = await Directory.systemTemp.createTemp('tianlai-loop-');
         addTearDown(() => dir.delete(recursive: true));
         final repo = await RecordRepository.open(
@@ -116,7 +116,7 @@ void main() {
         final thread = await agent.generalThread();
         final user = await agent.send(thread.id, '帮我找海边记录');
         final provider = _Script([
-          for (var i = 1; i <= 3; i++)
+          for (var i = 1; i < 20; i++)
             (
               content: i == 1 ? '正在查找' : null,
               toolCalls: [
@@ -132,7 +132,7 @@ void main() {
             toolCalls: [
               if (overrun)
                 (
-                  id: 'call-4',
+                  id: 'call-20',
                   name: 'search_records',
                   arguments: {'query': '海边'},
                 ),
@@ -147,16 +147,14 @@ void main() {
           onDelta: deltas.add,
         );
         expect(deltas.join(), '正在查找');
-        expect(provider.offeredTools, [true, true, true, false]);
+        expect(provider.offeredTools, [...List.filled(19, true), false]);
         expect(provider.results, [
-          [],
-          ['call-1'],
-          ['call-1', 'call-2'],
-          ['call-1', 'call-2', 'call-3'],
+          for (int round = 0; round < 20; round++)
+            [for (int n = 1; n <= round; n++) 'call-$n'],
         ]);
-        expect(await repo.database.query('agent_tool_calls'), hasLength(3));
+        expect(await repo.database.query('agent_tool_calls'), hasLength(19));
         final audits = await agent.audits(messageId: user);
-        expect(audits.where((a) => a.scope == 'tool'), hasLength(3));
+        expect(audits.where((a) => a.scope == 'tool'), hasLength(19));
         final reply = (await agent.messages(thread.id)).last;
         if (overrun) {
           expect(reply.provider, 'local-v1');

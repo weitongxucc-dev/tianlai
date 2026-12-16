@@ -134,6 +134,38 @@ void main() {
   });
 
   group('limitProviderMessages', () {
+    test('连续 19 次工具调用后，保留本轮目标和最近完整的调用结果', () {
+      final messages = <Map<String, Object?>>[
+        {'role': 'system', 'content': '系统'},
+        {'role': 'user', 'content': '上一个问题'},
+        {'role': 'user', 'content': '整理这次旅行'},
+        for (var i = 1; i <= 19; i++) ...[
+          {
+            'role': 'assistant',
+            'tool_calls': [
+              {'id': 'c$i'},
+            ],
+          },
+          {'role': 'tool', 'tool_call_id': 'c$i', 'content': '资料' * 20},
+        ],
+      ];
+      for (final budget in [160, 24000]) {
+        final bounded = limitProviderMessages(messages, budget);
+        expect(bounded.first['role'], 'system');
+        expect(bounded.where((m) => m['content'] == '整理这次旅行'), hasLength(1));
+        expect(bounded.last['tool_call_id'], 'c19');
+        if (budget == 160) expect(bounded[1]['content'], '整理这次旅行');
+        final start = bounded.lastIndexWhere((m) => m['role'] == 'user') + 1;
+        for (var i = start; i < bounded.length; i += 2) {
+          expect(bounded[i]['role'], 'assistant');
+          expect(
+            (bounded[i]['tool_calls'] as List).single['id'],
+            bounded[i + 1]['tool_call_id'],
+          );
+        }
+      }
+    });
+
     test('永久保留 system 提示、成组保留 tool_calls 与 tool，并丢弃孤立 tool', () {
       final messages = <Map<String, Object?>>[
         {'role': 'system', 'content': '系统红线'},

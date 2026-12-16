@@ -8,6 +8,7 @@ import 'package:tianlai/ai/ai_services.dart';
 import 'package:tianlai/agent/agent_provider.dart';
 import 'package:tianlai/agent/agent_runtime.dart';
 import 'package:tianlai/agent/task_loop.dart';
+import 'package:tianlai/agent/loop_decision.dart';
 import 'package:tianlai/agent/agent_task_runner.dart';
 import 'package:tianlai/agent/task_record_link.dart';
 import 'package:tianlai/life/life_store.dart';
@@ -106,6 +107,40 @@ class _Script extends FakeAgentProvider {
 
 void main() {
   sqfliteFfiInit();
+  test('长任务保留目标和每步首条依据，拒绝引用裁剪掉的资料', () async {
+    final provider = _Script([
+      _reply('finish', _answer, [
+        const {'step': 1, 'item': 3},
+      ]),
+    ]);
+    final rows = [
+      for (var i = 1; i <= 18; i++)
+        {
+          'step': i,
+          'tool': 'search_records',
+          'state': 'available',
+          'items': ['首条', '"' * 320, '"' * 320],
+          'truncated': false,
+        },
+    ];
+    await expectLater(
+      LoopDecision.decide(
+        provider: provider,
+        goal: _goal,
+        observations: rows,
+        remaining: const [],
+        cancellation: AgentCancellationToken(),
+      ),
+      throwsA(isA<AgentProviderFailure>()),
+    );
+    final sent = provider.requests.single;
+    expect(sent['goal'], _goal);
+    final shown = sent['observations'] as List;
+    expect(shown, hasLength(18));
+    expect(shown.every((r) => r['items'].first == '首条'), isTrue);
+    expect(shown.first['truncated'], isTrue);
+    expect((rows.first['items'] as List), hasLength(3));
+  });
   late Directory directory;
   late RecordRepository repo;
   late String thread, task;
@@ -222,7 +257,7 @@ void main() {
       unorderedEquals(['goal', 'answer', 'citations']),
     );
     expect((await repo.agent.taskSteps(task)).first, before.first);
-    expect(loop.callsLeft, 3);
+    expect(loop.callsLeft, TaskLoop.maxCalls - 3);
   });
 
   test('已同意范围内自动调序，保留每项查找且不重做已有步骤', () async {
@@ -337,7 +372,7 @@ void main() {
     expect(source.status, AgentTaskStatus.succeeded);
     expect(await repo.agent.tasks(), hasLength(1));
     final checked = await loop.run(goal, approveRevision: true);
-    expect(loop.callsLeft, 0);
+    expect(loop.callsLeft, TaskLoop.maxCalls - 6);
     expect(checked.stop, LoopStop.answered);
     expect(checked.citations.last.quote, contains('4965'));
     expect(loop.taskId, isNot(task));
@@ -356,6 +391,83 @@ void main() {
       loop.taskId,
     );
     expect((await again.run(_goal)).stop, LoopStop.answered);
+  });
+
+  test('同一目标连续补查多次，原结果保留，核对发现遗漏仍可接着查', () async {
+    for (final day in [5, 6, 7]) {
+      await LifeStore.of(repo).saveSteps(DateTime(2026, 6, day), 4000 + day);
+    }
+    final provider = _Script([
+      _next,
+      _change([_tomorrow]),
+      _change([
+        {..._tomorrow, 'dayOffset': 2},
+      ]),
+      _finish,
+      _check('missing', '最后一天的步数还缺依据。'),
+      _change([
+        {..._tomorrow, 'dayOffset': 3},
+      ]),
+      _reply('finish', '首日 8132 步，随后是 4005、4006、4007 步。', [
+        for (int step = 2; step <= 5; step++) {'step': step, 'item': 1},
+      ]),
+      (
+        content: null,
+        toolCalls: [
+          (
+            id: 'verify',
+            name: 'review_task_answer',
+            arguments: {
+              'checks': [
+                {
+                  'goal': '核对四天步数',
+                  'verdict': 'supported',
+                  'evidence': [1, 2, 3, 4],
+                  'gap': '',
+                },
+              ],
+            },
+          ),
+        ],
+      ),
+    ]);
+    const goal = '去白桦林那天和随后三天各走了多少步？';
+    final loop = await session(provider);
+    expect(TaskLoop.maxCalls, 20);
+    final previous = <String, List<AgentTaskStep>>{};
+    var result = await loop.run(goal);
+    for (final day in [5, 6, 7]) {
+      expect(result.stop, LoopStop.revision);
+      expect(loop.proposingExtra, isTrue);
+      expect(provider.requests.toString(), isNot(contains('${4000 + day}')));
+      previous[loop.taskId] = await repo.agent.taskSteps(loop.taskId);
+      result = await loop.run(goal, approveRevision: true);
+      expect(loop.callsLeft, 20 - provider.requests.length);
+    }
+    expect(result.stop, LoopStop.answered);
+    expect(result.citations, hasLength(4));
+    expect(result.citations.last.quote, contains('4007'));
+    expect(loop.callsLeft, 12);
+    expect(previous, hasLength(3));
+    for (final entry in previous.entries) {
+      expect(await repo.agent.taskSteps(entry.key), entry.value);
+    }
+    expect((await repo.agent.taskSteps(loop.taskId)), hasLength(5));
+  });
+
+  test('已完成一次补查后仍拒绝再次查询相同的记录范围', () async {
+    final provider = _Script([
+      _next,
+      _change([_tomorrow]),
+      _change([_tomorrow]),
+    ]);
+    final loop = await session(provider);
+    expect((await loop.run(_later)).stop, LoopStop.revision);
+    final result = await loop.run(_later, approveRevision: true);
+    expect(result.stop, LoopStop.incomplete);
+    expect(loop.proposingExtra, isFalse);
+    expect(await repo.agent.tasks(), hasLength(2));
+    expect(provider.requests, hasLength(3));
   });
 
   test('已完成任务建议补查，取消或撤权都不创建后续任务', () async {
@@ -434,7 +546,7 @@ void main() {
       expect(result.text.replaceAll(',', ''), contains('4965'));
       expect(result.text.replaceAll(',', ''), contains('8132'));
       expect(await repo.agent.taskSteps(task), before);
-      expect(loop.callsLeft, 3);
+      expect(loop.callsLeft, TaskLoop.maxCalls - 3);
     },
     skip: Platform.environment['TIANLAI_LIVE_DEEPSEEK'] != '1',
     timeout: const Timeout(Duration(seconds: 90)),
@@ -486,7 +598,7 @@ void main() {
         result.citations.any((c) => c.step == 2 && c.quote.contains('4965')),
         isTrue,
       );
-      expect(loop.callsLeft, 3);
+      expect(loop.callsLeft, TaskLoop.maxCalls - 3);
     },
     skip: Platform.environment['TIANLAI_LIVE_DEEPSEEK'] != '1',
     timeout: const Timeout(Duration(seconds: 90)),

@@ -52,13 +52,12 @@ final class TaskLoop {
     this.labels,
   );
 
-  static const maxCalls = 6;
+  static const maxCalls = AgentLoop.maxModelCalls;
   static const _stale = RecordConflict('任务或资料已变化，请回到对话重新核对。');
   final AgentRuntime runtime;
   final String threadId;
   String _taskId;
   String get taskId => _taskId;
-  bool _supplemented = false;
   bool get proposingExtra => _suggestion?.revision.completed == true;
   final AgentProvider provider;
   List<AgentTaskStep> _plan;
@@ -229,7 +228,7 @@ final class TaskLoop {
   Future<TaskLoopResult?> _suggest(_View view, LoopDecision decision) async {
     if (callsLeft == 0) return _limit();
     final extra = view.remaining.isEmpty;
-    if (extra && (_supplemented || callsLeft < decision.steps.length + 1)) {
+    if (extra && callsLeft < decision.steps.length + 1) {
       return _stop(LoopStop.incomplete, '现有资料还不够，本次无法继续补查。原结果已保留。');
     }
     final revision = await TaskRevision.load(
@@ -280,7 +279,6 @@ final class TaskLoop {
     _active();
     final done = change.revision.done;
     _taskId = await change.revision.save(change.draft);
-    if (change.revision.completed) _supplemented = true;
     _active();
     final saved = await runtime.taskSteps(taskId);
     if (saved.length != done + change.draft.inputs.length ||
@@ -320,7 +318,7 @@ final class TaskLoop {
     );
     await _verified();
     if (!review.supported) {
-      if (!_supplemented && callsLeft >= 3) {
+      if (callsLeft >= 3) {
         final view = await _verified();
         _active();
         _calls++;
@@ -406,7 +404,7 @@ final class TaskLoop {
             observations: view.observations,
             remaining: view.remaining,
             planStructure: _structure(view),
-            allowSupplement: !_supplemented && callsLeft >= 2,
+            allowSupplement: callsLeft >= 2,
             remainingTools: {
               for (final n in view.remaining)
                 n: jsonDecode(view.steps[n - 1].inputJson!)['tool'] as String,

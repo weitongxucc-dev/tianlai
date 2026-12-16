@@ -297,13 +297,10 @@ class _LifeRelatedPhotoTileState extends State<LifeRelatedPhotoTile> {
       final photo = await repository.album.get(selected.id);
       final sameDay = lifeDay(photo.capturedAt) == selected.capturedDay;
       final available =
-          sameDay && await lifePhotoOriginalAvailable(photo.media.path);
-      if (!mounted ||
-          widget.photo.id != selected.id ||
-          widget.photo.capturedDay != selected.capturedDay ||
-          ModalRoute.of(context)?.isCurrent != true) {
-        return;
-      }
+          sameDay &&
+          photo.media.id == selected.mediaId &&
+          await lifePhotoOriginalAvailable(photo.media.path);
+      if (!mounted || !_stillShowing(repository, selected)) return;
       if (!available) {
         _unavailable();
         return;
@@ -316,14 +313,87 @@ class _LifeRelatedPhotoTileState extends State<LifeRelatedPhotoTile> {
       );
       if (mounted) widget.onChanged?.call();
     } on RecordConflict {
-      if (mounted &&
-          widget.photo.id == selected.id &&
-          ModalRoute.of(context)?.isCurrent == true) {
+      if (mounted && _stillShowing(repository, selected)) {
         _unavailable();
       }
     } finally {
       _opening = false;
     }
+  }
+
+  bool _stillShowing(RecordRepository repository, LifeRelatedPhoto selected) =>
+      identical(widget.repository, repository) &&
+      widget.photo.id == selected.id &&
+      widget.photo.mediaId == selected.mediaId &&
+      widget.photo.capturedDay == selected.capturedDay &&
+      ModalRoute.of(context)?.isCurrent == true;
+
+  Future<void> _openLinkedRecords() async {
+    if (_opening) return;
+    _opening = true;
+    final photo = widget.photo;
+    final repository = widget.repository;
+    try {
+      final records = await loadLifePhotoRecords(repository, photo);
+      if (!mounted || !_stillShowing(repository, photo)) return;
+      if (records.isEmpty) {
+        _recordUnavailable();
+        return;
+      }
+      final selected = records.length == 1
+          ? records.single
+          : await showDialog<LifePhotoRecord>(
+              context: context,
+              builder: (dialog) => SimpleDialog(
+                title: const Text('选择关联手札'),
+                children: [
+                  for (final record in records)
+                    SimpleDialogOption(
+                      onPressed: () => Navigator.pop(dialog, record),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(record.title.isEmpty ? '未命名手札' : record.title),
+                          Text(
+                            '${lifeTimeLabel(record.occurredAt)}'
+                            '${record.parentId == null ? '' : ' · 补充'}',
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            );
+      if (!mounted || selected == null || !_stillShowing(repository, photo)) {
+        return;
+      }
+      final current = await loadLifePhotoRecords(
+        repository,
+        photo,
+        recordId: selected.id,
+      );
+      if (!mounted || !_stillShowing(repository, photo)) return;
+      if (current.singleOrNull != selected) {
+        _recordUnavailable();
+        return;
+      }
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) =>
+              RecordDetail(repository: repository, entryId: selected.id),
+        ),
+      );
+      if (mounted) widget.onChanged?.call();
+    } finally {
+      _opening = false;
+    }
+  }
+
+  void _recordUnavailable() {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('关联手札已变动，暂时打不开。')));
+    widget.onChanged?.call();
   }
 
   void _unavailable() {
@@ -336,7 +406,7 @@ class _LifeRelatedPhotoTileState extends State<LifeRelatedPhotoTile> {
   @override
   Widget build(BuildContext context) {
     final photo = widget.photo;
-    return ListTile(
+    final original = ListTile(
       key: ValueKey('life-photo-${photo.id}'),
       contentPadding: EdgeInsets.zero,
       leading: ClipRRect(
@@ -361,6 +431,19 @@ class _LifeRelatedPhotoTileState extends State<LifeRelatedPhotoTile> {
           ? const Icon(Icons.chevron_right_rounded)
           : null,
       onTap: photo.available ? _open : null,
+    );
+    if (!photo.linkedToDayRecord) return original;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        original,
+        TextButton.icon(
+          key: ValueKey('life-photo-records-${photo.id}'),
+          onPressed: _openLinkedRecords,
+          icon: const Icon(Icons.article_outlined, size: 18),
+          label: const Text('查看关联手札'),
+        ),
+      ],
     );
   }
 }

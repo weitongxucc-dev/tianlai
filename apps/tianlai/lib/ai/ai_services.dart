@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:sqflite/sqflite.dart';
 
 import '../records/record.dart';
@@ -56,9 +57,9 @@ class AiProviderConfig {
     this.deepseekEndpoint,
     this.minimaxTranscriptionModel = defaultTranscriptionModel,
     this.minimaxPolishModel = defaultMinimaxPolishModel,
-    this.deepseekPolishModel = defaultDeepseekPolishModel,
+    String deepseekPolishModel = defaultDeepseekPolishModel,
     this.minimaxTtsModel = defaultTtsModel,
-  });
+  }) : _storedDeepseekModel = deepseekPolishModel;
 
   /// A provider built from this snapshot must stop when its archive closes
   /// or its settings change. Explicitly injected configurations are static.
@@ -78,7 +79,27 @@ class AiProviderConfig {
 
   final String minimaxTranscriptionModel;
   final String minimaxPolishModel;
-  final String deepseekPolishModel;
+  final String _storedDeepseekModel;
+
+  // Keep the release preference intact when the same archive is used in a
+  // developer build. A custom gateway retains its own model aliases.
+  bool get _officialDeepseek {
+    final uri = Uri.tryParse(deepseekEndpoint ?? deepseekBaseUrl);
+    return uri?.scheme == 'https' &&
+        uri?.host == 'api.deepseek.com' &&
+        uri?.port == 443 &&
+        uri?.userInfo == '';
+  }
+
+  bool get useDevelopmentFlash =>
+      !kReleaseMode &&
+      (_officialDeepseek ||
+          _storedDeepseekModel.trim().toLowerCase() == 'deepseek-v4-pro');
+  bool get preferFlashForAgent =>
+      !kReleaseMode && _officialDeepseek && deepseekConfigured;
+
+  String get deepseekPolishModel =>
+      useDevelopmentFlash ? defaultDeepseekPolishModel : _storedDeepseekModel;
   final String minimaxTtsModel;
 
   String get minimaxTranscriptionUrl =>
