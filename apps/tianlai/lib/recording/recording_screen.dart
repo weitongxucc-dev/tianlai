@@ -21,6 +21,30 @@ Future<RecordEntry?> openRecording(
   RecordingDraft? recovered,
 }) async {
   ScaffoldMessenger.of(context).removeCurrentSnackBar();
+  if (recovered != null) {
+    // 录音保留的是开始时的内容。用它直接保存会一并清掉后来补写的同一份草稿。
+    final initial = recovered.record;
+    final RecordDraft? edited;
+    try {
+      edited = await repository.readDraft(initial.scope);
+    } catch (_) {
+      if (context.mounted) showFailure(context, '暂时读不到这份手札草稿，请稍后重试。');
+      return null;
+    }
+    if (!context.mounted) return null;
+    if (edited != null) {
+      if (edited.id != initial.id ||
+          edited.entryId != initial.entryId ||
+          edited.targetId != initial.targetId ||
+          edited.kind != initial.kind ||
+          edited.recordingIds.length != 1 ||
+          edited.recordingIds.single != recovered.id) {
+        showFailure(context, '录音和手札草稿不匹配，请到草稿箱核对。');
+        return null;
+      }
+      return openRecordEditor(context, repository, recoveredDraft: edited);
+    }
+  }
   return Navigator.of(context).push<RecordEntry>(
     MaterialPageRoute(
       builder: (_) => recovered == null

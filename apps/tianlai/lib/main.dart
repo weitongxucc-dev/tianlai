@@ -55,9 +55,15 @@ class _TianlaiBootstrapState extends State<TianlaiBootstrap> {
   Future<(RecordRepository, Directory)> _open() async {
     final directory = await getApplicationSupportDirectory();
     final repository = await RecordRepository.openLocal(directory);
-    await repository.agent.recoverInterruptedMessages();
-    await repository.agent.recoverInterruptedTasks();
-    await repository.recordings.recover(activeId: await _activeRecordingId());
+    try {
+      await repository.agent.recoverInterruptedMessages();
+      await repository.agent.recoverInterruptedTasks();
+      await repository.recordings.recover(activeId: await _activeRecordingId());
+    } catch (_) {
+      // A failed attempt never hands its open database to the home screen.
+      await repository.close();
+      rethrow;
+    }
     // Best-effort cloud sync on launch. It needs a signed-in session and a
     // configured project; offline or not signed in simply keeps everything
     // local, and failures never block opening the app.
@@ -118,14 +124,19 @@ class _TianlaiBootstrapState extends State<TianlaiBootstrap> {
     home: FutureBuilder<(RecordRepository, Directory)>(
       future: _startup,
       builder: (context, snapshot) {
-        if (snapshot.hasError) {
+        if (snapshot.connectionState == ConnectionState.done &&
+            snapshot.hasError) {
+          final failed = _startup;
           return Scaffold(
             appBar: AppBar(title: const Text('天籁之声')),
             body: LoadFailure(
-              error: snapshot.error!,
-              onRetry: () => setState(() {
-                _startup = _open();
-              }),
+              error: '请再试一次。如果仍打不开，请保留应用，避免丢失本机记录。',
+              onRetry: () {
+                if (!identical(_startup, failed)) return;
+                setState(() {
+                  _startup = _open();
+                });
+              },
             ),
           );
         }
@@ -272,8 +283,10 @@ class _TianlaiHomeState extends State<TianlaiHome>
         widget.repository.scheduler,
         isCurrent: () => mounted && epoch == _reviewEpoch,
       );
-    } catch (error) {
-      if (mounted) showFailure(context, error);
+    } catch (_) {
+      if (mounted && epoch == _reviewEpoch) {
+        showFailure(context, '暂时无法更新提醒，请重新打开应用核对待办。');
+      }
     }
   }
 
@@ -313,8 +326,10 @@ class _TianlaiHomeState extends State<TianlaiHome>
           );
         }
       }
-    } catch (error) {
-      if (mounted) showFailure(context, error);
+    } catch (_) {
+      if (mounted && epoch == _reviewEpoch) {
+        showFailure(context, '暂时无法查看到期事项，请稍后再试。');
+      }
     }
     if (mounted && epoch == _reviewEpoch) {
       _reviewTimer = Timer(

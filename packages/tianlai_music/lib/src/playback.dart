@@ -186,6 +186,9 @@ class MusicAudioHandler extends BaseAudioHandler
   bool _closed = false;
   bool _systemInterrupted = false;
   bool _pauseUncertain = false;
+  // 暂停可能排在文件校验之后。收到指令就取消续播，不能等播放器回报暂停。
+  bool _allowAutoResume = false;
+  bool get _canResume => _allowAutoResume && playing;
   bool _musicFocusActive = false;
   int? _interruptedVersion;
   _RecordingPause? _recordingPause;
@@ -196,12 +199,7 @@ class MusicAudioHandler extends BaseAudioHandler
     final focus = await _focus;
     if (_closed) return;
     _subscriptions.add(focus.interruptions.listen(_interruption));
-    _subscriptions.add(
-      focus.becomingNoisy.listen((_) {
-        _intentChanged();
-        unawaited(_enqueue(() => _guard(_pausePlayer)));
-      }),
-    );
+    _subscriptions.add(focus.becomingNoisy.listen((_) => unawaited(pause())));
   }
 
   void _intentChanged() {
@@ -229,7 +227,7 @@ class MusicAudioHandler extends BaseAudioHandler
   void _interruption(AudioInterruptionEvent event) {
     if (event.begin) {
       final shouldResume =
-          playing &&
+          _canResume &&
           _recordingPause == null &&
           event.type != AudioInterruptionType.unknown;
       _intentChanged();
@@ -289,7 +287,7 @@ class MusicAudioHandler extends BaseAudioHandler
     final song = _index >= 0 && _index < _tracks.length
         ? _tracks[_index].song.reference
         : null;
-    final wasPlaying = playing;
+    final wasPlaying = _canResume;
     _intentChanged();
     final pause = _RecordingPause(
       this,
@@ -376,6 +374,7 @@ class MusicAudioHandler extends BaseAudioHandler
       }
     }
     _systemInterrupted = false;
+    _allowAutoResume = true;
     if (releasing != null) releasing.resuming = true;
     unawaited(
       _player.play().catchError((Object error) {
@@ -423,6 +422,7 @@ class MusicAudioHandler extends BaseAudioHandler
     bool repeat,
     Future<void> Function(LocalSong) verify,
   ) {
+    _allowAutoResume = false;
     _intentChanged();
     return _enqueue(() async {
       await _pausePlayer();
@@ -487,6 +487,7 @@ class MusicAudioHandler extends BaseAudioHandler
   }
 
   void _failure(String message) {
+    _allowAutoResume = false;
     _intentChanged();
     _error = message;
     unawaited(
@@ -516,7 +517,10 @@ class MusicAudioHandler extends BaseAudioHandler
   }
 
   @override
-  Future<void> pause() => _control(_pausePlayer);
+  Future<void> pause() {
+    _allowAutoResume = false;
+    return _control(_pausePlayer);
+  }
 
   Future<void> _seekPlayer(Duration position, int index) async {
     _seeking = true;
@@ -593,11 +597,14 @@ class MusicAudioHandler extends BaseAudioHandler
       setRepeat(repeatMode == AudioServiceRepeatMode.all);
 
   @override
-  Future<void> stop() => _control(() async {
-    await _player.stop();
-    if (_musicFocusActive) await _releaseFocus();
-    _publish();
-  });
+  Future<void> stop() {
+    _allowAutoResume = false;
+    return _control(() async {
+      await _player.stop();
+      if (_musicFocusActive) await _releaseFocus();
+      _publish();
+    });
+  }
 
   Future<void> close() async {
     if (_closed) return;

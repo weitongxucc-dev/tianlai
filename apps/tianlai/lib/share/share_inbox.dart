@@ -245,6 +245,15 @@ class ShareInboxController {
         _report('这次没能读到文字。请回到原来的应用，选一段文字单独分享。');
         return;
       }
+    }
+    // 核对页也能直接建待办或追加到对话，重投已存手札的批次时要先拦住。
+    final scope = 'share:${batch.id}';
+    if (await repository.readDraft(scope) != null) {
+      if (!reviewing) await source.acknowledge(batch.id);
+      return;
+    }
+    if (reviewing) {
+      if (_disposed) return;
       final reviewed = await onReviewText?.call(body, batch.id);
       if (_disposed || reviewed == null || reviewed.trim().isEmpty) return;
       if (sharedTextProblem(reviewed) case final problem?) {
@@ -253,12 +262,6 @@ class ShareInboxController {
       }
       body = reviewed;
     }
-    final scope = 'share:${batch.id}';
-    if (await repository.readDraft(scope) != null) {
-      if (!reviewing) await source.acknowledge(batch.id);
-      return;
-    }
-
     var missing = batch.errors.length;
     final attachmentIds = <String>[];
     for (final item in batch.media) {

@@ -929,8 +929,10 @@ class AgentRuntime {
           }
           // Only a final answer is allowed after the tool budget is spent.
           if (round == finalRound) return null;
+          final calls = general || planning
+              ? _distinctPlans(response.toolCalls)
+              : response.toolCalls;
           if (!planning && general) {
-            final calls = response.toolCalls;
             final proposals = calls
                 .where((call) => call.name == 'create_task')
                 .length;
@@ -955,10 +957,10 @@ class AgentRuntime {
             }
           }
           if (planning) {
-            if (response.toolCalls.length != 1) {
+            if (calls.length != 1) {
               throw const AgentProviderFailure('计划只能提出一份待核对的安排。');
             }
-            final call = response.toolCalls.single;
+            final call = calls.single;
             if (TaskPlanning.clarification(call) case final question?) {
               return (
                 content: question,
@@ -981,14 +983,14 @@ class AgentRuntime {
               throw const AgentProviderFailure('请先说明要按什么主题查找。');
             }
           }
-          externalRead = response.toolCalls.any(
+          externalRead = calls.any(
             (c) => AgentToolRegistry.connectorToolNames.contains(c.name),
           );
           providerMessages.add({
             'role': 'assistant',
             'content': response.content,
             'tool_calls': [
-              for (final call in response.toolCalls)
+              for (final call in calls)
                 {
                   'id': call.id,
                   'type': 'function',
@@ -999,7 +1001,7 @@ class AgentRuntime {
                 },
             ],
           });
-          for (final call in response.toolCalls) {
+          for (final call in calls) {
             final operationId = '$userMessageId:${call.id}';
             final previous = await _toolCall(operationId);
             if (previous != null && previous['tool_name'] != call.name) {
@@ -1187,6 +1189,29 @@ class AgentRuntime {
         auditOperationId: 'fallback:$userMessageId:${const Uuid().v4()}',
       );
     }
+  }
+
+  // Providers may give identical proposals different call IDs in one reply.
+  // Ignore object key order, but keep every step, its position and its scope.
+  static List<AgentProviderToolCall> _distinctPlans(
+    List<AgentProviderToolCall> calls,
+  ) {
+    if (calls.length < 2) return calls;
+    Object? ordered(Object? value) => switch (value) {
+      Map<String, Object?>() => {
+        for (final key in value.keys.toList()..sort()) key: ordered(value[key]),
+      },
+      List() => value.map(ordered).toList(),
+      _ => value,
+    };
+
+    final seen = <String>{};
+    return [
+      for (final call in calls)
+        if (call.name != 'create_task' ||
+            seen.add(jsonEncode(ordered(call.arguments))))
+          call,
+    ];
   }
 
   /// A revision only sends the user's correction and a structural plan.
