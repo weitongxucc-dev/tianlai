@@ -183,6 +183,10 @@ class MusicAudioHandler extends BaseAudioHandler
   String? _error;
   Future<void> _commands = Future<void>.value();
   int _intentVersion = 0;
+  // 切歌本身也会改变 _intentVersion。跨越切歌或重载时，单独核对其间
+  // 是否收到耳机、系统或录音的暂停请求，不等待原生播放器回报。
+  int _pauseVersion = 0;
+  int get pauseVersion => _pauseVersion;
   bool _closed = false;
   bool _systemInterrupted = false;
   bool _pauseUncertain = false;
@@ -226,6 +230,7 @@ class MusicAudioHandler extends BaseAudioHandler
 
   void _interruption(AudioInterruptionEvent event) {
     if (event.begin) {
+      _pauseVersion++;
       final shouldResume =
           _canResume &&
           _recordingPause == null &&
@@ -288,6 +293,7 @@ class MusicAudioHandler extends BaseAudioHandler
         ? _tracks[_index].song.reference
         : null;
     final wasPlaying = _canResume;
+    _pauseVersion++;
     _intentChanged();
     final pause = _RecordingPause(
       this,
@@ -487,6 +493,7 @@ class MusicAudioHandler extends BaseAudioHandler
   }
 
   void _failure(String message) {
+    _pauseVersion++;
     _allowAutoResume = false;
     _intentChanged();
     _error = message;
@@ -518,6 +525,7 @@ class MusicAudioHandler extends BaseAudioHandler
 
   @override
   Future<void> pause() {
+    _pauseVersion++;
     _allowAutoResume = false;
     return _control(_pausePlayer);
   }
@@ -598,6 +606,7 @@ class MusicAudioHandler extends BaseAudioHandler
 
   @override
   Future<void> stop() {
+    _pauseVersion++;
     _allowAutoResume = false;
     return _control(() async {
       await _player.stop();

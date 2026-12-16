@@ -77,7 +77,7 @@ final class TaskLoopJournal {
     return references;
   }
 
-  late final String _id = const Uuid().v5(
+  late final String _answerId = const Uuid().v5(
     Namespace.url.value,
     jsonEncode([
       'tianlai:checked-answer',
@@ -88,14 +88,16 @@ final class TaskLoopJournal {
       for (final c in result.citations) [c.step, c.quote],
     ]),
   );
-  String get _scope => 'task-answer:$_id';
+  late final String _id =
+      '${TaskJournal.checkedPrefix(session.threadId, session.taskId)}$_answerId';
+  String get _scope => 'task-answer:$_answerId';
 
   Future<TaskJournalReceipt> _receipt(DatabaseExecutor db) async {
     final saved = await db.query(
       'operations',
       columns: ['entry_id'],
-      where: 'id = ?',
-      whereArgs: [_id],
+      where: 'id IN (?, ?)',
+      whereArgs: [_id, _answerId],
     );
     if (saved.isNotEmpty) {
       return (entryId: saved.single['entry_id'] as String, draft: null);
@@ -103,8 +105,8 @@ final class TaskLoopJournal {
     final rows = await db.query(
       'drafts',
       columns: ['payload'],
-      where: 'scope = ? AND id = ?',
-      whereArgs: [_scope, _id],
+      where: 'scope = ? AND id IN (?, ?)',
+      whereArgs: [_scope, _id, _answerId],
     );
     return (
       entryId: null,

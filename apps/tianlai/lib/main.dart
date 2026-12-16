@@ -405,6 +405,28 @@ class _TianlaiHomeState extends State<TianlaiHome>
     return null;
   }
 
+  Future<void> _continueShare(RecordDraft received) async {
+    // An action can remain visible while another route edits or discards the draft.
+    final repository = widget.repository;
+    try {
+      final latest = await repository.readDraft(received.scope);
+      if (!mounted || widget.repository != repository) return;
+      if (latest == null ||
+          latest.id != received.id ||
+          latest.entryId != received.entryId) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('这份草稿已不在草稿箱，请到全部手札记录中查看。')),
+        );
+        return;
+      }
+      await openRecordEditor(context, repository, recoveredDraft: latest);
+    } catch (error) {
+      if (mounted && widget.repository == repository) {
+        showFailure(context, error);
+      }
+    }
+  }
+
   /// 已确认的手札内容进入草稿后切到生活页。
   void _showShareDraft(RecordDraft draft) {
     if (!mounted) return;
@@ -421,13 +443,7 @@ class _TianlaiHomeState extends State<TianlaiHome>
           margin: const EdgeInsets.fromLTRB(16, 0, 16, 96),
           action: SnackBarAction(
             label: '继续编辑',
-            onPressed: () => unawaited(
-              openRecordEditor(
-                context,
-                widget.repository,
-                recoveredDraft: draft,
-              ),
-            ),
+            onPressed: () => unawaited(_continueShare(draft)),
           ),
         ),
       );
@@ -730,10 +746,12 @@ class _TianlaiHomeState extends State<TianlaiHome>
               ],
             ),
           );
-          if (constraints.maxWidth >= 700) {
-            return Scaffold(
-              body: Row(
-                children: [
+          // Keep the same page subtree when rotating or resizing a split screen.
+          final wide = constraints.maxWidth >= 700;
+          return Scaffold(
+            body: Row(
+              children: [
+                if (wide) ...[
                   NavigationRail(
                     leading: Padding(
                       padding: const EdgeInsets.only(bottom: 16),
@@ -769,29 +787,28 @@ class _TianlaiHomeState extends State<TianlaiHome>
                     ],
                   ),
                   const VerticalDivider(width: 1),
-                  Expanded(child: body),
                 ],
-              ),
-            );
-          }
-          return Scaffold(
-            body: body,
-            bottomNavigationBar: AnimatedContainer(
-              duration: tianlaiMotionDuration(context),
-              decoration: BoxDecoration(
-                color: tokens.surfaceRaised,
-                border: Border(top: BorderSide(color: tokens.line)),
-              ),
-              child: _ContentsBar(
-                arrival: _arrival,
-                musicAction: TianlaiMusicAction(
-                  session: _musicSession,
-                  onOpen: _openMusic,
-                ),
-                selected: _selected,
-                onSelected: _select,
-              ),
+                Expanded(child: body),
+              ],
             ),
+            bottomNavigationBar: wide
+                ? null
+                : AnimatedContainer(
+                    duration: tianlaiMotionDuration(context),
+                    decoration: BoxDecoration(
+                      color: tokens.surfaceRaised,
+                      border: Border(top: BorderSide(color: tokens.line)),
+                    ),
+                    child: _ContentsBar(
+                      arrival: _arrival,
+                      musicAction: TianlaiMusicAction(
+                        session: _musicSession,
+                        onOpen: _openMusic,
+                      ),
+                      selected: _selected,
+                      onSelected: _select,
+                    ),
+                  ),
           );
         },
       ),

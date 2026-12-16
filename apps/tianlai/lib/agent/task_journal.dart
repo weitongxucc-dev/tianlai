@@ -22,6 +22,11 @@ typedef JournalExcerpt = ({
 });
 
 typedef TaskJournalReceipt = ({String? entryId, RecordDraft? draft});
+typedef CheckedJournal = ({
+  String id,
+  String title,
+  TaskJournalReceipt receipt,
+});
 typedef JournalAction = ({String original, String title});
 typedef SavedJournalAction = ({
   String id,
@@ -39,6 +44,52 @@ class TaskJournal {
   String get _scope => 'task-journal:$taskId';
   String get _operation =>
       const Uuid().v5(Namespace.url.value, 'tianlai:$_scope');
+  // The answer itself is transient. A task-specific prefix lets the result
+  // sheet find its copies in the existing draft and operation indexes.
+  static String checkedPrefix(String threadId, String taskId) =>
+      'task-answer:${const Uuid().v5(Namespace.url.value, jsonEncode([threadId, taskId]))}:';
+
+  Future<List<CheckedJournal>> checkedCopies() =>
+      _runtime.database.transaction((txn) async {
+        await _checkTask(txn);
+        final pattern = '${checkedPrefix(threadId, taskId)}*';
+        final saved = await txn.rawQuery(
+          '''SELECT o.id, o.entry_id, e.title FROM operations o
+             JOIN entries e ON e.id = o.entry_id
+             WHERE o.id GLOB ? ORDER BY o.rowid DESC''',
+          [pattern],
+        );
+        final drafts = await txn.query(
+          'drafts',
+          columns: ['id', 'payload'],
+          where: 'id GLOB ?',
+          whereArgs: [pattern],
+          orderBy: 'rowid DESC',
+        );
+        final copies = <CheckedJournal>[];
+        for (final row in drafts) {
+          final draft = RecordDraft.fromJson(
+            jsonDecode(row['payload'] as String) as Map<String, dynamic>,
+          );
+          if (draft.id != row['id'] || draft.kind != DraftKind.create) {
+            throw const RecordConflict('草稿有变化，请重新查看。');
+          }
+          copies.add((
+            id: draft.id,
+            title: draft.title,
+            receipt: (entryId: null, draft: draft),
+          ));
+        }
+        for (final row in saved) {
+          copies.add((
+            id: row['id'] as String,
+            title: row['title'] as String,
+            receipt: (entryId: row['entry_id'] as String, draft: null),
+          ));
+        }
+        return copies;
+      });
+
   static String _digest(String text) =>
       sha256.convert(utf8.encode(text)).toString().substring(0, 32);
   String get _actionPrefix =>

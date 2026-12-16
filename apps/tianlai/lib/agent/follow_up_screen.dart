@@ -1153,13 +1153,20 @@ class _EditorState extends State<_Editor> {
       });
       final shared = source == '系统分享';
       var remind = shared && _remind && at != null;
-      if (remind && widget.item?.remind != true) {
-        try {
-          remind = await ReviewReminders.allowTask();
-        } on MissingPluginException {
-          remind = false;
-        } on PlatformException {
-          remind = false;
+      bool? access;
+      if (remind) {
+        if (widget.item?.remind == true) {
+          // 改期保留本人原来的提醒选择，只核对系统权限，不重新申请。
+          access = await ReviewReminders.taskAccess();
+        } else {
+          try {
+            access = await ReviewReminders.allowTask();
+          } on MissingPluginException {
+            access = false;
+          } on PlatformException {
+            access = false;
+          }
+          remind = access;
         }
         if (!mounted) return;
         if (!at!.isAfter(DateTime.now())) {
@@ -1199,11 +1206,14 @@ class _EditorState extends State<_Editor> {
       }
       if (!mounted) return;
       if (shared && !replayed) {
-        final message = remind
-            ? '已保存待办，计划在${followUpTime(ReviewReminders.deliveryAt(at!))}提醒。'
-            : _remind
-            ? '待办已保存，提醒未开启。请检查系统通知权限。'
-            : '已保存到「每日简报」，未设置提醒。';
+        final message = switch ((remind, access)) {
+          (true, true) =>
+            '已保存待办，计划在${followUpTime(ReviewReminders.deliveryAt(at!))}提醒。',
+          (true, false) => '待办已保存，系统通知已关闭。可在每日简报中检查通知设置。',
+          (true, null) => '待办已保存，暂时无法确认能否提醒。请检查系统通知设置。',
+          (false, _) when _remind => '待办已保存，提醒未开启。请检查系统通知权限。',
+          _ => '已保存到「每日简报」，未设置提醒。',
+        };
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text(message)));

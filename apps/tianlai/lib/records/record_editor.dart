@@ -358,19 +358,31 @@ class _RecordEditorState extends State<RecordEditor> {
   }
 
   Future<void> _pickDate() async {
+    final previous = _draft.occurredAt.toLocal();
     final picked = await showDatePicker(
       context: context,
-      initialDate: _draft.occurredAt,
+      initialDate: previous,
       firstDate: DateTime(1900),
       lastDate: DateTime.now().add(const Duration(days: 365)),
     );
-    if (picked == null || !mounted) return;
+    if (picked == null || !mounted || DateUtils.isSameDay(picked, previous)) {
+      return;
+    }
     _draft = _draft.withContent(
       title: _title.text,
       body: _body.text,
       forXiaotong: _draft.forXiaotong,
       allowAi: _draft.allowAi,
-      occurredAt: picked,
+      occurredAt: DateTime(
+        picked.year,
+        picked.month,
+        picked.day,
+        previous.hour,
+        previous.minute,
+        previous.second,
+        previous.millisecond,
+        previous.microsecond,
+      ),
     );
     _persistDraft();
   }

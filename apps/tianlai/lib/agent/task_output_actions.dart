@@ -36,12 +36,14 @@ class _TaskOutputActionsState extends State<TaskOutputActions> {
   Future<
     ({
       TaskJournalReceipt receipt,
+      List<CheckedJournal> checked,
       TaskRepeatPlan? plan,
       List<SavedJournalAction> actions,
     })
   >
   _load() async => (
     receipt: await journal.receipt(),
+    checked: await journal.checkedCopies(),
     plan: await repeat.preview(widget.threadId, widget.taskId),
     actions: await journal.savedActions(),
   );
@@ -69,10 +71,17 @@ class _TaskOutputActionsState extends State<TaskOutputActions> {
     }
   }
 
-  Future<void> _journal() async {
+  Future<void> _journal([String? checkedId]) async {
     final target = journal;
     final repo = widget.runner.runtime.repository;
-    var receipt = await target.receipt();
+    var receipt = checkedId == null
+        ? await target.receipt()
+        : (await target.checkedCopies())
+              .singleWhere(
+                (item) => item.id == checkedId,
+                orElse: () => throw const RecordConflict('这份手札有变化，请重新查看。'),
+              )
+              .receipt;
     if (!mounted) return;
     if (receipt.entryId == null && receipt.draft == null) {
       final chosen = await _choose(target);
@@ -197,6 +206,19 @@ class _TaskOutputActionsState extends State<TaskOutputActions> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            for (final copy in data.checked)
+              TextButton.icon(
+                onPressed: busy ? null : () => _act(() => _journal(copy.id)),
+                icon: Icon(
+                  copy.receipt.draft == null
+                      ? Icons.menu_book_outlined
+                      : Icons.edit_note_rounded,
+                  size: 19,
+                ),
+                label: Text(
+                  '${copy.receipt.draft == null ? '打开核对手札' : '继续写核对手札'} · ${copy.title.trim().isEmpty ? '未命名手札' : copy.title}',
+                ),
+              ),
             Wrap(
               spacing: 8,
               children: [

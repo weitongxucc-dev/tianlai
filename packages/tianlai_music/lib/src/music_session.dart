@@ -397,6 +397,16 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
     return warning;
   }
 
+  // 播放意图属于发起操作的那一刻，不能在异步切歌完成后覆盖较新的暂停。
+  Future<void> Function() _preparePlay() {
+    final handler = playback;
+    if (handler is! MusicAudioHandler) return handler.play;
+    final version = handler.pauseVersion;
+    return () async {
+      if (!_disposed && handler.pauseVersion == version) await handler.play();
+    };
+  }
+
   /// 只改曲库元数据，不写回音频文件。
   Future<void> updateMetadata(
     String songId, {
@@ -411,20 +421,22 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
       album: album,
     );
     final wasPlaying = playback.playing;
+    final resume = _preparePlay();
     await _loadQueue(playback.index, playback.position, playback.repeat);
-    if (wasPlaying) await playback.play();
+    if (wasPlaying) await resume();
     await checkpoint();
     message = '歌曲信息已保存：${updated.reference.title}';
   });
 
   Future<void> select(int index, {bool play = false}) => run(() async {
     if (index < 0 || index >= _queue.length) return;
+    final start = _preparePlay();
     if (_playbackDirty) {
       await _loadQueue(index, Duration.zero, library.snapshot.repeat);
     } else {
       await playback.select(index);
     }
-    if (play && playback.error == null) await playback.play();
+    if (play && playback.error == null) await start();
     await checkpoint();
   });
 
@@ -435,6 +447,7 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
     if (oldIndex == newIndex) return;
     final currentId = current?.reference.id;
     final wasPlaying = playback.playing;
+    final resume = _preparePlay();
     final position = playback.position;
     final next = _queue.toList();
     final moved = next.removeAt(oldIndex);
@@ -442,7 +455,7 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
     _queue = next;
     final nextIndex = currentId == null ? -1 : _queue.indexOf(currentId);
     await _loadQueue(nextIndex, position, playback.repeat);
-    if (wasPlaying && nextIndex >= 0) await playback.play();
+    if (wasPlaying && nextIndex >= 0) await resume();
     await checkpoint();
   });
 
@@ -464,7 +477,8 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
         ? _queue[index]
         : null;
     final retained = currentId == null ? -1 : next.indexOf(currentId);
-    final resume = playback.playing && (retained >= 0 || playNext);
+    final shouldResume = playback.playing && (retained >= 0 || playNext);
+    final resume = _preparePlay();
     final position = retained >= 0 ? playback.position : Duration.zero;
     _queue = next;
     final nextIndex = _queue.isEmpty
@@ -473,7 +487,7 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
         ? retained
         : removed.clamp(0, _queue.length - 1);
     await _loadQueue(nextIndex, position, playback.repeat);
-    if (resume && nextIndex >= 0) await playback.play();
+    if (shouldResume && nextIndex >= 0) await resume();
   }
 
   Future<void> clearQueue() => run(() async {
@@ -595,6 +609,7 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
   }) => run(() async {
     final playlist = library.playlistById(id);
     if (playlist == null) throw const MusicFailure('歌单不存在');
+    final start = _preparePlay();
     final index = playlist.songIds.isEmpty
         ? -1
         : startIndex.clamp(0, playlist.songIds.length - 1);
@@ -607,7 +622,7 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
     await library.activatePlaylist(id);
     _queue = library.snapshot.queue.toList();
     await _loadQueue(index, Duration.zero, library.snapshot.repeat);
-    if (play && index >= 0) await playback.play();
+    if (play && index >= 0) await start();
     await checkpoint();
   });
 

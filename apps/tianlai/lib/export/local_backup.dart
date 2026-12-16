@@ -622,7 +622,7 @@ class LocalBackupStore {
         .toSet();
     final segments = tables['recording_segments']!;
     final withSegments = segments.map((row) => row['draft_id']).toSet();
-    final omittedDrafts = <String>{};
+    final omittedDrafts = <String, RecordDraft>{};
     tables['recording_drafts']!.removeWhere((row) {
       final id = row['id'] as String;
       if (recordings.contains(id)) return false;
@@ -633,9 +633,10 @@ class LocalBackupStore {
         return false;
       }
       omitted.add('recording:$id');
-      omittedDrafts.add(
-        jsonDecode(row['record_json'] as String)['id'] as String,
+      final initial = RecordDraft.fromJson(
+        jsonDecode(row['record_json'] as String) as Map<String, dynamic>,
       );
+      omittedDrafts[initial.id] = initial;
       return true;
     });
     segments.removeWhere((row) => !recordings.contains(row['draft_id']));
@@ -648,7 +649,22 @@ class LocalBackupStore {
       ])
         ...tables[table]!.map((row) => row['media_id']).whereType<String>(),
     };
-    tables['drafts']!.removeWhere((row) => omittedDrafts.contains(row['id']));
+    // 录音和随后编辑的手札共用草稿编号。仅排除没有独立内容的录音副本。
+    tables['drafts']!.removeWhere((row) {
+      final initial = omittedDrafts[row['id']];
+      if (initial == null) return false;
+      final edited = RecordDraft.fromJson(
+        jsonDecode(row['payload'] as String) as Map<String, dynamic>,
+      );
+      final hasEdits =
+          (edited.title.trim().isNotEmpty && edited.title != initial.title) ||
+          (edited.body.trim().isNotEmpty && edited.body != initial.body) ||
+          edited.attachmentIds.any(
+            (id) => !initial.attachmentIds.contains(id),
+          ) ||
+          edited.recordingIds.any(recordings.contains);
+      return !hasEdits;
+    });
     for (final (table, field) in [
       ('drafts', 'payload'),
       ('recording_drafts', 'record_json'),
@@ -670,6 +686,12 @@ class LocalBackupStore {
       omitted.add(row['id'] as String);
       return true;
     });
+    if (!tables['media_originals']!
+        .map((row) => row['id'])
+        .toSet()
+        .containsAll(media)) {
+      throw _missingOriginal;
+    }
     for (final row in tables['media_originals']!) {
       if (row['kind'] == 'link') continue;
       try {
