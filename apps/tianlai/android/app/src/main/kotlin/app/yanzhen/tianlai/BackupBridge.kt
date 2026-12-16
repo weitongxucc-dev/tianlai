@@ -10,10 +10,12 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 class BackupBridge(private val activity: Activity) {
     private val executor = Executors.newSingleThreadExecutor()
+    private val stagedImports = ConcurrentHashMap<String, File>()
     private var pending: MethodChannel.Result? = null
     private var pendingOperation: String? = null
     private var pendingSource: String? = null
@@ -21,6 +23,16 @@ class BackupBridge(private val activity: Activity) {
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "pickImport" -> pickImport(result)
+            "releaseImport" -> {
+                // Only consume a file we created for this bridge. Never delete
+                // the caller's path or the original document from the picker.
+                val staged = call.argument<String>("path")?.let { stagedImports.remove(it) }
+                if (staged != null && !staged.delete() && staged.exists()) {
+                    result.error("cleanup", "未能清除临时副本，请在系统设置中清理应用缓存。", null)
+                } else {
+                    result.success(null)
+                }
+            }
             "saveExport" -> saveFile(call.argument<String>("path"), call.argument<String>("name"), "application/zip", result)
             "saveFile" -> saveFile(call.argument<String>("path"), call.argument<String>("name"), call.argument<String>("mime") ?: "application/octet-stream", result)
             else -> result.notImplemented()
@@ -33,6 +45,7 @@ class BackupBridge(private val activity: Activity) {
             EXPORT_REQUEST -> "export"
             else -> return
         }
+        if (pendingOperation != operation) return
         val callback = pending ?: return
         pending = null
         pendingOperation = null
@@ -110,12 +123,12 @@ class BackupBridge(private val activity: Activity) {
     }
 
     private fun copyImport(uri: Uri): String {
-        val directory = File(activity.filesDir, "backup-imports")
+        val directory = File(activity.cacheDir, "backup-imports")
         if (!directory.mkdirs() && !directory.isDirectory) {
             throw BackupFailure("无法创建导入目录")
         }
         val target = File(directory, "${UUID.randomUUID()}.zip")
-        val available = StatFs(activity.filesDir.path).availableBytes
+        val available = StatFs(directory.path).availableBytes
         try {
             activity.contentResolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(target).use { output ->
@@ -133,6 +146,7 @@ class BackupBridge(private val activity: Activity) {
                     output.fd.sync()
                 }
             } ?: throw BackupFailure("无法读取导入包")
+            stagedImports[target.absolutePath] = target
             return target.absolutePath
         } catch (failure: Exception) {
             target.delete()

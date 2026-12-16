@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:path/path.dart' as paths;
 
 import 'lyrics.dart';
@@ -671,6 +672,14 @@ class MusicLibrary {
     required Duration position,
     required bool repeat,
   }) => _exclusive(() async {
+    _requireOpen();
+    // 切换歌单也会写入队列。等前面的写入结束，再与实际落盘的状态比较。
+    if (currentIndex == snapshot.currentIndex &&
+        position == snapshot.position &&
+        repeat == snapshot.repeat &&
+        listEquals(queue, snapshot.queue)) {
+      return;
+    }
     final ids = snapshot.songs.map((song) => song.reference.id).toSet();
     if (queue.any((id) => !ids.contains(id)) ||
         (queue.isEmpty

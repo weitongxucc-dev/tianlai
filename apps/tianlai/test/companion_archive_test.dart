@@ -8,6 +8,7 @@ import 'package:path/path.dart' as path;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tianlai/album/album_screen.dart';
 import 'package:tianlai/companion/companion_screen.dart';
+import 'package:tianlai/export/backup_device.dart';
 import 'package:tianlai/records/record.dart';
 import 'package:tianlai/records/record_detail.dart';
 import 'package:tianlai/records/personal_profile.dart';
@@ -352,7 +353,27 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('归档页可返回搜索，并用现有动作生成实包、在另一隔离库预检后取消', (tester) async {
+  testWidgets('预检异常也会释放选中的临时副本', (tester) async {
+    final calls = <String>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_backupChannel, (call) async {
+      calls.add(call.method);
+      if (call.method == 'pickImport') return 'temporary.zip';
+      expect(call.arguments['path'], 'temporary.zip');
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(_backupChannel, null));
+    await expectLater(
+      BackupDevice.withPickedImport((file) async {
+        expect(file, 'temporary.zip');
+        throw const FormatException('文件不完整');
+      }),
+      throwsFormatException,
+    );
+    expect(calls, ['pickImport', 'releaseImport']);
+  });
+
+  testWidgets('归档页可返回搜索，实包预检取消后可再选、恢复和识别重复', (tester) async {
     late String exportedPath;
     String? selected;
     final bridgeCalls = <String>[];
@@ -369,7 +390,15 @@ void main() {
           expect(call.arguments['name'], endsWith('.zip'));
           return true;
         case 'pickImport':
-          return selected;
+          final copy = await File(
+            selected!,
+          ).copy(path.join(directory.path, 'staged-copy.zip'));
+          return copy.path;
+        case 'releaseImport':
+          final copy = File(call.arguments['path'] as String);
+          expect(copy.path, path.join(directory.path, 'staged-copy.zip'));
+          await copy.delete();
+          return null;
         default:
           throw UnsupportedError(call.method);
       }
@@ -475,7 +504,53 @@ void main() {
       );
       await _back(tester);
       await _find(tester, _search);
-      expect(bridgeCalls, ['saveFile', 'pickImport']);
+      await _waitFor(tester, () => bridgeCalls.contains('releaseImport'));
+      expect(bridgeCalls, ['saveFile', 'pickImport', 'releaseImport']);
+      expect(await tester.runAsync(() => File(exportedPath).exists()), isTrue);
+      expect(
+        await tester.runAsync(
+          () => File(path.join(directory.path, 'staged-copy.zip')).exists(),
+        ),
+        isFalse,
+      );
+      await _openArchive(tester);
+      await tester.scrollUntilVisible(
+        restore,
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.pump();
+      await tester.tap(restore);
+      await _find(tester, find.text('并入这台手机？'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('确认恢复'));
+      await _find(tester, find.text('本机资料已恢复。'));
+      await _waitFor(tester, () => bridgeCalls.length == 5);
+      ScaffoldMessenger.of(tester.element(restore)).removeCurrentSnackBar();
+      await _find(tester, find.text('文字记录与补充 1 条'));
+      await tester.ensureVisible(restore);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(restore);
+      await _waitFor(tester, () => bridgeCalls.length >= 6);
+      await _find(tester, find.text('这份备份已经恢复过了，手机里的内容没有变化。'));
+      await _waitFor(tester, () => bridgeCalls.length == 7);
+      expect(bridgeCalls, [
+        'saveFile',
+        for (var i = 0; i < 3; i++) ...['pickImport', 'releaseImport'],
+      ]);
+      expect(await tester.runAsync(other.list), hasLength(1));
+      expect(await tester.runAsync(other.album.count), 1);
+      expect(
+        await tester.runAsync(() => other.database.query('backup_imports')),
+        hasLength(1),
+      );
+      expect(await tester.runAsync(() => File(exportedPath).exists()), isTrue);
+      expect(
+        await tester.runAsync(
+          () => File(path.join(directory.path, 'staged-copy.zip')).exists(),
+        ),
+        isFalse,
+      );
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     } finally {

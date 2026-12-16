@@ -5,8 +5,18 @@ class BackupDevice {
 
   static const _channel = MethodChannel('app.yanzhen.tianlai/backup');
 
-  static Future<String?> pickImport() =>
-      _channel.invokeMethod<String>('pickImport');
+  /// Android hands over a private copy, never the selected document itself.
+  static Future<void> withPickedImport(
+    Future<void> Function(String) use,
+  ) async {
+    final path = await _channel.invokeMethod<String>('pickImport');
+    if (path == null) return;
+    try {
+      await use(path);
+    } finally {
+      await _channel.invokeMethod<void>('releaseImport', {'path': path});
+    }
+  }
 
   static Future<bool> saveExport(String path, String name) async =>
       await saveFile(path, name, 'application/zip');

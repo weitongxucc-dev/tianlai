@@ -23,7 +23,7 @@ class GrowthBookExport {
       pages.add({
         'path': photo.media.path,
         'chapter': story.chapters[page.photoId] ?? '',
-        'date': dateLabel(photo.capturedAt),
+        'date': isPendingAlbumPhoto(photo) ? '' : dateLabel(photo.capturedAt),
         'caption': page.caption,
       });
     }

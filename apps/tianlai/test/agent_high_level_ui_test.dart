@@ -2134,6 +2134,21 @@ void main() {
     expect(draft, startsWith('帮我记一下\n【短信摘录】'));
     expect(draft, endsWith('请到青禾驿站取件'));
     expect(requests.where((m) => m == 'sms'), hasLength(1));
+    // 我的 → 连接应用 → 陪伴草稿 → 记忆，两次系统返回应逐级返回。
+    await tap(tester, find.byTooltip('记忆与待确认提议'));
+    await waitForLocal(tester, find.text('我对你的了解'));
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('每日简报'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('连接应用'), findsOneWidget);
+    await tap(tester, find.text('陪伴').last);
+    expect(
+      tester.widget<TextField>(find.byType(TextField).last).controller!.text,
+      draft,
+    );
+    expect(requests.where((m) => m == 'sms'), hasLength(1));
     await tester.pumpWidget(const SizedBox());
   });
 

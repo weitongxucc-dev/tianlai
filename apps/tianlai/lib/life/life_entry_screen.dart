@@ -59,7 +59,7 @@ class _LifeEntryScreenState extends State<LifeEntryScreen> {
         builder: (dialog) => AlertDialog(
           scrollable: true,
           title: const Text('清除已有指标？'),
-          content: Text('保存后将清除当天的${fields.join('、')}。'),
+          content: Text('保存后将清除${dateLabel(_day)}的${fields.join('、')}。'),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialog, true),
@@ -121,6 +121,8 @@ class _LifeEntryScreenState extends State<LifeEntryScreen> {
       if (weight == null && widget.initial.weight != null) '体重',
       if (steps == null && widget.initial.steps != null) '步数',
       if (pressure == null && widget.initial.bloodPressure != null) '血压',
+      if (pressure == null && widget.initial.bloodPressure?.value.pulse != null)
+        '心率',
     ];
     if (removed.isNotEmpty && (!await _confirmClear(removed) || !mounted)) {
       return;

@@ -2,6 +2,7 @@ import 'dart:io';
 import '../ui/entry_composer.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../media/attachment_device.dart';
 import '../media/attachment_store.dart';
@@ -766,7 +767,6 @@ class _QuoteCardDialogState extends State<_QuoteCardDialog> {
       _error = null;
     });
     AlbumShareResult? result;
-    var keep = false;
     try {
       final rendered = await AlbumShareStore(widget.repository).create(
         photoId: widget.photo.id,
@@ -804,14 +804,34 @@ class _QuoteCardDialogState extends State<_QuoteCardDialog> {
           ],
         ),
       );
-      if (mounted && save == true) {
-        keep = true;
-        Navigator.pop(context, rendered);
+      if (!mounted ||
+          save != true ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
       }
-    } catch (error) {
-      if (mounted) setState(() => _error = '$error');
+      final saved = await BackupDevice.saveFile(
+        rendered.file.path,
+        rendered.file.uri.pathSegments.last,
+        'image/png',
+      );
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      if (saved) {
+        Navigator.pop(context, true);
+      } else {
+        setState(() => _error = '已取消保存，可以继续编辑。');
+      }
+    } on PlatformException {
+      if (mounted) {
+        setState(
+          () => _error = result == null ? '金句卡生成失败，请重试。' : '未能保存金句卡，请换个位置重试。',
+        );
+      }
+    } on FileSystemException {
+      if (mounted) setState(() => _error = '无法读取或写入图片，请检查存储空间。');
+    } on RecordConflict catch (error) {
+      if (mounted) setState(() => _error = error.message);
     } finally {
-      if (!keep && result != null && await result.file.exists()) {
+      if (result != null && await result.file.exists()) {
         await result.file.delete();
       }
       if (mounted) setState(() => _rendering = false);
@@ -874,11 +894,14 @@ class _QuoteCardDialogState extends State<_QuoteCardDialog> {
                     }),
               child: Text('换一句 (${_sentenceIndex + 1}/${_sentences.length})'),
             ),
-          SwitchListTile(
-            title: const Text('日期与年龄'),
-            value: _showDate,
-            onChanged: _rendering ? null : (v) => setState(() => _showDate = v),
-          ),
+          if (!isPendingAlbumPhoto(widget.photo))
+            SwitchListTile(
+              title: const Text('日期与年龄'),
+              value: _showDate,
+              onChanged: _rendering
+                  ? null
+                  : (v) => setState(() => _showDate = v),
+            ),
           SwitchListTile(
             title: const Text('声波印记'),
             value: _waveform,
@@ -938,7 +961,6 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
   late String _selectedPhoto = widget.photoId;
   late final Future<List<AlbumPhoto>> _film = widget.repository.album.list();
   bool _shareBusy = false;
-  String? _shareError;
   double _swipeDistance = 0;
 
   @override
@@ -974,7 +996,6 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
     if (photoId == _selectedPhoto) return;
     setState(() {
       _selectedPhoto = photoId;
-      _shareError = null;
       _content = _load(photoId);
     });
   }
@@ -1018,32 +1039,17 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
   }
 
   Future<void> _makeShare(AlbumPhoto photo) async {
-    setState(() {
-      _shareBusy = true;
-      _shareError = null;
-    });
+    setState(() => _shareBusy = true);
     try {
-      final result = await showDialog<AlbumShareResult>(
+      final saved = await showDialog<bool>(
         context: context,
         builder: (_) =>
             _QuoteCardDialog(repository: widget.repository, photo: photo),
       );
-      if (result == null || !mounted) return;
-      final saved = await BackupDevice.saveFile(
-        result.file.path,
-        result.file.uri.pathSegments.last,
-        'image/png',
-      );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(saved ? '金句卡已保存到手机' : 'PNG 已生成：${result.file.path}'),
-          ),
-        );
-      }
-    } catch (error) {
-      if (mounted && _selectedPhoto == photo.id) {
-        setState(() => _shareError = '$error');
+      if (mounted && saved == true) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('金句卡已保存到手机')));
       }
     } finally {
       if (mounted) setState(() => _shareBusy = false);
@@ -1122,7 +1128,8 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
             )
           else ...[
             const SizedBox(height: 14),
-            if (content.config != null) ...[
+            if (content.config != null &&
+                !isPendingAlbumPhoto(content.photo)) ...[
               Text(
                 widget.repository.album.groupLabel(
                   content.photo,
@@ -1153,11 +1160,6 @@ class _AlbumPhotoDetailState extends State<AlbumPhotoDetail> {
                 ),
               ],
             ),
-            if (_shareError != null)
-              Text(
-                '金句卡生成失败：$_shareError',
-                style: TextStyle(color: context.tianlai.muted),
-              ),
             if (content.links.isNotEmpty) ...[
               const SizedBox(height: 20),
               const Text('关联记录'),

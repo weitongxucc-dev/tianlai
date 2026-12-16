@@ -336,6 +336,7 @@ class LifeStore {
     int? systolic,
     int? diastolic,
     int? pulse,
+    LifeBloodPressure? expected,
     LifeMetricSource source = LifeMetricSource.manual,
   }) => _metricTransaction(
     (transaction) => _saveBloodPressure(
@@ -345,6 +346,7 @@ class LifeStore {
       diastolic,
       pulse,
       source,
+      expected: expected,
     ),
   );
 
@@ -354,8 +356,9 @@ class LifeStore {
     int? systolic,
     int? diastolic,
     int? pulse,
-    LifeMetricSource source,
-  ) async {
+    LifeMetricSource source, {
+    LifeBloodPressure? expected,
+  }) async {
     final dayKey = lifeDayKey(day);
     final clearing = systolic == null && diastolic == null && pulse == null;
     if (!clearing && (systolic == null || diastolic == null)) {
@@ -377,6 +380,11 @@ class LifeStore {
         await _readDay(transaction, dayKey) ??
         LifeDailyMetrics(day: lifeDay(day));
     final previous = current.bloodPressure;
+    // Pulse and pressure share a row. A pulse edit must never restore an
+    // older pressure pair after an intervening update.
+    if (expected != null && previous?.value != expected) {
+      throw const RecordConflict('这天的血压或心率已有变化，请重新打开记录核对。');
+    }
     if (source.isAutomatic && (previous?.manualEdited ?? false)) {
       return LifeMetricWriteResult(
         metrics: current,
@@ -453,6 +461,7 @@ class LifeStore {
           pressure?.diastolic,
           current?.bloodPressure?.value.pulse,
           source,
+          expected: pressure == null ? previousPressure : null,
         );
       }
       if (meal.trim().isNotEmpty) {

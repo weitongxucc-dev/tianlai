@@ -15,6 +15,10 @@ import 'text_excerpt.dart';
 
 export 'phone_agenda.dart' show phoneChannel;
 
+String _displayTime(int milliseconds) => DateTime.fromMillisecondsSinceEpoch(
+  milliseconds,
+).toString().substring(0, 16);
+
 /// Without a repository the conversation picker offers only quotable sources.
 /// Returns null on cancel, an empty string for manual entry, or a verified excerpt.
 class PhoneSourcesScreen extends StatefulWidget {
@@ -40,13 +44,14 @@ class _PhoneSourcesState extends State<PhoneSourcesScreen>
   final filter = TextEditingController();
   AppSource? lookup;
   String get source => lookup!.name;
-  List<({String time, String text})> results = [];
+  List<({int time, String text})> results = [];
   String? notice;
   bool busy = false;
   bool searching = false;
   int generation = 0;
   int refreshId = 0;
   BuildContext? dialog;
+  bool calendarOpen = false;
   bool awaitingNotifications = false;
   Timer? dayTimer;
   DateTime day = DateTime.now();
@@ -127,12 +132,22 @@ class _PhoneSourcesState extends State<PhoneSourcesScreen>
       problem = '此设备不支持手机资料。';
     }
     if (!mounted || ticket != refreshId) return;
+    // Returning from a permission change need not pass through paused.
+    // Invalidate in-flight reads as well as the visible list and its preview.
+    final wasAllowed = lookup != null && access[source] == true;
+    if (wasAllowed && current[source] != true) {
+      generation++;
+      if (results.isNotEmpty) closeSheet();
+      query.clear();
+    }
     setState(() {
       access = current;
       if (problem != null) notice = problem;
       if (lookup != null && current[source] != true) {
         results = [];
-        notice = '权限已变更，请重新搜索。';
+        notice = problem ?? '权限已变更，请重新搜索。';
+      } else if (lookup != null && !wasAllowed) {
+        notice = null;
       }
       if (awaitingNotifications) {
         awaitingNotifications = false;
@@ -162,6 +177,7 @@ class _PhoneSourcesState extends State<PhoneSourcesScreen>
         !DateUtils.isSameDay(date, DateTime.now())) {
       return;
     }
+    if (calendarOpen && on != true) closeSheet();
     setState(() {
       day = date;
       calendar = on;
@@ -308,6 +324,7 @@ class _PhoneSourcesState extends State<PhoneSourcesScreen>
 
   Future<void> toggleCalendar() async {
     if (calendar == true) {
+      calendarOpen = true;
       final action = await appSheet<String>(
         context,
         title: '日历已连接',
@@ -333,6 +350,7 @@ class _PhoneSourcesState extends State<PhoneSourcesScreen>
           ),
         ],
       );
+      calendarOpen = false;
       dialog = null;
       if (!mounted || action == null) return;
       if (action == 'settings') {
@@ -478,7 +496,7 @@ class _PhoneSourcesState extends State<PhoneSourcesScreen>
       setState(() => notice = '选段可能含有密码或密钥，请避开敏感内容。');
       return;
     }
-    await quote('文件', excerpt, detail: '请核对有无隐私信息。原文件不会保存到手札。');
+    await quote(AppSource.file, excerpt, detail: '请核对有无隐私信息。原文件不会保存到手札。');
   }
 
   Future<void> chooseContact() async {
@@ -489,33 +507,59 @@ class _PhoneSourcesState extends State<PhoneSourcesScreen>
       setState(() => notice = '没有可引用的联系人姓名。');
       return;
     }
-    await quote('联系人', name, detail: '只引用姓名，不带号码。');
+    await quote(AppSource.contact, name, detail: '只引用姓名，不带号码。');
   }
 
-  Future<void> quote(String label, String text, {String detail = ''}) async {
+  Future<void> quote(
+    AppSource app,
+    String text, {
+    int? time,
+    String detail = '',
+  }) async {
     final epoch = generation;
+    final label = app.label;
+    final excerpt = time == null ? text : '${_displayTime(time)}  $text';
     final yes = await confirm(
-      label == '联系人' ? '把姓名放进对话？' : '核对$label摘录',
-      text,
+      app == AppSource.contact ? '把姓名放进对话？' : '核对$label摘录',
+      excerpt,
       '放入草稿',
       detail:
           '${detail.isEmpty ? '' : '$detail\n'}只放入输入框，可编辑或删除。发送后会保存到会话，可能交给在线模型处理，并按设置同步。撤回权限不会删除已发送内容。',
-      icon: lookup ?? (label == '联系人' ? AppSource.contact : AppSource.file),
+      icon: app,
     );
     if (!mounted || !yes || epoch != generation) return;
-    if (label == '短信' || label == '当前通知') {
+    if (app == AppSource.sms || app == AppSource.notices) {
+      setState(() => results = []);
       final check = await phoneChannel.invokeMapMethod<String, bool>('status');
       if (!mounted || epoch != generation) return;
-      if (check?[source] != true) {
+      if (check?[app.name] != true) {
         setState(() {
           access = check ?? {};
-          results = [];
+          query.clear();
           notice = '权限已变更，请重新搜索。';
         });
         return;
       }
+      if (app == AppSource.notices) {
+        // The notification may have been replaced or dismissed while the
+        // preview was open. Never substitute another match or a newer version.
+        final current = await phoneChannel.invokeListMethod<Object?>(
+          app.name,
+          query.text.trim(),
+        );
+        if (!mounted || epoch != generation) return;
+        if (current?.any(
+              (hit) => hit is Map && hit['time'] == time && hit['text'] == text,
+            ) !=
+            true) {
+          setState(() => notice = '这条通知已变化或不再可见，请重新搜索。');
+          return;
+        }
+      }
     }
-    Navigator.pop(context, '【$label摘录】$text');
+    if (ModalRoute.of(context)?.isCurrent == true) {
+      Navigator.pop(context, '【$label摘录】$excerpt');
+    }
   }
 
   Future<void> search() async {
@@ -528,16 +572,12 @@ class _PhoneSourcesState extends State<PhoneSourcesScreen>
     final epoch = ++generation;
     final hits = await phoneChannel.invokeListMethod<Object?>(source, term);
     if (!mounted || epoch != generation) return;
-    final items = <({String time, String text})>[];
+    final items = <({int time, String text})>[];
     for (final hit in hits ?? const []) {
       if (hit is! Map || hit['text'] is! String || hit['time'] is! int) {
         continue;
       }
-      final time = DateTime.fromMillisecondsSinceEpoch(hit['time'] as int);
-      items.add((
-        time: time.toString().substring(0, 16),
-        text: hit['text'] as String,
-      ));
+      items.add((time: hit['time'] as int, text: hit['text'] as String));
     }
     setState(() {
       results = items;
@@ -847,15 +887,12 @@ class _PhoneSourcesState extends State<PhoneSourcesScreen>
               for (final item in results)
                 ListTile(
                   title: Text(item.text),
-                  subtitle: Text(item.time),
+                  subtitle: Text(_displayTime(item.time)),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: busy
                       ? null
                       : () => run(
-                          () => quote(
-                            lookup!.label,
-                            '${item.time}  ${item.text}',
-                          ),
+                          () => quote(lookup!, item.text, time: item.time),
                           keepResults: true,
                         ),
                 ),

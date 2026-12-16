@@ -8,6 +8,7 @@ import '../export/backup_device.dart';
 import '../records/record_repository.dart';
 import '../ui/app_theme.dart';
 import 'album_store.dart';
+import 'album_stories.dart';
 
 class PhotoComparison extends StatefulWidget {
   const PhotoComparison({
@@ -132,8 +133,10 @@ class _PhotoComparisonState extends State<PhotoComparison> {
               final p = widget.photos[i];
               return CheckboxListTile(
                 value: selected.contains(p),
-                title: Text(dateLabel(p.capturedAt)),
-                subtitle: widget.config == null
+                title: Text(
+                  isPendingAlbumPhoto(p) ? '拍摄日期待确认' : dateLabel(p.capturedAt),
+                ),
+                subtitle: widget.config == null || isPendingAlbumPhoto(p)
                     ? null
                     : Text(
                         widget.repository.album.groupLabel(p, widget.config),
@@ -197,8 +200,10 @@ class _PhotoComparisonState extends State<PhotoComparison> {
                                         ),
                                       ),
                                     ),
-                                    Text(dateLabel(selected[i].capturedAt)),
-                                    if (widget.config != null)
+                                    if (!isPendingAlbumPhoto(selected[i]))
+                                      Text(dateLabel(selected[i].capturedAt)),
+                                    if (widget.config != null &&
+                                        !isPendingAlbumPhoto(selected[i]))
                                       Text(
                                         widget.repository.album.groupLabel(
                                           selected[i],

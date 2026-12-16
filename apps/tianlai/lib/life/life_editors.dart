@@ -60,11 +60,16 @@ Future<BloodPressureEdit?> showBloodPressureEditor(
   BuildContext context, {
   required DateTime day,
   LifeBloodPressure? initial,
+  bool pulseOnly = false,
 }) => showModalBottomSheet<BloodPressureEdit>(
   context: context,
   isScrollControlled: true,
   showDragHandle: true,
-  builder: (context) => _BloodPressureSheet(day: day, initial: initial),
+  builder: (context) => _BloodPressureSheet(
+    day: day,
+    initial: initial,
+    pulseOnly: pulseOnly && initial != null,
+  ),
 );
 
 /// 饮食录入面板返回的内容；照片已在本机原件目录登记完成。
@@ -150,6 +155,29 @@ class _SheetFrame extends StatelessWidget {
 Widget _sheetCancel(BuildContext context) =>
     DialogCancelButton(onPressed: () => Navigator.pop(context));
 
+Widget _clearMetric<T>(
+  BuildContext context,
+  DateTime day,
+  String label,
+  String detail,
+  T cleared,
+) => TextButton(
+  onPressed: () async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => ToolConfirmation(
+        title: '清除$label？',
+        body: Text('将清除${dateLabel(day)}的$detail。'),
+        confirm: '确认清除',
+        icon: Icons.delete_outline,
+        destructive: true,
+      ),
+    );
+    if (confirmed == true && context.mounted) Navigator.pop(context, cleared);
+  },
+  child: Text('清除$label'),
+);
+
 class _WeightSheet extends StatefulWidget {
   const _WeightSheet({required this.day, this.initial});
   final DateTime day;
@@ -174,7 +202,7 @@ class _WeightSheetState extends State<_WeightSheet> {
     try {
       final value = LifeRules.parseWeight(_controller.text);
       if (value == null) {
-        setState(() => _error = '请填写体重，或点「清除今天」。');
+        setState(() => _error = '请填写体重。');
         return;
       }
       Navigator.pop(context, WeightEdit(value));
@@ -204,10 +232,13 @@ class _WeightSheetState extends State<_WeightSheet> {
     ],
     actions: Row(
       children: [
-        if (widget.initial != null)
-          TextButton(
-            onPressed: () => Navigator.pop(context, const WeightEdit(null)),
-            child: const Text('清除今天'),
+        if (widget.initial case final weight?)
+          _clearMetric(
+            context,
+            widget.day,
+            '体重',
+            '体重记录（${lifeWeightLabel(weight)}）',
+            const WeightEdit(null),
           ),
         const Spacer(),
         _sheetCancel(context),
@@ -242,7 +273,7 @@ class _StepsSheetState extends State<_StepsSheet> {
     try {
       final value = LifeRules.parseSteps(_controller.text);
       if (value == null) {
-        setState(() => _error = '请填写步数，或点「清除今天」。');
+        setState(() => _error = '请填写步数。');
         return;
       }
       Navigator.pop(context, StepsEdit(value));
@@ -272,10 +303,13 @@ class _StepsSheetState extends State<_StepsSheet> {
     ],
     actions: Row(
       children: [
-        if (widget.initial != null)
-          TextButton(
-            onPressed: () => Navigator.pop(context, const StepsEdit(null)),
-            child: const Text('清除今天'),
+        if (widget.initial case final steps?)
+          _clearMetric(
+            context,
+            widget.day,
+            '步数',
+            '步数记录（${lifeStepsLabel(steps)}）',
+            const StepsEdit(null),
           ),
         const Spacer(),
         _sheetCancel(context),
@@ -287,9 +321,14 @@ class _StepsSheetState extends State<_StepsSheet> {
 }
 
 class _BloodPressureSheet extends StatefulWidget {
-  const _BloodPressureSheet({required this.day, this.initial});
+  const _BloodPressureSheet({
+    required this.day,
+    this.initial,
+    required this.pulseOnly,
+  });
   final DateTime day;
   final LifeBloodPressure? initial;
+  final bool pulseOnly;
   @override
   State<_BloodPressureSheet> createState() => _BloodPressureSheetState();
 }
@@ -319,6 +358,10 @@ class _BloodPressureSheetState extends State<_BloodPressureSheet> {
       final systolic = LifeRules.parsePressure(_systolic.text, label: '收缩压');
       final diastolic = LifeRules.parsePressure(_diastolic.text, label: '舒张压');
       final pulse = LifeRules.parsePressure(_pulse.text, label: '心率');
+      if (widget.pulseOnly && pulse == null) {
+        setState(() => _error = '请填写心率。');
+        return;
+      }
       if (systolic == null || diastolic == null) {
         setState(() => _error = '收缩压和舒张压需要一起填写。');
         return;
@@ -343,50 +386,54 @@ class _BloodPressureSheetState extends State<_BloodPressureSheet> {
 
   @override
   Widget build(BuildContext context) => _SheetFrame(
-    title: '记录血压',
+    title: widget.pulseOnly ? '记录心率' : '记录血压',
     subtitle: lifeDayLabel(widget.day),
     fields: [
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: TextField(
-              key: const Key('life-systolic-input'),
-              controller: _systolic,
-              autofocus: true,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              decoration: const InputDecoration(
-                labelText: '收缩压',
-                suffixText: 'mmHg',
+      if (widget.pulseOnly)
+        Text('同次血压 ${widget.initial!.valueLabel} mmHg')
+      else
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: TextField(
+                key: const Key('life-systolic-input'),
+                controller: _systolic,
+                autofocus: true,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: const InputDecoration(
+                  labelText: '收缩压',
+                  suffixText: 'mmHg',
+                ),
+                onSubmitted: (_) => _save(),
               ),
-              onSubmitted: (_) => _save(),
             ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: TextField(
-              key: const Key('life-diastolic-input'),
-              controller: _diastolic,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              decoration: const InputDecoration(
-                labelText: '舒张压',
-                suffixText: 'mmHg',
+            const SizedBox(width: 12),
+            Expanded(
+              child: TextField(
+                key: const Key('life-diastolic-input'),
+                controller: _diastolic,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: const InputDecoration(
+                  labelText: '舒张压',
+                  suffixText: 'mmHg',
+                ),
+                onSubmitted: (_) => _save(),
               ),
-              onSubmitted: (_) => _save(),
             ),
-          ),
-        ],
-      ),
+          ],
+        ),
       const SizedBox(height: 12),
       TextField(
         key: const Key('life-pulse-input'),
         controller: _pulse,
+        autofocus: widget.pulseOnly,
         keyboardType: TextInputType.number,
         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
         decoration: InputDecoration(
-          labelText: '心率（可选）',
+          labelText: widget.pulseOnly ? '心率' : '心率（可选）',
           suffixText: '次/分',
           errorText: _error,
         ),
@@ -395,11 +442,27 @@ class _BloodPressureSheetState extends State<_BloodPressureSheet> {
     ],
     actions: Row(
       children: [
-        if (widget.initial != null)
-          TextButton(
-            onPressed: () => Navigator.pop(context, const BloodPressureEdit()),
-            child: const Text('清除今天'),
-          ),
+        if (widget.initial case final initial?)
+          if (widget.pulseOnly) ...[
+            if (initial.pulse case final pulse?)
+              _clearMetric(
+                context,
+                widget.day,
+                '心率',
+                '心率记录（$pulse 次/分），保留血压',
+                BloodPressureEdit(
+                  systolic: initial.systolic,
+                  diastolic: initial.diastolic,
+                ),
+              ),
+          ] else
+            _clearMetric(
+              context,
+              widget.day,
+              '血压',
+              '血压记录（${initial.valueLabel} mmHg）${initial.pulse == null ? '' : '和心率（${initial.pulse} 次/分）'}',
+              const BloodPressureEdit(),
+            ),
         const Spacer(),
         _sheetCancel(context),
         const SizedBox(width: 8),
@@ -708,11 +771,13 @@ Future<LifeMetricWriteResult?> lifeEditBloodPressure(
   LifeStore store,
   DateTime day, {
   LifeBloodPressure? initial,
+  bool pulseOnly = false,
 }) async {
   final result = await showBloodPressureEditor(
     context,
     day: day,
     initial: initial,
+    pulseOnly: pulseOnly,
   );
   if (result == null || !context.mounted) return null;
   return _write(
@@ -722,6 +787,7 @@ Future<LifeMetricWriteResult?> lifeEditBloodPressure(
       systolic: result.systolic,
       diastolic: result.diastolic,
       pulse: result.pulse,
+      expected: initial,
     ),
   );
 }
@@ -749,6 +815,7 @@ Future<LifeMetricWriteResult?> lifeEditHealthMetric(
     store,
     initial.day,
     initial: initial.bloodPressure?.value,
+    pulseOnly: metric == LifeHealthMetric.pulse,
   ),
 };
 

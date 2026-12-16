@@ -108,35 +108,36 @@ Future<void> restoreArchive(
   RecordRepository repository,
 ) async {
   try {
-    final selected = await BackupDevice.pickImport();
-    if (selected == null || !context.mounted) return;
-    final backup = LocalBackupStore(repository);
-    final review = await backup.reviewImport(File(selected));
-    if (!context.mounted) return;
-    if (review.alreadyRestored) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(review.summary)));
-      return;
-    }
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (_) => ToolConfirmation(
-        title: '并入这台手机？',
-        icon: Icons.file_download_outlined,
-        body: Text(review.summary),
-        confirm: '确认恢复',
-      ),
-    );
-    if (confirmed != true || !context.mounted) return;
-    final result = await backup.importFrom(File(selected));
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(result.skipped ? '这份备份已经恢复过了，手机里的内容没有变化。' : '本机资料已恢复。'),
-        duration: const Duration(seconds: 6),
-      ),
-    );
+    await BackupDevice.withPickedImport((selected) async {
+      if (!context.mounted) return;
+      final backup = LocalBackupStore(repository);
+      final review = await backup.reviewImport(File(selected));
+      if (!context.mounted) return;
+      if (review.alreadyRestored) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(review.summary)));
+        return;
+      }
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (_) => ToolConfirmation(
+          title: '并入这台手机？',
+          icon: Icons.file_download_outlined,
+          body: Text(review.summary),
+          confirm: '确认恢复',
+        ),
+      );
+      if (confirmed != true || !context.mounted) return;
+      final result = await backup.importFrom(File(selected));
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(result.skipped ? '这份备份已经恢复过了，手机里的内容没有变化。' : '本机资料已恢复。'),
+          duration: const Duration(seconds: 6),
+        ),
+      );
+    });
   } catch (error) {
     if (context.mounted) showFailure(context, error);
   }

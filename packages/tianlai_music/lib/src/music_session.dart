@@ -107,7 +107,6 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   String? failure;
-  String? _lastSaved;
   int _previousIndex = -1;
   bool _previousPlaying = false;
   bool _previousRepeat = false;
@@ -176,10 +175,7 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
       library.verify,
     );
     // 并行导入会替换队列，旧加载结果不能清除新队列的追加失败状态。
-    if (identical(targetQueue, _queue) && _playbackDirty) {
-      _playbackDirty = false;
-      _lastSaved = null;
-    }
+    if (identical(targetQueue, _queue)) _playbackDirty = false;
   }
 
   Future<void> open() async {
@@ -275,8 +271,6 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
     final index = playback.index;
     final position = playback.position;
     final repeat = playback.repeat;
-    final key = '${queue.join(',')}|$index|${position.inMilliseconds}|$repeat';
-    if (key == _lastSaved) return;
     try {
       await library.saveTransport(
         queue: queue,
@@ -284,7 +278,6 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
         position: position,
         repeat: repeat,
       );
-      _lastSaved = key;
     } on FileSystemException catch (error) {
       failure = '播放进度未保存：${error.message}';
       if (!_disposed) notifyListeners();
@@ -390,12 +383,14 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
     String? warning;
     await run(() async {
       warning = await library.removeSong(song.reference.id);
-      _queue = library.snapshot.queue.toList();
-      await _loadQueue(
-        library.snapshot.currentIndex,
-        library.snapshot.position,
-        library.snapshot.repeat,
-      );
+      final removed = _queue.indexOf(song.reference.id);
+      if (removed >= 0) {
+        await _afterRemoval(
+          library.snapshot.queue.toList(),
+          removed,
+          playNext: false,
+        );
+      }
       await checkpoint();
       message = '已从曲库移除《${song.reference.title}》；手机里的原文件没有动';
     });
@@ -453,21 +448,33 @@ class MusicSession extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> removeFromQueue(int queueIndex) => run(() async {
     if (queueIndex < 0 || queueIndex >= _queue.length) return;
-    final currentId = current?.reference.id;
-    final wasPlaying = playback.playing;
-    final removedCurrent = _queue[queueIndex] == currentId;
-    final position = removedCurrent ? Duration.zero : playback.position;
     final next = _queue.toList()..removeAt(queueIndex);
+    await _afterRemoval(next, queueIndex, playNext: true);
+    await checkpoint();
+  });
+
+  Future<void> _afterRemoval(
+    List<String> next,
+    int removed, {
+    required bool playNext,
+  }) async {
+    // 播放器可能已越过上次保存的位置，甚至已自动切歌。此时被删曲目已不在曲库。
+    final index = playback.index;
+    final currentId = index >= 0 && index < _queue.length
+        ? _queue[index]
+        : null;
+    final retained = currentId == null ? -1 : next.indexOf(currentId);
+    final resume = playback.playing && (retained >= 0 || playNext);
+    final position = retained >= 0 ? playback.position : Duration.zero;
     _queue = next;
     final nextIndex = _queue.isEmpty
         ? -1
-        : currentId != null && _queue.contains(currentId)
-        ? _queue.indexOf(currentId)
-        : queueIndex.clamp(0, _queue.length - 1);
+        : retained >= 0
+        ? retained
+        : removed.clamp(0, _queue.length - 1);
     await _loadQueue(nextIndex, position, playback.repeat);
-    if (wasPlaying && nextIndex >= 0) await playback.play();
-    await checkpoint();
-  });
+    if (resume && nextIndex >= 0) await playback.play();
+  }
 
   Future<void> clearQueue() => run(() async {
     if (_queue.isEmpty) return;

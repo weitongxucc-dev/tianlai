@@ -198,10 +198,19 @@ class _TianlaiHomeState extends State<TianlaiHome>
   );
   double _direction = 1;
   int _selected = 0;
-  int? _shortcutOrigin;
+  final _shortcutOrigins = <int>[];
 
   void _select(int tab, {bool shortcut = false}) {
     if (tab == _selected) return;
+    if (shortcut) {
+      _shortcutOrigins.add(_selected);
+    } else {
+      _shortcutOrigins.clear();
+    }
+    _showTab(tab);
+  }
+
+  void _showTab(int tab) {
     FocusManager.instance.primaryFocus?.unfocus();
     _direction = tab > _selected ? 1 : -1;
     if (tianlaiReduceMotionOf(context)) {
@@ -209,10 +218,7 @@ class _TianlaiHomeState extends State<TianlaiHome>
     } else {
       _arrival.forward(from: 0);
     }
-    setState(() {
-      _shortcutOrigin = shortcut ? _selected : null;
-      _selected = tab;
-    });
+    setState(() => _selected = tab);
   }
 
   late Future<void> _musicStartup;
@@ -655,10 +661,11 @@ class _TianlaiHomeState extends State<TianlaiHome>
     ];
     final tokens = context.tianlai;
     return PopScope(
-      canPop: _shortcutOrigin == null,
+      canPop: _shortcutOrigins.isEmpty,
       onPopInvokedWithResult: (didPop, _) {
-        final origin = _shortcutOrigin;
-        if (!didPop && origin != null) _select(origin);
+        if (!didPop && _shortcutOrigins.isNotEmpty) {
+          _showTab(_shortcutOrigins.removeLast());
+        }
       },
       child: LayoutBuilder(
         builder: (context, constraints) {

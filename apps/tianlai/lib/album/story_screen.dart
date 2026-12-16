@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../records/record_repository.dart';
 import '../records/record_detail.dart';
@@ -40,27 +41,43 @@ class _StoryScreenState extends State<StoryScreen> {
     content = _load();
   });
 
+  bool _exporting = false;
+
   Future<void> export(AlbumStory story, bool audio) async {
-    final folder = await Directory.systemTemp.createTemp('growth-book-');
+    if (_exporting) return;
+    setState(() => _exporting = true);
+    Directory? folder;
     try {
+      folder = await Directory.systemTemp.createTemp('growth-book-');
       final exporter = GrowthBookExport(widget.repository);
       final file = audio
           ? await exporter.audio(story, folder)
           : await exporter.pdf(story, folder);
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
       final saved = await BackupDevice.saveFile(
         file.path,
         file.uri.pathSegments.last,
         audio ? 'application/zip' : 'application/pdf',
       );
-      if (mounted && saved) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('已保存到所选位置')));
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(saved ? '已保存到所选位置' : '已取消导出，成长册草稿已保留。')),
+        );
       }
+    } on PlatformException catch (error) {
+      if (mounted) {
+        showFailure(
+          context,
+          error.code == 'book_pdf' ? '请检查照片原件后重试。' : '请换个保存位置重试。',
+        );
+      }
+    } on FileSystemException {
+      if (mounted) showFailure(context, '请检查原件和可用存储空间。');
     } catch (error) {
       if (mounted) showFailure(context, error);
     } finally {
-      await folder.delete(recursive: true);
+      if (mounted) setState(() => _exporting = false);
+      if (folder != null) await folder.delete(recursive: true);
     }
   }
 
@@ -167,6 +184,7 @@ class _StoryScreenState extends State<StoryScreen> {
     onTap: () => edit(story),
     trailing: PopupMenuButton<bool>(
       tooltip: '导出成长册',
+      enabled: !_exporting,
       onSelected: (audio) => export(story, audio),
       itemBuilder: (_) => const [
         PopupMenuItem(value: false, child: Text('成长册 PDF')),
@@ -294,7 +312,11 @@ class _StoryEditorState extends State<_StoryEditor> {
                   final photo = available[i];
                   return ListTile(
                     leading: thumbnail(photo),
-                    title: Text(dateLabel(photo.capturedAt)),
+                    title: Text(
+                      isPendingAlbumPhoto(photo)
+                          ? '拍摄日期待确认'
+                          : dateLabel(photo.capturedAt),
+                    ),
                     subtitle: Text(photo.caption ?? photo.media.displayName),
                     onTap: () => Navigator.pop(sheet, photo.id),
                   );
